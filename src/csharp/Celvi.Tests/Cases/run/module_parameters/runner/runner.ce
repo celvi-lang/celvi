@@ -11,7 +11,7 @@ run[M: mod]: pub fun
 {
 	for function in modOf(M).functions
 	{
-		if function is Test && function.type: fun[]
+		if function is #Test && function.type: fun[]
 		{
 			printf("%s.%s\n", modOf(M).name, function.name)
 			function.value()
@@ -27,7 +27,7 @@ count[M: mod]: pub const fun -> i32
 	var total = 0
 	for function in modOf(M).functions
 	{
-		if function is Test
+		if function is #Test
 			total += 1
 	}
 

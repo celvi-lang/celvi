@@ -26,7 +26,7 @@ Player: rec
 		"get{field.name}": fun(self) -> field.type => field.of(self)
 	
 	for field in typeOf(Player).fields
-		if field is Range
+		if field is #Range
 			"{field.name}Limited": bool
 }
 
@@ -55,7 +55,7 @@ Pair: rec
 Flat: rec
 {
 	for T in modOf(packets).types
-		if T is Message
+		if T is #Message
 			for field in typeOf(T).fields
 				"{typeOf(T).name}{field.name}": field.type
 }
@@ -63,7 +63,7 @@ Flat: rec
 Packet: enum
 {
 	for T in modOf(packets).types
-		if T is Message
+		if T is #Message
 			"{typeOf(T).name}"(value: T)
 }
 

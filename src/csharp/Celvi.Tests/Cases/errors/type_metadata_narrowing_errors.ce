@@ -40,7 +40,7 @@ count[T]: const fun -> i32
 	var total = 0
 	for field in typeOf(T).fields
 	{
-		if field is Weight weight
+		if field is #Weight weight
 			total += weight.value
 	}
 
@@ -90,16 +90,16 @@ patterns[T]: fun
 	{
 		val missing = match field
 		{
-			Hidden => 1
+			#Hidden => 1
 		}
 
 		match field
 		{
-			Hidden, Weight weight => {}
+			#Hidden, #Weight weight => {}
 			else => {}
 		}
 
-		if field is const Weight weight
+		if field is const #Weight weight
 		{
 		}
 	}
@@ -109,11 +109,11 @@ nested[T]: fun
 {
 	for field in typeOf(T).fields
 	{
-		for inner in field.type.fields
+		for inner in typeOf(field.type).fields
 		{
-			for third in inner.type.fields
+			for third in typeOf(inner.type).fields
 			{
-				for fourth in third.type.fields
+				for fourth in typeOf(third.type).fields
 				{
 					val stored = fourth.type
 				}

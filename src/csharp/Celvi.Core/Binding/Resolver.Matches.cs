@@ -21,6 +21,10 @@ public sealed partial class Resolver
 			return ResolveAttributeTest(node, null, tested);
 		
 		var (value, _) = ResolveMatchedValue(node.Value);
+		if (node.Pattern.Hash is { } hash && !IsDescription(value.Type))
+			return Error(node, $"'{node.Value.SourceLocation.GetText()}' has no attributes", NativeSymbols.Bool,
+				hash.SourceLocation);
+		
 		if ((TryResolveCaseTest(node, value) ?? TryResolveMetadataTest(node, value)) is { } metadataTest)
 			return metadataTest;
 		
@@ -89,9 +93,17 @@ public sealed partial class Resolver
 			return (metadataPatterns, [], metadataGuard);
 		}
 		
-		var (patterns, bindings) = ResolveArmPatterns(syntax, subjectType, isMut, ownsValue);
+		foreach (var hash in syntax.Select(static pattern => pattern.Hash).OfType<Token>())
+			Diagnostics.Add(new(DiagnosticSeverity.Error, hash.SourceLocation,
+				$"'{subject.SourceLocation.GetText()}' has no attributes"));
+		
+		var (patterns, bindings) = ResolveArmPatterns([..syntax.Where(static pattern => pattern.Hash is null)],
+			subjectType, isMut, ownsValue);
+		
 		return (patterns, bindings, ResolveGuard(guardSyntax, bindings));
 	}
+	
+	private static bool IsDescription(TypeSymbol type) => type is LoopItemType or FixedItemType or TypeInfoType;
 	
 	private IResolvedExpressionNode? ResolveGuard(IExpressionNode? guard, List<LocalVariableSymbol?> bindings)
 	{

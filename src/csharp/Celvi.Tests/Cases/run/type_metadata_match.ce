@@ -63,7 +63,7 @@ describe[T]: fun(value: T)
 {
 	val title = match T
 	{
-		Title t => t.text
+		#Title t => t.text
 		else => "untitled"
 	}
 
@@ -72,8 +72,8 @@ describe[T]: fun(value: T)
 	{
 		match field
 		{
-			Hidden => cont
-			Range range => printf("%s in %d..%d\n", field.name, range.low, range.high)
+			#Hidden => cont
+			#Range range => printf("%s in %d..%d\n", field.name, range.low, range.high)
 			else => printf("%s\n", field.name)
 		}
 
@@ -95,7 +95,7 @@ skipped[T]: fun -> i32
 	{
 		match field
 		{
-			Hidden, Range => count += 1
+			#Hidden, #Range => count += 1
 			else => {}
 		}
 	}

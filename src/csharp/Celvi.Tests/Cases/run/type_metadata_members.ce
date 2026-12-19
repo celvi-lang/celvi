@@ -85,7 +85,7 @@ describe[T]: fun(value: imm[T])
 		if constant.value is Int number
 			printf("const %s = %d\n", constant.name, number.toInt())
 
-		if constant is Range range
+		if constant is #Range range
 			printf("  in %d..%d\n", range.low, range.high)
 	}
 
@@ -94,7 +94,7 @@ describe[T]: fun(value: imm[T])
 		if property.of(*value) is Int number
 			printf("prop %s = %d, writable %d\n", property.name, number.toInt(), property.isWritable)
 
-		if property is Range range
+		if property is #Range range
 			printf("  in %d..%d\n", range.low, range.high)
 	}
 
@@ -103,11 +103,11 @@ describe[T]: fun(value: imm[T])
 		printf("method %s takes %d\n", method.name, i32(method.parameters.length))
 		for parameter, i in method.parameters
 		{
-			printf("  %d: %s: %s\n", i32(i), parameter.name, parameter.type.name)
-			if parameter is Positive
+			printf("  %d: %s: %s\n", i32(i), parameter.name, typeOf(parameter.type).name)
+			if parameter is #Positive
 				printf("    positive\n")
 
-			if parameter is Range range
+			if parameter is #Range range
 				printf("    in %d..%d\n", range.low, range.high)
 		}
 	}

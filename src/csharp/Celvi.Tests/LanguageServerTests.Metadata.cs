@@ -27,7 +27,7 @@ public sealed partial class LanguageServerTests
 		                                         	val player = Player(1)
 		                                         	for field in typeOf(Player).fields
 		                                         	{
-		                                         		if field is Range r
+		                                         		if field is #Range r
 		                                         		{
 		                                         			val low = r.low
 		                                         		}
@@ -40,8 +40,8 @@ public sealed partial class LanguageServerTests
 		await InitializeAsync();
 		Assert.Equal(Code("val field: typeOf[Player].field"), await HoverAsync(17, 6));
 		Assert.Equal(Code("val field: typeOf[Player].field"), await HoverAsync(19, 6));
-		Assert.Equal(Code("Range: rec"), await HoverAsync(19, 15));
-		Assert.Equal(Code("val r: Range"), await HoverAsync(19, 21));
+		Assert.Equal(Code("Range: rec"), await HoverAsync(19, 16));
+		Assert.Equal(Code("val r: Range"), await HoverAsync(19, 22));
 		Assert.Equal(Code("Range: rec"), await HoverAsync(10, 3));
 		Assert.Equal(Code("fields: prop typeOf[Player].fields"), await HoverAsync(17, 31));
 		Assert.Equal(Code("name: prop str"), await HoverAsync(24, 20));

@@ -20,7 +20,7 @@ run[M: mod]: fun
 {
 	for function in modOf(M).functions
 	{
-		if function is Typed[A] && function.isGeneric && function.type[A]: fun[]
+		if function is #Typed[A] && function.isGeneric && function.type[A]: fun[]
 			function.value[A]()
 	}
 }
@@ -29,7 +29,7 @@ main: fun
 {
 	for function in modOf(cases).functions
 	{
-		if function is Typed[A] && function.isGeneric && function.type[A]: fun[]
+		if function is #Typed[A] && function.isGeneric && function.type[A]: fun[]
 			function.value[A]()
 	}
 	
@@ -38,7 +38,7 @@ main: fun
 	var suite = Suite()
 	for method in typeOf(Suite).methods
 	{
-		if method is Typed[A] && method.isGeneric && method.type[A]: fun[]
+		if method is #Typed[A] && method.isGeneric && method.type[A]: fun[]
 			method.of(suite)[A]()
 	}
 }

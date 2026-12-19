@@ -583,7 +583,7 @@ public sealed partial class Resolver
 	
 	private IResolvedExpressionNode ResolveFixedAttributeTest(IsExpressionNode node, FixedItemType item)
 	{
-		if (GetTestedTypeNode(node) is not { } typeNode)
+		if (GetAttributeTypeNode(node) is not { } typeNode)
 			return new ResolvedInvalidExpressionNode(node, NativeSymbols.Bool);
 		
 		if (node.Pattern.Binding is { } binding)
@@ -594,6 +594,15 @@ public sealed partial class Resolver
 			? new ResolvedInvalidExpressionNode(node, NativeSymbols.Bool)
 			: new ResolvedLiteralExpressionNode(NativeSymbols.Bool,
 				_typePool.FindAttribute(item.Item, null, type) is not null, node);
+	}
+	
+	private ITypeNode? GetAttributeTypeNode(IsExpressionNode node)
+	{
+		if (node.Pattern.Hash is not null)
+			return GetTestedTypeNode(node);
+		
+		Diagnostics.Add(new(DiagnosticSeverity.Error, node.Pattern.SourceLocation, "Expected '#'"));
+		return null;
 	}
 	
 	private ITypeNode? GetTestedTypeNode(IsExpressionNode node)
@@ -613,7 +622,7 @@ public sealed partial class Resolver
 	private IResolvedExpressionNode ResolveAttributeTest(IsExpressionNode node, MetadataLoop? loop, TypeSymbol? owner)
 	{
 		RejectConstantPattern(node.Pattern);
-		if (GetTestedTypeNode(node) is not { } typeNode)
+		if (GetAttributeTypeNode(node) is not { } typeNode)
 			return new ResolvedInvalidExpressionNode(node, NativeSymbols.Bool);
 		
 		var names = DeclareTestNames([typeNode], node.Pattern.Declared);

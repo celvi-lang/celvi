@@ -72,10 +72,10 @@ run[T: default]: fun
 	var fixture = T()
 	for method in typeOf(T).methods
 	{
-		if method is Test && method.type: fun[]
+		if method is #Test && method.type: fun[]
 		{
 			method.of(fixture)()
-			if method is Label label
+			if method is #Label label
 				printf("  label %s\n", label.text)
 		}
 	}
@@ -85,7 +85,7 @@ run[T: default]: fun
 		if function.type: fun[i32 -> i32]
 			printf("%s(5) = %d\n", function.name, function.value(5))
 
-		if function is Test && function.type: fun[-> i32]
+		if function is #Test && function.type: fun[-> i32]
 			printf("%s gives %d\n", function.name, function.value())
 	}
 
@@ -157,7 +157,7 @@ countTests[T]: const fun -> usize
 	var count: usize = 0
 	for method in typeOf(T).methods
 	{
-		if method is Test
+		if method is #Test
 			count += 1
 	}
 
@@ -183,7 +183,7 @@ main: fun
 	var box = Box(7)
 	for method in typeOf(Box[i32]).methods
 	{
-		if method is Test && method.type: fun[]
+		if method is #Test && method.type: fun[]
 			method.of(box)()
 
 		if method.type: fun[-> i32]
@@ -193,7 +193,7 @@ main: fun
 	var color = Color.green
 	for method in typeOf(Color).methods
 	{
-		if method is Test && method.type: fun[]
+		if method is #Test && method.type: fun[]
 			method.of(color)()
 	}
 

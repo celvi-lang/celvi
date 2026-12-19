@@ -15,7 +15,7 @@ Lookup: rec
 	for field in typeOf(Point).fields
 		"{field.name}Rank": fun -> i32
 		{
-			if field is Key
+			if field is #Key
 				ret 1
 			
 			ret 2
@@ -36,7 +36,7 @@ Lookup: rec
 		}
 	
 	for field in typeOf(Point).fields
-		if field is Key
+		if field is #Key
 			"{field.name}Half": fun(point: Point) -> f32 => field.of(point)
 	
 	for field in typeOf(Point).fields

@@ -15,8 +15,40 @@ check[T]: fun -> i32
 
 	ret match typeOf(T)
 	{
-		Suite => 4
+		#Suite => 4
 		else => 5
+	}
+}
+
+Holder: rec
+{
+	inner: Suite
+}
+
+names: fun -> usize
+{
+	for field in typeOf(Holder).fields
+		ret field.type.fields.length
+	
+	ret 0
+}
+
+attributes: fun -> i32
+{
+	val value = 3
+	if Suite is Suite || value is #Suite
+		ret 1
+	
+	for field in typeOf(Holder).fields
+	{
+		if field is Suite
+			ret 2
+	}
+	
+	ret match value
+	{
+		#Suite => 3
+		else => 4
 	}
 }
 

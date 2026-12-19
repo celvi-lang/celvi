@@ -64,7 +64,7 @@ totalWeight[T]: const fun -> i32
 	{
 		match field
 		{
-			Weight weight => total += weight.value
+			#Weight weight => total += weight.value
 			else => total += 1
 		}
 	}

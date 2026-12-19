@@ -33,14 +33,14 @@ Error at type_metadata_narrowing_errors.ce:91:17
 91 │     val missing = match field
                        ╘═══╛ This match doesn't handle every value of 'typeOf[T].field'
 
-Error at type_metadata_narrowing_errors.ce:98:19
+Error at type_metadata_narrowing_errors.ce:98:21
 97 │ {
-98 │     Hidden, Weight weight => {}
-                        ╘════╛ Cannot bind names in arms with several patterns
+98 │     #Hidden, #Weight weight => {}
+                          ╘════╛ Cannot bind names in arms with several patterns
 
 Error at type_metadata_narrowing_errors.ce:102:15
 101 │ 
-102 │ if field is const Weight weight
+102 │ if field is const #Weight weight
                   ╘═══╛ Cannot use 'const' in this pattern
 
 Error at type_metadata_narrowing_errors.ce:118:19

@@ -40,7 +40,7 @@ show[T]: fun
 		if typeOf(A).isValue
 		{
 			val doubled: i64 = typeOf(A).value * 2
-			printf("%d: value %d of %s, doubled %lld\n", i32(i), i32(typeOf(A).value), typeOf(A).type.name, doubled)
+			printf("%d: value %d of %s, doubled %lld\n", i32(i), i32(typeOf(A).value), typeOf(typeOf(A).type).name, doubled)
 		}
 		else
 			printf("%d: type %s, %d bytes\n", i32(i), typeOf(A).name, i32(sizeOf(A)))
@@ -81,7 +81,7 @@ describe[S]: fun
 		for parameter in function.typeParameters
 		{
 			if parameter.isValue
-				printf("  value %s of %s\n", parameter.name, parameter.type.name)
+				printf("  value %s of %s\n", parameter.name, typeOf(parameter.type).name)
 		}
 
 		if function.type[i64]: fun[-> cstr]
@@ -97,13 +97,13 @@ runTests[S: default]: fun
 	var suite = S()
 	for method in typeOf(S).methods
 	{
-		if method is Test && method.type: fun[]
+		if method is #Test && method.type: fun[]
 			method.of(suite)()
 
-		if method is Test && method.type[i32]: fun[]
+		if method is #Test && method.type[i32]: fun[]
 			method.of(suite)[i32]()
 
-		if method is Test && method.type[S]: fun[]
+		if method is #Test && method.type[S]: fun[]
 			method.of(suite)[S]()
 
 		if method.type[f64]: fun[f64 -> f64]

@@ -10,7 +10,7 @@ Warning at generated_copy_diagnostics.ce:34:4
          | In the copy for 'y'
 
 Error at generated_copy_diagnostics.ce:40:52
-39 │ if field is Key
+39 │ if field is #Key
 40 │     "{field.name}Half": fun(point: Point) -> f32 => field.of(point)
                                                          ╘═════════════╛ Cannot convert type 'i32' to 'f32'
 

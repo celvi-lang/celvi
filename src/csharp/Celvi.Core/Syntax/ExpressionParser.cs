@@ -389,6 +389,9 @@ public sealed class ExpressionParser(ImmutableArray<Token> tokens, List<Token>? 
 	
 	private PatternNode ParseUnboundPattern(ref int index)
 	{
+		if (Match(ref index, out var hash, TokenType.OpHash))
+			return ParseUnboundPattern(ref index).WithHash(hash);
+		
 		if (Match(ref index, out var constant, TokenType.KeywordConst))
 			return ParseUnboundPattern(ref index).WithConstant(constant);
 		

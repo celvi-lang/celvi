@@ -13,14 +13,14 @@ Describe: trait
 }
 
 for T in modOf(units).types
-	if T is Describable && !(T: Describe)
+	if T is #Describable && !(T: Describe)
 		T: impl Describe
 		{
 			describe: fun(self) -> i32 => score(typeOf(T).fields.length)
 		}
 
 for T in modOf(units).types
-	if T is Saved
+	if T is #Saved
 	{
 		"make{typeOf(T).name}": fun -> T => T()
 		

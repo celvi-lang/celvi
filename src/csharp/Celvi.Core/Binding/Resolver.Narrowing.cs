@@ -29,10 +29,16 @@ public sealed partial class Resolver
 	private static bool IsTypeArgumentTest((IResolvedExpressionNode Test, bool Holds) known) =>
 		known is { Holds: false, Test: ResolvedMetadataExpressionNode { Kind: MetadataKind.ArgumentIsValue } };
 	
-	private static bool NarrowsType(ResolvedMetadataExpressionNode test) =>
-		test is { Kind: MetadataKind.ConstraintTest, Tested: TypeParameterSymbol { Origin: not null } }
-			and ({ Loop: null } or
-			{ Described: null, Loop.Kind: MetadataListKind.Types or MetadataListKind.TypeArguments });
+	private static bool NarrowsType(ResolvedMetadataExpressionNode test) => test switch
+	{
+		{ Kind: not MetadataKind.ConstraintTest } or { Tested: not TypeParameterSymbol } => false,
+		{ Tested: TypeParameterSymbol { Origin: { } origin }, Loop: var loop } => loop is null ||
+			origin == loop.ItemType,
+		_ => test is { Loop: not null, Described: null }
+	};
+	
+	private static TypeParameterSymbol NarrowedOrigin(ResolvedMetadataExpressionNode test) =>
+		((TypeParameterSymbol)test.Tested!).Origin ?? test.Loop!.ItemType;
 	
 	private static IEnumerable<LocalVariableSymbol> GetBindings(IResolvedExpressionNode condition, bool holds) =>
 		FindHeldTests(condition, holds).SelectMany(static test => test switch
@@ -127,7 +133,7 @@ public sealed partial class Resolver
 		
 		var typeNarrowings = tests.OfType<ResolvedMetadataExpressionNode>()
 			.Where(NarrowsType)
-			.Select(static test => (TypeParameterSymbol)test.Tested!)
+			.Select(static test => (Origin: NarrowedOrigin(test), Narrowed: (TypeParameterSymbol)test.Tested!))
 			.ToList();
 		
 		ImmutableArray<TypeParameterSymbol> declared = [..tests.SelectMany(static test => GetDeclaredTypes(test))];
@@ -136,13 +142,13 @@ public sealed partial class Resolver
 			.Select(static known => ((ResolvedMetadataExpressionNode)known.Test).Loop!.ItemType)
 			.ToList();
 		
-		var scoped = typeNarrowings.Count > 0 || !declared.IsEmpty || typed.Count > 0;
+		var scoped = typeNarrowings.Count > 0 || !declared.IsEmpty || typed.Count > 0 || values.Count > 0;
 		if (scoped)
 		{
 			var context = CurrentResolutionContext;
 			var map = context.TypeNarrowings?.ToDictionary() ?? [];
-			foreach (var narrowed in typeNarrowings)
-				map[narrowed.Origin!] = narrowed.Shapes is [var shape, ..] ? shape : narrowed;
+			foreach (var (origin, narrowed) in typeNarrowings)
+				map[origin] = narrowed.Shapes is [var shape, ..] ? shape : narrowed;
 			
 			foreach (var parameter in declared)
 			{
@@ -157,6 +163,11 @@ public sealed partial class Resolver
 			{
 				TypeNarrowings = map,
 				ScopedTypes = [..context.ScopedTypes.IsDefault ? [] : context.ScopedTypes, ..declared],
+				ValueArguments =
+				[
+					..context.ValueArguments.IsDefault ? [] : context.ValueArguments,
+					..values.Select(static loop => loop.ItemType)
+				],
 				UntestedArguments = context.UntestedArguments.IsDefault
 					? context.UntestedArguments
 					: [..context.UntestedArguments.Where(argument => !typed.Contains(argument))]

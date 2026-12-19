@@ -48,7 +48,7 @@ countTests: const fun -> i32
 	var count = 0
 	for function in modOf(game).functions
 	{
-		if function is Test
+		if function is #Test
 			count += 1
 	}
 
@@ -56,7 +56,7 @@ countTests: const fun -> i32
 	{
 		for function in inner.functions
 		{
-			if function is Test
+			if function is #Test
 				count += 1
 		}
 	}
@@ -69,7 +69,7 @@ main: fun
 	printf("module %s\n", modOf(game).name)
 	for function in modOf(game).functions
 	{
-		if function is Test && function.type: fun[]
+		if function is #Test && function.type: fun[]
 		{
 			printf("test %s\n", function.name)
 			function.value()
@@ -79,7 +79,7 @@ main: fun
 		
 		for parameter in function.parameters
 		{
-			if parameter is Range range
+			if parameter is #Range range
 				printf("  %s in %d..%d\n", parameter.name, range.low, range.high)
 			if parameter.type: copy
 				printf("  %s copies\n", parameter.name)
@@ -94,7 +94,7 @@ main: fun
 
 	for variable in modOf(game).variables
 	{
-		if variable is Tag tag
+		if variable is #Tag tag
 			printf("%s is tagged %s\n", variable.name, tag.label)
 		if variable.isWritable && variable.type: Bump + Show
 		{
@@ -108,7 +108,7 @@ main: fun
 	for T in modOf(game).types
 	{
 		printf("type %s, %d fields, %d bytes\n", typeOf(T).name, i32(typeOf(T).fields.length), i32(sizeOf(T)))
-		if T is Test
+		if T is #Test
 			printf("  tested\n")
 		if T: default
 			printf("  has a default\n")

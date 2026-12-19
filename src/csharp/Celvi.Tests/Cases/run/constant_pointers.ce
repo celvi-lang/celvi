@@ -43,7 +43,7 @@ countChoices[T]: const fun -> usize
 	var total: usize = 0
 	for field in typeOf(T).fields
 	{
-		if field is Choices choices
+		if field is #Choices choices
 			total += choices.names.length
 	}
 
@@ -55,7 +55,7 @@ lastName[T]: const fun -> cstr
 	var name: cstr = "none"
 	for field in typeOf(T).fields
 	{
-		if field is Choices choices
+		if field is #Choices choices
 			name = choices.names.data[choices.names.length - 1]
 	}
 
@@ -92,13 +92,13 @@ main: fun
 	printf("%d %d\n", i32(emptyTable.length), *zeroY)
 	for field in typeOf(Player).fields
 	{
-		if field is Choices choices
+		if field is #Choices choices
 		{
 			for i in 0..choices.names.length
 				printf("%s: %s\n", field.name, choices.names.data[i])
 		}
 
-		if field is Steps steps
+		if field is #Steps steps
 			printf("%s steps: %d %d\n", field.name, steps.values.data[0], steps.values.data[steps.values.length - 1])
 	}
 }

@@ -38,17 +38,17 @@ Inspect: trait
 		printf("begin %s\n", label)
 		for field in typeOf(Self).fields
 		{
-			if field is Hidden
+			if field is #Hidden
 				cont
 
 			var fieldHint = Hint()
-			if field is Range r
+			if field is #Range r
 				fieldHint = Hint(true, r.low, r.high)
 
-			if field is Tooltip tip
+			if field is #Tooltip tip
 				printf("tooltip %s\n", tip.text)
 
-			if field is Layer layer
+			if field is #Layer layer
 				printf("layer %d\n", i32(layer))
 
 			if field.isWritable && field.of(self) is Inspect @value

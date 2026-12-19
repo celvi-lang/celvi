@@ -53,7 +53,7 @@ nested[T]: fun
 	for field in typeOf(T).fields
 	{
 		printf("  %s\n", field.name)
-		for inner in field.type.fields
+		for inner in typeOf(field.type).fields
 			printf("    %s\n", inner.name)
 	}
 }
@@ -65,7 +65,7 @@ narrowed[T]: fun(value: T)
 		if field.of(value) is Named named
 		{
 			printf("  %s %s\n", field.name, named.label())
-			for inner in field.type.fields
+			for inner in typeOf(field.type).fields
 			{
 				if inner.of(field.of(value)) is Show shown
 					printf("    %s %d\n", inner.name, shown.show())

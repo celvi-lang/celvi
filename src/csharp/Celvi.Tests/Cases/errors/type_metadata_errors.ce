@@ -60,7 +60,7 @@ writes[T]: fun(value: ptr[T])
 		if field.of(*value) is Bump @bumped
 			bumped.bump()
 
-		for inner in field.type.fields
+		for inner in typeOf(field.type).fields
 		{
 			if inner.isWritable
 				inner.of(field.of(*value)) = inner.of(field.of(*value))
@@ -89,17 +89,17 @@ main: fun
 		val copy = field
 		val wrong = field.of(Other(1))
 		val method = field.of
-		if field is Range(low: 0)
+		if field is #Range(low: 0)
 		{
 		}
 
-		if field is Range @range
+		if field is #Range @range
 		{
 		}
 
 		match field
 		{
-			Range range => {}
+			#Range range => {}
 			else => {}
 		}
 

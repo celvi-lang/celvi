@@ -62,7 +62,7 @@ idOf[P]: const fun -> i32
 	var id = 0
 	for T in modOf(test).types
 	{
-		if T is Message
+		if T is #Message
 		{
 			if T == P
 				ret id

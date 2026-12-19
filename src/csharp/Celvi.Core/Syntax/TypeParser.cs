@@ -19,6 +19,22 @@ public sealed class TypeParser(ImmutableArray<Token> tokens, List<Token>? contex
 	
 	public override ITypeNode Parse(ref int index) => ParseType(ref index);
 	
+	private DescribedTypeNode ParseDescribedType(ref int index, Token typeOf)
+	{
+		if (!Match(ref index, TokenType.OpOpenParen))
+			throw Expected(index, "'('");
+		
+		var target = ParseType(ref index);
+		if (!Match(ref index, TokenType.OpCloseParen))
+			throw Expected(index, "')'");
+		
+		if (!Match(ref index, TokenType.OpDot) || !Match(ref index, out var member, TokenType.Identifier))
+			throw Expected(index, "'.' and a member");
+		
+		var (source, range) = typeOf.SourceLocation;
+		return new(new(source, range.Join(member.SourceLocation.Range)), target, member);
+	}
+	
 	private ITypeNode ParseType(ref int index)
 	{
 		EnsureStack(index);
@@ -27,6 +43,9 @@ public sealed class TypeParser(ImmutableArray<Token> tokens, List<Token>? contex
 		
 		if (TryParseFunctionType(ref index) is { } functionType)
 			return functionType;
+		
+		if (Match(ref index, out var typeOf, TokenType.KeywordTypeOf))
+			return ParseDescribedType(ref index, typeOf);
 		
 		if (!Match(ref index, out var identifier, TokenType.Identifier) &&
 		    !(Peek(index + 1, TokenType.OpDot) && Match(ref index, out identifier, TokenType.KeywordMod)))

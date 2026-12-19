@@ -502,10 +502,10 @@ main: fun
 {
 	for field in typeOf(Player).fields
 	{
-		if field is Hidden
+		if field is #Hidden
 			cont
 
-		if field is Range range
+		if field is #Range range
 			printLine("{field.name} from {range.low} to {range.high}")
 		else
 			printLine(field.name)
@@ -518,7 +518,7 @@ health from 0 to 100
 speed
 ```
 
-`field is Range range` tests for a `Range` on the field and names its value, read-only. `field is Hidden` only tests. A record with no fields, such as `Hidden`, is written without parentheses.
+`field is #Range range` tests for a `Range` on the field and names its value, read-only. `field is #Hidden` only tests. A record with no fields, such as `Hidden`, is written without parentheses.
 
 The compiler knows nothing about these records. `Range` and `Hidden` are ordinary declarations, and the code that reads them decides what they mean.
 
@@ -565,7 +565,7 @@ Attributes must be constants
 
 ### On types
 
-An attribute before a record or an enum belongs to the type. `T is Attribute name` reads it, and `field.type` describes a field's type, so a loop can read the attributes of each field's type too:
+An attribute before a record or an enum belongs to the type. `T is #Attribute name` reads it, and `field.type` is a field's type, so a loop can read the attributes of each field's type too:
 
 ```celvi
 ~ mod example
@@ -596,7 +596,7 @@ Game: rec
 
 savedName[T]: fun -> str
 {
-	if T is SaveName name
+	if T is #SaveName name
 		ret name.text
 
 	ret typeOf(T).name
@@ -607,10 +607,10 @@ main: fun
 	printLine("{savedName[Player]()} {savedName[Score]()}")
 	for field in typeOf(Game).fields
 	{
-		if field.type is SaveName name
+		if field.type is #SaveName name
 			printLine("{field.name} is saved as {name.text}")
 		else
-			printLine("{field.name} is a {field.type.name}")
+			printLine("{field.name} is a {typeOf(field.type).name}")
 	}
 }
 ```
@@ -621,7 +621,50 @@ player is saved as hero
 score is a Score
 ```
 
-`field.type` describes the field's type, as `typeOf` does, fields included, so loops over fields can nest.
+`field.type` is the field's type, wherever a type goes, and `typeOf(field.type)` describes it like any other type, fields included, so loops over fields can nest. Passing it to a generic function reaches fields at any depth:
+
+```celvi
+~ mod example
+~
+~ use std.io.printLine
+~
+Inner: rec
+{
+	a: i32
+	b: i64
+}
+
+Middle: rec
+{
+	inner: Inner
+	c: i32
+}
+
+leaves[T]: fun(value: imm[T], depth: i32)
+{
+	for field in typeOf(T).fields
+	{
+		if field.type == i32 || field.type == i64
+			printLine("{depth} {field.name}")
+		else
+			leaves[field.type](@field.of(*value), depth + 1)
+	}
+}
+
+main: fun
+{
+	val middle = Middle()
+	leaves[Middle](@middle, 0)
+}
+```
+
+```output
+1 a
+1 b
+0 c
+```
+
+It works in declarations, as in `val copy: field.type = field.of(value)`, and for a trait's static functions, as in `Numeric(field.type).zero()` once `field.type: Numeric` is known.
 
 ### Lists of values
 
@@ -651,7 +694,7 @@ main: fun
 {
 	for field in typeOf(Settings).fields
 	{
-		if field is Choices choices
+		if field is #Choices choices
 		{
 			for name in choices.names
 				printLine("{field.name}: {name}")
@@ -709,7 +752,7 @@ run[T: default]: fun
 	var tests = T()
 	for method in typeOf(T).methods
 	{
-		if method is Cases[C: copy] cases && method.type: fun[C]
+		if method is #Cases[C: copy] cases && method.type: fun[C]
 		{
 			for case in cases.items
 				method.of(tests)(case)
@@ -731,11 +774,11 @@ main: fun
 9 squared is 81
 ```
 
-`C` is `Pair` for `adds` and `i32` for `squares`. The test holds only when `C` copies, since reading a `View` copies its items, and `method.type: fun[C]` holds only when the method takes one `C`. A name that already names a type tests for that exact argument, and `_` matches any argument, as in `method is Cases[_] cases`.
+`C` is `Pair` for `adds` and `i32` for `squares`. The test holds only when `C` copies, since reading a `View` copies its items, and `method.type: fun[C]` holds only when the method takes one `C`. A name that already names a type tests for that exact argument, and `_` matches any argument, as in `method is #Cases[_] cases`.
 
 ## Enum cases
 
-A loop over `typeOf(E).cases` runs once for each case of an enum, in declaration order. `case.name` is the case's name, `case.value` is the case itself, and attributes written before a case are read with `case is Attribute name`:
+A loop over `typeOf(E).cases` runs once for each case of an enum, in declaration order. `case.name` is the case's name, `case.value` is the case itself, and attributes written before a case are read with `case is #Attribute name`:
 
 ```celvi
 ~ mod example
@@ -772,7 +815,7 @@ main: fun
 	printLine("{caseName(Color.green)}")
 	for case in typeOf(Color).cases
 	{
-		if case is Legacy legacy
+		if case is #Legacy legacy
 			printLine("{case.name} was {legacy.name}")
 	}
 }
@@ -924,8 +967,8 @@ main: fun
 	{
 		match field
 		{
-			Hidden => cont
-			Range range => printLine("{field.name} in {range.low}..{range.high}")
+			#Hidden => cont
+			#Range range => printLine("{field.name} in {range.low}..{range.high}")
 			else => printLine(field.name)
 		}
 	}
@@ -964,7 +1007,7 @@ totalWeight[T]: const fun -> i32
 	var total = 0
 	for field in typeOf(T).fields
 	{
-		if field is Weight weight
+		if field is #Weight weight
 			total += weight.value
 		else
 			total += 1
@@ -1014,7 +1057,7 @@ main: fun
 1: str
 ```
 
-A value argument, such as the `4` of `Grid[u8, 4]`, is listed too. `typeOf(A).isValue` tests for one, and where it's known to hold, `typeOf(A).value` is the value, an integer that takes the type its context needs, and `typeOf(A).type` describes the value parameter's type. Where it's known not to hold, `A` is a type that code can use, as in `sizeOf(A)`. Arrays list their element type and length, and pointers their target type:
+A value argument, such as the `4` of `Grid[u8, 4]`, is listed too. `typeOf(A).isValue` tests for one, and where it's known to hold, `typeOf(A).value` is the value, an integer that takes the type its context needs, and `typeOf(A).type` is the value parameter's type, so `typeOf(typeOf(A).type)` describes it. Where it's known not to hold, `A` is a type that code can use, as in `sizeOf(A)`. Arrays list their element type and length, and pointers their target type:
 
 ```celvi
 ~ mod example
@@ -1031,7 +1074,7 @@ show[T]: fun
 	for A in typeOf(T).typeArguments
 	{
 		if typeOf(A).isValue
-			printLine("value {typeOf(A).value} of {typeOf(A).type.name}")
+			printLine("value {typeOf(A).value} of {typeOf(typeOf(A).type).name}")
 		else
 			printLine("type {typeOf(A).name}, {sizeOf(A)} bytes")
 	}
@@ -1075,7 +1118,7 @@ idOf[P]: const fun -> i32
 	var id = 0
 	for T in modOf(example).types
 	{
-		if T is Message
+		if T is #Message
 		{
 			if T == P
 				ret id
@@ -1134,7 +1177,7 @@ run[T: default]: fun
 {
 	for method in typeOf(T).methods
 	{
-		if method is Test && method.type: fun[]
+		if method is #Test && method.type: fun[]
 		{
 			var fixture = T()
 			method.of(fixture)()
@@ -1180,10 +1223,10 @@ main: fun
 	var suite = Suite()
 	for method in typeOf(Suite).methods
 	{
-		if method is Test && method.type[i32]: fun[]
+		if method is #Test && method.type[i32]: fun[]
 			method.of(suite)[i32]()
 
-		if method is Test && method.type[f64]: fun[]
+		if method is #Test && method.type[f64]: fun[]
 			method.of(suite)[f64]()
 	}
 }
@@ -1247,7 +1290,7 @@ main: fun
 	{
 		for parameter in method.parameters
 		{
-			if parameter is Range range
+			if parameter is #Range range
 				printLine("{method.name}.{parameter.name} in {range.low}..{range.high}")
 		}
 	}
@@ -1276,7 +1319,7 @@ main: fun
 {
 	for function in modOf(tests).functions
 	{
-		if function is Test && function.type: fun[]
+		if function is #Test && function.type: fun[]
 		{
 			printLine("running {function.name}")
 			function.value()
@@ -1384,7 +1427,7 @@ Each copy is checked like a member written out by hand, with `field` standing fo
 Packet: enum
 {
 	for T in modOf(messages).types
-		if T is Message
+		if T is #Message
 			"{typeOf(T).name}"(value: T)
 }
 
@@ -1510,14 +1553,14 @@ Describe: trait
 }
 
 for T in modOf(units).types
-	if T is Named && !(T: Describe)
+	if T is #Named && !(T: Describe)
 		T: impl Describe
 		{
 			describe: fun(self) -> str => typeOf(T).name
 		}
 
 for T in modOf(units).types
-	if T is Named
+	if T is #Named
 		"{typeOf(T).name}Changes": rec
 		{
 			for field in typeOf(T).fields
@@ -1615,7 +1658,7 @@ saved[T]: fun(value: imm[T])
 {
 	for field in typeOf(T).fields
 	{
-		if field is Save
+		if field is #Save
 			printLine("saving {field.name}")
 		else
 			printLine("skipping {field.name}")

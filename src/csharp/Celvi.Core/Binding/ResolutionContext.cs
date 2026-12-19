@@ -37,6 +37,7 @@ public readonly struct ResolutionContext
 	public IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol>? TypeNarrowings { get; init; }
 	public ImmutableArray<TypeParameterSymbol> ScopedTypes { get; init; }
 	public TemplateScope? Template { get; init; }
+	public ImmutableArray<TypeParameterSymbol> ValueArguments { get; init; }
 	public ImmutableArray<TypeParameterSymbol> UntestedArguments { get; init; }
 	public Dictionary<Token, TypeParameterSymbol>? Discards { get; init; }
 	public ImmutableArray<TypeParameterSymbol> ExcludedParameters { get; init; }
@@ -532,18 +533,60 @@ public readonly struct ResolutionContext
 		_ => null
 	};
 	
-	private TypeSymbol? FindFixedItemType(Symbol? variable, string member) =>
-		variable is LocalVariableSymbol { Type: FixedItemType { Item.Type: { } itemType } item } &&
-		TypePool.ResolveMember(item, member) is PropertySymbol
+	private TypeSymbol? FindTypeQuietly(ITypeNode node) => node switch
+	{
+		IdentifierTypeNode identifier => Resolve(identifier.Token.Text) as TypeSymbol,
+		QualifiedTypeNode qualified => FindQualifiedQuietly(qualified.Parts) as TypeSymbol,
+		DescribedTypeNode described => FindTypeQuietly(described.Target) is { } type
+			? FindDescribedType(TypePool.GetTypeInfoType(type), described.Member.Text)
+			: null,
+		_ => null
+	};
+	
+	private TypeSymbol ResolveDescribedType(DescribedTypeNode node)
+	{
+		var target = (this with { UntestedArguments = default }).ResolveType(node.Target);
+		if (target is InvalidType)
+			return target;
+		
+		var description = TypePool.GetTypeInfoType(target);
+		if (FindDescribedType(description, node.Member.Text) is { } type)
+			return type;
+		
+		Diagnostics.Add(new(DiagnosticSeverity.Error, node.SourceLocation,
+			TypePool.ResolveMember(description, node.Member.Text) is PropertySymbol
+			{
+				Getter: NativeAccessor { Intrinsic: NativeMemberIntrinsic.ArgumentType }
+			}
+				? $"Cannot use '{node.SourceLocation.GetText()}' outside a test of 'isValue'"
+				: $"'{node.SourceLocation.GetText()}' is not a type"));
+		
+		return NativeSymbols.Invalid;
+	}
+	
+	private TypeSymbol? FindItemType(Symbol? variable, string member) =>
+		variable is LocalVariableSymbol local ? FindDescribedType(local.Type, member) : null;
+	
+	private TypeSymbol? FindDescribedType(TypeSymbol owner, string member) =>
+		TypePool.ResolveMember(owner, member) is PropertySymbol
 		{
-			Getter: NativeAccessor { Intrinsic: NativeMemberIntrinsic.FieldType }
-		}
-			? itemType
+			Getter: NativeAccessor
+			{
+				Intrinsic: var intrinsic and (NativeMemberIntrinsic.FieldType
+				or NativeMemberIntrinsic.ArgumentType)
+			}
+		} property && TypePool.GetTypeOfMember(property) is TypeInfoType { Described: var described } &&
+		(intrinsic == NativeMemberIntrinsic.FieldType || IsKnownValueArgument(owner))
+			? Narrow(described)
 			: null;
+	
+	private bool IsKnownValueArgument(TypeSymbol owner) =>
+		owner is TypeInfoType { Described: TypeParameterSymbol argument } && !ValueArguments.IsDefault &&
+		ValueArguments.Contains(argument);
 	
 	private Symbol? FindQualifiedQuietly(ImmutableArray<Token> parts)
 	{
-		if (parts is [var variable, var member] && FindFixedItemType(Resolve(variable.Text), member.Text) is
+		if (parts is [var variable, var member] && FindItemType(Resolve(variable.Text), member.Text) is
 			    { } fixedType)
 			return fixedType;
 		
@@ -558,7 +601,10 @@ public readonly struct ResolutionContext
 	{
 		VarExpressionNode root => Resolve(root.Identifier.Text) is ModulePathSymbol module
 			? ResolveAllMembers(module, access.Member.Text)
-			: FindFixedItemType(Resolve(root.Identifier.Text), access.Member.Text),
+			: FindItemType(Resolve(root.Identifier.Text), access.Member.Text),
+		TypeOfExpressionNode described => FindTypeQuietly(described.Target) is { } type
+			? FindDescribedType(TypePool.GetTypeInfoType(type), access.Member.Text)
+			: null,
 		AccessExpressionNode inner => FindQualifiedQuietly(inner) is ModulePathSymbol module
 			? ResolveAllMembers(module, access.Member.Text)
 			: null,
@@ -790,6 +836,7 @@ public readonly struct ResolutionContext
 	{
 		IdentifierTypeNode n => ResolveNamedType(n.Token),
 		QualifiedTypeNode n => ResolveQualifiedType(n),
+		DescribedTypeNode n => ResolveDescribedType(n),
 		GenericTypeNode n => ResolveGenericType(n),
 		FunctionTypeNode n => ResolveFunctionType(n),
 		DynTypeNode n => ResolveDyn(n),
@@ -1016,7 +1063,7 @@ public readonly struct ResolutionContext
 	private TypeSymbol ResolveQualifiedType(QualifiedTypeNode node)
 	{
 		if (node.Parts is [var variable, var member] &&
-		    FindFixedItemType(Resolve(variable.Text), member.Text) is { } itemType)
+		    FindItemType(Resolve(variable.Text), member.Text) is { } itemType)
 			return itemType;
 		
 		var name = string.Join('.', node.Parts.Select(static p => p.Text));

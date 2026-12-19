@@ -13,19 +13,24 @@ Error at type_metadata_generic_errors.ce:13:14
 13 │ val kind = typeOf(A).type
                 ╘════════════╛ Cannot use 'typeOf(A).type' outside a test of 'isValue'
 
-Error at type_metadata_generic_errors.ce:14:13
+Error at type_metadata_generic_errors.ce:14:22
 13 │ val kind = typeOf(A).type
-14 │ var made: A
+14 │ val named = typeOf(typeOf(A).type).name
+                        ╘════════════╛ Cannot use 'typeOf(A).type' outside a test of 'isValue'
+
+Error at type_metadata_generic_errors.ce:15:13
+14 │ val named = typeOf(typeOf(A).type).name
+15 │ var made: A
                ^ Cannot use 'A' as a type outside a test of 'isValue'
 
-Error at type_metadata_generic_errors.ce:19:3
-18 │ {
-19 │     function.value[i32]()
+Error at type_metadata_generic_errors.ce:20:3
+19 │ {
+20 │     function.value[i32]()
          ╘═════════════════╛ Cannot call a value of type 'function.type[i32]'
 
-Error at type_metadata_generic_errors.ce:20:28
-19 │ function.value[i32]()
-20 │ val kind = function.type[Missing]
+Error at type_metadata_generic_errors.ce:21:28
+20 │ function.value[i32]()
+21 │ val kind = function.type[Missing]
                               ╘═════╛ 'Missing' is not a type
 
 [compilation failed]

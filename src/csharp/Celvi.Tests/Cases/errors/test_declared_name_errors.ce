@@ -25,7 +25,7 @@ outside[T]: fun
 {
 	for method in typeOf(T).methods
 	{
-		if method is Cases[C] cases
+		if method is #Cases[C] cases
 		{
 		}
 		else
@@ -41,7 +41,7 @@ uncopied[T]: fun
 {
 	for method in typeOf(T).methods
 	{
-		if method is Cases[C] cases && cases.items.length > 0
+		if method is #Cases[C] cases && cases.items.length > 0
 		{
 			val first = cases.items.data[0]
 		}

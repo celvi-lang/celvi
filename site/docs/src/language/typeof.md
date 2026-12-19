@@ -41,6 +41,9 @@ for name in typeOf(Type).fields statement
 for name, index in typeOf(Type).fields statement
 name.name
 name.type
+val binding: name.type = value
+generic[name.type](arguments)
+Trait(name.type).function()
 name.of(value)
 name.of(value) is Trait binding
 name.of(value) is Trait @binding
@@ -50,7 +53,7 @@ name.type: constraints
 Type: constraints
 Type == Type
 Type != Type
-name is Attribute binding
+name is #Attribute binding
 match name { arms }
 match name.of(value) { arms }
 for name in typeOf(Type).cases statement
@@ -121,6 +124,8 @@ Hover and messages name these values by what they describe: `typeOf(Point)` is a
 
 A `for` loop over `typeOf(T).fields` runs its body once per field, in declaration order. The loop variable stands for the field: `name.name` is its name, as a string, and `name.of(value)` is that field of `value`. An index variable counts from 0.
 
+`name.type` is the field's type wherever a type goes: in a declaration, as a generic argument, in tests, and in `Trait(name.type)`. `typeOf(name.type)` describes it. Each compiled copy of the body uses the field's own type, and tests on `name.type` apply to it as to a type parameter.
+
 `break`, `cont`, `ret` and labels work as in other loops, and so do [constant functions](../constant-functions.md). The loop variable can't be stored or used in a lambda.
 
 ## Field values
@@ -131,7 +136,7 @@ The body of a loop over fields is checked once, for all the fields together, so 
 
 `name.of` takes a value of the described type or a pointer to one. The field follows the rules of a field written by name.
 
-`name.type` describes the field's type, as `typeOf` would.
+`name.type` is the field's type, and `typeOf(name.type)` describes it.
 
 ## Changing fields
 
@@ -155,11 +160,11 @@ A `for` loop over `typeOf(T).cases` runs its body once per case, in declaration 
 
 ## Loops over type arguments
 
-A `for` loop over `typeOf(T).typeArguments` runs its body once per generic argument. Arrays list their element type and length, and pointers their target type. The loop variable is the argument, named like a type parameter, and `typeOf(Name)` describes it. `typeOf(Name).isValue` is a constant `bool`, true for a value argument. Where it's known to hold, `typeOf(Name).value` is the value, an integer that takes the type its context needs, as a literal does, and `typeOf(Name).type` describes the value parameter's type. Where it's known not to hold, `Name` can be used as a type, and elsewhere that's an error.
+A `for` loop over `typeOf(T).typeArguments` runs its body once per generic argument. Arrays list their element type and length, and pointers their target type. The loop variable is the argument, named like a type parameter, and `typeOf(Name)` describes it. `typeOf(Name).isValue` is a constant `bool`, true for a value argument. Where it's known to hold, `typeOf(Name).value` is the value, an integer that takes the type its context needs, as a literal does, and `typeOf(Name).type` is the value parameter's type, wherever a type goes. Where it's known not to hold, `Name` can be used as a type, and elsewhere that's an error.
 
 ## Loops over functions and methods
 
-A `for` loop over `typeOf(T).functions` runs its body once per static function, and one over `typeOf(T).methods` once per method, in declaration order. Functions that take `own self`, operators, constructors and destructors aren't listed, and neither is anything code at the loop couldn't call by name, unless it has an attribute. `name.name` is the function's name, and `name.type` describes its type without the receiver, as `typeOf` would.
+A `for` loop over `typeOf(T).functions` runs its body once per static function, and one over `typeOf(T).methods` once per method, in declaration order. Functions that take `own self`, operators, constructors and destructors aren't listed, and neither is anything code at the loop couldn't call by name, unless it has an attribute. `name.name` is the function's name, and `name.type` is its type without the receiver.
 
 The function's type is checked once for every function, so it can be called only where a constraint test such as `name.type: fun[i32 -> i32]` is known to have passed. Then `name.value` is the static function as a value of that type, and `name.of(value)(arguments)` calls the method on `value`. A function type without a result, such as `fun[]`, also holds for functions that return something, and the result is discarded. `name.of(value)` can only be called, never stored.
 
@@ -173,11 +178,11 @@ A loop over `typeOf(T).constants` runs once per constant of the type, and `name.
 
 ## Attributes
 
-`name is Attribute binding` tests whether a field or case has an attribute of that type, and names its value, read-only. A generic attribute's arguments can declare names, as in `name is Cases[C] cases`, by the rules for constraint tests. `name is Attribute` only tests. `T is Attribute binding` and `name.type is Attribute binding` read the attributes of a type. [Attributes](attributes.md) covers how they're written.
+`name is #Attribute binding` tests whether a field or case has an attribute of that type, and names its value, read-only. A generic attribute's arguments can declare names, as in `name is #Cases[C] cases`, by the rules for constraint tests. `name is #Attribute` only tests. `T is #Attribute binding` and `name.type is Attribute binding` read the attributes of a type. [Attributes](attributes.md) covers how they're written.
 
 ## `match`
 
-`match` takes a field, a case, a type description or a field's value. Its arms are attribute types, or traits for a field's value, and are tested in order: the first one that holds runs. A `match` expression needs an `else`. Bindings, `@` and guards work as with `is`.
+`match` takes a field, a case, a type or a field's value. Its arms are attributes written with `#`, as in `#Range range =>`, or traits for a field's value, and are tested in order: the first one that holds runs. A `match` expression needs an `else`. Bindings, `@` and guards work as with `is`.
 
 ## Generated declarations
 
@@ -217,6 +222,8 @@ A loop lists only the fields readable where it's written, and `length` counts th
 | Cannot convert type 'Other' to 'Point' | `of` is given a value of another type. |
 | Cannot change attributes | An attribute test uses `@`. |
 | Expected a type | A test on a field names something other than a type, or takes it apart with parentheses. |
+| Expected '#' | An attribute test on a type, field, case or other item leaves out the `#`, as in `field is Range`. |
+| 'value' has no attributes | An attribute test, `is #Attribute` or a `#` arm, is written on a value rather than on a type or an item. |
 | Cannot generate declarations from functions | A generated declaration's list isn't fields, cases, types or type arguments. |
 | Cannot generate requirements from type 'integer literal' | A generated requirement's list isn't a list of items. |
 | 'a-x' is not a valid name | A computed name isn't a name. |

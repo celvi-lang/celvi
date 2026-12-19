@@ -89,7 +89,7 @@ run[M: mod]: fun
 {
 	for function in modOf(M).functions
 	{
-		if function is Test && function.type: fun[]
+		if function is #Test && function.type: fun[]
 		{
 			printLine("{modOf(M).name}.{function.name}")
 			function.value()
@@ -135,7 +135,7 @@ game.physics.falls
 
 ## Attributes
 
-Functions, constants and variables at the top of a module take attributes on the line before, and the parameters of those functions before their names. `name is Attribute binding` reads them as for a type's members.
+Functions, constants and variables at the top of a module take attributes on the line before, and the parameters of those functions before their names. `name is #Attribute binding` reads them as for a type's members.
 
 ## Diagnostics
 

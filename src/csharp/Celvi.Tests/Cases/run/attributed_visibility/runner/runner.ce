@@ -22,7 +22,7 @@ run[M: mod]: pub fun
 {
 	for function in modOf(M).functions
 	{
-		if function is Test && function.type: fun[]
+		if function is #Test && function.type: fun[]
 		{
 			printf("%s.%s\n", modOf(M).name, function.name)
 			function.value()
@@ -52,7 +52,7 @@ save[T]: pub fun(value: ptr[T])
 {
 	for field in typeOf(T).fields
 	{
-		if field is Save && field.isWritable && field.of(*value) is Halve @halved
+		if field is #Save && field.isWritable && field.of(*value) is Halve @halved
 		{
 			halved.halve()
 			printf("field %s halved\n", field.name)
@@ -63,7 +63,7 @@ save[T]: pub fun(value: ptr[T])
 
 	for method in typeOf(T).methods
 	{
-		if method is Test && method.type: fun[-> i32]
+		if method is #Test && method.type: fun[-> i32]
 			printf("method %s gives %d\n", method.name, method.of(*value)())
 	}
 }

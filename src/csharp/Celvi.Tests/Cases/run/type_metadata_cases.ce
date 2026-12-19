@@ -63,7 +63,7 @@ parse[E: enum]: fun(name: cstr, fallback: E) -> E
 {
 	for case in typeOf(E).cases
 	{
-		if case is Legacy legacy
+		if case is #Legacy legacy
 		{
 			if same(name, legacy.name)
 				ret case.value
@@ -94,7 +94,7 @@ same: fun(left: cstr, right: cstr) -> bool
 
 saveName[T]: fun -> cstr
 {
-	if T is SaveName name
+	if T is #SaveName name
 		ret name.text
 
 	ret typeOf(T).name
@@ -106,7 +106,7 @@ main: fun
 	printf("%zu %zu %zu\n", typeOf(Color).cases.length, typeOf(Player).cases.length, typeOf(Mode).cases.length)
 	for case, i in typeOf(Color).cases
 	{
-		if case is Legacy legacy
+		if case is #Legacy legacy
 			printf("%d %s was %s = %d\n", i, case.name, legacy.name, i32(case.value))
 		else
 			printf("%d %s = %d\n", i, case.name, i32(case.value))
@@ -115,16 +115,16 @@ main: fun
 	printf("%d %d %d\n", i32(parse("verde", Color.red)), i32(parse("blue", Color.red)), i32(parse("on", Mode.off)))
 	for field in typeOf(Holder).fields
 	{
-		if field.type is SaveName name
-			printf("%s: %s saved as %s\n", field.name, field.type.name, name.text)
+		if field.type is #SaveName name
+			printf("%s: %s saved as %s\n", field.name, typeOf(field.type).name, name.text)
 		else
-			printf("%s: %s with %zu cases\n", field.name, field.type.name, field.type.cases.length)
+			printf("%s: %s with %zu cases\n", field.name, typeOf(field.type).name, typeOf(field.type).cases.length)
 	}
 
 	printf("%zu arguments\n", typeOf(Box[i32, Player]).typeArguments.length)
 	for A, i in typeOf(Box[i32, Player]).typeArguments
 	{
-		if A is SaveName name
+		if A is #SaveName name
 			printf("%d %s saved as %s\n", i, typeOf(A).name, name.text)
 		else
 			printf("%d %s with %zu fields\n", i, typeOf(A).name, typeOf(A).fields.length)

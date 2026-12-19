@@ -11,6 +11,7 @@ wrong[S]: fun
 	{
 		val value = typeOf(A).value
 		val kind = typeOf(A).type
+		val named = typeOf(typeOf(A).type).name
 		var made: A
 	}
 
