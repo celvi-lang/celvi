@@ -18,36 +18,6 @@ i32: impl Halve
 	halve: fun(mut self) => self /= 2
 }
 
-run[M: mod]: pub fun
-{
-	for function in modOf(M).functions
-	{
-		if function is #Test && function.type: fun[]
-		{
-			printf("%s.%s\n", modOf(M).name, function.name)
-			function.value()
-		}
-	}
-
-	for T in modOf(M).types
-		printf("type %s\n", typeOf(T).name)
-	
-	for constant in modOf(M).constants
-	{
-		if constant.type: copy
-			printf("constant %s\n", constant.name)
-	}
-
-	for variable in modOf(M).variables
-	{
-		if variable.isWritable && variable.value is Halve @halved
-		{
-			halved.halve()
-			printf("variable %s halved\n", variable.name)
-		}
-	}
-}
-
 save[T]: pub fun(value: ptr[T])
 {
 	for field in typeOf(T).fields

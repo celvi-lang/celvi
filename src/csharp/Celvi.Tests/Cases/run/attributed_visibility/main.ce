@@ -1,12 +1,63 @@
 mod test
 
-use runner.printf
+use runner.[Halve, printf, Test]
 
 main: fun
 {
-	runner.run[game]()
+	for function in modOf(game).functions
+	{
+		if function is #Test && function.type: fun[]
+		{
+			printf("%s.%s\n", modOf(game).name, function.name)
+			function.value()
+		}
+	}
+	
+	for T in modOf(game).types
+		printf("type %s\n", typeOf(T).name)
+	
+	for constant in modOf(game).constants
+	{
+		if constant.type: copy
+			printf("constant %s\n", constant.name)
+	}
+	
+	for variable in modOf(game).variables
+	{
+		if variable.isWritable && variable.value is Halve @halved
+		{
+			halved.halve()
+			printf("variable %s halved\n", variable.name)
+		}
+	}
+	
 	var player = game.Player.make()
 	runner.save(@player)
 	printf("total %d, counter %d\n", player.total(), game.counter())
-	runner.run[runner]()
+	for function in modOf(runner).functions
+	{
+		if function is #Test && function.type: fun[]
+		{
+			printf("%s.%s\n", modOf(runner).name, function.name)
+			function.value()
+		}
+	}
+	
+	for T in modOf(runner).types
+		printf("type %s\n", typeOf(T).name)
+	
+	for constant in modOf(runner).constants
+	{
+		if constant.type: copy
+			printf("constant %s\n", constant.name)
+	}
+	
+	for variable in modOf(runner).variables
+	{
+		if variable.isWritable && variable.value is Halve @halved
+		{
+			halved.halve()
+			printf("variable %s halved\n", variable.name)
+		}
+	}
 }

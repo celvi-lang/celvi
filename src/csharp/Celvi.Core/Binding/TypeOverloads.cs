@@ -7,8 +7,7 @@ public enum GenericArgumentKind
 {
 	Type,
 	Value,
-	Trait,
-	Module
+	Trait
 }
 
 public static class TypeOverloads
@@ -24,7 +23,6 @@ public static class TypeOverloads
 	{
 		{ IsValue: true } => GenericArgumentKind.Value,
 		{ IsTrait: true } => GenericArgumentKind.Trait,
-		{ IsModule: true } => GenericArgumentKind.Module,
 		_ => GenericArgumentKind.Type
 	};
 	

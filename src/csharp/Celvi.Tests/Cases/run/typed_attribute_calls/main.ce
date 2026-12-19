@@ -16,12 +16,13 @@ Suite: rec
 	narrow[N]: fun(self) => printf("method %d\n", i32(sizeOf(N)))
 }
 
-run[M: mod]: fun
+runMethods[S: default]: fun
 {
-	for function in modOf(M).functions
+	var suite = S()
+	for method in typeOf(S).methods
 	{
-		if function is #Typed[A] && function.isGeneric && function.type[A]: fun[]
-			function.value[A]()
+		if method is #Typed[A] && method.isGeneric && method.type[A]: fun[]
+			method.of(suite)[A]()
 	}
 }
 
@@ -33,7 +34,7 @@ main: fun
 			function.value[A]()
 	}
 	
-	run[cases]()
+	runMethods[Suite]()
 	
 	var suite = Suite()
 	for method in typeOf(Suite).methods

@@ -90,15 +90,14 @@ internal sealed class ConstraintLists(TypePool typePool, DiagnosticList diagnost
 	public void ReportConflicts(TypeParameterNode node)
 	{
 		var keywords = node.Keywords;
-		if (keywords.FirstOrDefault(static keyword => keyword.Type is TokenType.KeywordTrait or TokenType.KeywordMod)
-			    is { Text: { Length: > 0 } kind } &&
+		if (keywords.Any(static keyword => keyword.Type == TokenType.KeywordTrait) &&
 		    keywords.Length + node.Traits.Length + node.Constructors.Length > 1)
 		{
 			foreach (var location in keywords.Select(static k => k.SourceLocation)
 				         .Concat(node.Traits.Select(static trait => trait.SourceLocation))
 				         .Concat(node.Constructors.Select(static constructor => constructor.SourceLocation)))
 				diagnostics.Add(new(DiagnosticSeverity.Error, location,
-					$"Cannot combine '{kind}' with other constraints"));
+					"Cannot combine 'trait' with other constraints"));
 			
 			return;
 		}

@@ -10,9 +10,10 @@ game.hidden
 type Secret
 type Player
 variable count halved
+variable spare halved
 field health halved
 method secret gives 300
-total 8, counter 12
+total 8, counter 8
 runner.internalCheck
   runner internal
 type Test

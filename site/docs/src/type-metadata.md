@@ -1368,8 +1368,6 @@ running countsLetters
 tests.strings has 1 functions
 ```
 
-A function can take a module as a generic argument, with the `mod` constraint, so a library can list the modules of the program that uses it: `run[M: mod]` loops over `modOf(M)`, and the program calls `run[tests]()`. [Module parameters](language/modof.md#module-parameters) has an example.
-
 Items come in a fixed order: by project, libraries before the program, then by file path, then by their place in a file. Nested modules come in order of their names. `variable.value` is a module variable itself, and it can be changed where `variable.isWritable` is known to hold. A loop over `types` names each record and enum as a type, so `typeOf(T)` describes it and `run[T]()` passes it on. [`modOf`](language/modof.md) has the details.
 
 ## Generating declarations

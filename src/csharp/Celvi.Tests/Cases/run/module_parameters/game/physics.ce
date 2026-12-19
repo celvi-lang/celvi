@@ -1,8 +1,0 @@
-mod game.physics
-
-use runner.Test
-
-#Test
-falls: pub fun
-{
-}
