@@ -29,19 +29,6 @@ public sealed partial class TypePool
 		if (item.ValueType is { } valueType)
 			map[loop.ValueType] = valueType;
 		
-		foreach (var instantiation in loop.Instantiations)
-		{
-			if (item.Function is not { } function ||
-			    InstantiateItem(SubstituteOuter(loop.Described), function,
-				    [..instantiation.Arguments.Select(SubstituteOuter)]) is not { } instance)
-				continue;
-			
-			var instanceType = GetListedFunctionType(instance);
-			map[instantiation.StandIn] = instanceType;
-			foreach (var narrowed in instantiation.Narrowed)
-				map[narrowed] = instanceType;
-		}
-		
 		var attributes = GetItemAttributes(item, null)
 			.Select(static attribute => (ImmutableArray<TypeSymbol>)[attribute.Type])
 			.ToList();
@@ -53,6 +40,19 @@ public sealed partial class TypePool
 			
 			foreach (var (parameter, argument) in bindings)
 				map[parameter] = argument;
+		}
+		
+		foreach (var instantiation in loop.Instantiations)
+		{
+			if (item.Function is not { } function ||
+			    InstantiateItem(SubstituteOuter(loop.Described), function,
+				    [..instantiation.Arguments.Select(argument => Substitute(argument, map))]) is not { } instance)
+				continue;
+			
+			var instanceType = GetListedFunctionType(instance);
+			map[instantiation.StandIn] = instanceType;
+			foreach (var narrowed in instantiation.Narrowed)
+				map[narrowed] = instanceType;
 		}
 		
 		return map;
