@@ -29,6 +29,9 @@ public sealed partial class TypePool
 		if (item.ValueType is { } valueType)
 			map[loop.ValueType] = valueType;
 		
+		if (item.Function is { } function && loop.Kind is MetadataListKind.Functions or MetadataListKind.Methods)
+			map[loop.ResultType] = function.Signature.ReturnType;
+		
 		var attributes = GetItemAttributes(item, null)
 			.Select(static attribute => (ImmutableArray<TypeSymbol>)[attribute.Type])
 			.ToList();
@@ -44,13 +47,21 @@ public sealed partial class TypePool
 		
 		foreach (var instantiation in loop.Instantiations)
 		{
-			if (item.Function is not { } function ||
-			    InstantiateItem(SubstituteOuter(loop.Described), function,
-				    [..instantiation.Arguments.Select(argument => Substitute(argument, map))]) is not { } instance)
+			if (item.Function is null && item.Definition is null ||
+			    InstantiateListed(SubstituteOuter(loop.Described), item,
+				    [..instantiation.Arguments.Select(argument => Substitute(argument, map))]) is not { } instanceType)
 				continue;
 			
-			var instanceType = GetListedFunctionType(instance);
 			map[instantiation.StandIn] = instanceType;
+			foreach (var derived in FindTypeParameters(instanceType)
+				         .Where(static parameter => parameter.Derivation is { Subject: not null }).Distinct().ToList())
+			{
+				if (Substitute(derived, map) is var found && found != derived)
+					map[derived] = found;
+			}
+			
+			map[instantiation.StandIn] = instanceType = Substitute(instanceType, map);
+			
 			foreach (var narrowed in instantiation.Narrowed)
 				map[narrowed] = instanceType;
 		}

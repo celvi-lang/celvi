@@ -86,7 +86,9 @@ public sealed partial class Resolver
 			(NativeMemberIntrinsic.ModulePath, ModuleInfoType info) => DescribeTypeName(node, info.Described, true),
 			(NativeMemberIntrinsic.ModuleFunctions or NativeMemberIntrinsic.ModuleConstants
 				or NativeMemberIntrinsic.ModuleVariables or NativeMemberIntrinsic.ModuleTypes
-				or NativeMemberIntrinsic.ModuleTraits or NativeMemberIntrinsic.ModuleModules, ModuleInfoType info) =>
+				or NativeMemberIntrinsic.ModuleTraits or NativeMemberIntrinsic.ModuleGenericTypes
+				or NativeMemberIntrinsic.ModuleGenericTraits or NativeMemberIntrinsic.ModuleModules,
+				ModuleInfoType info) =>
 				new ResolvedTypeOfExpressionNode(info.Described, _typePool.GetTypeOfMember(property), node),
 			(NativeMemberIntrinsic.VariableValue, LoopItemType info) => ResolveVariableValue(node, info.Loop),
 			(NativeMemberIntrinsic.TypeFields or NativeMemberIntrinsic.TypeCases or NativeMemberIntrinsic.TypeArguments
@@ -99,6 +101,16 @@ public sealed partial class Resolver
 				{
 					Loop = info.Loop
 				},
+			(NativeMemberIntrinsic.FieldType, LoopItemType
+			{
+				Loop.Kind: MetadataListKind.GenericTypes or MetadataListKind.GenericTraits
+			}) => Error(node, $"'{node.SourceLocation.GetText()}' needs generic arguments", CurrentTargetType),
+			(NativeMemberIntrinsic.FunctionResult, LoopItemType info) when !KnowsResult(info.Loop) =>
+				Error(node,
+					$"Cannot use '{node.SourceLocation.GetText()}' outside a test of '{info.Loop.VariableName}.hasResult'",
+					CurrentTargetType),
+			(NativeMemberIntrinsic.FunctionResult, LoopItemType info) =>
+				new ResolvedTypeOfExpressionNode(info.Loop.ResultType, _typePool.GetTypeOfMember(property), node),
 			(NativeMemberIntrinsic.FieldType, LoopItemType info) =>
 				new ResolvedTypeOfExpressionNode(info.Loop.ItemType, _typePool.GetTypeOfMember(property), node),
 			(NativeMemberIntrinsic.CaseValue, LoopItemType info) => ResolveCaseValue(node, info.Loop),
@@ -132,6 +144,11 @@ public sealed partial class Resolver
 			(NativeMemberIntrinsic.ConstantValue, LoopItemType info) =>
 				new ResolvedMetadataExpressionNode(MetadataKind.ConstantValue,
 					GetItemValueType(info.Loop), node)
+				{
+					Loop = info.Loop
+				},
+			(NativeMemberIntrinsic.FunctionHasResult, LoopItemType info) =>
+				new ResolvedMetadataExpressionNode(MetadataKind.FunctionHasResult, NativeSymbols.Bool, node)
 				{
 					Loop = info.Loop
 				},
@@ -259,6 +276,8 @@ public sealed partial class Resolver
 		MetadataListKind.Variables => "variables",
 		MetadataListKind.Types => "types",
 		MetadataListKind.Traits => "traits",
+		MetadataListKind.GenericTypes => "generic types",
+		MetadataListKind.GenericTraits => "generic traits",
 		MetadataListKind.Modules => "modules",
 		_ => "type arguments"
 	};
@@ -366,12 +385,55 @@ public sealed partial class Resolver
 		return null;
 	}
 	
-	private MetadataInstantiation? ResolveInstantiationArguments(MetadataLoop loop, IndexerExpressionNode node)
+	private bool KnowsResult(MetadataLoop loop) => CurrentResolutionContext.KnowsResult(loop);
+	
+	private IEnumerable<TypeParameterSymbol> FindPatternParameters(TypeSymbol pattern) =>
+		pattern is TypeParameterSymbol standIn && _instantiationLoops.GetValueOrDefault(standIn) is { } loop
+			? loop.FindInstantiation(standIn)!.Arguments.SelectMany(TypePool.FindTypeParameters)
+			: TypePool.FindTypeParameters(pattern);
+	
+	private bool IsListedShape(TypeSymbol bound) =>
+		bound is TypeParameterSymbol standIn &&
+		_instantiationLoops.GetValueOrDefault(standIn)?.Kind == MetadataListKind.GenericTypes;
+	
+	private TypeSymbol? ResolveListedInstance(ListedInstance listed)
 	{
-		var arguments = node.Arguments
-			.Select(argument => CurrentResolutionContext.ResolveGenericArgumentExpression(argument, null))
-			.ToImmutableArray();
+		var (context, variable, member, resolveArguments, location, isTrait) = listed;
+		if (context.ResolveNear(variable.Text) is not LocalVariableSymbol { Type: LoopItemType info } local ||
+		    info.Loop.Kind is not (MetadataListKind.Functions or MetadataListKind.Methods
+			    or MetadataListKind.GenericTypes or MetadataListKind.GenericTraits) ||
+		    _typePool.ResolveMember(info, member.Text) is not PropertySymbol
+		    {
+			    Getter: NativeAccessor { Intrinsic: NativeMemberIntrinsic.FieldType }
+		    })
+			return null;
 		
+		MarkUsed(local);
+		RecordName?.Invoke(variable, local);
+		if (ResolveInstantiationArguments(info.Loop, resolveArguments()) is not { } instantiation)
+			return NativeSymbols.Invalid;
+		
+		if (_instantiationNarrowings.TryGetValue(instantiation.StandIn, out var narrowed))
+			return narrowed;
+		
+		if (isTrait && info.Loop.Kind is MetadataListKind.GenericTraits or MetadataListKind.GenericTypes)
+			return instantiation.StandIn;
+		
+		Diagnostics.Add(new(DiagnosticSeverity.Error, location,
+			$"Cannot use '{location.GetText()}' outside a test of it"));
+		
+		return NativeSymbols.Invalid;
+	}
+	
+	private MetadataInstantiation? ResolveInstantiationArguments(MetadataLoop loop, IndexerExpressionNode node) =>
+		ResolveInstantiationArguments(loop, [
+			..node.Arguments.Select(argument =>
+				CurrentResolutionContext.ResolveGenericArgumentExpression(argument, null))
+		]);
+	
+	private MetadataInstantiation? ResolveInstantiationArguments(MetadataLoop loop,
+		ImmutableArray<TypeSymbol> arguments)
+	{
 		if (arguments.Any(IsInvalid))
 			return null;
 		
@@ -379,7 +441,8 @@ public sealed partial class Resolver
 			return existing;
 		
 		var standIn = new TypeParameterSymbol(
-			$"{loop.VariableName}.type[{string.Join(", ", arguments.Select(static argument => argument.Name))}]", [])
+			$"{loop.VariableName}.type[{string.Join(", ", arguments.Select(static argument => argument.Name))}]",
+			loop.Kind == MetadataListKind.GenericTraits ? [new Token(TokenType.KeywordTrait, SourceLocation.None)] : [])
 		{
 			IsImplicit = true
 		};
@@ -395,7 +458,11 @@ public sealed partial class Resolver
 		if (node.Target is not AccessExpressionNode { Target: VarExpressionNode variable } access ||
 		    CurrentResolutionContext.ResolveNear(variable.Identifier.Text) is not LocalVariableSymbol
 		    {
-			    Type: LoopItemType { Loop.Kind: MetadataListKind.Functions or MetadataListKind.Methods } info
+			    Type: LoopItemType
+			    {
+				    Loop.Kind: MetadataListKind.Functions or MetadataListKind.Methods or MetadataListKind.GenericTypes
+				    or MetadataListKind.GenericTraits
+			    } info
 		    } local ||
 		    _typePool.ResolveMember(info, access.Member.Text) is not PropertySymbol
 		    {

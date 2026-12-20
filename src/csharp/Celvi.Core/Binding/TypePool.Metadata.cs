@@ -82,6 +82,12 @@ public sealed partial class TypePool
 		RegisterNativeMember(type, "traits", NativeMemberIntrinsic.ModuleTraits,
 			GetMetadataListType(described, MetadataListKind.Traits, "traits"));
 		
+		RegisterNativeMember(type, "genericTypes", NativeMemberIntrinsic.ModuleGenericTypes,
+			GetMetadataListType(described, MetadataListKind.GenericTypes, "genericTypes"));
+		
+		RegisterNativeMember(type, "genericTraits", NativeMemberIntrinsic.ModuleGenericTraits,
+			GetMetadataListType(described, MetadataListKind.GenericTraits, "genericTraits"));
+		
 		RegisterNativeMember(type, "modules", NativeMemberIntrinsic.ModuleModules,
 			GetMetadataListType(described, MetadataListKind.Modules, "modules"));
 		
@@ -142,10 +148,10 @@ public sealed partial class TypePool
 	public static int CountParameters(FunctionInfo function) =>
 		function.Signature.ParameterTypes.Length - (function.Symbol.Kind == FunctionKind.Method ? 1 : 0);
 	
-	public static int CountFunctionItems(FunctionInfo function, MetadataListKind kind) =>
+	public static int CountFunctionItems(MetadataItem item, MetadataListKind kind) =>
 		kind == MetadataListKind.TypeParameters
-			? function.Symbol.DeclaredTypeParameters.Length
-			: CountParameters(function);
+			? item.DeclaredTypeParameters.Length
+			: CountParameters(item.Function!.Value);
 	
 	public TypeSymbol CreateLoopVariableType(MetadataLoop loop)
 	{
@@ -173,6 +179,9 @@ public sealed partial class TypePool
 		    or MetadataListKind.Variables)
 		{
 			RegisterNativeMember(type, "type", NativeMemberIntrinsic.FieldType, GetTypeInfoType(loop.ItemType));
+			if (loop.SplicedParameters is not null)
+				RegisterNativeMember(type, "value", NativeMemberIntrinsic.VariableValue, loop.ItemType);
+			
 			if (loop.Kind == MetadataListKind.Constants)
 				RegisterNativeMember(type, "value", NativeMemberIntrinsic.ConstantValue, loop.ItemType);
 			else if (loop.Kind == MetadataListKind.Variables)
@@ -189,6 +198,15 @@ public sealed partial class TypePool
 			return type;
 		}
 		
+		if (loop.Kind is MetadataListKind.GenericTypes or MetadataListKind.GenericTraits)
+		{
+			RegisterNativeMember(type, "type", NativeMemberIntrinsic.FieldType, GetTypeInfoType(loop.ItemType));
+			RegisterNativeMember(type, "typeParameters", NativeMemberIntrinsic.FunctionTypeParameters,
+				GetTypeParameterListType(loop));
+			
+			return type;
+		}
+		
 		if (loop.Kind is MetadataListKind.Functions or MetadataListKind.Methods)
 		{
 			RegisterNativeMember(type, "type", NativeMemberIntrinsic.FieldType, GetTypeInfoType(loop.ItemType));
@@ -199,6 +217,10 @@ public sealed partial class TypePool
 				GetTypeParameterListType(loop));
 			
 			RegisterNativeMember(type, "isGeneric", NativeMemberIntrinsic.FunctionIsGeneric, NativeSymbols.Bool);
+			RegisterNativeMember(type, "result", NativeMemberIntrinsic.FunctionResult,
+				GetTypeInfoType(loop.ResultType));
+			
+			RegisterNativeMember(type, "hasResult", NativeMemberIntrinsic.FunctionHasResult, NativeSymbols.Bool);
 			
 			if (loop.Kind == MetadataListKind.Functions)
 				RegisterNativeMember(type, "value", NativeMemberIntrinsic.FunctionValue, loop.ItemType);
@@ -347,12 +369,65 @@ public sealed partial class TypePool
 		return InstantiateFunction(definition, all);
 	}
 	
+	public TypeSymbol? InstantiateDefinition(Symbol definition, ImmutableArray<TypeSymbol> arguments)
+	{
+		var parameters = definition switch
+		{
+			NamedTypeSymbol type => type.TypeParameters,
+			TraitSymbol trait => trait.TypeParameters,
+			_ => []
+		};
+		
+		if (parameters.Length != arguments.Length)
+			return null;
+		
+		if (arguments.Any(ContainsTypeParameters))
+			return definition is NamedTypeSymbol pattern ? Instantiate(pattern, arguments) : null;
+		
+		var map = CreateMap(parameters, arguments);
+		if (parameters.Where((parameter, i) => FindConstraintViolation(parameter, arguments[i], map) is not null).Any())
+			return null;
+		
+		return definition is TraitSymbol generic
+			? GetTraitType(generic, arguments)
+			: Instantiate((NamedTypeSymbol)definition, arguments);
+	}
+	
+	private TypeSymbol? InstantiateListed(TypeSymbol owner, MetadataItem item, ImmutableArray<TypeSymbol> arguments)
+	{
+		if (item.Definition is { } definition)
+			return InstantiateDefinition(definition, arguments);
+		
+		return InstantiateItem(owner, item.Function!.Value, arguments) is { } instance
+			? GetListedFunctionType(instance)
+			: null;
+	}
+	
+	public MetadataListType GetSplicedListType(MetadataListType list, ImmutableArray<ParameterSymbol> parameters)
+	{
+		var type = new MetadataListType(list.Described, list.Kind, list.Name)
+		{
+			FunctionLoop = list.FunctionLoop,
+			SplicedParameters = parameters
+		};
+		
+		RegisterNativeMember(type, "length", NativeMemberIntrinsic.ListLength, NativeSymbols.UIntSize);
+		return type;
+	}
+	
 	public MetadataListType GetTypeParameterListType(MetadataLoop functionLoop)
 	{
 		if (functionLoop.TypeParameterList is { } existing)
 			return existing;
 		
-		var owner = functionLoop.Kind == MetadataListKind.Methods ? "method" : "function";
+		var owner = functionLoop.Kind switch
+		{
+			MetadataListKind.Methods => "method",
+			MetadataListKind.GenericTypes => "genericType",
+			MetadataListKind.GenericTraits => "genericTrait",
+			_ => "function"
+		};
+		
 		var type = new MetadataListType(functionLoop.Described, MetadataListKind.TypeParameters,
 			$"typeOf[{functionLoop.Described.Name}].{owner}.typeParameters")
 		{
@@ -428,8 +503,7 @@ public sealed partial class TypePool
 		MetadataListKind.Parameters => FindParameterItems(active[loop.FunctionLoop!].Function!.Value),
 		MetadataListKind.TypeParameters =>
 		[
-			..active[loop.FunctionLoop!].Function!.Value.Symbol.DeclaredTypeParameters
-				.OfType<TypeParameterSymbol>()
+			..active[loop.FunctionLoop!].DeclaredTypeParameters
 				.Select(static (parameter, k) => new MetadataItem(k, parameter.Name, null, null, parameter)
 				{
 					ValueType = parameter.ValueType
@@ -522,10 +596,8 @@ public sealed partial class TypePool
 		
 		if (kind == MetadataKind.ConstraintTest && owner is not null &&
 		    loop.FindInstantiation(owner) is { } instantiation)
-			return InstantiateItem(Concrete(loop.Described), item.Function!.Value,
-				       [..instantiation.Arguments.Select(Concrete)]) is { } instance &&
-			       FindConstraintViolation((TypeParameterSymbol)tested!, GetListedFunctionType(instance),
-				       substitution) is null;
+			return InstantiateListed(Concrete(loop.Described), item, [..instantiation.Arguments.Select(Concrete)]) is
+				{ } instance && FindConstraintViolation((TypeParameterSymbol)tested!, instance, substitution) is null;
 		
 		return kind switch
 		{
@@ -547,6 +619,8 @@ public sealed partial class TypePool
 			                               FindConstraintViolation((TypeParameterSymbol)tested!, item.Type!,
 				                               substitution) is null,
 			MetadataKind.FunctionIsGeneric => item.Function?.Symbol.DeclaredTypeParameters.IsEmpty == false,
+			MetadataKind.FunctionHasResult => item.Function?.Signature.ReturnType is { } result &&
+			                                  result != NativeSymbols.Void,
 			MetadataKind.MethodIsMut => item.Function?.DeclaredSignature.GetMode(0) == ParameterMode.Mut,
 			MetadataKind.ArgumentIsValue => item.Type is ValueArgumentType or TypeParameterSymbol { IsValue: true },
 			_ => null
@@ -598,6 +672,15 @@ public sealed partial class TypePool
 			..GetModuleTraits(module, loop.View)
 				.Select((trait, k) => new MetadataItem(k, trait.Name, null, null, GetTraitType(trait, [])))
 		],
+		MetadataListKind.GenericTypes or MetadataListKind.GenericTraits =>
+		[
+			..GetModuleGenerics(module, loop.View, loop.Kind == MetadataListKind.GenericTraits)
+				.Select(static (definition, k) => new MetadataItem(k, definition.Name, null, null, null)
+				{
+					Definition = definition,
+					Declaration = FieldView.GetDeclaration(definition)
+				})
+		],
 		MetadataListKind.Modules =>
 		[
 			..GetNestedModules(module).Select((nested, k) =>
@@ -613,6 +696,8 @@ public sealed partial class TypePool
 			GetModuleGlobals(module, view, kind == MetadataListKind.Constants).Count(),
 		MetadataListKind.Types => GetModuleTypes(module, view).Count(),
 		MetadataListKind.Traits => GetModuleTraits(module, view).Count(),
+		MetadataListKind.GenericTypes or MetadataListKind.GenericTraits =>
+			GetModuleGenerics(module, view, kind == MetadataListKind.GenericTraits).Count(),
 		MetadataListKind.Modules => GetNestedModules(module).Count(),
 		_ => 0
 	};
@@ -649,6 +734,14 @@ public sealed partial class TypePool
 		GetModuleMembers(module, view)
 			.OfType<TraitSymbol>()
 			.Where(static trait => trait.TypeParameters.IsEmpty);
+	
+	private static IEnumerable<Symbol> GetModuleGenerics(ModuleType module, FieldView view, bool traits) =>
+		GetModuleMembers(module, view).Where(member => member switch
+		{
+			TraitSymbol trait => traits && !trait.TypeParameters.IsEmpty,
+			RecordSymbol or EnumSymbol => !traits && !((NamedTypeSymbol)member).TypeParameters.IsEmpty,
+			_ => false
+		});
 	
 	private IEnumerable<ModuleType> GetNestedModules(ModuleType module) => module.Path.Children.Values
 		.OrderBy(static nested => nested.Name, StringComparer.Ordinal)

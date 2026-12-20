@@ -21,6 +21,8 @@ public enum MetadataListKind
 	Variables,
 	Types,
 	Traits,
+	GenericTypes,
+	GenericTraits,
 	Modules
 }
 
@@ -51,6 +53,7 @@ public sealed class MetadataListType(TypeSymbol described, MetadataListKind kind
 	public MetadataListKind Kind { get; } = kind;
 	public MetadataLoop? CaseLoop { get; init; }
 	public MetadataLoop? FunctionLoop { get; init; }
+	public ImmutableArray<ParameterSymbol>? SplicedParameters { get; init; }
 }
 
 public sealed class LoopItemType(MetadataLoop loop) : TypeSymbol(loop.ItemName)
@@ -64,6 +67,7 @@ public sealed class MetadataLoop(MetadataListType list, string variableName)
 	public MetadataListKind Kind { get; } = list.Kind;
 	public MetadataLoop? CaseLoop { get; } = list.CaseLoop;
 	public MetadataLoop? FunctionLoop { get; } = list.FunctionLoop;
+	public ImmutableArray<ParameterSymbol>? SplicedParameters { get; } = list.SplicedParameters;
 	public MetadataListType? ParameterList { get; set; }
 	public MetadataListType? TypeParameterList { get; set; }
 	public List<MetadataInstantiation> Instantiations { get; } = [];
@@ -91,6 +95,7 @@ public sealed class MetadataLoop(MetadataListType list, string variableName)
 		};
 	
 	public TypeParameterSymbol ValueType => field ??= new($"{VariableName}.type", []) { IsImplicit = true };
+	public TypeParameterSymbol ResultType => field ??= new($"{VariableName}.result", []) { IsImplicit = true };
 	public LoopFieldSymbol Member => field ??= new(this, VariableName, false);
 	public LoopFieldSymbol WritableMember => field ??= new(this, VariableName, true);
 	public List<TypeParameterSymbol> Narrowed { get; } = [];
@@ -111,6 +116,8 @@ public sealed class MetadataLoop(MetadataListType list, string variableName)
 		MetadataListKind.Variables => "variable",
 		MetadataListKind.Types => "type",
 		MetadataListKind.Traits => "trait",
+		MetadataListKind.GenericTypes => "genericType",
+		MetadataListKind.GenericTraits => "genericTrait",
 		MetadataListKind.Modules => "module",
 		_ => "case.field"
 	};
@@ -138,12 +145,13 @@ public sealed record FieldView(ModuleIndex? Modules, FileSymbol File, TypeSymbol
 	public bool CanWrite(GlobalSymbol global) =>
 		IsAttributed(global.Syntax) || Modules?.IsVisible(global, global.WriteVisibility, File) != false;
 	
-	private static object? GetDeclaration(Symbol symbol) => symbol switch
+	public static object? GetDeclaration(Symbol symbol) => symbol switch
 	{
 		FunctionSymbol function => function.Syntax,
 		GlobalSymbol global => global.Syntax,
 		RecordSymbol record => record.Node,
 		EnumSymbol enumType => enumType.Node,
+		TraitSymbol trait => trait.Node,
 		PropertySymbol property => property.Node,
 		_ => null
 	};
@@ -154,6 +162,7 @@ public sealed record FieldView(ModuleIndex? Modules, FileSymbol File, TypeSymbol
 		FunctionNode function => !function.Attributes.IsEmpty,
 		GlobalNode global => !global.Attributes.IsEmpty,
 		PropertyNode property => !property.Attributes.IsEmpty,
+		TraitNode trait => !trait.Attributes.IsEmpty,
 		RecordNode record => !record.Attributes.IsEmpty,
 		EnumNode enumType => !enumType.Attributes.IsEmpty,
 		_ => false
@@ -194,6 +203,14 @@ public sealed record MetadataItem(int Index, string Name, FieldSymbol? Field, En
 	public GlobalInfo? Global { get; init; }
 	public object? Declaration { get; init; }
 	public TypeSymbol? ValueType { get; init; }
+	public Symbol? Definition { get; init; }
+	
+	public ImmutableArray<TypeParameterSymbol> DeclaredTypeParameters => Definition switch
+	{
+		NamedTypeSymbol type => type.TypeParameters,
+		TraitSymbol trait => trait.TypeParameters,
+		_ => Function?.Symbol.DeclaredTypeParameters ?? []
+	};
 }
 
 public sealed record InstanceCopy

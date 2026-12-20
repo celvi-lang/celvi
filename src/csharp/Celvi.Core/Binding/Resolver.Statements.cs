@@ -47,6 +47,7 @@ public sealed partial class Resolver
 			return new ResolvedReturnExpressionNode(null, node);
 		
 		var returnType = function.Signature.ReturnType;
+		MarkForwarded(function.Symbol, expression);
 		if (returnType != NativeSymbols.Void)
 			return new ResolvedReturnExpressionNode(VisitNode(expression, returnType), node);
 		
@@ -56,6 +57,9 @@ public sealed partial class Resolver
 		
 		if (discarded.Type is NeverType)
 			return new ResolvedReturnExpressionNode(discarded, node);
+		
+		if (node.IsExpressionBody)
+			return discarded;
 		
 		return Error(node, $"Cannot return a value from {DiagnosticReporter.DescribeFunction(function.Symbol)}", null,
 			expression);
@@ -117,6 +121,9 @@ public sealed partial class Resolver
 	
 	public IResolvedExpressionNode Visit(CallExpressionNode node)
 	{
+		if (ExpandSplicedArguments(node) is { } expanded)
+			return Visit(expanded);
+		
 		ProbeCall(node);
 		_callArguments.Add(null);
 		var result = VisitCall(node);
@@ -182,6 +189,13 @@ public sealed partial class Resolver
 	public IResolvedStatementNode Visit(IfStatementNode node)
 	{
 		var condition = VisitNode(node.Condition, NativeSymbols.Bool);
+		if (FoldCopyCondition(condition) is { } taken)
+		{
+			var branch = taken ? node.Then : node.Else;
+			return branch is null
+				? new ResolvedBlockStatementNode([], node)
+				: WithNarrowings(condition, taken, () => VisitInScope(branch, GetBindings(condition, taken)));
+		}
 		
 		ReportWholeBody(node.Then);
 		var then = WithNarrowings(condition, true, () => VisitInScope(node.Then, GetBindings(condition, true)));
@@ -194,6 +208,20 @@ public sealed partial class Resolver
 			: WithNarrowings(condition, false, () => VisitInScope(node.Else, GetBindings(condition, false)));
 		
 		return new ResolvedIfStatementNode(condition, then, @else, node);
+	}
+	
+	private bool? FoldCopyCondition(IResolvedExpressionNode condition)
+	{
+		if (CurrentResolutionContext.Template?.Binding is not { IsEmpty: false } binding || IsInvalid(condition))
+			return null;
+		
+		return _evaluator.InCopy(binding, () => _evaluator.FindConstantError(condition) is null &&
+		                                        _evaluator.EvaluateRequired(condition) is BoolConstant
+		                                        {
+			                                        Value: var value
+		                                        }
+			? value
+			: (bool?)null);
 	}
 	
 	public IResolvedStatementNode Visit(BrokenStatementNode node)

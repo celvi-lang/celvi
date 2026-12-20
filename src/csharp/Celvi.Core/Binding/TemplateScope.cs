@@ -64,6 +64,7 @@ public sealed class TemplateBinding
 	private readonly List<(IResolvedExpressionNode Condition, bool Holds)> _conditions = [];
 	private readonly List<(LocalVariableSymbol Index, MetadataLoop Loop)> _indexes = [];
 	private readonly List<TypeParameterSymbol> _valueArguments = [];
+	private readonly List<TypeParameterSymbol> _knownResults = [];
 	private readonly List<(TypeParameterSymbol Origin, TypeSymbol Narrowed)> _narrowings = [];
 	private IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol>? substitution;
 	private int version;
@@ -78,6 +79,7 @@ public sealed class TemplateBinding
 	public IReadOnlyList<(IResolvedExpressionNode Condition, bool Holds)> Conditions => _conditions;
 	public IReadOnlyList<(LocalVariableSymbol Index, MetadataLoop Loop)> Indexes => _indexes;
 	public IReadOnlyList<TypeParameterSymbol> ValueArguments => _valueArguments;
+	public IReadOnlyList<TypeParameterSymbol> KnownResults => _knownResults;
 	public bool IsEmpty => _items.Count == 0 && _conditions.Count == 0 && instance is null;
 	
 	public TemplateBinding Generic => field ??= Copy(false);
@@ -105,12 +107,13 @@ public sealed class TemplateBinding
 	}
 	
 	public TemplateBinding With(IResolvedExpressionNode condition, bool holds, IEnumerable<Symbol> names,
-		IEnumerable<TypeParameterSymbol> valueArguments,
+		IEnumerable<TypeParameterSymbol> valueArguments, IEnumerable<TypeParameterSymbol> knownResults,
 		IEnumerable<(TypeParameterSymbol Origin, TypeSymbol Narrowed)> narrowings)
 	{
 		var binding = Copy(true);
 		binding._conditions.Add((condition, holds));
 		binding._valueArguments.AddRange(valueArguments);
+		binding._knownResults.AddRange(knownResults);
 		binding._narrowings.AddRange(narrowings);
 		foreach (var symbol in names)
 			binding.Names[symbol.Name] = symbol;
@@ -131,6 +134,7 @@ public sealed class TemplateBinding
 			binding._conditions.AddRange(_conditions);
 			binding._indexes.AddRange(_indexes);
 			binding._valueArguments.AddRange(_valueArguments);
+			binding._knownResults.AddRange(_knownResults);
 			binding._narrowings.AddRange(_narrowings);
 		}
 		

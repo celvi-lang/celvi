@@ -1,0 +1,42 @@
+mod test
+
+use std.View
+
+Logged: rec
+
+#Logged
+sum: fun(...values: View[i32]) -> i32 => 0
+
+#Logged
+scale: fun(amount: i32) -> i32 => amount
+
+for f in modOf(test).functions
+{
+	if f is #Logged
+	{
+		"bad{f.name}": fun(amount: i32, ...f.parameters) => 0
+		"named{f.name}": fun(...f.name) => 0
+
+		"unchecked{f.name}": fun(...f.parameters args) -> f.result
+		{
+			val result: f.result = f.value(...args)
+			ret result
+		}
+	}
+}
+
+Box[T]: rec
+{
+	value: T
+
+	for f in typeOf(T).functions
+		"wrap{f.name}": fun(...f.parameters args) => 0
+}
+
+outside: fun(...values.parameters args)
+{
+}
+
+main: fun
+{
+}

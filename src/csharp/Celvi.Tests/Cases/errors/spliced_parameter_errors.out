@@ -1,0 +1,64 @@
+Error at main.ce:3:5
+2 │ 
+3 │ use std.View
+        ╘═╛ Module 'std' not found
+
+Error at main.ce:8:21
+7 │ #Logged
+8 │ sum: fun(...values: View[i32]) -> i32 => 0
+                        ╘══╛ Type 'View' not found in this scope
+
+Error at main.ce:17:22
+16 │ {
+17 │     "bad{f.name}": fun(amount: i32, ...f.parameters) => 0
+                            ╘════╛ Parameter 'amount' is declared more than once
+                                 | In the copy for 'scale'
+
+Error at main.ce:17:35
+16 │ {
+17 │     "bad{f.name}": fun(amount: i32, ...f.parameters) => 0
+                                         ╘═════════════╛ Parameter 'amount' is declared more than once
+                                                       | In the copy for 'scale'
+
+Error at main.ce:17:38
+16 │ {
+17 │     "bad{f.name}": fun(amount: i32, ...f.parameters) => 0
+                                            ╘══════════╛ Cannot splice the parameters of variadic functions
+
+Error at main.ce:18:27
+17 │ "bad{f.name}": fun(amount: i32, ...f.parameters) => 0
+18 │ "named{f.name}": fun(...f.name) => 0
+                             ╘════╛ Cannot splice 'f.name'
+
+Error at main.ce:20:31
+19 │ 
+20 │ "unchecked{f.name}": fun(...f.parameters args) -> f.result
+                                 ╘══════════╛ Cannot splice the parameters of variadic functions
+
+Error at main.ce:22:16
+21 │ {
+22 │     val result: f.result = f.value(...args)
+                     ╘══════╛ Cannot use 'f.result' outside a test of 'f.hasResult'
+
+Error at main.ce:22:27
+21 │ {
+22 │     val result: f.result = f.value(...args)
+                                ╘══════════════╛ Cannot use the result of 'f.value' outside a test of 'f.hasResult'
+
+Error at main.ce:22:38
+21 │ {
+22 │     val result: f.result = f.value(...args)
+                                           ╘══╛ Symbol 'args' not found in this scope
+                                              | In the copy for 'sum'
+
+Error at main.ce:33:26
+32 │ for f in typeOf(T).functions
+33 │     "wrap{f.name}": fun(...f.parameters args) => 0
+                                ╘══════════╛ Cannot splice parameters in declarations generated from type parameters
+
+Error at main.ce:36:14
+35 │ 
+36 │ outside: fun(...values.parameters args)
+                  ╘═══════════════════════╛ Cannot splice parameters outside generated declarations
+
+[compilation failed]

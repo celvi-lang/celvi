@@ -14,7 +14,11 @@ public sealed partial class Resolver
 		if (node.Subject is TypeOfExpressionNode)
 			return RejectTypeOfTest(node, node.Subject);
 		
-		var described = ResolveTestedType(node.Subject);
+		var described = node.Subject is IndexerExpressionNode indexer &&
+		                ResolveInstantiation(indexer) is ResolvedTypeOfExpressionNode { Described: var instance }
+			? instance
+			: ResolveTestedType(node.Subject);
+		
 		if (described is null)
 		{
 			var subject = VisitNode(node.Subject, null);
@@ -151,7 +155,10 @@ public sealed partial class Resolver
 			[..(current is null ? [] : _typePool.GetFunctionBounds(current)), ..functions]);
 		
 		_typePool.SetParameterBounds(tested,
-			[..(current is null ? [] : _typePool.GetParameterBounds(current)), ..bounds.OfType<TypeParameterSymbol>()]);
+		[
+			..current is null ? [] : _typePool.GetParameterBounds(current),
+			..bounds.OfType<TypeParameterSymbol>().Where(bound => !IsListedShape(bound))
+		]);
 		
 		_typePool.SetConstructorBounds(tested,
 		[
@@ -159,7 +166,12 @@ public sealed partial class Resolver
 			..constructors.Where(static constructor => constructor.Signature.ParameterTypes.Length > 1)
 		]);
 		
-		tested.Shapes = [..current?.Shapes ?? [], ..bounds.OfType<NamedTypeSymbol>()];
+		tested.Shapes =
+		[
+			..current?.Shapes ?? [], ..bounds.OfType<NamedTypeSymbol>(),
+			..bounds.OfType<TypeParameterSymbol>().Where(IsListedShape)
+		];
+		
 		_typePool.InheritSelfConstraints(tested);
 		return true;
 	}

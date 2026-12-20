@@ -1,0 +1,83 @@
+mod test
+
+use std.fmt.Display
+use std.io.printLine
+
+Export: rec
+
+#Export
+add: fun(a: i32, b: i32 = 10) -> i32 => a + b
+
+#Export
+greet: fun(name: str) => printLine("hi {name}")
+
+#Export
+ping: fun -> i32 => 42
+
+for f in modOf(test).functions
+{
+	if f is #Export
+	{
+		"logged{f.name}": fun(...f.parameters args) -> f.result => f.value(...args)
+
+		"show{f.name}": fun(...f.parameters args)
+		{
+			printLine("{f.name} takes {args.length}")
+			for arg in args
+			{
+				if arg.type: Display
+					printLine("  {arg.name}: {typeOf(arg.type).name} = {arg.value}")
+			}
+		}
+
+		"stub{f.name}": fun(tag: str, ...f.parameters) => printLine("{tag} {f.name}")
+
+		"traced{f.name}": fun(...f.parameters args) -> f.result
+		{
+			if f.hasResult
+			{
+				val result: f.result = f.value(...args)
+				if f.result: Display
+					printLine("{f.name} gave {result}")
+
+				ret result
+			}
+
+			printLine("{f.name} gave nothing")
+			f.value(...args)
+		}
+	}
+}
+
+Logged: rec
+
+Player: rec
+{
+	health: i32
+
+	#Logged
+	hurt: fun(mut self, amount: i32) => self.health -= amount
+
+	#Logged
+	total: fun(self, bonus: i32) -> i32 => self.health + bonus
+}
+
+for m in typeOf(Player).methods
+	if m is #Logged
+		"logged{m.name}": fun(player: ptr[Player], ...m.parameters args) -> m.result => m.of(*player)(...args)
+
+main: fun
+{
+	printLine("{loggedadd(1, 2)} {loggedadd(5)} {loggedping()}")
+	loggedgreet("there")
+	showadd(3, 4)
+	showadd(6)
+	showgreet("you")
+	showping()
+	stubadd("stub", 1)
+	printLine("{tracedadd(2, 3)} {tracedping()}")
+	tracedgreet("traced")
+	var player = Player(10)
+	loggedhurt(@player, 3)
+	printLine("{loggedtotal(@player, 1)}")
+}

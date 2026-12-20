@@ -73,6 +73,8 @@ name.isMut
 for name in typeOf(Type).constants statement
 for name in typeOf(Type).properties statement
 for name in name.parameters statement
+name.result
+name.hasResult
 for name in name.typeParameters statement
 name.isGeneric
 name.type[arguments]
@@ -188,7 +190,9 @@ A loop over `typeOf(T).constants` runs once per constant of the type, and `name.
 
 ## Generated declarations
 
-A `for` or `if` among the members of a record, enum, trait or `impl` block, in a trait's `req` list, or between a module's declarations, writes out what it holds once for each item, or once if its constant condition holds. Any list can generate, `for field, i in` gives the item's index, and an `if` can have an `else` or `else if`. A string in a member's or case's name position names it, and `field.type` is the field's type wherever a type goes. Each copy is a loop body whose item is known: the item's members, tests and attribute bindings work as in a loop, and the bindings of an enclosing `if` are in scope. Each copy is checked like written code. An error in only some copies names their items. Warnings and hints about how the code is written appear only when every copy has them; warnings about what a copy does appear for the copies that have them.
+A `for` or `if` among the members of a record, enum, trait or `impl` block, in a trait's `req` list, or between a module's declarations, writes out what it holds once for each item, or once if its constant condition holds. Any list can generate, `for field, i in` gives the item's index, and an `if` can have an `else` or `else if`. A string in a member's or case's name position names it, and `field.type` is the field's type wherever a type goes. Each copy is a loop body whose item is known: the item's members, tests and attribute bindings work as in a loop, and the bindings of an enclosing `if` are in scope. Each copy is checked like written code, except that an `if` whose condition is a constant in a copy is checked as the branch it takes. An error in only some copies names their items. Warnings and hints about how the code is written appear only when every copy has them; warnings about what a copy does appear for the copies that have them.
+
+In a generated function, `...f.parameters args` copies a listed function's parameters, with their names, types and defaults. `f.hasResult` is a constant `bool`, true when the function has a result. `f.result` is its result type, as the result after `->`, where a function without one gives no result, and elsewhere only where `f.hasResult` is known to hold. The same goes for using the value of a call through `f.value` or `m.of(value)`, except as the result of a function whose result is written `-> f.result`, which forwards it. In the body, `...args` passes them on in a call, `args.length` counts them, and a loop over `args` gives each one's `name`, `type`, attributes and `value`, the parameter itself, which can be read but not changed. Written parameters can come before or after the copied ones, and the name after the list is optional.
 
 A name after a computed name, as in `"{field.name}s" items: array[field.type, 4]`, is a local name usable inside the template: in each copy, `self.items` is that copy's member. A declaration's templates see the members written in it and everything other declarations generate. Declarations are expanded in the order their templates read each other; templates that read each other's output in a cycle are an error. In a trait, a list or condition can't depend on `Self`, since every implementer has the same members; member types can. In a generic record or trait, a template over the type's parameters gives each instance its own fields and functions, checked once with stand-ins; a generic impl of such a trait is checked for each instance where it's used. [Generating declarations](../type-metadata.md#generating-declarations) has examples.
 
@@ -240,6 +244,12 @@ A loop lists only the fields readable where it's written, and `length` counts th
 | Expected a trait | A generated requirement is something other than a trait. |
 | Cannot generate imports | A `use` is inside a generated declaration. |
 | Cannot generate 'ext' blocks | An `ext` block is inside a generated declaration. |
+| Cannot use 'f.result' outside a test of 'f.hasResult' | A listed function's result type is used where it might have none. |
+| Cannot use the result of 'f.value' outside a test of 'f.hasResult' | A call's value is used where the listed function might have no result. |
+| Cannot splice parameters outside generated declarations | `...list` is in the parameters of a written function. |
+| Cannot splice 'f.name' | What follows `...` isn't a function's `parameters`. |
+| Cannot splice the parameters of variadic functions | The listed function takes a variable number of arguments. |
+| Cannot splice parameters in declarations generated from type parameters | `...list` is in a template over a generic type's parameters. |
 
 ## See also
 

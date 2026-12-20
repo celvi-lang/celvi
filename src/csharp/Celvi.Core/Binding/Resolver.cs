@@ -254,6 +254,8 @@ public sealed partial class Resolver : IStatementNodeVisitor<IResolvedStatementN
 			result = ((IExpressionNodeVisitor<IResolvedExpressionNode>)this).Visit(node);
 			if (result.Type == NativeSymbols.Void)
 				result = ReportVoidValue(result, targetType);
+			else if (FindUnknownResult(node) is { } unknown)
+				result = Retain(result, Error(node, unknown, targetType));
 			else if (targetType is not null)
 				result = CoerceToType(result, targetType);
 		}

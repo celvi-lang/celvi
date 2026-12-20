@@ -254,6 +254,19 @@ public sealed partial class FileParser
 	
 	private TemplateNode? ParseTemplate(ref int index, TemplateBodyParser parseBody, bool isRequirement)
 	{
+		templateDepth++;
+		try
+		{
+			return ParseTemplateBody(ref index, parseBody, isRequirement);
+		}
+		finally
+		{
+			templateDepth--;
+		}
+	}
+	
+	private TemplateNode? ParseTemplateBody(ref int index, TemplateBodyParser parseBody, bool isRequirement)
+	{
 		var start = index;
 		var keyword = Tokens[index++];
 		Token? binding = null;

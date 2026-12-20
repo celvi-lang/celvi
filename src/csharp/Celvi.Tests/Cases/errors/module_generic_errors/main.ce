@@ -1,0 +1,16 @@
+mod test
+
+Box[T]: rec
+{
+	value: T
+}
+
+main: fun
+{
+	for box in modOf(test).genericTypes
+	{
+		val size = sizeOf(box.type[u8])
+		var bare: box.type
+		val name = typeOf(box.type).name
+	}
+}

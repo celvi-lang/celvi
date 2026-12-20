@@ -16,6 +16,11 @@ public sealed partial class FileParser
 	IReadOnlyDictionary<string, bool> flags
 ) : BaseParser<FileNode>(tokens)
 {
+	private readonly List<SpliceGroup> _spliceGroups = [];
+	private int templateDepth;
+	
+	public Func<IExpressionNode, SpliceExpansion>? ExpandSplice { get; init; }
+	
 	private static readonly Dictionary<string, TokenType> _topLevelContextualKeywords =
 		BuildContextualKeywords(TokenType.KeywordMod, TokenType.KeywordPub, TokenType.KeywordPvt, TokenType.KeywordExt,
 			TokenType.KeywordRec, TokenType.KeywordEnum, TokenType.KeywordUnion, TokenType.KeywordTrait,

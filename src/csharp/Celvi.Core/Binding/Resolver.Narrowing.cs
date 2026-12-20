@@ -75,6 +75,7 @@ public sealed partial class Resolver
 			ResolvedMetadataExpressionNode
 			{
 				Kind: MetadataKind.FieldIsWritable or MetadataKind.CaseHasDefault or MetadataKind.ArgumentIsValue
+				or MetadataKind.FunctionHasResult
 			} or
 			ResolvedMetadataExpressionNode { Kind: MetadataKind.ConstraintTest, Loop: not null } or
 			ResolvedMetadataExpressionNode
@@ -142,6 +143,9 @@ public sealed partial class Resolver
 		
 		var defaulted = FindMetadataTests(tests, MetadataKind.CaseHasDefault).Where(_defaultLoops.Add).ToList();
 		var values = FindMetadataTests(tests, MetadataKind.ArgumentIsValue).Where(_valueArgumentLoops.Add).ToList();
+		var results = FindMetadataTests(tests, MetadataKind.FunctionHasResult).Select(static loop => loop.ResultType)
+			.ToList();
+		
 		var cases = new List<(object Root, CaseNarrowing? Previous, CaseNarrowing Current)>();
 		foreach (var test in tests.OfType<ResolvedIsExpressionNode>())
 		{
@@ -162,7 +166,7 @@ public sealed partial class Resolver
 		
 		var sameTypes = FindSameTypes(tests).ToList();
 		var scoped = typeNarrowings.Count > 0 || sameTypes.Count > 0 || !declared.IsEmpty || typed.Count > 0 ||
-		             values.Count > 0;
+		             values.Count > 0 || results.Count > 0;
 		
 		if (scoped)
 		{
@@ -192,6 +196,7 @@ public sealed partial class Resolver
 					..context.ValueArguments.IsDefault ? [] : context.ValueArguments,
 					..values.Select(static loop => loop.ItemType)
 				],
+				KnownResults = [..context.KnownResults.IsDefault ? [] : context.KnownResults, ..results],
 				UntestedArguments = context.UntestedArguments.IsDefault
 					? context.UntestedArguments
 					: [..context.UntestedArguments.Where(argument => !typed.Contains(argument))]

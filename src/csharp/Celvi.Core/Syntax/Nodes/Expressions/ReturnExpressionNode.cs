@@ -6,5 +6,6 @@ public sealed class ReturnExpressionNode(SourceLocation sourceLocation, IExpress
 {
 	public SourceLocation SourceLocation { get; } = sourceLocation;
 	public IExpressionNode? Value { get; } = value;
+	public bool IsExpressionBody { get; init; }
 	public bool IsContained => false;
 }

@@ -1480,6 +1480,44 @@ main: fun => components[Hero]()
 Hero has Health
 ```
 
+Generic records, enums and traits have lists of their own, `genericTypes` and `genericTraits`, since a generic declaration isn't a type until it gets arguments. Each item describes the declaration, as a listed generic function does, and `box.type[i32]` is an instance. A test on an instance holds only when the arguments fit the declaration, so one loop can try shapes that only some declarations have, and the instance is a type only where such a test passed. In a constraint, an instance's brackets can declare names, so `T: box.type[V]` tests whether `T` is some instance of the declaration:
+
+```celvi
+~ mod example
+~
+~ use std.io.printLine
+~
+Box[T]: rec
+{
+	value: T
+}
+
+Pair[A, B]: rec
+{
+	first: A
+	second: B
+}
+
+describe[T]: fun
+{
+	for box in modOf(example).genericTypes
+	{
+		if T: box.type[V]
+			printLine("{typeOf(T).name} is a {box.name} of {typeOf(V).name}")
+
+		if box.type[i32, bool]: copy
+			printLine("{box.name}[i32, bool] takes {sizeOf(box.type[i32, bool])} bytes")
+	}
+}
+
+main: fun => describe[Box[u8]]()
+```
+
+```output
+Box[u8] is a Box of u8
+Pair[i32, bool] takes 8 bytes
+```
+
 [`modOf`](language/modof.md) has the details.
 
 ## Generating declarations
@@ -1667,6 +1705,106 @@ main: fun
 ```
 
 Local names follow the naming rules of what they name, and a local name that names more than one member, written or generated, is an error. A local name reaches only the declarations of its own template; two templates that need each other's members are written as one.
+
+### Copying parameter lists
+
+In a generated function, `...f.parameters args` stands for the parameters of a listed function `f`, in order, with their names, types and defaults. `f.result` is its result type, and a copy for a function without a result has none either. In the body, `...args` passes the parameters on, `args.length` counts them, and a loop over `args` gives each one's `name`, `type`, attributes and `value`, the parameter itself:
+
+```celvi
+~ mod example
+~
+~ use std.fmt.Display
+~ use std.io.printLine
+~
+Traced: rec
+
+#Traced
+add: fun(a: i32, b: i32 = 10) -> i32 => a + b
+
+#Traced
+greet: fun(name: str) => printLine("hi {name}")
+
+for f in modOf(example).functions
+{
+	if f is #Traced
+	{
+		"traced{f.name}": fun(...f.parameters args) -> f.result => f.value(...args)
+
+		"show{f.name}": fun(...f.parameters args)
+		{
+			for arg in args
+			{
+				if arg.type: Display
+					printLine("{f.name}.{arg.name} = {arg.value}")
+			}
+		}
+	}
+}
+
+main: fun
+{
+	printLine("{tracedadd(5)}")
+	tracedgreet("there")
+	showadd(1, 2)
+}
+```
+
+```output
+15
+hi there
+add.a = 1
+add.b = 2
+```
+
+Written parameters can come before or after the copied ones, and the name after the list can be left out. Copying works where a template's items are known, not in a template over a generic type's parameters, and not for variadic functions.
+
+`-> f.result => f.value(...args)` forwards whether or not there's a result. Anything else that uses the result, or names `f.result` as a type in a body, needs `f.hasResult` to be known first. In each copy, an `if` on a constant condition is checked as the branch it takes, so one body serves both kinds:
+
+```celvi
+~ mod example
+~
+~ use std.fmt.Display
+~ use std.io.printLine
+~
+Traced: rec
+
+#Traced
+add: fun(a: i32, b: i32) -> i32 => a + b
+
+#Traced
+greet: fun(name: str) => printLine("hi {name}")
+
+for f in modOf(example).functions
+{
+	if f is #Traced
+	{
+		"traced{f.name}": fun(...f.parameters args) -> f.result
+		{
+			if f.hasResult
+			{
+				val result: f.result = f.value(...args)
+				if f.result: Display
+					printLine("{f.name} gave {result}")
+
+				ret result
+			}
+
+			f.value(...args)
+		}
+	}
+}
+
+main: fun
+{
+	tracedadd(2, 3)
+	tracedgreet("there")
+}
+```
+
+```output
+add gave 5
+hi there
+```
 
 ### In generic types
 

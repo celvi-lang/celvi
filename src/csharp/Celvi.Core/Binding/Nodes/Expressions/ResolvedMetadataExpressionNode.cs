@@ -28,6 +28,7 @@ public enum MetadataKind
 	ArgumentIsValue,
 	ArgumentValue,
 	FunctionIsGeneric,
+	FunctionHasResult,
 	VariableAddress,
 	SameType
 }

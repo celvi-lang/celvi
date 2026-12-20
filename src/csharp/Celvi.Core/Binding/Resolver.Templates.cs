@@ -405,7 +405,11 @@ public sealed partial class Resolver
 		}
 		
 		var locals = TakeLocalNames(template, tokens);
-		var parser = new FileParser(tokens.ToImmutable(), template.FileName, template.FullPath, template.Flags);
+		var parser = new FileParser(tokens.ToImmutable(), template.FileName, template.FullPath, template.Flags)
+		{
+			ExpandSplice = source => DescribeSplice(context, source)
+		};
+		
 		var copy = ParseCopy(parser, template, output);
 		if (template.IsElse)
 			copy = copy?.Else;
@@ -471,7 +475,12 @@ public sealed partial class Resolver
 		}
 		
 		var locals = TakeLocalNames(template, tokens);
-		var parser = new FileParser(tokens.ToImmutable(), template.FileName, template.FullPath, template.Flags);
+		var parser = new FileParser(tokens.ToImmutable(), template.FileName, template.FullPath, template.Flags)
+		{
+			ExpandSplice = source =>
+				RejectSplice(source, "Cannot splice parameters in declarations generated from type parameters")
+		};
+		
 		if (ParseCopy(parser, template, output) is not { } parsed)
 			return;
 		
@@ -755,6 +764,28 @@ public sealed partial class Resolver
 		_ => null
 	};
 	
+	private SpliceExpansion RejectSplice(IExpressionNode source, string message)
+	{
+		Diagnostics.Add(new(DiagnosticSeverity.Error, source.SourceLocation, message));
+		return new([], message);
+	}
+	
+	private SpliceExpansion DescribeSplice(ResolutionContext context, IExpressionNode source)
+	{
+		if (context.FindSplicedFunction(source) is not var (function, offset))
+			return RejectSplice(source, $"Cannot splice '{source.SourceLocation.GetText()}'");
+		
+		if (function.Signature.IsVariadic || function.Signature.HasVariadicParameter)
+			return RejectSplice(source, "Cannot splice the parameters of variadic functions");
+		
+		return new(
+			[
+				..function.Symbol.Parameters.Skip(offset)
+					.Select(static parameter => new SplicedParameter(parameter.Name))
+			],
+			null);
+	}
+	
 	private static TemplateNode? ParseCopy(FileParser parser, TemplateNode template, TemplateOutput output)
 	{
 		if (output.InRequirements)
@@ -934,6 +965,9 @@ public sealed partial class Resolver
 			tests.OfType<ResolvedMetadataExpressionNode>()
 				.Where(static test => test.Kind == MetadataKind.ArgumentIsValue)
 				.Select(static test => test.Loop!.ItemType),
+			tests.OfType<ResolvedMetadataExpressionNode>()
+				.Where(static test => test.Kind == MetadataKind.FunctionHasResult)
+				.Select(static test => test.Loop!.ResultType),
 			tests.OfType<ResolvedMetadataExpressionNode>()
 				.Where(NarrowsType)
 				.Select(static test => (NarrowedOrigin(test), test.Tested!))

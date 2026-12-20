@@ -200,9 +200,14 @@ public sealed partial class Resolver
 		if (ResolveTargetCase(node.Identifier, node) is { } targetCase)
 			return targetCase;
 		
+		if (_splicedArguments.TryGetValue(node, out var spliced))
+			return ResolveSymbolValue(node, spliced);
+		
 		var resolutionContext = CurrentResolutionContext;
 		var varName = node.Identifier.Text;
 		var symbol = resolutionContext.Resolve(varName);
+		if (symbol is null && ResolveSpliceGroup(node.Identifier) is { } group)
+			return group;
 		
 		return symbol is null
 			? Error(node, ReportUndefinedSymbol(node, node.Identifier), CurrentTargetType)

@@ -114,7 +114,7 @@ public sealed partial class Resolver
 		bool Assign(TypeSymbol pattern, TypeSymbol? subject, DerivationSource source)
 		{
 			ImmutableArray<TypeParameterSymbol> variables =
-				[..TypePool.FindTypeParameters(pattern).Where(pending.Contains).Distinct()];
+				[..FindPatternParameters(pattern).Where(pending.Contains).Distinct()];
 			
 			if (variables.IsEmpty)
 				return false;

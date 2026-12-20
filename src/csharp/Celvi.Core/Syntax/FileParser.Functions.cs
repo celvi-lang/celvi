@@ -1,4 +1,5 @@
-﻿using Celvi.Core.Syntax.Nodes;
+﻿using System.Collections.Immutable;
+using Celvi.Core.Syntax.Nodes;
 using Celvi.Core.Text;
 using Celvi.Diagnostics;
 
@@ -17,6 +18,7 @@ public sealed partial class FileParser
 			return null;
 		
 		var (receiver, parameters, returnType, _) = signature;
+		ImmutableArray<SpliceGroup> spliceGroups = [.._spliceGroups];
 		WhenClause? when = null;
 		if (IsOnSameLine(index) && Match(ref index, out var whenKeyword, TokenType.KeywordWhen) &&
 		    ParseCondition(ref index) is { } condition)
@@ -34,6 +36,7 @@ public sealed partial class FileParser
 			{
 				Extent = Span(identifier, Tokens[index - 1]),
 				BodyArrow = arrow,
+				SpliceGroups = spliceGroups,
 				Visibility = modifiers.Visibility,
 				TypeParameters = [..typeParameters],
 				When = when,
@@ -77,6 +80,7 @@ public sealed partial class FileParser
 		return new(identifier, modifiers.Tokens, receiver, parameters, returnType, body, isExternal)
 		{
 			Extent = Span(identifier, Tokens[index - 1]),
+			SpliceGroups = spliceGroups,
 			Visibility = modifiers.Visibility,
 			ExternalName = externalName,
 			Weak = weak,
@@ -134,7 +138,10 @@ public sealed partial class FileParser
 			var expression = ParseExpression(ref index);
 			body = discardsValue
 				? new ExpressionStatementNode(expression) { DiscardsValue = true }
-				: new ExpressionStatementNode(new ReturnExpressionNode(expression.SourceLocation, expression));
+				: new ExpressionStatementNode(new ReturnExpressionNode(expression.SourceLocation, expression)
+				{
+					IsExpressionBody = true
+				});
 		}
 		catch (ParseException e)
 		{
@@ -441,6 +448,7 @@ public sealed partial class FileParser
 	private List<ParameterNode>? ParseParameterList(ref int index, bool allowVariadic, out bool isVariadic)
 	{
 		isVariadic = false;
+		_spliceGroups.Clear();
 		var result = new List<ParameterNode>();
 		if (allowVariadic && Peek(index, TokenType.OpDotDotDot) && !Peek(index + 1, TokenType.Identifier))
 		{
@@ -452,10 +460,13 @@ public sealed partial class FileParser
 			return result;
 		
 		var errors = Diagnostics.ErrorCount;
-		if (ParseParameter(ref index) is not { } firstParameter)
+		if (StartsSplice(index))
+			ParseSplice(ref index, result);
+		else if (ParseParameter(ref index) is { } firstParameter)
+			result.Add(firstParameter);
+		else
 			return EndsParameterLine(index) ? result : null;
 		
-		result.Add(firstParameter);
 		SkipBrokenParameter(ref index, errors);
 		
 		while (MatchSeparator(ref index, TokenType.OpCloseParen))
@@ -470,14 +481,47 @@ public sealed partial class FileParser
 				break;
 			
 			errors = Diagnostics.ErrorCount;
-			if (ParseParameter(ref index) is not { } parameter)
+			if (StartsSplice(index))
+				ParseSplice(ref index, result);
+			else if (ParseParameter(ref index) is { } parameter)
+				result.Add(parameter);
+			else
 				return EndsParameterLine(index) ? result : null;
 			
-			result.Add(parameter);
 			SkipBrokenParameter(ref index, errors);
 		}
 		
 		return result;
+	}
+	
+	private bool StartsSplice(int index) =>
+		Peek(index, TokenType.OpDotDotDot) && Peek(index + 1, TokenType.Identifier) && Peek(index + 2, TokenType.OpDot);
+	
+	private void ParseSplice(ref int index, List<ParameterNode> result)
+	{
+		var dots = Tokens[index++];
+		var source = ParseExpression(ref index);
+		Token? name = IsOnSameLine(index) && Match(ref index, out var written, TokenType.Identifier) ? written : null;
+		var group = new SpliceGroup(name, source, Span(dots, Tokens[index - 1]));
+		var expansion = ExpandSplice?.Invoke(source) ?? new([],
+			templateDepth > 0 ? null : "Cannot splice parameters outside generated declarations");
+		
+		if (expansion.Error is { } error)
+		{
+			Report(Tokens[index - 1] with { SourceLocation = group.SourceLocation }, error);
+			return;
+		}
+		
+		ImmutableArray<ParameterNode> parameters =
+		[
+			..expansion.Parameters.Select((parameter, k) =>
+				new ParameterNode(new(TokenType.Identifier, group.SourceLocation, parameter.Name),
+					new SplicedTypeNode(group, k), null) { Splice = group })
+		];
+		
+		group.Parameters = parameters;
+		_spliceGroups.Add(group);
+		result.AddRange(parameters);
 	}
 	
 	private bool EndsParameterLine(int index) =>

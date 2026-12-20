@@ -1,0 +1,115 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+Saved: rec
+
+Shown: trait
+{
+	show: fun(self) -> i32
+}
+
+#Saved
+Box[T]: rec
+{
+	value: T
+}
+
+Box[T: copy]: impl Shown
+{
+	show: fun(self) -> i32 => 7
+}
+
+Pair[A, B]: rec
+{
+	first: A
+	second: B
+}
+
+Grid[T, const n: usize]: rec
+{
+	cells: array[T, n]
+}
+
+Plain: rec
+
+#Saved
+Holds[T]: trait
+{
+	get: fun(self) -> T
+}
+
+Maps[A, B]: trait
+{
+	map: fun(self, value: A) -> B
+}
+
+Hero: rec
+
+Hero: impl Holds[i32]
+{
+	get: fun(self) -> i32 => 3
+}
+
+make[T: default]: fun -> T => T()
+
+meets[T]: fun
+{
+	for generic in modOf(test).genericTraits
+	{
+		if T: generic.type[i32]
+			printf("%s meets %s[i32]\n", typeOf(T).name, generic.name)
+
+		if T: generic.type[i32, bool]
+			printf("%s meets %s[i32, bool]\n", typeOf(T).name, generic.name)
+	}
+}
+
+describe[T]: fun
+{
+	for box in modOf(test).genericTypes
+	{
+		if T: box.type[V]
+			printf("%s is a %s of %s\n", typeOf(T).name, box.name, typeOf(V).name)
+
+		if T: box.type[_, _]
+			printf("%s is a %s of two\n", typeOf(T).name, box.name)
+	}
+}
+
+main: fun
+{
+	for box in modOf(test).genericTypes
+	{
+		printf("%s %d %d\n", box.name, i32(box.typeParameters.length), box is #Saved)
+		for parameter in box.typeParameters
+			printf("  %s %d\n", parameter.name, parameter.isValue)
+
+		if box.type[i32]: copy + default + Shown
+		{
+			val made: box.type[i32] = make[box.type[i32]]()
+			printf("%s %d %d\n", box.name, i32(sizeOf(box.type[i32])), made.show())
+		}
+
+		if box.type[i32, bool]: copy
+			printf("%s[i32, bool] %d\n", box.name, i32(sizeOf(box.type[i32, bool])))
+
+		if box.type[u8, 4]: copy
+			printf("%s[u8, 4] %d\n", box.name, i32(sizeOf(box.type[u8, 4])))
+	}
+
+	for generic in modOf(test).genericTraits
+		printf("%s %d %d\n", generic.name, i32(generic.typeParameters.length), generic is #Saved)
+
+	printf("%d %d %d\n", i32(modOf(test).genericTypes.length), i32(modOf(test).genericTraits.length),
+		i32(modOf(test).types.length))
+
+	meets[Hero]()
+	meets[i32]()
+	describe[Box[i32]]()
+	describe[Pair[u8, bool]]()
+	describe[i32]()
+}

@@ -95,7 +95,7 @@ public sealed partial class CodeGenerator
 	private BigInteger CountListItems(MetadataValue v, MetadataItem? active) => v.ListKind switch
 	{
 		MetadataListKind.Parameters or MetadataListKind.TypeParameters =>
-			TypePool.CountFunctionItems(active!.Function!.Value, v.ListKind),
+			TypePool.CountFunctionItems(active!, v.ListKind),
 		MetadataListKind.Payload => active!.Case!.Fields.Length,
 		_ => _typePool.CountItems(Substitute(v.Described!), v.ListKind, v.View!)
 	};
@@ -245,6 +245,9 @@ public sealed partial class CodeGenerator
 		return EmitConstant(new ConstantValue(NativeSymbols.CStr, bytes));
 	}
 	
+	private LLVMValueRef FindParameterStorage(ParameterSymbol parameter) =>
+		current.Variables.First(pair => pair.Key.Symbol == parameter).Value;
+	
 	private LLVMValueRef EmitMetadata(MetadataValue v, LLVMBuilderRef builder)
 	{
 		if (FoldMetadata(v) is { } folded)
@@ -261,6 +264,8 @@ public sealed partial class CodeGenerator
 			MetadataKind.CaseValue => EmitCaseValue(v, active!, builder),
 			MetadataKind.FunctionValue => EmitFunctionReference(FindItemFunction(v, active!), Substitute(v.Type)),
 			MetadataKind.ConstantValue => EmitGlobalLoad(active!.Global!.Value, builder),
+			MetadataKind.VariableAddress when v.Loop!.SplicedParameters is { } parameters =>
+				FindParameterStorage(parameters[active!.Index]),
 			MetadataKind.VariableAddress => EmitGlobalAddress(active!.Global!.Value, builder),
 			MetadataKind.ArgumentValue => EmitIntegerConstant(new IntegerConstant(Substitute(v.Type),
 				((ValueArgumentType)active!.Type!).Value)),

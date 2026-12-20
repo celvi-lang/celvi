@@ -315,6 +315,13 @@ public sealed partial class SignatureCollector
 		for (var i = 0; i < parameters.Length; i++)
 		{
 			var parameter = parameters[i];
+			if (parameter is { Splice: { } group, Type: SplicedTypeNode spliced } &&
+			    FindSplicedDefault(context, group, spliced.Index) is { } inherited)
+			{
+				defaults.Add(inherited);
+				continue;
+			}
+			
 			if (parameter.DefaultValue is not { } value)
 			{
 				if (defaults.Count > 0 && !parameter.IsVariadic)
@@ -362,6 +369,16 @@ public sealed partial class SignatureCollector
 		}
 		
 		return defaults;
+	}
+	
+	private static Constant? FindSplicedDefault(ResolutionContext context, SpliceGroup group, int index)
+	{
+		if (context.FindSplicedFunction(group.Source) is not var (function, offset))
+			return null;
+		
+		var signature = function.Signature;
+		var position = offset + index - (signature.ParameterTypes.Length - signature.Defaults.Length);
+		return position >= 0 ? signature.Defaults[position] : null;
 	}
 	
 	public FunctionInfo RegisterCopy(FunctionSymbol copy, IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol> map)

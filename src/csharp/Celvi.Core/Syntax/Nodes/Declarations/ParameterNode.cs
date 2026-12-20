@@ -13,6 +13,7 @@ public sealed class ParameterNode(Token identifier, ITypeNode type, IExpressionN
 	public Token? Ellipsis { get; init; }
 	public bool IsVariadic => Ellipsis is not null;
 	public ImmutableArray<AttributeNode> Attributes { get; internal set; } = [];
+	public SpliceGroup? Splice { get; init; }
 }
 
 public sealed class ReceiverNode(Token? mode, Token self)

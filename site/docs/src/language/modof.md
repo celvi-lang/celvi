@@ -69,9 +69,10 @@ Each list is a `for` loop's source, and each has a `length`.
 - **`variables`:** the module's variables. `name.value` is the variable itself. It can be read anywhere, and changed where `name.isWritable` is known to hold, which needs a `var` that code at the loop could change.
 - **`types`:** the module's records and enums without type parameters. The loop variable is the type, named like a type parameter: `typeOf(T)` describes it, and it can be used wherever a type can, as in `run[T]()` or `var value: T`.
 - **`traits`:** the module's traits without type parameters. The loop variable is the trait, named like a [`trait` parameter](../trait-objects.md#trait-parameters): `T: K` tests a type against it, `dyn[K]` and `match` arms take it, and `typeOf(K)` gives its name.
+- **`genericTypes`** and **`genericTraits`:** the module's records and enums, and its traits, that have type parameters. Each item describes the declaration, with `name`, attributes and `typeParameters`, and `name.type[arguments]` is an instance. A constraint test on an instance holds only when the arguments fit the declaration, in number, kind and constraints, and the instance can be used as a type only where such a test is known to have passed. In constraints, as in `T: box.type[V]` or `T: holder.type[i32]`, an instance needs no test first, and a name in its brackets that doesn't name anything else is declared, as in other tests.
 - **`modules`:** the modules nested directly in it, in order of their names. The loop variable describes a module as `modOf` would.
 
-A list holds what code at the loop could name, as for a type's members, along with every declaration that has an attribute. Functions, constants, variables, types and traits are in order of their projects, libraries before the program, then of their files' paths, then of their place in a file. External functions and variables, operators, and generic types and traits aren't listed.
+A list holds what code at the loop could name, as for a type's members, along with every declaration that has an attribute. Functions, constants, variables, types and traits are in order of their projects, libraries before the program, then of their files' paths, then of their place in a file. External functions and variables and operators aren't listed. `types` and `traits` leave out generic declarations, which `genericTypes` and `genericTraits` list.
 
 ## Attributes
 
@@ -84,6 +85,8 @@ Functions, constants, variables and traits at the top of a module take attribute
 | 'shapes' is not a module | `modOf` names something other than a module, such as a variable that hides it. |
 | Cannot use 'modOf[shapes]' at run time | A description is stored, passed on or used as a value. |
 | Cannot change 'variable.value' | A variable is changed where `isWritable` isn't known to hold. |
+| 'box.type' needs generic arguments | A generic declaration's `type` is used without arguments. |
+| Cannot use 'box.type[i32]' outside a test of it | An instance is used as a type where no test on it is known to have passed. |
 
 ## See also
 
