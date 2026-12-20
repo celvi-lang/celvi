@@ -39,11 +39,13 @@ public sealed partial class Resolver
 	
 	public IResolvedExpressionNode Visit(TypeOfExpressionNode node)
 	{
-		var described = FindTemplateType(node.Target) ??
-		                (CurrentResolutionContext with { UntestedArguments = default }).ResolveType(node.Target);
+		var context = CurrentResolutionContext;
+		var described = FindTemplateType(node.Target) ?? (context.NamesTrait(node.Target)
+			? context.ResolveTraitReference(node.Target) ?? NativeSymbols.Invalid
+			: (context with { UntestedArguments = default }).ResolveType(node.Target));
 		
 		if (described is TypeParameterSymbol parameter && _fieldTypeLoops.TryGetValue(parameter, out var loop) &&
-		    loop.Kind is MetadataListKind.Types or MetadataListKind.TypeArguments)
+		    loop.BindsType)
 			return new ResolvedTypeOfExpressionNode(loop.ItemType, _typePool.CreateLoopVariableType(loop), node);
 		
 		return IsInvalid(described)
@@ -84,7 +86,7 @@ public sealed partial class Resolver
 			(NativeMemberIntrinsic.ModulePath, ModuleInfoType info) => DescribeTypeName(node, info.Described, true),
 			(NativeMemberIntrinsic.ModuleFunctions or NativeMemberIntrinsic.ModuleConstants
 				or NativeMemberIntrinsic.ModuleVariables or NativeMemberIntrinsic.ModuleTypes
-				or NativeMemberIntrinsic.ModuleModules, ModuleInfoType info) =>
+				or NativeMemberIntrinsic.ModuleTraits or NativeMemberIntrinsic.ModuleModules, ModuleInfoType info) =>
 				new ResolvedTypeOfExpressionNode(info.Described, _typePool.GetTypeOfMember(property), node),
 			(NativeMemberIntrinsic.VariableValue, LoopItemType info) => ResolveVariableValue(node, info.Loop),
 			(NativeMemberIntrinsic.TypeFields or NativeMemberIntrinsic.TypeCases or NativeMemberIntrinsic.TypeArguments
@@ -256,6 +258,7 @@ public sealed partial class Resolver
 		MetadataListKind.Parameters => "parameters",
 		MetadataListKind.Variables => "variables",
 		MetadataListKind.Types => "types",
+		MetadataListKind.Traits => "traits",
 		MetadataListKind.Modules => "modules",
 		_ => "type arguments"
 	};
@@ -287,7 +290,7 @@ public sealed partial class Resolver
 			IsLoopBinding = true
 		};
 		
-		var bindsType = loop.Kind is MetadataListKind.Types or MetadataListKind.TypeArguments;
+		var bindsType = loop.BindsType;
 		if (bindsType)
 			RecordName?.Invoke(node.Binding, loop.ItemType);
 		
@@ -714,10 +717,19 @@ public sealed partial class Resolver
 			return null;
 		
 		return type is TypeParameterSymbol parameter && _fieldTypeLoops.TryGetValue(parameter, out var loop) &&
-		       loop.Kind is MetadataListKind.Types or MetadataListKind.TypeArguments
+		       loop.BindsType
 			? loop.ItemType
 			: type;
 	}
+	
+	private TypeSymbol? ResolveTestedTrait(IExpressionNode expression) => expression switch
+	{
+		VarExpressionNode variable => CurrentResolutionContext.FindTraitType(
+			new IdentifierTypeNode(variable.Identifier)),
+		IndexerExpressionNode indexer => CurrentResolutionContext.ResolveTraitArgument(indexer),
+		TypeExpressionNode written => CurrentResolutionContext.FindTraitType(written.Type),
+		_ => null
+	};
 	
 	private ResolvedInvalidExpressionNode RejectTypeOfTest(IExpressionNode node, IExpressionNode subject) =>
 		Error(node, $"Cannot test '{subject.SourceLocation.GetText().ToString()}'", NativeSymbols.Bool, subject);

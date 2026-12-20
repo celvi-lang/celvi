@@ -68,13 +68,14 @@ Each list is a `for` loop's source, and each has a `length`.
 - **`constants`:** the module's constants, with `name`, `type`, `value` and attributes.
 - **`variables`:** the module's variables. `name.value` is the variable itself. It can be read anywhere, and changed where `name.isWritable` is known to hold, which needs a `var` that code at the loop could change.
 - **`types`:** the module's records and enums without type parameters. The loop variable is the type, named like a type parameter: `typeOf(T)` describes it, and it can be used wherever a type can, as in `run[T]()` or `var value: T`.
+- **`traits`:** the module's traits without type parameters. The loop variable is the trait, named like a [`trait` parameter](../trait-objects.md#trait-parameters): `T: K` tests a type against it, `dyn[K]` and `match` arms take it, and `typeOf(K)` gives its name.
 - **`modules`:** the modules nested directly in it, in order of their names. The loop variable describes a module as `modOf` would.
 
-A list holds what code at the loop could name, as for a type's members, along with every declaration that has an attribute. Functions, constants, variables and types are in order of their projects, libraries before the program, then of their files' paths, then of their place in a file. External functions and variables, operators and generic types aren't listed.
+A list holds what code at the loop could name, as for a type's members, along with every declaration that has an attribute. Functions, constants, variables, types and traits are in order of their projects, libraries before the program, then of their files' paths, then of their place in a file. External functions and variables, operators, and generic types and traits aren't listed.
 
 ## Attributes
 
-Functions, constants and variables at the top of a module take attributes on the line before, and the parameters of those functions before their names. `name is #Attribute binding` reads them as for a type's members.
+Functions, constants, variables and traits at the top of a module take attributes on the line before, and the parameters of those functions before their names. `name is #Attribute binding` reads them as for a type's members.
 
 ## Diagnostics
 

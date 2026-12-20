@@ -43,13 +43,13 @@ health: Hit points
 
 ## Rules
 
-- An attribute goes on its own line before a field, a record, an enum, an enum case, a function, property or constant of a record or enum, or a function, constant or variable of a module, after `#`. On a parameter it goes before the parameter's name, on the same line or the line before. A declaration can have several.
+- An attribute goes on its own line before a field, a record, an enum, a trait, an enum case, a function, property or constant of a record or enum, or a function, constant or variable of a module, after `#`. On a parameter it goes before the parameter's name, on the same line or the line before. A declaration can have several.
 - Its value is any record or enum value that can be a constant, as for a [`const`](const.md). It's worked out once, where it's written.
 - A record without arguments is written without parentheses: `#Hidden`. `#Hidden()` gets the hint "Redundant '()'".
 - `own` records and enums, unions and built-in types can't be attributes.
 - A declaration has at most one attribute of each type.
-- Only fields, records, enums, enum cases, the functions, parameters, properties and constants of records and enums, and the functions, parameters, constants and variables of modules take attributes.
-- The compiler gives attributes no meaning of their own, except that a declaration with an attribute is listed by every loop over its kind, in any module or project, as if it were public, a library exports it, and a function, constant or variable with an attribute is never reported as unused. Code reads them with `field is #Type binding` in a loop over fields, `case is #Type binding` in a loop over cases, `method is #Type binding` in a loop over functions, methods, properties, constants, variables or parameters, and `T is #Type binding` for a type.
+- Only fields, records, enums, traits, enum cases, the functions, parameters, properties and constants of records and enums, and the functions, parameters, constants and variables of modules take attributes.
+- The compiler gives attributes no meaning of their own, except that a declaration with an attribute is listed by every loop over its kind, in any module or project, as if it were public, a library exports it, and a function, constant or variable with an attribute is never reported as unused. Code reads them with `field is #Type binding` in a loop over fields, `case is #Type binding` in a loop over cases, `method is #Type binding` in a loop over functions, methods, properties, constants, variables or parameters, and `T is #Type binding` for a type or trait.
 
 ## Diagnostics
 

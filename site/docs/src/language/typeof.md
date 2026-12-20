@@ -116,6 +116,8 @@ A description exists only while compiling. It can be read, but not stored in a v
 
 Only records have fields and only enums have cases. Other types have none, and unions can't list their fields.
 
+`typeOf` also describes a trait, as in `typeOf(Display)` or `typeOf(Pair[i32])`, or a trait parameter. A trait's description has only `name`, and `Display is #Attribute binding` reads a trait's attributes.
+
 ## Names
 
 Hover and messages name these values by what they describe: `typeOf(Point)` is a `typeOf[Point]`, its fields list a `typeOf[Point].fields`, and one of its fields a `typeOf[Point].field`. Cases, type arguments, payload fields, functions and methods are a `typeOf[Color].case`, a `typeOf[Box[i32]].typeArgument`, a `typeOf[Shape].case.field`, a `typeOf[Point].function` and a `typeOf[Point].method`. Constants, properties and parameters are a `typeOf[Point].constant`, a `typeOf[Point].property` and a `typeOf[Point].parameter`. A field's type is named by its loop variable, `field.type`, so its description is a `typeOf[field.type]`. These names can't be written in code.

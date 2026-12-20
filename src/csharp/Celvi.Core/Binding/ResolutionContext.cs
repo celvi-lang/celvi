@@ -555,9 +555,13 @@ public readonly struct ResolutionContext
 		_ => null
 	};
 	
+	public TypeSymbol? FindTraitType(ITypeNode node) => NamesTrait(node) ? ResolveTraitReference(node) : null;
+	
 	public bool NamesTrait(ITypeNode node) => node switch
 	{
-		IdentifierTypeNode identifier => Resolve(identifier.Token.Text) is TraitSymbol,
+		IdentifierTypeNode identifier => Resolve(identifier.Token.Text) is var symbol &&
+		                                 (symbol is TraitSymbol ||
+		                                  symbol is TypeSymbol type && TypePool.IsTraitArgument(type)),
 		QualifiedTypeNode qualified => FindQualifiedQuietly(qualified.Parts) is TraitSymbol,
 		GenericTypeNode { Qualifiers.IsEmpty: true } generic => Resolve(generic.Identifier.Text) is TraitSymbol,
 		GenericTypeNode generic => FindQualifiedQuietly([..generic.Qualifiers, generic.Identifier]) is TraitSymbol,
@@ -703,8 +707,8 @@ public readonly struct ResolutionContext
 	public TypeSymbol? ResolveTraitReference(ITypeNode node) => node switch
 	{
 		FunctionTypeNode function => ResolveFunctionTrait(function),
-		IdentifierTypeNode identifier
-			when Resolve(identifier.Token) is TypeParameterSymbol { IsTrait: true } trait => trait,
+		IdentifierTypeNode identifier when Resolve(identifier.Token) is TypeSymbol trait &&
+		                                   TypePool.IsTraitArgument(trait) => trait,
 		_ => ResolveTrait(node)
 	};
 	

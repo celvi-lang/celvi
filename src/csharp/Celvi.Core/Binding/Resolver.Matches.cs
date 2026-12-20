@@ -17,7 +17,8 @@ public sealed partial class Resolver
 		if (node.Value is TypeOfExpressionNode)
 			return RejectTypeOfTest(node, node.Value);
 		
-		if (ResolveTestedType(node.Value) is { } tested)
+		if ((ResolveTestedType(node.Value) ?? (node.Pattern.Hash is null ? null : ResolveTestedTrait(node.Value))) is
+		    { } tested)
 			return ResolveAttributeTest(node, null, tested);
 		
 		var (value, _) = ResolveMatchedValue(node.Value);

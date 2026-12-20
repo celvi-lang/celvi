@@ -1,0 +1,29 @@
+mod test.parts
+
+Component: pub rec
+{
+	order: i32
+}
+
+#Component(1)
+Health: pub trait
+{
+	hp: fun(self) -> i32
+}
+
+#Component(2)
+Named: pub trait
+{
+	title: fun(self) -> cstr
+}
+
+Helper: pub trait
+{
+	help: fun(self) -> i32
+}
+
+#Component(3)
+Pair[A]: pub trait
+{
+	first: fun(self) -> A
+}

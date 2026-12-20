@@ -1,0 +1,71 @@
+mod test
+
+use test.parts.*
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+Hero: rec
+
+Hero: impl Health
+{
+	hp: fun(self) -> i32 => 10
+}
+
+Hero: impl Named
+{
+	title: fun(self) -> cstr => "hero"
+}
+
+components[T]: fun -> i32
+{
+	var count = 0
+	for K in modOf(test.parts).traits
+	{
+		if K is #Component component && T: K
+		{
+			printf("%s has %s at %d\n", typeOf(T).name, typeOf(K).name, component.order)
+			count += 1
+		}
+	}
+
+	ret count
+}
+
+for K in modOf(test.parts).traits
+	if K is #Component
+		"heroHas{typeOf(K).name}" check: fun -> bool => Hero: K
+
+pick[T, K: trait]: fun -> i32 => match T
+{
+	K => 1
+	else => 0
+}
+
+view[T, K: trait]: fun(value: imm[T]) -> i32
+{
+	if T: K
+	{
+		val viewed: dyn[K] = value
+		ret 1
+	}
+
+	ret 0
+}
+
+main: fun
+{
+	for K in modOf(test.parts).traits
+		printf("%s\n", typeOf(K).name)
+
+	printf("%d %s %d %d\n", i32(modOf(test.parts).traits.length), typeOf(Health).name, Health is #Component,
+		Helper is #Component)
+
+	printf("%d %d\n", components[Hero](), components[i32]())
+	printf("%d %d %d %d\n", heroHasHealth(), heroHasNamed(), pick[Hero, Named](), pick[i32, Named]())
+	val hero = Hero()
+	printf("%d\n", view[Hero, Named](@hero))
+	printf("%s %d\n", typeOf(Pair[i32]).name, Pair[i32] is #Component)
+}

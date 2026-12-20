@@ -20,6 +20,7 @@ public enum MetadataListKind
 	TypeParameters,
 	Variables,
 	Types,
+	Traits,
 	Modules
 }
 
@@ -78,10 +79,16 @@ public sealed class MetadataLoop(MetadataListType list, string variableName)
 	
 	public MetadataListType? PayloadList { get; set; }
 	
+	public bool BindsType =>
+		Kind is MetadataListKind.Types or MetadataListKind.TypeArguments or MetadataListKind.Traits;
+	
 	public TypeParameterSymbol ItemType => field ??=
-		new(Kind is MetadataListKind.TypeArguments or MetadataListKind.Types or MetadataListKind.Modules
-			? VariableName
-			: $"{VariableName}.type", []) { IsImplicit = true, IsModule = Kind == MetadataListKind.Modules };
+		new(BindsType || Kind == MetadataListKind.Modules ? VariableName : $"{VariableName}.type",
+			Kind == MetadataListKind.Traits ? [new Token(TokenType.KeywordTrait, SourceLocation.None)] : [])
+		{
+			IsImplicit = true,
+			IsModule = Kind == MetadataListKind.Modules
+		};
 	
 	public TypeParameterSymbol ValueType => field ??= new($"{VariableName}.type", []) { IsImplicit = true };
 	public LoopFieldSymbol Member => field ??= new(this, VariableName, false);
@@ -103,6 +110,7 @@ public sealed class MetadataLoop(MetadataListType list, string variableName)
 		MetadataListKind.TypeParameters => "typeParameter",
 		MetadataListKind.Variables => "variable",
 		MetadataListKind.Types => "type",
+		MetadataListKind.Traits => "trait",
 		MetadataListKind.Modules => "module",
 		_ => "case.field"
 	};

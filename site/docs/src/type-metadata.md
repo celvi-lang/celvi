@@ -1372,7 +1372,7 @@ Static properties, setters without a getter and `own self` getters aren't listed
 
 ## Modules
 
-`modOf(module)` describes a module the way `typeOf` describes a type. Its lists hold the module's `functions`, `constants`, `variables` and `types`, and the `modules` nested in it. Functions, constants and variables at the top of a module take attributes, so a loop can find the ones marked for it:
+`modOf(module)` describes a module the way `typeOf` describes a type. Its lists hold the module's `functions`, `constants`, `variables`, `types` and `traits`, and the `modules` nested in it. Functions, constants and variables at the top of a module take attributes, so a loop can find the ones marked for it:
 
 ```celvi group=modules file=main.ce
 ~ mod example
@@ -1434,7 +1434,53 @@ running countsLetters
 tests.strings has 1 functions
 ```
 
-Items come in a fixed order: by project, libraries before the program, then by file path, then by their place in a file. Nested modules come in order of their names. `variable.value` is a module variable itself, and it can be changed where `variable.isWritable` is known to hold. A loop over `types` names each record and enum as a type, so `typeOf(T)` describes it and `run[T]()` passes it on. [`modOf`](language/modof.md) has the details.
+Items come in a fixed order: by project, libraries before the program, then by file path, then by their place in a file. Nested modules come in order of their names. `variable.value` is a module variable itself, and it can be changed where `variable.isWritable` is known to hold. A loop over `types` names each record and enum as a type, so `typeOf(T)` describes it and `run[T]()` passes it on.
+
+A loop over `traits` names each trait the way a [`trait` parameter](trait-objects.md#trait-parameters) does. Traits take attributes too, so a loop can find the ones marked for it and test a type against each:
+
+```celvi
+~ mod example
+~
+~ use std.io.printLine
+~
+Component: rec
+
+#Component
+Health: trait
+{
+	hp: fun(self) -> i32
+}
+
+#Component
+Named: trait
+{
+	title: fun(self) -> str
+}
+
+Hero: rec
+
+Hero: impl Health
+{
+	hp: fun(self) -> i32 => 10
+}
+
+components[T]: fun
+{
+	for K in modOf(example).traits
+	{
+		if K is #Component && T: K
+			printLine("{typeOf(T).name} has {typeOf(K).name}")
+	}
+}
+
+main: fun => components[Hero]()
+```
+
+```output
+Hero has Health
+```
+
+[`modOf`](language/modof.md) has the details.
 
 ## Generating declarations
 

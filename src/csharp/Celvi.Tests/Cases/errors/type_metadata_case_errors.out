@@ -1,16 +1,16 @@
-Error at type_metadata_case_errors.ce:27:1
-26 │ 
-27 │ #Tag
-     ^ Cannot give attributes to traits
+Error at type_metadata_case_errors.ce:29:2
+28 │ {
+29 │     #Tag
+         ^ Cannot give attributes to members of traits and 'impl' blocks
 
-Error at type_metadata_case_errors.ce:34:21
-33 │ for case in typeOf(T).cases
-34 │     total += i32(case.value)
+Error at type_metadata_case_errors.ce:37:21
+36 │ for case in typeOf(T).cases
+37 │     total += i32(case.value)
                            ╘═══╛ Cannot use 'value' outside a test of 'hasDefault'
 
-Error at type_metadata_case_errors.ce:43:20
-42 │ {
-43 │     val shape = case.value
+Error at type_metadata_case_errors.ce:46:20
+45 │ {
+46 │     val shape = case.value
                           ╘═══╛ Cannot use 'value' outside a test of 'hasDefault'
 
 [compilation failed]

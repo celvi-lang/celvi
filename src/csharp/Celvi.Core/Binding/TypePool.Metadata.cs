@@ -24,6 +24,9 @@ public sealed partial class TypePool
 		var type = new TypeInfoType(described, name ?? $"typeOf[{described.Name}]");
 		_typeInfoTypes[described] = type;
 		RegisterNativeMember(type, "name", NativeMemberIntrinsic.TypeName, NativeSymbols.Str);
+		if (IsTraitArgument(described))
+			return type;
+		
 		RegisterNativeMember(type, "fields", NativeMemberIntrinsic.TypeFields,
 			GetMetadataListType(type, MetadataListKind.Fields, "fields"));
 		
@@ -75,6 +78,9 @@ public sealed partial class TypePool
 		
 		RegisterNativeMember(type, "types", NativeMemberIntrinsic.ModuleTypes,
 			GetMetadataListType(described, MetadataListKind.Types, "types"));
+		
+		RegisterNativeMember(type, "traits", NativeMemberIntrinsic.ModuleTraits,
+			GetMetadataListType(described, MetadataListKind.Traits, "traits"));
 		
 		RegisterNativeMember(type, "modules", NativeMemberIntrinsic.ModuleModules,
 			GetMetadataListType(described, MetadataListKind.Modules, "modules"));
@@ -143,7 +149,7 @@ public sealed partial class TypePool
 	
 	public TypeSymbol CreateLoopVariableType(MetadataLoop loop)
 	{
-		if (loop.Kind == MetadataListKind.Types)
+		if (loop.Kind is MetadataListKind.Types or MetadataListKind.Traits)
 			return GetTypeInfoType(loop.ItemType, loop.ItemName);
 		
 		if (loop.Kind == MetadataListKind.Modules)
@@ -241,6 +247,7 @@ public sealed partial class TypePool
 	{
 		RecordSymbol record => GetAttributes(record.Node),
 		EnumSymbol enumType => GetAttributes(enumType.Node),
+		TraitType trait => GetAttributes(trait.Trait.Node),
 		_ => []
 	};
 	
@@ -586,6 +593,11 @@ public sealed partial class TypePool
 			..GetModuleTypes(module, loop.View)
 				.Select(static (type, k) => new MetadataItem(k, type.Name, null, null, type))
 		],
+		MetadataListKind.Traits =>
+		[
+			..GetModuleTraits(module, loop.View)
+				.Select((trait, k) => new MetadataItem(k, trait.Name, null, null, GetTraitType(trait, [])))
+		],
 		MetadataListKind.Modules =>
 		[
 			..GetNestedModules(module).Select((nested, k) =>
@@ -600,6 +612,7 @@ public sealed partial class TypePool
 		MetadataListKind.Constants or MetadataListKind.Variables =>
 			GetModuleGlobals(module, view, kind == MetadataListKind.Constants).Count(),
 		MetadataListKind.Types => GetModuleTypes(module, view).Count(),
+		MetadataListKind.Traits => GetModuleTraits(module, view).Count(),
 		MetadataListKind.Modules => GetNestedModules(module).Count(),
 		_ => 0
 	};
@@ -631,6 +644,11 @@ public sealed partial class TypePool
 		GetModuleMembers(module, view)
 			.OfType<NamedTypeSymbol>()
 			.Where(static type => type is RecordSymbol or EnumSymbol && type.TypeParameters.IsEmpty);
+	
+	private static IEnumerable<TraitSymbol> GetModuleTraits(ModuleType module, FieldView view) =>
+		GetModuleMembers(module, view)
+			.OfType<TraitSymbol>()
+			.Where(static trait => trait.TypeParameters.IsEmpty);
 	
 	private IEnumerable<ModuleType> GetNestedModules(ModuleType module) => module.Path.Children.Values
 		.OrderBy(static nested => nested.Name, StringComparer.Ordinal)

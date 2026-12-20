@@ -71,7 +71,7 @@ public sealed partial class Resolver
 	}
 	
 	private static TypeParameterSymbol? GetTypeLoopOrigin(MetadataLoop? loop) =>
-		loop is { Kind: MetadataListKind.Types or MetadataListKind.TypeArguments } ? loop.ItemType : null;
+		loop is { BindsType: true } ? loop.ItemType : null;
 	
 	private TypeParameterSymbol? BuildConstraintTest(TypeParameterNode node, string name,
 		TypeParameterSymbol? current, TypeParameterSymbol? origin)

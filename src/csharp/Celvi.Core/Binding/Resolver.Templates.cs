@@ -806,7 +806,7 @@ public sealed partial class Resolver
 				View = ViewFields(list.Described)
 			};
 			
-			if (loop.Kind is MetadataListKind.Types or MetadataListKind.TypeArguments)
+			if (loop.BindsType)
 			{
 				RecordName?.Invoke(template.Binding.Value, loop.ItemType);
 				context = context with
@@ -970,7 +970,7 @@ public sealed partial class Resolver
 		if (_templateNames.TryGetValue(loop, out var existing))
 			return existing;
 		
-		Symbol symbol = loop.Kind is MetadataListKind.Types or MetadataListKind.TypeArguments
+		Symbol symbol = loop.BindsType
 			? loop.ItemType
 			: new LocalVariableSymbol(binding, _typePool.CreateLoopVariableType(loop), false) { IsLoopBinding = true };
 		

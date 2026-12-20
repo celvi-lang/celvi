@@ -1,0 +1,11 @@
+Error at main.ce:17:25
+16 │ {
+17 │     val count = typeOf(K).fields.length
+                               ╘════╛ Type 'modOf[test].trait' has no member 'fields'
+
+Error at main.ce:20:20
+19 │ 
+20 │ val name = typeOf(Pair).name
+                       ╘══╛ 'Pair' takes one generic argument
+
+[compilation failed]
