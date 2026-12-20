@@ -497,7 +497,10 @@ public sealed partial class SignatureCollector
 		
 		var trait = DescribeTrait(conformance);
 		var traitMap = CreateTraitMap(conformance, self);
-		var requirements = GetRequirements(conformance.Trait).Select(entry =>
+		var copies = constants!.ExpandTrait(_typePool.GetConformanceTrait(conformance, self))
+			.Select(static method => (method.Name, method.Function));
+		
+		var requirements = GetRequirements(conformance.Trait).Concat(copies).Select(entry =>
 		{
 			var info = GetFunctionInfo(entry.Function);
 			var candidates = FindCandidates(conformance, self, entry.Name, entry.Function).ToList();

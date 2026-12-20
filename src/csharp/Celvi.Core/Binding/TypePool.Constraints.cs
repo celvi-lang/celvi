@@ -152,7 +152,7 @@ public sealed partial class TypePool
 		substitution[parameter] = argument;
 		return GetDeclaredBounds(parameter)
 			.Select(bound => SubstituteTrait(bound, substitution))
-			.FirstOrDefault(bound => !Conforms(argument, bound));
+			.FirstOrDefault(bound => !Conforms(argument, bound) || !HasCopyWitnesses(argument, bound));
 	}
 	
 	private (string Parameters, string? Hint)? FindMissingConstructor(TypeParameterSymbol parameter,

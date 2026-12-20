@@ -758,7 +758,9 @@ public sealed partial class Resolver
 	
 	private bool IsInLambda(MetadataLoop loop, ISyntaxNode node, string name)
 	{
-		if (CurrentResolutionContext.ContainingFunction?.Symbol == loop.Owner || _templateNames.ContainsKey(loop))
+		var function = CurrentResolutionContext.ContainingFunction?.Symbol;
+		if (function == loop.Owner || _templateNames.ContainsKey(loop) &&
+		    (!_formLoops.Contains(loop) || function?.ContainingFunction is null))
 			return false;
 		
 		Diagnostics.Add(new(DiagnosticSeverity.Error, node.SourceLocation, $"Cannot use '{name}' in lambdas"));

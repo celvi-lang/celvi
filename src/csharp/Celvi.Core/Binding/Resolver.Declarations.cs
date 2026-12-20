@@ -176,7 +176,7 @@ public sealed partial class Resolver
 		
 		_resolutionContexts.Push(CurrentResolutionContext with { ContainingType = record });
 		ResolveTemplateHeaders(node.WrittenMembers);
-		foreach (var member in node.Members)
+		foreach (var member in node.Members.Concat(node.Forms.OfType<FunctionNode>()))
 			members.AddRange(InTemplate(member, VisitMember));
 		
 		_resolutionContexts.Pop();
@@ -203,7 +203,10 @@ public sealed partial class Resolver
 		GetDynMembers(trait);
 		_resolutionContexts.Push(CurrentResolutionContext with { ContainingType = trait.Self, Trait = trait });
 		ResolveTemplateHeaders([..node.WrittenMembers, ..node.RequirementTemplates]);
-		var members = node.Members.SelectMany(member => InTemplate(member, VisitTraitMember)).ToList();
+		var members = node.Members.Concat(node.Forms)
+			.SelectMany(member => InTemplate(member, VisitTraitMember))
+			.ToList();
+		
 		_resolutionContexts.Pop();
 		return new ResolvedTraitNode(trait, members, node);
 	}

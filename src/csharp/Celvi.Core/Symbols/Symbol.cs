@@ -160,6 +160,8 @@ public sealed class FunctionSymbol
 	public ImmutableArray<LocalVariableSymbol> Captures { get; internal set; } = [];
 	public ImmutableArray<ParameterSymbol> KeptParameters { get; internal set; } = [];
 	public TemplateScope? Copy { get; internal set; }
+	public FunctionSymbol? Form { get; init; }
+	public FunctionSymbol Body => Form ?? this;
 }
 
 public abstract class TypeSymbol(string name, TypeSymbol? containingType = null, params IEnumerable<Symbol> children)
@@ -813,7 +815,7 @@ public abstract class NamedTypeSymbol : TypeSymbol, IExportable
 public sealed class RecordSymbol : NamedTypeSymbol
 {
 	public RecordNode Node { get; }
-	public ImmutableArray<MemberSymbol> Members { get; }
+	public ImmutableArray<MemberSymbol> Members { get; internal set; }
 	public bool HasDestructor => Members.Any(static m => m is MethodSymbol { Function.Kind: FunctionKind.Destructor });
 	public bool IsUnion => Node.IsUnion;
 	public override bool IsOwn => Node.IsOwn;

@@ -11,6 +11,7 @@ public sealed partial class Resolver
 	
 	private ConstantBody? ResolveConstantBody(FunctionSymbol function)
 	{
+		function = function.Body;
 		if (_typePool.GetConstantBody(function) is { } body)
 			return body;
 		

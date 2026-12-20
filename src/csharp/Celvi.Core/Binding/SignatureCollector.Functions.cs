@@ -364,6 +364,21 @@ public sealed partial class SignatureCollector
 		return defaults;
 	}
 	
+	public FunctionInfo RegisterCopy(FunctionSymbol copy, IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol> map)
+	{
+		var form = GetFunctionInfo(copy.Form!);
+		var signature = _typePool.SubstituteSignature(form.Signature, map);
+		var (mangledName, mangledBase) = _declarations[copy.Form!].Context.Mangle(copy, signature);
+		return _builder.Functions[copy] = form with
+		{
+			Symbol = copy,
+			Signature = signature,
+			Declared = form.Declared is { } declared ? _typePool.SubstituteSignature(declared, map) : null,
+			MangledName = mangledName,
+			MangledBase = mangledBase
+		};
+	}
+	
 	public bool IsParametric(IResolvedExpressionNode node) => node switch
 	{
 		ResolvedVarExpressionNode { Symbol: LocalVariableSymbol { ConstantValue: ParametricConstant } } => true,

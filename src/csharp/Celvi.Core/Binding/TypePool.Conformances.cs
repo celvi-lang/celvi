@@ -667,8 +667,39 @@ public sealed partial class TypePool
 	public Witness? FindWitness(TypeSymbol self, FunctionSymbol requirement,
 		ImmutableArray<TypeSymbol> traitArguments) =>
 		requirement.Trait is { } trait && FindConformance(self, GetTraitType(trait, traitArguments)) is { } conformance
-			? conformance.Witnesses.GetValueOrDefault(requirement)
+			? conformance.Witnesses.GetValueOrDefault(requirement) ?? FindCopyWitness(self, requirement)
 			: null;
+	
+	public Func<TraitType, IReadOnlyList<MethodSymbol>>? TraitExpander { get; set; }
+	
+	private bool HasCopyWitnesses(TypeSymbol self, TraitType trait) =>
+		FindConformance(self, trait) is not { } conformance || TraitExpander?.Invoke(trait).All(copy =>
+			conformance.Witnesses.ContainsKey(copy.Function) || FindCopyWitness(self, copy.Function) is not null) !=
+		false;
+	
+	private FunctionWitness? FindCopyWitness(TypeSymbol self, FunctionSymbol requirement)
+	{
+		if (requirement.Form is null || self is not NamedTypeSymbol named ||
+		    FunctionInfos?.Invoke(requirement)?.Signature is not { } required)
+			return null;
+		
+		var expected = SubstituteSignature(required, new Dictionary<TypeParameterSymbol, TypeSymbol>
+		{
+			[requirement.Trait!.Self] = self
+		});
+		
+		var map = CreateMap(named.Definition.TypeParameters, named.TypeArguments);
+		return named.Methods
+			.Where(method => method.Name == requirement.DeclaredName)
+			.Select(method => FunctionInfos?.Invoke(method.Function))
+			.OfType<FunctionInfo>()
+			.Where(info => SubstituteSignature(info.Signature, map) is var actual &&
+			               actual.ReturnType == expected.ReturnType &&
+			               actual.ParameterTypes.SequenceEqual(expected.ParameterTypes) &&
+			               actual.ParameterModes.SequenceEqual(expected.ParameterModes))
+			.Select(static info => new FunctionWitness(info.Symbol, info))
+			.FirstOrDefault();
+	}
 	
 	public ImmutableArray<TypeSymbol> GetRefinedArguments(FunctionSymbol function, TypeSymbol self,
 		ImmutableArray<TypeSymbol> traitArguments)

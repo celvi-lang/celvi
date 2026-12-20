@@ -18,12 +18,15 @@ public sealed partial class TypePool
 		snapshot.SaveValue(() => TypeConstantValue, value => TypeConstantValue = value);
 		snapshot.SaveValue(() => GlobalTypeOf, value => GlobalTypeOf = value);
 		snapshot.SaveValue(() => FoldParametric, value => FoldParametric = value);
+		snapshot.SaveValue(() => InstanceExpander, value => InstanceExpander = value);
+		snapshot.SaveValue(() => TraitExpander, value => TraitExpander = value);
 		snapshot.SaveValue(() => ResolveAttributes, value => ResolveAttributes = value);
 		snapshot.SaveValue(() => FunctionInfos, value => FunctionInfos = value);
 		snapshot.SaveValue(() => GlobalInfos, value => GlobalInfos = value);
 		snapshot.SaveValue(() => FindParametricFault, value => FindParametricFault = value);
 		snapshot.SaveValue(() => ConformanceVersion, value => ConformanceVersion = value);
 		snapshot.Save(_conformanceCache);
+		snapshot.Save(_instanceCopies);
 		snapshot.Save(_memberBlockCache);
 		
 		snapshot.Save(SizeChecks);

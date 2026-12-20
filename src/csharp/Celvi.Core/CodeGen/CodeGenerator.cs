@@ -394,7 +394,8 @@ public sealed unsafe partial class CodeGenerator : IDisposable
 				builder.BuildUnreachable();
 			}
 			else
-				InCopy(pending.Info.Symbol, () => BuildFunction(_genericBodies[pending.Info.Symbol], pending.Info));
+				InCopy(pending.Info.Symbol,
+					() => BuildFunction(_genericBodies[pending.Info.Symbol.Body], pending.Info));
 			
 			substitution = new Dictionary<TypeParameterSymbol, TypeSymbol>();
 		}

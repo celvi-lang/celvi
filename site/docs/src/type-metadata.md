@@ -1514,6 +1514,75 @@ main: fun
 
 In a trait, a list or condition can't depend on `Self`, since every implementer of a trait has the same members. The members' types can depend on it.
 
+### In generic types
+
+A template in a generic record or trait can loop over its type parameters. Each instance gets its own copies, so `Soa[Vec3]` has `xs`, `ys` and `zs`, and `Soa[Pair]` has `keys` and `values`. The template is checked once with stand-ins, as a loop body is, so a field's value needs the same tests it needs in a loop. Code that uses `Soa[T]` with `T` unknown can't name the copies.
+
+```celvi
+~ mod example
+~
+~ use std.io.printLine
+~
+Vec3: rec
+{
+	x: f32
+	y: f32
+	z: f32
+}
+
+Soa[T]: rec
+{
+	count: usize
+
+	for field in typeOf(T).fields
+	{
+		"{field.name}s": array[field.type, 4]
+
+		if field.type: copy
+			"read{field.name}": fun(self, value: T) -> field.type => field.of(value)
+	}
+}
+
+Visitor[T]: trait
+{
+	for field in typeOf(T).fields
+		"visit{field.name}": fun(mut self, value: field.type)
+}
+
+Counter[T]: rec impl Visitor[T]
+{
+	count: i32
+
+	for field in typeOf(T).fields
+		"visit{field.name}": fun(mut self, value: field.type) => self.count += 1
+}
+
+walk[V: Visitor[Vec3]]: fun(visitor: ptr[V], point: Vec3)
+{
+	visitor.visitx(point.x)
+	visitor.visity(point.y)
+	visitor.visitz(point.z)
+}
+
+main: fun
+{
+	var points = Soa[Vec3]()
+	points.ys[2] = 1.5
+	printLine("{points.ys[2]} {points.ready(Vec3(1, 2, 3))}")
+
+	var counter = Counter[Vec3]()
+	walk(@counter, Vec3(1, 2, 3))
+	printLine("{counter.count}")
+}
+```
+
+```output
+1.5 2
+3
+```
+
+`Visitor[Vec3]` requires `visitx`, `visity` and `visitz`. An impl for a concrete instance is checked where it's written. A generic impl like `Counter[T]` is checked for each instance where it's used, so `Counter[Vec3]` meets `V: Visitor[Vec3]` because its own copies match. An error that only one instance has, such as two copies with the same name, is reported where the instance is named.
+
 An error that only some copies have says which items they're for, as in "In the copies for 'x' and 'z'". Warnings and hints about how the code is written, such as unreachable code or an unused variable, appear only when every copy has them: a test on the item makes a branch dead in some copies, and that's what the test is for. Warnings about what one copy does, such as a float pattern for a `f32` field, are shown for the copies that have them.
 
 ### Generated requirements
@@ -1747,5 +1816,5 @@ skipping name
 - A field can't be moved out of a value unless its type is known to copy.
 - An array's length can't come from a description, just as it can't come from `sizeOf(T)` in generic code.
 - Only fields, records, enums, enum cases, the functions, parameters, properties and constants of records and enums, and the functions, parameters, constants and variables of modules take attributes.
-- A template over a generic type's parameters, such as one field per field of `T` in `Soa[T]`, generates nothing yet.
+- Only fields and functions can be generated from a type's parameters, and only in records and traits; enum cases and `impl` blocks can't.
 - A template that lists its own record's fields can't use `field.type` as a field's type.

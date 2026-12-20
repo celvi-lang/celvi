@@ -475,12 +475,14 @@ public sealed partial class Resolver
 					                 IsDefaultWitness(conformance, method.Function))));
 	}
 	
-	private static IEnumerable<MethodSymbol> GetInstanceMethods(TraitType trait, string writtenName) =>
+	private IEnumerable<MethodSymbol> GetInstanceMethods(TraitType trait, string writtenName) =>
 		GetInstanceMethods(trait, new MethodQuery(writtenName, null));
 	
-	private static IEnumerable<MethodSymbol> GetInstanceMethods(TraitType trait, MethodQuery query)
+	private IEnumerable<MethodSymbol> GetInstanceMethods(TraitType trait, MethodQuery query)
 	{
-		var methods = trait.Trait.Functions.Where(method => query.Finds(method) && method.Function.Refines is null);
+		var methods = trait.Trait.Functions.Concat(ExpandTrait(trait))
+			.Where(method => query.Finds(method) && method.Function.Refines is null);
+		
 		return trait.Arguments.IsEmpty
 			? methods
 			: methods.Select(method => new MethodSymbol(method.Name, method.Function)

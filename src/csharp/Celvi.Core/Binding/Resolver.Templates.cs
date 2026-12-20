@@ -64,6 +64,13 @@ public sealed partial class Resolver
 			}
 			
 			var loop = GetTemplateLoop(template, context, binding);
+			if (loop is not null && key is null)
+			{
+				_formLoops.Add(loop);
+				binding = binding.With(name.Text, GetTemplateName(loop, name));
+				continue;
+			}
+			
 			var item = loop is null
 				? null
 				: FindTemplateItems(loop, binding).FirstOrDefault(found =>
@@ -117,6 +124,7 @@ public sealed partial class Resolver
 			
 			case RecordNode record:
 				record.Members = [..record.WrittenMembers.Where(static member => member is not TemplateNode)];
+				record.Forms = [];
 				break;
 			
 			case EnumNode enumNode:
@@ -126,6 +134,7 @@ public sealed partial class Resolver
 			
 			case TraitNode trait:
 				trait.Members = [..trait.WrittenMembers.Where(static member => member is not TemplateNode)];
+				trait.Forms = [];
 				trait.Requirements.Traits = trait.Requirements.WrittenTraits;
 				break;
 			
@@ -176,20 +185,22 @@ public sealed partial class Resolver
 				break;
 			
 			case RecordNode record:
-				record.Members = ExpandList(record.WrittenMembers, written, context, names, outer,
-					new([], [], null, false));
-				
+				var recordOutput = new TemplateOutput([], [], null, false);
+				record.Members = ExpandList(record.WrittenMembers, written, context, names, outer, recordOutput);
+				record.Forms = [..recordOutput.Forms];
 				break;
 			
 			case EnumNode enumNode:
 				var output = new TemplateOutput([], [..enumNode.WrittenCases], enumNode.MatchedType, true);
 				enumNode.Members = ExpandList(enumNode.WrittenMembers, written, context, names, outer, output);
 				enumNode.Cases = [..output.Cases];
+				RejectForms(output);
 				break;
 			
 			case TraitNode trait:
-				trait.Members = ExpandList(trait.WrittenMembers, written, context, names, outer,
-					new([], [], null, false));
+				var traitOutput = new TemplateOutput([], [], null, false);
+				trait.Members = ExpandList(trait.WrittenMembers, written, context, names, outer, traitOutput);
+				trait.Forms = [..traitOutput.Forms];
 				
 				var requirements = new TemplateOutput([], [], null, false) { InRequirements = true };
 				var identities = ((TraitNode)identity).RequirementTemplates;
@@ -204,11 +215,18 @@ public sealed partial class Resolver
 					? context with { ContainingType = context.ResolveType(impl.Target) }
 					: context;
 				
-				impl.Members = ExpandList(impl.WrittenMembers, written, implContext, names, outer,
-					new([], [], null, false));
-				
+				var implOutput = new TemplateOutput([], [], null, false);
+				impl.Members = ExpandList(impl.WrittenMembers, written, implContext, names, outer, implOutput);
+				RejectForms(implOutput);
 				break;
 		}
+	}
+	
+	private void RejectForms(TemplateOutput output)
+	{
+		foreach (var form in output.Forms)
+			Diagnostics.Add(new(DiagnosticSeverity.Error, form.SourceLocation,
+				"Cannot generate this declaration from type parameters"));
 	}
 	
 	private static ImmutableArray<IDeclarationNode> GetWritten(IDeclarationNode owner) => owner switch
@@ -327,11 +345,18 @@ public sealed partial class Resolver
 		public bool InRequirements { get; init; }
 		public bool AtTopLevel { get; init; }
 		public List<ITypeNode> Traits { get; } = [];
+		public List<IDeclarationNode> Forms { get; } = [];
 	}
 	
 	private void Expand(TemplateNode template, TemplateNode identity, ResolutionContext context,
 		TemplateBinding names, ImmutableArray<TemplateChoice> outer, TemplateOutput output)
 	{
+		if (IsForm(identity, context, names))
+		{
+			ExpandForm(template, identity, outer, output);
+			return;
+		}
+		
 		if (template.Binding is not { } binding)
 		{
 			if (EvaluateCondition(identity, context, names) is not { } holds ||
@@ -406,6 +431,231 @@ public sealed partial class Resolver
 			Expansion.Add(enumCase, choices, expandingOwner!, position++);
 		}
 	}
+	
+	private bool IsForm(TemplateNode identity, ResolutionContext context, TemplateBinding names)
+	{
+		var parameters = context.Trait?.TypeParameters ?? context.ImplBlock?.TypeParameters ??
+			(context.ContainingType as NamedTypeSymbol)?.TypeParameters ?? [];
+		
+		if (parameters.IsEmpty)
+			return false;
+		
+		if (identity.Binding is null)
+			return GetTemplateCondition(identity, context, names) is var condition &&
+			       parameters.Any(parameter => DependsOn(condition, parameter));
+		
+		return GetTemplateLoop(identity, context, names) is { } loop &&
+		       parameters.Any(parameter => Mentions(loop.Described, parameter));
+	}
+	
+	private void ExpandForm(TemplateNode template, TemplateNode identity, ImmutableArray<TemplateChoice> outer,
+		TemplateOutput output)
+	{
+		var tokens = template.SourceTokens.ToBuilder();
+		var originals = new Dictionary<SourceLocation, Token>();
+		foreach (var index in template.NameIndexes)
+		{
+			originals[tokens[index].SourceLocation] = tokens[index];
+			tokens[index] = new(TokenType.Identifier, tokens[index].SourceLocation, tokens[index].Text);
+		}
+		
+		var parser = new FileParser(tokens.ToImmutable(), template.FileName, template.FullPath, template.Flags);
+		if (ParseCopy(parser, template, output) is not { } parsed)
+			return;
+		
+		var copy = template.IsElse ? parsed.Else : parsed;
+		var choices = outer.Add(new(identity, null, null));
+		for (var j = 0; j < copy?.Members.Length; j++)
+		{
+			if (copy.Members[j] is TemplateNode nested)
+				ExpandForm(nested, (TemplateNode)identity.Members[j], choices, output);
+			else if (copy.Members[j] is FieldNode or FunctionNode && GetFormName(copy.Members[j]) is var name &&
+			         originals.TryGetValue(name.SourceLocation, out var original))
+			{
+				output.Forms.Add(copy.Members[j]);
+				Expansion.Add(copy.Members[j], choices, expandingOwner!, j);
+				Expansion.FormNames[copy.Members[j]] = original;
+			}
+			else
+				Diagnostics.Add(new(DiagnosticSeverity.Error, copy.Members[j].SourceLocation,
+					"Cannot generate this declaration from type parameters"));
+		}
+		
+		if (!template.IsElse && template.Else is { } elseBranch && copy == parsed)
+			ExpandForm(elseBranch, identity.Else!, outer, output);
+		
+		foreach (var unsupported in copy?.Cases.Select(static enumCase => enumCase.Identifier.SourceLocation)
+			         .Concat(copy.Traits.Select(static trait => trait.SourceLocation)) ?? [])
+			Diagnostics.Add(new(DiagnosticSeverity.Error, unsupported,
+				"Cannot generate this declaration from type parameters"));
+	}
+	
+	private readonly HashSet<RecordSymbol> _expandingInstances = [];
+	private readonly HashSet<MetadataLoop> _formLoops = [];
+	private readonly Dictionary<TypeSymbol, List<(SourceLocation Form, string Message)>> _instanceErrors = [];
+	
+	public void ReportInstanceErrors()
+	{
+		foreach (var (location, message) in _instanceErrors.Values.SelectMany(static errors => errors))
+			Diagnostics.Add(new(DiagnosticSeverity.Error, location, message));
+		
+		_instanceErrors.Clear();
+	}
+	
+	private void ReportInstanceErrors(TypeSymbol type, SourceLocation location)
+	{
+		if (!_instanceErrors.Remove(type, out var errors))
+			return;
+		
+		foreach (var (_, message) in errors)
+			Diagnostics.Add(new(DiagnosticSeverity.Error, location, message));
+	}
+	
+	private IReadOnlyList<(MemberSymbol Member, TypeSymbol? Type)> ExpandInstance(RecordSymbol instance)
+	{
+		var definition = (RecordSymbol)instance.Definition;
+		if (definition.Node.Forms.IsEmpty ||
+		    !_signatures.MemberContexts.TryGetValue(definition.Node, out var context) ||
+		    !_expandingInstances.Add(instance))
+			return [];
+		
+		try
+		{
+			var copies = new List<(MemberSymbol Member, TypeSymbol? Type)>();
+			var names = instance.Members.Select(static member => member.Name)
+				.Concat(instance.StaticFields.Select(static global => global.Name))
+				.Concat(instance.Properties.Select(static property => property.Name))
+				.ToHashSet();
+			
+			var instanceBinding = new TemplateBinding(_typePool,
+				TypePool.CreateMap(definition.TypeParameters, instance.TypeArguments));
+			
+			foreach (var form in definition.Node.Forms)
+			{
+				foreach (var binding in BindForm(Templates.Choices[form], 0, context, instanceBinding))
+				{
+					var copyContext = context with { Template = TemplateScope.Of(binding) };
+					if (ComputeName(Templates.FormNames[form], copyContext) is not { } name)
+						continue;
+					
+					if (!names.Add(name))
+					{
+						_instanceErrors.GetOrAdd(instance).Add((Templates.FormNames[form].SourceLocation,
+							$"'{name}' is declared more than once in '{instance.Name}'"));
+						
+						continue;
+					}
+					
+					switch (_symbolTable.DeclarationSymbols[form])
+					{
+						case FieldSymbol field:
+							copies.Add((new FieldSymbol(name, field.Node, field.IsMutable),
+								_typePool.Substitute(_signatures.GetFormType(field), binding.Substitution)));
+							
+							break;
+						
+						case FunctionSymbol function:
+							copies.Add((new MethodSymbol(name, CopyFunction(function, name, binding)), null));
+							break;
+					}
+				}
+			}
+			
+			return copies;
+		}
+		finally
+		{
+			_expandingInstances.Remove(instance);
+		}
+	}
+	
+	private FunctionSymbol CopyFunction(FunctionSymbol form, string name, TemplateBinding binding)
+	{
+		var copy = new FunctionSymbol(name, form.Syntax, form.Visibility, form.ContainingFunction, form.Parameters,
+			form.Kind)
+		{
+			DeclaredName = name,
+			Form = form,
+			Copy = TemplateScope.Of(binding),
+			Trait = form.Trait,
+			TypeParameters = form.TypeParameters,
+			DeclaredTypeParameters = form.DeclaredTypeParameters,
+			QualifiedName = form.QualifiedName
+		};
+		
+		_signatures.RegisterCopy(copy, binding.Substitution);
+		return copy;
+	}
+	
+	private readonly Dictionary<TraitType, IReadOnlyList<MethodSymbol>> _traitCopies = [];
+	
+	public IReadOnlyList<MethodSymbol> ExpandTrait(TraitType trait)
+	{
+		if (_traitCopies.TryGetValue(trait, out var copies))
+			return copies;
+		
+		if (trait.Trait.Node.Forms.IsEmpty ||
+		    !_signatures.MemberContexts.TryGetValue(trait.Trait.Node, out var context))
+			return _traitCopies[trait] = [];
+		
+		_traitCopies[trait] = [];
+		var methods = new List<MethodSymbol>();
+		var instance = new TemplateBinding(_typePool, TypePool.CreateMap(trait.Trait.TypeParameters, trait.Arguments));
+		foreach (var form in trait.Trait.Node.Forms)
+		{
+			foreach (var binding in BindForm(Templates.Choices[form], 0, context, instance))
+			{
+				if (ComputeName(Templates.FormNames[form], context with { Template = TemplateScope.Of(binding) }) is
+					    { } name && _symbolTable.DeclarationSymbols[form] is FunctionSymbol function)
+					methods.Add(new MethodSymbol(name, CopyFunction(function, name, binding)));
+			}
+		}
+		
+		return _traitCopies[trait] = methods;
+	}
+	
+	private IEnumerable<TemplateBinding> BindForm(ImmutableArray<TemplateChoice> choices, int index,
+		ResolutionContext context, TemplateBinding binding)
+	{
+		if (index == choices.Length)
+		{
+			yield return binding;
+			yield break;
+		}
+		
+		var (identity, key, _) = choices[index];
+		if (identity.Binding is not { } name)
+		{
+			if (EvaluateCondition(identity, context, binding) is not { } holds || holds == identity.IsElse)
+				yield break;
+			
+			var held = BindCondition(GetTemplateCondition(identity, context, binding), binding, holds);
+			foreach (var bound in BindForm(choices, index + 1, context, held))
+				yield return bound;
+			
+			yield break;
+		}
+		
+		if (GetTemplateLoop(identity, context, binding) is not { } loop)
+			yield break;
+		
+		foreach (var item in FindTemplateItems(loop, binding)
+			         .Where(item => key is null || Equals(GetItemKey(item), key)))
+		{
+			var bound = binding.With(name.Text, GetTemplateName(loop, name), loop, item,
+				GetTemplateIndex(loop, identity, context));
+			
+			foreach (var copy in BindForm(choices, index + 1, context, bound))
+				yield return copy;
+		}
+	}
+	
+	private static Token GetFormName(IDeclarationNode member) => member switch
+	{
+		FieldNode field => field.Identifier,
+		FunctionNode function => function.Identifier,
+		_ => throw new InvalidOperationException()
+	};
 	
 	private static TemplateNode? ParseCopy(FileParser parser, TemplateNode template, TemplateOutput output)
 	{
@@ -585,7 +835,10 @@ public sealed partial class Resolver
 			holds ? [..GetTrueBindings(condition), ..tests.SelectMany(static test => GetDeclaredTypes(test))] : [],
 			tests.OfType<ResolvedMetadataExpressionNode>()
 				.Where(static test => test.Kind == MetadataKind.ArgumentIsValue)
-				.Select(static test => test.Loop!.ItemType));
+				.Select(static test => test.Loop!.ItemType),
+			tests.OfType<ResolvedMetadataExpressionNode>()
+				.Where(NarrowsType)
+				.Select(static test => (NarrowedOrigin(test), test.Tested!)));
 	}
 	
 	private LocalVariableSymbol? GetTemplateIndex(MetadataLoop loop, TemplateNode template, ResolutionContext context)

@@ -296,6 +296,9 @@ public sealed class SymbolCollector : IDeclarationNodeVisitor<Symbol>
 			}
 		}
 		
+		foreach (var form in node.Forms)
+			VisitNode(form);
+		
 		var name = node.Identifier.Text;
 		var record = new RecordSymbol(name, node, members, typeParameters)
 		{
@@ -386,6 +389,8 @@ public sealed class SymbolCollector : IDeclarationNodeVisitor<Symbol>
 		_typeVisibilities.Push(Visibility.FromKeyword(node.Visibility));
 		_typeParameters.Push([self, ..typeParameters]);
 		var (functions, properties, constructors) = CollectMembers(node.Members);
+		var forms = node.Forms.Select(VisitNode).OfType<FunctionSymbol>().ToList();
+		
 		_typeStack.Pop();
 		_typeVisibilities.Pop();
 		_typeParameters.Pop();
@@ -399,7 +404,7 @@ public sealed class SymbolCollector : IDeclarationNodeVisitor<Symbol>
 		foreach (var constant in trait.Constants)
 			constant.Trait = trait;
 		
-		foreach (var function in GetMemberFunctions(functions, properties).Concat(constructors))
+		foreach (var function in GetMemberFunctions(functions, properties).Concat(constructors).Concat(forms))
 			function.Trait = trait;
 		
 		foreach (var property in properties)

@@ -2,6 +2,7 @@
 using Celvi.Core.Binding.Nodes;
 using Celvi.Core.Symbols;
 using Celvi.Core.Syntax.Nodes;
+using Celvi.Core.Text;
 using Celvi.Diagnostics;
 
 namespace Celvi.Core.Binding;
@@ -24,6 +25,7 @@ public sealed class TemplateTable
 	
 	public Dictionary<object, CopyOrigin> Origins { get; } = new(ReferenceEqualityComparer.Instance);
 	public Dictionary<object, IDeclarationNode> Owners { get; } = new(ReferenceEqualityComparer.Instance);
+	public Dictionary<IDeclarationNode, Token> FormNames { get; } = new(ReferenceEqualityComparer.Instance);
 	public List<Diagnostic> Diagnostics { get; } = [];
 	
 	public void Add(object copy, ImmutableArray<TemplateChoice> choices, IDeclarationNode owner, int position)
@@ -46,15 +48,20 @@ public sealed class TemplateTable
 		
 		foreach (var (copy, owner) in other.Owners)
 			Owners[copy] = owner;
+		
+		foreach (var (form, name) in other.FormNames)
+			FormNames[form] = name;
 	}
 }
 
-public sealed class TemplateBinding(TypePool typePool)
+public sealed class TemplateBinding
+	(TypePool typePool, IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol>? instance = null)
 {
 	private readonly List<(MetadataLoop Loop, MetadataItem Item)> _items = [];
 	private readonly List<(IResolvedExpressionNode Condition, bool Holds)> _conditions = [];
 	private readonly List<(LocalVariableSymbol Index, MetadataLoop Loop)> _indexes = [];
 	private readonly List<TypeParameterSymbol> _valueArguments = [];
+	private readonly List<(TypeParameterSymbol Origin, TypeSymbol Narrowed)> _narrowings = [];
 	private IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol>? substitution;
 	private int version;
 	
@@ -66,7 +73,7 @@ public sealed class TemplateBinding(TypePool typePool)
 	public IReadOnlyList<(IResolvedExpressionNode Condition, bool Holds)> Conditions => _conditions;
 	public IReadOnlyList<(LocalVariableSymbol Index, MetadataLoop Loop)> Indexes => _indexes;
 	public IReadOnlyList<TypeParameterSymbol> ValueArguments => _valueArguments;
-	public bool IsEmpty => _items.Count == 0 && _conditions.Count == 0;
+	public bool IsEmpty => _items.Count == 0 && _conditions.Count == 0 && instance is null;
 	
 	public TemplateBinding Generic => field ??= Copy(false);
 	
@@ -85,12 +92,21 @@ public sealed class TemplateBinding(TypePool typePool)
 		return binding;
 	}
 	
+	public TemplateBinding With(string name, Symbol symbol)
+	{
+		var binding = Copy(true);
+		binding.Names[name] = symbol;
+		return binding;
+	}
+	
 	public TemplateBinding With(IResolvedExpressionNode condition, bool holds, IEnumerable<Symbol> names,
-		IEnumerable<TypeParameterSymbol> valueArguments)
+		IEnumerable<TypeParameterSymbol> valueArguments,
+		IEnumerable<(TypeParameterSymbol Origin, TypeSymbol Narrowed)> narrowings)
 	{
 		var binding = Copy(true);
 		binding._conditions.Add((condition, holds));
 		binding._valueArguments.AddRange(valueArguments);
+		binding._narrowings.AddRange(narrowings);
 		foreach (var symbol in names)
 			binding.Names[symbol.Name] = symbol;
 		
@@ -99,13 +115,14 @@ public sealed class TemplateBinding(TypePool typePool)
 	
 	private TemplateBinding Copy(bool keepsItems)
 	{
-		var binding = new TemplateBinding(typePool);
+		var binding = new TemplateBinding(typePool, keepsItems ? instance : null);
 		if (keepsItems)
 		{
 			binding._items.AddRange(_items);
 			binding._conditions.AddRange(_conditions);
 			binding._indexes.AddRange(_indexes);
 			binding._valueArguments.AddRange(_valueArguments);
+			binding._narrowings.AddRange(_narrowings);
 		}
 		
 		foreach (var (name, symbol) in Names)
@@ -124,12 +141,15 @@ public sealed class TemplateBinding(TypePool typePool)
 			if (substitution is not null && version == current)
 				return substitution;
 			
-			IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol>? map = null;
+			var map = instance?.ToDictionary() ?? [];
 			foreach (var (loop, item) in _items)
 				map = typePool.ExtendCopy(map, loop, item);
 			
+			foreach (var (origin, narrowed) in _narrowings)
+				map.TryAdd(origin, narrowed);
+			
 			version = current;
-			return substitution = map ?? new Dictionary<TypeParameterSymbol, TypeSymbol>();
+			return substitution = map;
 		}
 	}
 }

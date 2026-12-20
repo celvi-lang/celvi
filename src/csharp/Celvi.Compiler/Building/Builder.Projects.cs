@@ -327,6 +327,7 @@ public sealed partial class Builder
 			
 			(resolvedFiles, panicAdapters) = resolver.AddPanicAdapters([..files.Select(file => resolved[file])]);
 			resolver.ReportInfiniteInstantiations();
+			resolver.ReportInstanceErrors();
 			resolver.ReportAtomicInstances();
 			resolver.ReportTypeConstantInstances();
 		}

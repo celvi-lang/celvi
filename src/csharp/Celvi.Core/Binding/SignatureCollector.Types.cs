@@ -237,6 +237,15 @@ public sealed partial class SignatureCollector
 			: _typePool.SubstituteSignature(signature, TypePool.CreateMap(block.TypeParameters, [..declared]));
 	}
 	
+	public TypeSymbol GetFormType(FieldSymbol form)
+	{
+		if (_formTypes.TryGetValue(form, out var type))
+			return type;
+		
+		var declaration = _declarations[form];
+		return _formTypes[form] = declaration.Context.ResolveType(((FieldNode)declaration.Node).Type);
+	}
+	
 	private void CompleteRecord(RecordSymbol record)
 	{
 		if (_completedTypes.Contains(record) || !_declarations.TryGetValue(record, out var declaration) ||
@@ -316,6 +325,12 @@ public sealed partial class SignatureCollector
 		_typePool.RegisterRecord(record);
 		_completedTypes.Add(record);
 		Exit();
+		foreach (var form in node.Forms.OfType<FieldNode>())
+		{
+			using var frame = Own(form);
+			GetFormType((FieldSymbol)_symbolTable.DeclarationSymbols[form]);
+		}
+		
 		foreach (var symbol in signatures)
 			Complete(symbol);
 		

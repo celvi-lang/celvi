@@ -60,8 +60,19 @@ public sealed partial class TypePool
 			field.ContainingType = created;
 		
 		instances.Add(created);
+		if (created is RecordSymbol recordInstance && InstanceExpander?.Invoke(recordInstance) is { Count: > 0 } copies)
+		{
+			_instanceCopies[recordInstance] = copies;
+			recordInstance.Members = [..recordInstance.Members, ..copies.Select(static copy => copy.Member)];
+		}
+		
 		return created;
 	}
+	
+	private readonly Dictionary<RecordSymbol, IReadOnlyList<(MemberSymbol Member, TypeSymbol? Type)>>
+		_instanceCopies = [];
+	
+	public Func<RecordSymbol, IReadOnlyList<(MemberSymbol Member, TypeSymbol? Type)>>? InstanceExpander { get; set; }
 	
 	private static MemberSymbol CopyMember(MemberSymbol member) =>
 		member is FieldSymbol field ? CopyField(field) : member;
@@ -99,6 +110,12 @@ public sealed partial class TypePool
 		
 		foreach (var field in GetMembers(definition).OfType<FieldSymbol>())
 			RegisterMember(instance, fields[field.Name], Substitute(GetTypeOfMember(field), map));
+		
+		foreach (var (member, type) in _instanceCopies.GetValueOrDefault(instance) ?? [])
+		{
+			if (member is FieldSymbol copy)
+				RegisterMember(instance, copy, type!);
+		}
 		
 		RegisterRecord(instance);
 		foreach (var constructor in GetBodyConstructors(definition))

@@ -1,0 +1,72 @@
+mod test
+
+Pair: rec
+{
+	x: i32
+	count: i32
+}
+
+Vec2: rec
+{
+	x: i32
+	y: i32
+}
+
+Soa[T]: rec
+{
+	counts: i32
+	
+	for field in typeOf(T).fields
+		"{field.name}s": array[field.type, 4]
+	
+	for field in typeOf(T).fields
+		"take{field.name}": fun(value: T) -> field.type => field.of(value)
+}
+
+Shown: trait
+{
+	show: fun(self) -> i32
+}
+
+Soa[T]: impl Shown
+{
+	show: fun(self) -> i32 => 0
+	
+	for field in typeOf(T).fields
+		"get{field.name}": fun(self) -> i32 => 1
+}
+
+Packet[T]: enum
+{
+	none
+	
+	for field in typeOf(T).fields
+		"{field.name}"(value: field.type)
+}
+
+Visitor[T]: trait
+{
+	for field in typeOf(T).fields
+		"visit{field.name}": fun(mut self, value: field.type)
+}
+
+Partial: rec impl Visitor[Vec2]
+{
+	visitx: fun(mut self, value: i32) {}
+}
+
+Half[T]: rec impl Visitor[T]
+{
+	for field in typeOf(T).fields
+		if field.name == "x"
+			"visit{field.name}": fun(mut self, value: field.type) {}
+}
+
+walk[V: Visitor[Vec2]]: fun(visitor: ptr[V]) => visitor.visitx(1)
+
+main: fun
+{
+	val clash = Soa[Pair]()
+	var half = Half[Vec2]()
+	walk(@half)
+}
