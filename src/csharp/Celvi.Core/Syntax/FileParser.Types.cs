@@ -574,8 +574,9 @@ public sealed partial class FileParser
 	                                          !Peek(index, TokenType.KeywordWhen);
 	
 	private bool StartsEnumMember(int index) => IsMemberName(index) &&
-	                                            (Peek(index + 1, TokenType.OpColon) ||
-	                                             Peek(index + 1, TokenType.OpOpenBracket) && IsOnSameLine(index + 1));
+	                                            (Peek(SkipName(index), TokenType.OpColon) ||
+	                                             Peek(SkipName(index), TokenType.OpOpenBracket) &&
+	                                             IsOnSameLine(SkipName(index)));
 	
 	private bool MatchCaseName(ref int index, out Token name)
 	{
@@ -583,14 +584,15 @@ public sealed partial class FileParser
 		if (!IsComputedName(index))
 			return false;
 		
-		index++;
+		index = SkipName(index);
 		return true;
 	}
 	
 	private IDeclarationNode? ParseEnumMember(ref int index, Token? block)
 	{
 		RecordComputedName(index);
-		var identifier = Tokens[index++];
+		var identifier = Tokens[index];
+		index = SkipName(index);
 		if (ParseTypeParameters(ref index) is not { } typeParameters || !Match(ref index, TokenType.OpColon))
 			return null;
 		

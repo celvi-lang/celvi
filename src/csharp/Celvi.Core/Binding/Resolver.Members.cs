@@ -398,6 +398,9 @@ public sealed partial class Resolver
 		
 		var isSettled = _typePool.IsSettled;
 		List<MethodSymbol> found = [..FindMethods(type, query)];
+		if (FindLocalFunction(type, query) is { } local)
+			return [..found, local];
+		
 		if (isSettled && _typePool.IsSettled && methodCacheVersion == _typePool.ConformanceVersion)
 			_methodCache[key] = found;
 		

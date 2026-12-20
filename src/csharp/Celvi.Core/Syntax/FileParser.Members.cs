@@ -39,6 +39,7 @@ public sealed partial class FileParser
 	}
 	
 	private List<int>? templateNames;
+	private List<int>? templateLocals;
 	
 	private bool StartsTemplate(int index) => (Peek(index, TokenType.KeywordFor) || Peek(index, TokenType.KeywordIf)) &&
 	                                          !Peek(index + 1, TokenType.OpColon);
@@ -49,19 +50,29 @@ public sealed partial class FileParser
 	
 	private bool IsMemberName(int index) => Peek(index, TokenType.Identifier) || IsComputedName(index);
 	
+	private bool HasLocalName(int index) =>
+		IsComputedName(index) && Peek(index + 1, TokenType.Identifier) && IsOnSameLine(index + 1);
+	
+	private int SkipName(int index) => HasLocalName(index) ? index + 2 : index + 1;
+	
 	private void RecordComputedName(int index)
 	{
-		if (IsComputedName(index) && !templateNames!.Contains(index))
-			templateNames.Add(index);
+		if (!IsComputedName(index) || templateNames!.Contains(index))
+			return;
+		
+		templateNames.Add(index);
+		if (HasLocalName(index))
+			templateLocals!.Add(index);
 	}
 	
 	private bool MatchComputedName(ref int index, out Token name)
 	{
 		name = Tokens[index];
-		if (!IsComputedName(index) || !Peek(index + 1, TokenType.OpColon))
+		if (!IsComputedName(index) || !Peek(SkipName(index), TokenType.OpColon))
 			return false;
 		
-		RecordComputedName(index++);
+		RecordComputedName(index);
+		index = SkipName(index);
 		return true;
 	}
 	
@@ -288,7 +299,7 @@ public sealed partial class FileParser
 			return null;
 		}
 		
-		if (ParseTemplateBranch(ref index, parseBody) is not var (members, cases, traits, names))
+		if (ParseTemplateBranch(ref index, parseBody) is not var (members, cases, traits, names, locals))
 			return null;
 		
 		TemplateNode? elseBranch = null;
@@ -297,7 +308,7 @@ public sealed partial class FileParser
 			var elseHeader = new TemplateHeader(null, null, null, condition, null);
 			if (Peek(index, TokenType.KeywordIf) && IsOnSameLine(index))
 				elseBranch = ParseTemplate(ref index, parseBody, isRequirement) is { } nested
-					? CreateTemplate(elseKeyword, start, isRequirement, ([nested], [], [], []), elseHeader, true)
+					? CreateTemplate(elseKeyword, start, isRequirement, ([nested], [], [], [], []), elseHeader, true)
 					: null;
 			else if (ParseTemplateBranch(ref index, parseBody) is { } branch)
 				elseBranch = CreateTemplate(elseKeyword, start, isRequirement, branch, elseHeader, true);
@@ -306,7 +317,7 @@ public sealed partial class FileParser
 				return null;
 		}
 		
-		return CreateTemplate(keyword, start, isRequirement, (members, cases, traits, names),
+		return CreateTemplate(keyword, start, isRequirement, (members, cases, traits, names, locals),
 			new(binding, loopIndex, source, condition, elseBranch), false);
 	}
 	
@@ -320,7 +331,8 @@ public sealed partial class FileParser
 	);
 	
 	private TemplateNode CreateTemplate(Token keyword, int start, bool isRequirement,
-		(List<IDeclarationNode> Members, List<EnumCaseNode> Cases, List<ITypeNode> Traits, List<int> Names) body,
+		(List<IDeclarationNode> Members, List<EnumCaseNode> Cases, List<ITypeNode> Traits, List<int> Names,
+			List<int> Locals) body,
 		TemplateHeader header, bool isElse) =>
 		new(keyword, [..body.Members])
 		{
@@ -328,6 +340,7 @@ public sealed partial class FileParser
 			Traits = [..body.Traits],
 			IsRequirement = isRequirement,
 			NameIndexes = [..body.Names],
+			LocalNames = [..body.Locals],
 			Binding = header.Binding,
 			Index = header.Index,
 			Source = header.Source,
@@ -341,22 +354,26 @@ public sealed partial class FileParser
 			Flags = flags
 		};
 	
-	private (List<IDeclarationNode>, List<EnumCaseNode>, List<ITypeNode>, List<int>)? ParseTemplateBranch(
+	private (List<IDeclarationNode>, List<EnumCaseNode>, List<ITypeNode>, List<int>, List<int>)? ParseTemplateBranch(
 		ref int index, TemplateBodyParser parseBody)
 	{
 		var members = new List<IDeclarationNode>();
 		var cases = new List<EnumCaseNode>();
 		var traits = new List<ITypeNode>();
 		var outerNames = templateNames;
+		var outerLocals = templateLocals;
 		var names = new List<int>();
+		var locals = new List<int>();
 		templateNames = names;
+		templateLocals = locals;
 		try
 		{
-			return parseBody(ref index, members, cases, traits) ? (members, cases, traits, names) : null;
+			return parseBody(ref index, members, cases, traits) ? (members, cases, traits, names, locals) : null;
 		}
 		finally
 		{
 			templateNames = outerNames;
+			templateLocals = outerLocals;
 		}
 	}
 	

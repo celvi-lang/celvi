@@ -319,8 +319,11 @@ public sealed unsafe partial class CodeGenerator
 			NativeMemberIntrinsic.FStrHoles => FStrHolesSlot,
 			_ => throw new InvalidOperationException()
 		}
-		: (uint)_typePool.GetFieldIndex(Substitute(v.Target.Type),
-			v.Member is LoopFieldSymbol loopField ? _activeItems[loopField.Loop].Field! : v.Member);
+		: (uint)_typePool.GetFieldIndex(Substitute(v.Target.Type), v.Member switch
+		{
+			LoopFieldSymbol loopField => _activeItems[loopField.Loop].Field!,
+			_ => _typePool.FindFormCopy(Substitute(v.Target.Type), v.Member, _activeItems) as FieldSymbol ?? v.Member
+		});
 	
 	private bool ReadsThroughUnion(Value value) => value switch
 	{

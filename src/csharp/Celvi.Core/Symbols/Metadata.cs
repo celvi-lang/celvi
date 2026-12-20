@@ -188,4 +188,12 @@ public sealed record MetadataItem(int Index, string Name, FieldSymbol? Field, En
 	public TypeSymbol? ValueType { get; init; }
 }
 
+public sealed record InstanceCopy
+(
+	MemberSymbol Member,
+	TypeSymbol? Type,
+	Symbol Form,
+	IReadOnlyDictionary<MetadataLoop, MetadataItem> Items
+);
+
 public sealed record AttributeValue(TypeSymbol Type, Constant Value, SourceLocation Location);

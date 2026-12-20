@@ -69,10 +69,23 @@ public sealed partial class TypePool
 		return created;
 	}
 	
-	private readonly Dictionary<RecordSymbol, IReadOnlyList<(MemberSymbol Member, TypeSymbol? Type)>>
-		_instanceCopies = [];
+	private readonly Dictionary<RecordSymbol, IReadOnlyList<InstanceCopy>> _instanceCopies = [];
 	
-	public Func<RecordSymbol, IReadOnlyList<(MemberSymbol Member, TypeSymbol? Type)>>? InstanceExpander { get; set; }
+	public Func<RecordSymbol, IReadOnlyList<InstanceCopy>>? InstanceExpander { get; set; }
+	
+	public Symbol? FindFormCopy(TypeSymbol instance, Symbol form,
+		IReadOnlyDictionary<MetadataLoop, MetadataItem> active) => instance is RecordSymbol record
+		? _instanceCopies.GetValueOrDefault(record)?.FirstOrDefault(copy => copy.Form == form &&
+		                                                                    copy.Items.All(pair =>
+			                                                                    active.TryGetValue(pair.Key,
+				                                                                    out var item) &&
+			                                                                    item.Index == pair.Value.Index)) switch
+		{
+			{ Member: MethodSymbol method } => method.Function,
+			{ Member: var member } => member,
+			null => null
+		}
+		: null;
 	
 	private static MemberSymbol CopyMember(MemberSymbol member) =>
 		member is FieldSymbol field ? CopyField(field) : member;
@@ -111,10 +124,10 @@ public sealed partial class TypePool
 		foreach (var field in GetMembers(definition).OfType<FieldSymbol>())
 			RegisterMember(instance, fields[field.Name], Substitute(GetTypeOfMember(field), map));
 		
-		foreach (var (member, type) in _instanceCopies.GetValueOrDefault(instance) ?? [])
+		foreach (var copy in _instanceCopies.GetValueOrDefault(instance) ?? [])
 		{
-			if (member is FieldSymbol copy)
-				RegisterMember(instance, copy, type!);
+			if (copy.Member is FieldSymbol field)
+				RegisterMember(instance, field, copy.Type!);
 		}
 		
 		RegisterRecord(instance);

@@ -11,6 +11,7 @@ public sealed class TemplateNode(Token keyword, ImmutableArray<IDeclarationNode>
 	public ImmutableArray<ITypeNode> Traits { get; init; } = [];
 	public bool IsRequirement { get; init; }
 	public ImmutableArray<int> NameIndexes { get; init; } = [];
+	public ImmutableArray<int> LocalNames { get; init; } = [];
 	public Token? Binding { get; init; }
 	public ForIndexNode? Index { get; init; }
 	public TemplateNode? Else { get; init; }

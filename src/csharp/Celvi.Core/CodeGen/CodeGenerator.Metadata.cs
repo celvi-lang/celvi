@@ -13,6 +13,7 @@ namespace Celvi.Core.CodeGen;
 public sealed partial class CodeGenerator
 {
 	private readonly Dictionary<MetadataLoop, MetadataItem> _activeItems = [];
+	private RecordSymbol? copyInstance;
 	
 	private void InCopy(FunctionSymbol function, Action build)
 	{
@@ -35,12 +36,15 @@ public sealed partial class CodeGenerator
 			map[parameter] = type;
 		
 		substitution = map;
+		var outerInstance = copyInstance;
+		copyInstance = copy.Instance ?? outerInstance;
 		try
 		{
 			build();
 		}
 		finally
 		{
+			copyInstance = outerInstance;
 			substitution = outer;
 			foreach (var loop in added)
 				_activeItems.Remove(loop);

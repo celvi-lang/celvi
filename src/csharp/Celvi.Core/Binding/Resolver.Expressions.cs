@@ -79,6 +79,14 @@ public sealed partial class Resolver
 		
 		var memberName = node.Member.Text;
 		var resolutionContext = CurrentResolutionContext;
+		if (FindLocalField(target.Type, memberName) is { } local)
+		{
+			RecordName?.Invoke(node.Member, local);
+			return new ResolvedAccessExpressionNode(target, local, resolutionContext.Narrow(IsForm(local.Node)
+				? _signatures.GetFormType(local)
+				: _typePool.GetTypeOfMember(local)), node);
+		}
+		
 		if (GetPropertyMember(target.Type, memberName) is { } property)
 			return IsAmbiguousProperty(target.Type, memberName)
 				? Error(node, $"Reference to '{memberName}' is ambiguous", CurrentTargetType,

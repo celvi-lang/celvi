@@ -26,6 +26,7 @@ public sealed class TemplateTable
 	public Dictionary<object, CopyOrigin> Origins { get; } = new(ReferenceEqualityComparer.Instance);
 	public Dictionary<object, IDeclarationNode> Owners { get; } = new(ReferenceEqualityComparer.Instance);
 	public Dictionary<IDeclarationNode, Token> FormNames { get; } = new(ReferenceEqualityComparer.Instance);
+	public List<(ImmutableArray<TemplateChoice> Choices, object Declaration, Token Name)> Locals { get; } = [];
 	public List<Diagnostic> Diagnostics { get; } = [];
 	
 	public void Add(object copy, ImmutableArray<TemplateChoice> choices, IDeclarationNode owner, int position)
@@ -51,6 +52,8 @@ public sealed class TemplateTable
 		
 		foreach (var (form, name) in other.FormNames)
 			FormNames[form] = name;
+		
+		Locals.AddRange(other.Locals);
 	}
 }
 
@@ -66,6 +69,8 @@ public sealed class TemplateBinding
 	private int version;
 	
 	public Dictionary<string, Symbol> Names { get; } = [];
+	public Dictionary<string, Symbol> Locals { get; } = [];
+	public RecordSymbol? Instance { get; init; }
 	
 	public IReadOnlyDictionary<MetadataLoop, MetadataItem> Items =>
 		_items.ToDictionary(static pair => pair.Loop, static pair => pair.Item);
@@ -115,7 +120,11 @@ public sealed class TemplateBinding
 	
 	private TemplateBinding Copy(bool keepsItems)
 	{
-		var binding = new TemplateBinding(typePool, keepsItems ? instance : null);
+		var binding = new TemplateBinding(typePool, keepsItems ? instance : null)
+		{
+			Instance = keepsItems ? Instance : null
+		};
+		
 		if (keepsItems)
 		{
 			binding._items.AddRange(_items);
@@ -127,6 +136,9 @@ public sealed class TemplateBinding
 		
 		foreach (var (name, symbol) in Names)
 			binding.Names[name] = symbol;
+		
+		foreach (var (name, symbol) in Locals)
+			binding.Locals[name] = symbol;
 		
 		return binding;
 	}
@@ -175,7 +187,11 @@ public sealed class TemplateScope(Func<TemplateBinding> bind)
 		}
 	}
 	
-	public Symbol? Resolve(string name) => Binding?.Names.GetValueOrDefault(name);
+	public Symbol? Resolve(string name) => Binding is { } binding
+		? binding.Names.GetValueOrDefault(name) ?? binding.Locals.GetValueOrDefault(name) as TypeSymbol
+		: null;
+	
+	public Symbol? FindLocal(string name) => Binding?.Locals.GetValueOrDefault(name);
 	
 	public static TemplateBinding? FindCopy(FunctionSymbol? function)
 	{

@@ -335,6 +335,9 @@ public sealed partial class Builder
 		containment.AddDeclarations(resolvedFiles);
 		diagnostics.Add(new(resolver.FindUnusedDeclarations(resolvedFiles, containment)));
 		diagnostics.Add(new(naming.CheckLoopBindings(resolver.LoopBindings)));
+		diagnostics.Add(new(naming.CheckLocalNames(templates.Locals.Select(static local =>
+			(local.Name, local.Declaration)))));
+		
 		diagnostics.Add(new(resolver.FindUnusedImports(resolvedFiles)));
 		
 		ct.ThrowIfCancellationRequested();

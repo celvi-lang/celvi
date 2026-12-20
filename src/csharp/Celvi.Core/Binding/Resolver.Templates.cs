@@ -84,6 +84,14 @@ public sealed partial class Resolver
 				GetTemplateIndex(loop, template, context));
 		}
 		
+		foreach (var (declared, declaration, local) in Templates.Locals)
+		{
+			if (declared.Length <= choices.Length && declared.SequenceEqual(choices.Take(declared.Length)) &&
+			    declaration is IDeclarationNode node &&
+			    _symbolTable.DeclarationSymbols.TryGetValue(node, out var symbol))
+				binding.Locals[local.Text] = symbol;
+		}
+		
 		return binding;
 	}
 	
@@ -396,6 +404,7 @@ public sealed partial class Resolver
 			tokens[index] = new(TokenType.Identifier, tokens[index].SourceLocation, name);
 		}
 		
+		var locals = TakeLocalNames(template, tokens);
 		var parser = new FileParser(tokens.ToImmutable(), template.FileName, template.FullPath, template.Flags);
 		var copy = ParseCopy(parser, template, output);
 		if (template.IsElse)
@@ -403,6 +412,8 @@ public sealed partial class Resolver
 		
 		if (copy is null)
 			return;
+		
+		AddLocalNames(copy, locals, choices);
 		
 		var position = 0;
 		foreach (var trait in copy.Traits)
@@ -459,12 +470,16 @@ public sealed partial class Resolver
 			tokens[index] = new(TokenType.Identifier, tokens[index].SourceLocation, tokens[index].Text);
 		}
 		
+		var locals = TakeLocalNames(template, tokens);
 		var parser = new FileParser(tokens.ToImmutable(), template.FileName, template.FullPath, template.Flags);
 		if (ParseCopy(parser, template, output) is not { } parsed)
 			return;
 		
 		var copy = template.IsElse ? parsed.Else : parsed;
 		var choices = outer.Add(new(identity, null, null));
+		if (copy is not null)
+			AddLocalNames(copy, locals, choices);
+		
 		for (var j = 0; j < copy?.Members.Length; j++)
 		{
 			if (copy.Members[j] is TemplateNode nested)
@@ -511,7 +526,7 @@ public sealed partial class Resolver
 			Diagnostics.Add(new(DiagnosticSeverity.Error, location, message));
 	}
 	
-	private IReadOnlyList<(MemberSymbol Member, TypeSymbol? Type)> ExpandInstance(RecordSymbol instance)
+	private IReadOnlyList<InstanceCopy> ExpandInstance(RecordSymbol instance)
 	{
 		var definition = (RecordSymbol)instance.Definition;
 		if (definition.Node.Forms.IsEmpty ||
@@ -521,14 +536,14 @@ public sealed partial class Resolver
 		
 		try
 		{
-			var copies = new List<(MemberSymbol Member, TypeSymbol? Type)>();
+			var copies = new List<InstanceCopy>();
 			var names = instance.Members.Select(static member => member.Name)
 				.Concat(instance.StaticFields.Select(static global => global.Name))
 				.Concat(instance.Properties.Select(static property => property.Name))
 				.ToHashSet();
 			
 			var instanceBinding = new TemplateBinding(_typePool,
-				TypePool.CreateMap(definition.TypeParameters, instance.TypeArguments));
+				TypePool.CreateMap(definition.TypeParameters, instance.TypeArguments)) { Instance = instance };
 			
 			foreach (var form in definition.Node.Forms)
 			{
@@ -549,13 +564,16 @@ public sealed partial class Resolver
 					switch (_symbolTable.DeclarationSymbols[form])
 					{
 						case FieldSymbol field:
-							copies.Add((new FieldSymbol(name, field.Node, field.IsMutable),
-								_typePool.Substitute(_signatures.GetFormType(field), binding.Substitution)));
+							copies.Add(new(new FieldSymbol(name, field.Node, field.IsMutable),
+								_typePool.Substitute(_signatures.GetFormType(field), binding.Substitution), field,
+								binding.Items));
 							
 							break;
 						
 						case FunctionSymbol function:
-							copies.Add((new MethodSymbol(name, CopyFunction(function, name, binding)), null));
+							copies.Add(new(new MethodSymbol(name, CopyFunction(function, name, binding)), null,
+								function, binding.Items));
+							
 							break;
 					}
 				}
@@ -655,6 +673,82 @@ public sealed partial class Resolver
 		FieldNode field => field.Identifier,
 		FunctionNode function => function.Identifier,
 		_ => throw new InvalidOperationException()
+	};
+	
+	private static Dictionary<SourceLocation, Token> TakeLocalNames(TemplateNode template,
+		ImmutableArray<Token>.Builder tokens)
+	{
+		var locals = new Dictionary<SourceLocation, Token>();
+		foreach (var index in template.LocalNames.OrderDescending())
+		{
+			locals[tokens[index].SourceLocation] = tokens[index + 1];
+			tokens.RemoveAt(index + 1);
+		}
+		
+		return locals;
+	}
+	
+	private void AddLocalNames(TemplateNode copy, Dictionary<SourceLocation, Token> locals,
+		ImmutableArray<TemplateChoice> choices)
+	{
+		IEnumerable<object> declarations =
+			[..copy.Members.Where(static member => member is not TemplateNode), ..copy.Cases];
+		
+		var written = expandingOwner is null ? [] : GetWritten(expandingOwner).Select(GetDeclaredName).OfType<Token>();
+		var named = new List<Token>();
+		foreach (var declaration in declarations)
+		{
+			if (GetDeclaredName(declaration) is not { } name || !locals.TryGetValue(name.SourceLocation, out var local))
+				continue;
+			
+			Expansion.Locals.Add((choices, declaration, local));
+			named.Add(local);
+		}
+		
+		foreach (var clash in named.Concat(written).GroupBy(static name => name.Text).Where(group =>
+			         group.Count() > 1 && group.Any(named.Contains)))
+		{
+			foreach (var name in clash)
+				Diagnostics.Add(new(DiagnosticSeverity.Error, name.SourceLocation,
+					$"'{name.Text}' names more than one member"));
+		}
+	}
+	
+	private FieldSymbol? FindLocalField(TypeSymbol type, string name) =>
+		CurrentResolutionContext.Template?.FindLocal(name) is FieldSymbol field && Owns(type, field.Node, field)
+			? field
+			: null;
+	
+	private MethodSymbol? FindLocalFunction(TypeSymbol type, MethodQuery query) =>
+		query.Name is { } name && CurrentResolutionContext.Template?.FindLocal(name) is FunctionSymbol function &&
+		Owns(type, function.Syntax, function)
+			? new MethodSymbol(name, function)
+			: null;
+	
+	private bool Owns(TypeSymbol type, object? declaration, Symbol member) => type switch
+	{
+		NamedTypeSymbol { Definition: RecordSymbol definition } when declaration is IDeclarationNode node &&
+		                                                             IsForm(node) =>
+			definition.Node.Forms.Contains(node),
+		RecordSymbol record => record.Members.Any(found => found == member ||
+		                                                   found is MethodSymbol method && method.Function == member),
+		_ => false
+	};
+	
+	private bool IsForm(object? declaration) =>
+		declaration is IDeclarationNode node && Templates.FormNames.ContainsKey(node);
+	
+	private static Token? GetDeclaredName(object declaration) => declaration switch
+	{
+		FieldNode field => field.Identifier,
+		FunctionNode function => function.Identifier,
+		GlobalNode global => global.Identifier,
+		PropertyNode property => property.Identifier,
+		RecordNode record => record.Identifier,
+		EnumNode enumNode => enumNode.Identifier,
+		TraitNode trait => trait.Identifier,
+		EnumCaseNode enumCase => enumCase.Identifier,
+		_ => null
 	};
 	
 	private static TemplateNode? ParseCopy(FileParser parser, TemplateNode template, TemplateOutput output)

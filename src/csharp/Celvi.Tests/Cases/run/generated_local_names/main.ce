@@ -1,0 +1,78 @@
+mod test
+
+use test.units.[Knight, Saved]
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+Player: rec
+{
+	health: i32
+	speed: i32
+	
+	for field in typeOf(Player).fields
+		if field.isWritable
+		{
+			"{field.name}Changed" changed: bool
+			
+			"set{field.name}": fun(mut self, value: field.type)
+			{
+				field.of(self) = value
+				self.changed = true
+			}
+			
+			"touch{field.name}" touch: fun(mut self) => self.changed = true
+			"poke{field.name}": fun(mut self) => self.touch()
+		}
+}
+
+for T in modOf(units).types
+	if T is #Saved
+	{
+		"{typeOf(T).name}Changes" Changes: rec
+		{
+			for field in typeOf(T).fields
+				"{field.name}Changed": bool
+		}
+		
+		"track{typeOf(T).name}": fun -> Changes => Changes()
+	}
+
+Soa[T]: rec
+{
+	for field in typeOf(T).fields
+	{
+		"{field.name}s" items: array[field.type, 4]
+		
+		if field.type: copy
+		{
+			"get{field.name}" get: fun(self, index: usize) -> field.type => self.items[index]
+			"first{field.name}": fun(self) -> field.type => self.get(0)
+		}
+	}
+}
+
+flag: fun(value: bool) -> i32
+{
+	if value
+		ret 1
+	
+	ret 0
+}
+
+main: fun
+{
+	var player = Player()
+	player.sethealth(5)
+	player.pokespeed()
+	printf("%d %d %d\n", player.health, flag(player.healthChanged), flag(player.speedChanged))
+	
+	var changes = trackKnight()
+	changes.armorChanged = true
+	var soa = Soa[Knight]()
+	soa.healths[0] = 7
+	soa.armors[1] = 3
+	printf("%d %d %d %d\n", flag(changes.armorChanged), soa.gethealth(0), soa.getarmor(1), soa.firsthealth())
+}

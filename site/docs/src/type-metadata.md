@@ -1514,6 +1514,48 @@ main: fun
 
 In a trait, a list or condition can't depend on `Self`, since every implementer of a trait has the same members. The members' types can depend on it.
 
+### Local names
+
+A name after a generated declaration's computed name is a local name for it, usable everywhere inside the template that declares it. In each copy it means that copy's declaration, so `self.changed` below is `self.healthChanged` in the copy for `health` and `self.speedChanged` in the copy for `speed`. Code outside the template uses the real names:
+
+```celvi
+~ mod example
+~
+~ use std.io.printLine
+~
+Player: rec
+{
+	health: i32
+	speed: i32
+
+	for field in typeOf(Player).fields
+	{
+		"{field.name}Changed" changed: bool
+
+		"set{field.name}": fun(mut self, value: field.type)
+		{
+			if field.isWritable
+				field.of(self) = value
+
+			self.changed = true
+		}
+	}
+}
+
+main: fun
+{
+	var player = Player()
+	player.sethealth(5)
+	printLine("{player.health} {player.healthChanged} {player.speedChanged}")
+}
+```
+
+```output
+5 true false
+```
+
+Local names follow the naming rules of what they name, and a local name that names more than one member, written or generated, is an error. A local name reaches only the declarations of its own template; two templates that need each other's members are written as one.
+
 ### In generic types
 
 A template in a generic record or trait can loop over its type parameters. Each instance gets its own copies, so `Soa[Vec3]` has `xs`, `ys` and `zs`, and `Soa[Pair]` has `keys` and `values`. The template is checked once with stand-ins, as a loop body is, so a field's value needs the same tests it needs in a loop. Code that uses `Soa[T]` with `T` unknown can't name the copies.
