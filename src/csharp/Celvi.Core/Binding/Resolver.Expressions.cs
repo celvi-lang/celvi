@@ -343,7 +343,8 @@ public sealed partial class Resolver
 		if (IsInvalid(value))
 			return null;
 		
-		if (!IsString(value.Type))
+		if (!IsString(value.Type) && value.Type is not (IntegerStorageType or UntypedIntegerType) &&
+		    value.Type != NativeSymbols.Bool)
 		{
 			Diagnostics.Add(new(DiagnosticSeverity.Error, value.Syntax.SourceLocation,
 				$"'{value.Type.Name}' is not a string"));
@@ -353,11 +354,11 @@ public sealed partial class Resolver
 		
 		switch (_evaluator.Evaluate(value))
 		{
-			case StringConstant constant:
-				return constant.Text;
-			
 			case InvalidConstant:
 				return null;
+			
+			case var constant when ConstantText.Print(constant) is { } text:
+				return text;
 			
 			default:
 				Diagnostics.Add(new(DiagnosticSeverity.Error, value.Syntax.SourceLocation,

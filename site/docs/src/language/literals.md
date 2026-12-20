@@ -129,7 +129,7 @@ A string literal must end on the line it starts on. Two literals side by side do
 
 The suffix `u8`, `u16`, or `u32` turns a string into an array of its UTF-8 bytes, UTF-16 code units, or code points, with no zero at the end. `"GIF89a"u8` is an `array[u8, 6]`.
 
-A `{` in a string starts a hole, which makes it an interpolated string. Outside a [template](templates.md), every hole must hold a constant string, and the result is a string literal. An interpolated string takes no suffix. A literal brace is `\{`.
+A `{` in a string starts a hole, which makes it an interpolated string. Outside a [template](templates.md), every hole must hold a constant string, integer, `bool` or `char`, and the result is a string literal. An interpolated string takes no suffix. A literal brace is `\{`.
 
 ```celvi
 ~ mod example

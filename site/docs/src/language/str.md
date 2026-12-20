@@ -118,7 +118,7 @@ A local declared from a string literal takes its type from how it is used, and i
 
 String literals, `const` declarations of type `str` or `cstr`, and the results of `nameOf` are constant strings. `nameOf` also becomes a `str` or a `cstr` where it is used.
 
-`+` joins only constant strings, at compile time, and so does an interpolated string whose holes are all constant strings. A `str` constant and a `cstr` constant do not join.
+`+` joins only constant strings, at compile time, and so does an interpolated string whose holes are all constant strings, integers, `bool`s or `char`s, each written as it prints. A `str` constant and a `cstr` constant do not join.
 
 ```celvi
 ~ mod example

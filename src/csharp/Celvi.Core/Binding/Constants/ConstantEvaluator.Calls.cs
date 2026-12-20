@@ -183,7 +183,7 @@ public sealed partial class ConstantEvaluator
 				ResolvedFStrExpressionNode { Text: { } text } => DescribeMessage(text),
 				ResolvedFStrExpressionNode template => DescribeTemplate(template),
 				ResolvedConversionExpressionNode conversion => DescribeMessage(conversion.Source),
-				_ => DescribePart(Evaluate(message))
+				_ => ConstantText.Print(Evaluate(message))
 			};
 		}
 		catch (Exception exception) when (exception is EvaluationFault or AbortedEvaluation or JumpSignal)
@@ -204,7 +204,7 @@ public sealed partial class ConstantEvaluator
 				? dyn.Source
 				: template.Values[i];
 			
-			if (DescribePart(Evaluate(value)) is not { } part)
+			if (ConstantText.Print(Evaluate(value)) is not { } part)
 				return null;
 			
 			text.Append(part).Append(template.Texts[2 * i + 2]);
@@ -212,16 +212,6 @@ public sealed partial class ConstantEvaluator
 		
 		return text.ToString();
 	}
-	
-	private static string? DescribePart(Constant? value) => value switch
-	{
-		StringConstant text => text.Text,
-		IntegerConstant { Type: CharType } character => char.ConvertFromUtf32((int)character.Value),
-		IntegerConstant integer => integer.Value.ToString(),
-		BoolConstant flag => flag.Value ? "true" : "false",
-		FloatConstant number => ConstantText.Describe(number),
-		_ => null
-	};
 	
 	private Constant[]? EvaluateArguments(ImmutableArray<IResolvedExpressionNode> arguments, FunctionInfo function,
 		int firstParameter)

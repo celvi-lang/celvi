@@ -722,7 +722,7 @@ No operation defined for '+' between 'string literal' and 'integer literal'
 
 ## Interpolated strings
 
-A string literal can contain holes in braces, as in `"{title} v{version}"`. Outside a template, an interpolated string is a constant string: every hole must hold a constant string, and the compiler joins the pieces. The result is a string literal, usable as a `str` or a `cstr`. Holes can hold `str` and `cstr` constants alike, `nameOf`, `+` of constant strings, and other string literals, including interpolated ones.
+A string literal can contain holes in braces, as in `"{title} v{version}"`. Outside a template, an interpolated string is a constant string: every hole must hold a constant string, integer, `bool` or `char`, and the compiler joins the pieces. The result is a string literal, usable as a `str` or a `cstr`. Holes can hold `str` and `cstr` constants alike, `nameOf`, `+` of constant strings, and other string literals, including interpolated ones. A constant integer, `bool` or `char` is written as it prints.
 
 ```celvi
 ~ mod example
@@ -745,16 +745,16 @@ main: fun
 {
 	const name = "world"
 	printf("%s\n", banner)
-	printf("%s\n", "Hello, {name}! {nameOf(Point)} {"a" + "b"} [{"{title}"}]")
+	printf("%s\n", "Hello, {name}! {nameOf(Point)} {"a" + "b"} [{"{title}"}] {sizeOf(Point)} {true}")
 }
 ```
 
 ```output
 Celvi v1.0!
-Hello, world! Point ab [Celvi]
+Hello, world! Point ab [Celvi] 4 true
 ```
 
-A hole with a value that isn't a constant string is an error. Holes that hold numbers or other run-time values, and holes with format specs like `{price:f2}`, belong to [string templates](templates.md), where a function receives the pieces and the values and decides how to write them.
+A hole with a run-time value, a float, or any other value that isn't a constant string, integer, `bool` or `char` is an error. Holes like those, and holes with format specs like `{price:f2}`, belong to [string templates](templates.md), where a function receives the pieces and the values and decides how to write them.
 
 ```celvi error
 ~ mod example
@@ -777,7 +777,7 @@ main: fun
 ```
 
 ```errors
-'i32' is not a string
+'count' isn't a constant
 'name' isn't a constant
 Cannot use format specs in constant strings
 ```

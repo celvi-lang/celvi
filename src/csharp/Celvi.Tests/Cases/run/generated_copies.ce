@@ -81,7 +81,10 @@ Slots: rec
 			"size{typeOf(A).name}": const usize = typeOf(A).value
 	
 	for field, i in typeOf(Stats).fields
+	{
 		"rank{field.name}": const i32 = i * 10
+		"slot{i}": const i32 = i + 100
+	}
 }
 
 Data: rec
@@ -98,6 +101,8 @@ Sizes: rec
 	else
 		tier: const i32 = 1
 }
+
+label: const cstr = "{sizeOf(Stats)} {true} {'x'} {-3}"
 
 flag: fun(value: bool) -> i32
 {
@@ -121,4 +126,5 @@ main: fun
 	printf("%d %d\n", Limits.healthHigh, Limits.healthLow())
 	printf("%zu %zu %d %d\n", sizeOf(Slots), Slots.size4, Slots.rankarmor, Slots.rankspeed)
 	printf("%d\n", Sizes.tier)
+	printf("%d %d %s\n", Slots.slot0, Slots.slot1, label)
 }

@@ -394,7 +394,7 @@ Cannot convert type 'cstr' to 'fstr[Display]'
 Cannot convert type 'integer literal' to 'fstr[Display]'
 ```
 
-Outside a template, a string with holes is a constant: every hole must be a constant string, and the compiler joins the pieces into one string (see [Interpolated strings](text.md#interpolated-strings)).
+Outside a template, a string with holes is a constant: every hole must be a constant string, integer, `bool` or `char`, and the compiler joins the pieces into one string (see [Interpolated strings](text.md#interpolated-strings)).
 
 When a function is overloaded for `str` and for a template, a string without holes goes to the `str` overload, and a string with holes goes to the template, even when its holes are constants:
 
