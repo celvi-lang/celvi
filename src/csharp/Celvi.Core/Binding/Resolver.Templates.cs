@@ -26,6 +26,9 @@ public sealed partial class Resolver
 	public TemplateTable Expansion { get; init; } = new();
 	public Dictionary<IDeclarationNode, HashSet<IDeclarationNode>> TemplateReads { get; } = [];
 	
+	public bool IsStandIn(object declaration) =>
+		declaration is IDeclarationNode node && Templates.StandInDeclarations.Contains(node);
+	
 	public ResolutionContext WithTemplate(ResolutionContext context, object member)
 	{
 		if (!Templates.Choices.TryGetValue(member, out var choices))
@@ -68,6 +71,9 @@ public sealed partial class Resolver
 			{
 				_formLoops.Add(loop);
 				binding = binding.With(name.Text, GetTemplateName(loop, name));
+				if (GetTemplateIndex(loop, template, context) is { } index)
+					binding.Names[index.Name] = index;
+				
 				continue;
 			}
 			
@@ -155,6 +161,7 @@ public sealed partial class Resolver
 	public void ExpandTemplates(IDeclarationNode owner, ResolutionContext context)
 	{
 		var previous = Diagnostics.Redirect(Expansion.Diagnostics);
+		Expansion.StandIns[owner] = [];
 		try
 		{
 			ExpandOwner(owner, owner, context with { Diagnostics = Diagnostics }, new(_typePool), []);
@@ -365,6 +372,11 @@ public sealed partial class Resolver
 			return;
 		}
 		
+		if (outer.IsEmpty && (identity.Binding is null
+			    ? !IsInvalid(GetTemplateCondition(identity, context, names))
+			    : GetTemplateLoop(identity, context, names) is not null))
+			Expansion.StandIns[expandingOwner!].Add(identity);
+		
 		if (template.Binding is not { } binding)
 		{
 			if (EvaluateCondition(identity, context, names) is not { } holds ||
@@ -561,7 +573,7 @@ public sealed partial class Resolver
 			var instanceBinding = new TemplateBinding(_typePool,
 				TypePool.CreateMap(definition.TypeParameters, instance.TypeArguments)) { Instance = instance };
 			
-			foreach (var form in definition.Node.Forms)
+			foreach (var form in definition.Node.Forms.Where(form => !Templates.StandInDeclarations.Contains(form)))
 			{
 				foreach (var binding in BindForm(Templates.Choices[form], 0, context, instanceBinding))
 				{
@@ -635,7 +647,7 @@ public sealed partial class Resolver
 		_traitCopies[trait] = [];
 		var methods = new List<MethodSymbol>();
 		var instance = new TemplateBinding(_typePool, TypePool.CreateMap(trait.Trait.TypeParameters, trait.Arguments));
-		foreach (var form in trait.Trait.Node.Forms)
+		foreach (var form in trait.Trait.Node.Forms.Where(form => !Templates.StandInDeclarations.Contains(form)))
 		{
 			foreach (var binding in BindForm(Templates.Choices[form], 0, context, instance))
 			{
@@ -746,6 +758,8 @@ public sealed partial class Resolver
 		NamedTypeSymbol { Definition: RecordSymbol definition } when declaration is IDeclarationNode node &&
 		                                                             IsForm(node) =>
 			definition.Node.Forms.Contains(node),
+		RecordSymbol record when declaration is IDeclarationNode node && IsForm(node) =>
+			record.Node.Forms.Contains(node),
 		RecordSymbol record => record.Members.Any(found => found == member ||
 		                                                   found is MethodSymbol method && method.Function == member),
 		_ => false
@@ -982,7 +996,8 @@ public sealed partial class Resolver
 			tests.OfType<ResolvedMetadataExpressionNode>()
 				.Where(NarrowsType)
 				.Select(static test => (NarrowedOrigin(test), test.Tested!))
-				.Concat(FindSameTypes(tests)));
+				.Concat(FindSameTypes(tests)),
+			FindLengthFacts(condition, holds));
 	}
 	
 	private LocalVariableSymbol? GetTemplateIndex(MetadataLoop loop, TemplateNode template, ResolutionContext context)

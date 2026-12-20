@@ -1298,7 +1298,7 @@ public sealed partial class SignatureCollector
 		foreach (var (name, function) in members)
 		{
 			if (function.Visibility == Visibility.Private || function.Kind == FunctionKind.Destructor ||
-			    _witnessMembers.Contains(function))
+			    _witnessMembers.Contains(function) || constants?.IsStandIn(function.Syntax) == true)
 				continue;
 			
 			using var frame = Own(function);
@@ -1306,7 +1306,8 @@ public sealed partial class SignatureCollector
 				$"'{name}' isn't a member of {string.Join(" or ", traits)}"));
 		}
 		
-		foreach (var constant in impl.Constants.Where(constant => !_witnessConstants.Contains(constant)))
+		foreach (var constant in impl.Constants.Where(constant =>
+			         !_witnessConstants.Contains(constant) && constants?.IsStandIn(constant.Syntax) != true))
 		{
 			using var frame = Own(constant);
 			Diagnostics.Add(new(DiagnosticSeverity.Error, constant.Syntax.Identifier.SourceLocation,

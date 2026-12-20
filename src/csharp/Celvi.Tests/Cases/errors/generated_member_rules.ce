@@ -40,7 +40,8 @@ Player: rec
 Resets: rec
 {
 	for field in typeOf(Player).fields
-		"clear{field.name}": fun(player: ptr[Player]) => field.of(player) = field.type()
+		if field.type: default
+			"clear{field.name}": fun(player: ptr[Player]) => field.of(player) = field.type()
 }
 
 main: fun

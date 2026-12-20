@@ -29,11 +29,18 @@ Lookup: rec
 		}
 	
 	for field in typeOf(Point).fields
-		"{field.name}Zero": fun(point: Point) -> bool => match field.of(point)
+		"{field.name}Loop": fun -> i32
 		{
-			0 => true
-			else => false
+			if field is #Key
+				ret Lookup.xLoop()
+			
+			ret 0
 		}
+	
+	yClash: fun -> i32 => 0
+	
+	for field in typeOf(Point).fields
+		"{field.name}Clash": fun -> i32 => 1
 	
 	for field in typeOf(Point).fields
 		if field is #Key
@@ -41,6 +48,14 @@ Lookup: rec
 	
 	for field in typeOf(Point).fields
 		"{field.name}Whole": fun(point: Point) -> f32 => field.of(point)
+}
+
+Shape: enum
+{
+	y
+	
+	for field in typeOf(Point).fields
+		"{field.name}"
 }
 
 main: fun

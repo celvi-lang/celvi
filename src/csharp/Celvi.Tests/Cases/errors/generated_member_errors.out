@@ -47,21 +47,25 @@ Error at generated_member_errors.ce:45:3
 44 │ for field in typeOf(Pair).fields
 45 │     "{field.name}"
          ╘════════════╛ Case 'a' is declared more than once in 'Shape'
+                      | In the copy for 'a'
 
 Error at generated_member_errors.ce:45:3
 44 │ for field in typeOf(Pair).fields
 45 │     "{field.name}"
          ╘════════════╛ Case 'b' is declared more than once in 'Shape'
+                      | In the copy for 'b'
 
 Error at generated_member_errors.ce:48:3
 47 │ for field in typeOf(Pair).fields
 48 │     "{field.name}"
          ╘════════════╛ Case 'a' is declared more than once in 'Shape'
+                      | In the copy for 'a'
 
 Error at generated_member_errors.ce:48:3
 47 │ for field in typeOf(Pair).fields
 48 │     "{field.name}"
          ╘════════════╛ Case 'b' is declared more than once in 'Shape'
+                      | In the copy for 'b'
 
 Error at generated_member_errors.ce:67:20
 66 │ val open = Copy().open

@@ -28,6 +28,9 @@ public sealed class TemplateTable
 	public Dictionary<IDeclarationNode, Token> FormNames { get; } = new(ReferenceEqualityComparer.Instance);
 	public List<(ImmutableArray<TemplateChoice> Choices, object Declaration, Token Name)> Locals { get; } = [];
 	public List<Diagnostic> Diagnostics { get; } = [];
+	public Dictionary<IDeclarationNode, List<TemplateNode>> StandIns { get; } = new(ReferenceEqualityComparer.Instance);
+	public HashSet<IDeclarationNode> StandInDeclarations { get; } = new(ReferenceEqualityComparer.Instance);
+	public HashSet<TemplateNode> Failed { get; } = new(ReferenceEqualityComparer.Instance);
 	
 	public void Add(object copy, ImmutableArray<TemplateChoice> choices, IDeclarationNode owner, int position)
 	{
@@ -54,6 +57,8 @@ public sealed class TemplateTable
 			FormNames[form] = name;
 		
 		Locals.AddRange(other.Locals);
+		foreach (var (owner, templates) in other.StandIns)
+			StandIns[owner] = templates;
 	}
 }
 
@@ -65,6 +70,7 @@ public sealed class TemplateBinding
 	private readonly List<(LocalVariableSymbol Index, MetadataLoop Loop)> _indexes = [];
 	private readonly List<TypeParameterSymbol> _valueArguments = [];
 	private readonly List<TypeParameterSymbol> _knownResults = [];
+	private readonly List<LengthFact> _knownLengths = [];
 	private readonly List<(TypeParameterSymbol Origin, TypeSymbol Narrowed)> _narrowings = [];
 	private IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol>? substitution;
 	private int version;
@@ -80,6 +86,7 @@ public sealed class TemplateBinding
 	public IReadOnlyList<(LocalVariableSymbol Index, MetadataLoop Loop)> Indexes => _indexes;
 	public IReadOnlyList<TypeParameterSymbol> ValueArguments => _valueArguments;
 	public IReadOnlyList<TypeParameterSymbol> KnownResults => _knownResults;
+	public IReadOnlyList<LengthFact> KnownLengths => _knownLengths;
 	public bool IsEmpty => _items.Count == 0 && _conditions.Count == 0 && instance is null;
 	
 	public TemplateBinding Generic => field ??= Copy(false);
@@ -108,9 +115,10 @@ public sealed class TemplateBinding
 	
 	public TemplateBinding With(IResolvedExpressionNode condition, bool holds, IEnumerable<Symbol> names,
 		IEnumerable<TypeParameterSymbol> valueArguments, IEnumerable<TypeParameterSymbol> knownResults,
-		IEnumerable<(TypeParameterSymbol Origin, TypeSymbol Narrowed)> narrowings)
+		IEnumerable<(TypeParameterSymbol Origin, TypeSymbol Narrowed)> narrowings, IEnumerable<LengthFact> lengths)
 	{
 		var binding = Copy(true);
+		binding._knownLengths.AddRange(lengths);
 		binding._conditions.Add((condition, holds));
 		binding._valueArguments.AddRange(valueArguments);
 		binding._knownResults.AddRange(knownResults);
@@ -135,6 +143,7 @@ public sealed class TemplateBinding
 			binding._indexes.AddRange(_indexes);
 			binding._valueArguments.AddRange(_valueArguments);
 			binding._knownResults.AddRange(_knownResults);
+			binding._knownLengths.AddRange(_knownLengths);
 			binding._narrowings.AddRange(_narrowings);
 		}
 		

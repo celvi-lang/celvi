@@ -96,7 +96,8 @@ pairUp[T, U]: fun
 }
 
 for a, i in typeOf(Pair[u8, u8]).fields
-	"named{i}": fun -> cstr => typeOf(Names).fields[i].name
+	if i < typeOf(Names).fields.length
+		"named{i}": fun -> cstr => typeOf(Names).fields[i].name
 
 main: fun
 {

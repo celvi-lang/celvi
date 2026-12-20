@@ -22,15 +22,26 @@ public sealed partial class SignatureCollector
 			AddAttributeOwner(node, node, node.Attributes, context);
 		
 		foreach (var enumCase in node.Cases.Where(static enumCase => !enumCase.Attributes.IsEmpty))
+		{
+			using var part = OwnPart(enumCase);
 			AddAttributeOwner(enumCase, node, enumCase.Attributes, context);
+		}
 		
 		var memberContext = context with { ContainingType = enumType };
 		if (node.Cases.IsEmpty)
 			Diagnostics.Add(new(DiagnosticSeverity.Error, node.Identifier.SourceLocation,
 				$"'{enumType.Name}' needs at least one case"));
 		
-		Diagnostics.AddRange(DiagnosticReporter.ReportDuplicates(node.Cases.Select(static c => c.Identifier),
-			name => $"Case '{name}' is declared more than once in '{enumType.Name}'"));
+		foreach (var sameName in node.Cases.Where(static c => !c.Identifier.IsDiscard)
+			         .GroupBy(static c => c.Identifier.Text).Where(static sameName => sameName.Count() > 1))
+		{
+			foreach (var enumCase in sameName)
+			{
+				using var part = OwnPart(enumCase);
+				Diagnostics.Add(new(DiagnosticSeverity.Error, enumCase.Identifier.SourceLocation,
+					$"Case '{sameName.Key}' is declared more than once in '{enumType.Name}'"));
+			}
+		}
 		
 		ReportTypeParameters(node.TypeParameters, node.Members);
 		
@@ -41,6 +52,7 @@ public sealed partial class SignatureCollector
 		var payloads = new Dictionary<EnumCaseSymbol, ImmutableArray<TypeSymbol>>();
 		foreach (var enumCase in enumType.Cases)
 		{
+			using var part = OwnPart(enumCase.Node);
 			Diagnostics.AddRange(DiagnosticReporter.ReportDuplicates(
 				enumCase.Node.Payload.Select(static f => f.Identifier),
 				name => $"Payload '{name}' is declared more than once in '{enumCase.Name}'"));
@@ -170,6 +182,7 @@ public sealed partial class SignatureCollector
 		foreach (var enumCase in enumType.Cases)
 		{
 			var node = enumCase.Node;
+			using var part = OwnPart(node);
 			if (node.Else is { } elseKeyword && enumCase.Fields.IsEmpty)
 				Diagnostics.Add(new(DiagnosticSeverity.Error, elseKeyword.SourceLocation,
 					"'else' cases need a payload"));

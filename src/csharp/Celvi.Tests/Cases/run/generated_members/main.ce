@@ -76,7 +76,8 @@ Counter: trait
 Pair: impl Counter
 {
 	for field in typeOf(Pair).fields
-		"count{field.name}": fun(self) -> i32 => field.of(self) * 10
+		if field.type == i32
+			"count{field.name}": fun(self) -> i32 => field.of(self) * 10
 }
 
 describe: fun(packet: Packet) -> i32 => match packet

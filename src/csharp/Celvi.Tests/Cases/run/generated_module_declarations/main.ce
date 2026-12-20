@@ -20,7 +20,7 @@ for T in modOf(units).types
 		}
 
 for T in modOf(units).types
-	if T is #Saved
+	if T is #Saved && T: default
 	{
 		"make{typeOf(T).name}": fun -> T => T()
 		

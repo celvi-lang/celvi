@@ -14,7 +14,10 @@ public sealed class ErrorContainment : IDiagnosticGate
 	}
 	
 	public readonly record struct Owner
-		(IDeclarationNode? Declaration, bool IsSilenced, IStatementNode? Statement = null);
+		(IDeclarationNode? Declaration, bool IsSilenced, IStatementNode? Statement = null)
+	{
+		public object? Part { get; init; }
+	}
 	
 	public readonly struct Scope(ErrorContainment? containment) : IDisposable
 	{
@@ -54,6 +57,9 @@ public sealed class ErrorContainment : IDiagnosticGate
 	
 	public IDeclarationNode? FindOwner(Diagnostic diagnostic) =>
 		_owners.TryGetValue(diagnostic, out var entry) ? entry.Owner.Declaration : null;
+	
+	public object? FindPart(Diagnostic diagnostic) =>
+		_owners.TryGetValue(diagnostic, out var entry) ? entry.Owner.Part : null;
 	
 	public Owner Current
 	{

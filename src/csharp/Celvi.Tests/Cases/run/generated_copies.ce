@@ -30,7 +30,7 @@ Player: rec
 		"{field.name}Dirty": bool
 	
 	for field in typeOf(Player).fields
-		if field.isWritable
+		if field.isWritable && field.type: default
 			"reset{field.name}": fun(mut self) => field.of(self) = field.type()
 	
 	shout: fun(self) => printf("shout\n")

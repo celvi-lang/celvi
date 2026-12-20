@@ -422,6 +422,10 @@ public sealed partial class SignatureCollector
 			case PrimitiveType primitive when impl.TargetArguments.IsEmpty:
 				return primitive;
 			
+			case TypeParameterSymbol parameter when impl.TargetArguments.IsEmpty &&
+			                                        context.Template?.Binding?.Names.ContainsValue(parameter) == true:
+				return parameter;
+			
 			case PrimitiveType:
 				Diagnostics.Add(new(DiagnosticSeverity.Error, location, $"'{name}' takes no generic arguments"));
 				return null;

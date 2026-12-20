@@ -1,0 +1,90 @@
+mod test
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Saved: rec
+
+Twice: trait
+{
+	twice: fun(self) -> i32
+}
+
+#Saved
+Stats: rec
+{
+	health: i32
+	alive: bool
+}
+
+Names: rec
+{
+	first: i32
+}
+
+Fixed: rec
+{
+	if Stats is #Saved
+	{
+		helper: fun -> i32 => 1
+		user: fun -> i32 => Fixed.helper() + 10
+	}
+	else
+	{
+		helper: fun -> i32 => 2
+		other: fun -> i32 => Fixed.helper()
+	}
+}
+
+Doubled: rec
+{
+	for field in typeOf(Stats).fields
+		if field.type == i32
+			"{field.name}Twice": fun(stats: Stats) -> i32 => field.of(stats) * 2
+}
+
+for field, i in typeOf(Stats).fields
+	if i < typeOf(Names).fields.length
+		"named{i}": fun -> cstr => typeOf(Names).fields[i].name
+
+for T in modOf(test).types
+	if T is #Saved
+	{
+		Tool: rec
+		{
+			level: i32
+		}
+		
+		makeTool: fun -> Tool => Tool(7)
+		
+		T: impl Twice
+		{
+			twice: fun(self) -> i32 => 2
+		}
+	}
+
+if sizeOf(Stats) > 100
+	Big: rec
+	{
+		size: i32
+	}
+else
+	Big: rec
+	{
+		small: i32
+	}
+
+check: fun
+{
+	for field, i in typeOf(Stats).fields
+	{
+		if i < typeOf(Names).fields.length
+			printf("%s\n", typeOf(Names).fields[i].name)
+	}
+}
+
+main: fun
+{
+	printf("%d %d %d\n", Fixed.user(), Doubled.healthTwice(Stats(4, true)), makeTool().level)
+	printf("%s %d %d\n", named0(), Stats(1, false).twice(), Big(3).small)
+	check()
+}

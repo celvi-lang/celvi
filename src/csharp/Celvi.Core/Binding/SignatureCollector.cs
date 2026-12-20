@@ -20,6 +20,8 @@ public interface IConstantResolver
 	ResolutionContext WithTemplate(ResolutionContext context, object member);
 	
 	IReadOnlyList<MethodSymbol> ExpandTrait(TraitType trait);
+	
+	bool IsStandIn(object declaration);
 }
 
 public sealed partial class SignatureCollector
@@ -527,6 +529,9 @@ public sealed partial class SignatureCollector
 		Containment?.Enter(declaration);
 		return new(Containment);
 	}
+	
+	private ErrorContainment.Scope OwnPart(object part) =>
+		Own((Containment?.Current ?? default) with { Part = part });
 	
 	private ErrorContainment.Scope Own(ErrorContainment.Owner owner)
 	{

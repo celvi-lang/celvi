@@ -91,7 +91,8 @@ public sealed partial class Resolver
 		}
 		else if (FindPositionLoop(index) is { } loop)
 		{
-			if (loop.List != list && !KnowsLength(list, loop))
+			if (loop.List != list && !KnowsLength(list, loop) &&
+			    !(FindListLength(target, list) is { } length && KnowsBelow(loop, length)))
 				return Error(node, $"Cannot use '{node.SourceLocation.GetText()}' outside a test of '{text}.length'",
 					CurrentTargetType);
 			
@@ -171,12 +172,16 @@ public sealed partial class Resolver
 		EvaluateInCopy(CountItems(target.Syntax, list)) is IntegerConstant { Value: var length } ? length : null;
 	
 	private bool KnowsLength(MetadataListType list, BigInteger minimum) =>
-		CurrentResolutionContext.KnownLengths is { IsDefault: false } lengths &&
-		lengths.Any(known => known.List == list && known.Position is null && known.Minimum >= minimum);
+		FindKnownLengths().Any(known => known.List == list && known.Position is null && known.Minimum >= minimum);
 	
 	private bool KnowsLength(MetadataListType list, MetadataLoop position) =>
-		CurrentResolutionContext.KnownLengths is { IsDefault: false } lengths &&
-		lengths.Any(known => known.List == list && known.Position == position);
+		FindKnownLengths().Any(known => known.List == list && known.Position == position);
+	
+	private IEnumerable<LengthFact> FindKnownLengths() =>
+	[
+		..CurrentResolutionContext.KnownLengths.IsDefault ? [] : CurrentResolutionContext.KnownLengths,
+		..CurrentResolutionContext.Template?.Binding?.KnownLengths ?? []
+	];
 	
 	private static IEnumerable<LengthFact> FindLengthFacts(IResolvedExpressionNode condition, bool holds)
 	{
@@ -188,6 +193,9 @@ public sealed partial class Resolver
 			var (length, other, compared) = binary.Left is ResolvedMetadataExpressionNode { List: not null }
 				? (binary.Left, binary.Right, op)
 				: (binary.Right, binary.Left, Mirror(op));
+			
+			if (FindBound(binary, op, held) is { } bound)
+				yield return bound;
 			
 			if (length is not ResolvedMetadataExpressionNode { List: { } list })
 				continue;
@@ -212,6 +220,26 @@ public sealed partial class Resolver
 		(TokenType.OpEqualEqual, false) or (TokenType.OpBangEqual, true) when c.IsZero => 1,
 		_ => null
 	};
+	
+	private static LengthFact? FindBound(ResolvedBinaryOpExpressionNode binary, TokenType op, bool held)
+	{
+		var (position, other, compared) = FindPositionLoop(binary.Left) is { } left
+			? (left, binary.Right, op)
+			: (FindPositionLoop(binary.Right), binary.Left, Mirror(op));
+		
+		if (position is null || Unconvert(other) is not ResolvedLiteralExpressionNode { Value: BigInteger c })
+			return null;
+		
+		return (compared, held) switch
+		{
+			(TokenType.OpLess, true) or (TokenType.OpGreaterEqual, false) => new(null, c, position),
+			(TokenType.OpLessEqual, true) or (TokenType.OpGreater, false) => new(null, c + 1, position),
+			_ => null
+		};
+	}
+	
+	private bool KnowsBelow(MetadataLoop position, BigInteger length) =>
+		FindKnownLengths().Any(known => known.List is null && known.Position == position && known.Minimum <= length);
 	
 	private static TokenType Mirror(TokenType op) => op switch
 	{

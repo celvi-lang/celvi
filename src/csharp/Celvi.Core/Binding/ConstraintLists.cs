@@ -33,13 +33,17 @@ internal sealed class ConstraintLists(TypePool typePool, DiagnosticList diagnost
 		}
 	}
 	
-	public void ReportRepeatedTraits(ImmutableArray<ITypeNode> nodes, IReadOnlyList<TypeSymbol?> traits)
+	public void ReportRepeatedTraits(ImmutableArray<ITypeNode> nodes, IReadOnlyList<TypeSymbol?> traits,
+		Func<ITypeNode, IDisposable>? own = null)
 	{
 		for (var i = 0; i < nodes.Length; i++)
 		{
-			if (traits[i] is { } trait && traits.Where((other, j) => j != i && other == trait).Any())
-				diagnostics.Add(new(DiagnosticSeverity.Error, nodes[i].SourceLocation,
-					$"'{trait.Name}' is required more than once"));
+			if (traits[i] is not { } trait || !traits.Where((other, j) => j != i && other == trait).Any())
+				continue;
+			
+			using var part = own?.Invoke(nodes[i]);
+			diagnostics.Add(new(DiagnosticSeverity.Error, nodes[i].SourceLocation,
+				$"'{trait.Name}' is required more than once"));
 		}
 	}
 	

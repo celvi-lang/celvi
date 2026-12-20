@@ -203,7 +203,103 @@ public sealed partial class Builder
 			}
 			
 			table.Diagnostics.AddRange(owners.SelectMany(owner => found.GetValueOrDefault(owner) ?? []));
+			CheckStandIns(owners, table);
 			return table;
+		}
+		
+		void CheckStandIns(List<IDeclarationNode> owners, TemplateTable table)
+		{
+			if (table.StandIns.Values.All(static templates => templates.Count == 0))
+				return;
+			
+			var restores = owners.Select(Resolver.PreserveMembers).ToList();
+			var standIns = new TemplateTable();
+			standIns.Merge(table);
+			foreach (var declaration in table.StandInDeclarations)
+				standIns.StandInDeclarations.Add(declaration);
+			
+			var roots = Resolver.AddStandIns(standIns);
+			var snapshot = typePool.CreateSnapshot();
+			var (_, collector, checker, contained) = CreateCollectors(null, false, standIns, standIns);
+			collector.Collect([..files], checker);
+			contained.IsResolving = true;
+			List<ResolvedFileNode> checkedFiles =
+				[..files.Where(file => roots.Values.Any(root => IsIn(root, file))).Select(checker.Resolve)];
+			
+			var typeChecker = new TypeChecker(collector.Evaluator, typePool, collector.Modules, contained,
+				checker.UsedLocals);
+			
+			foreach (var file in checkedFiles)
+				typeChecker.Check(file);
+			
+			typeChecker.Complete();
+			var lowerer = new Lowerer(collector.Evaluator, typePool, g => collector.GetGlobalInfo(g)!.Value, contained,
+				typeChecker.FunctionValues);
+			
+			foreach (var file in checkedFiles)
+				lowerer.Lower(file);
+			
+			var owned = new Dictionary<object, TemplateNode>(ReferenceEqualityComparer.Instance);
+			foreach (var (root, template) in roots)
+			{
+				if (root is IDeclarationNode declaration)
+					AddOwned(declaration, template, owned);
+				else
+					owned[root] = template;
+			}
+			
+			var flowDiagnostics = new DiagnosticList();
+			var flowOwners = new Dictionary<Diagnostic, IDeclarationNode>(ReferenceEqualityComparer.Instance);
+			var controlFlow = new ControlFlowAnalyzer(flowDiagnostics);
+			var memory = new MemoryChecker(typePool, collector.Evaluator, flowDiagnostics);
+			foreach (var function in lowerer.Modules.SelectMany(static module => module.Files)
+				         .SelectMany(static file => file.Functions)
+				         .Where(function => owned.ContainsKey(function.Info.Symbol.Syntax)))
+			{
+				var mark = flowDiagnostics.Count;
+				controlFlow.Analyze(function);
+				function.Normalize();
+				memory.Check(function);
+				foreach (var diagnostic in flowDiagnostics.Skip(mark))
+					flowOwners[diagnostic] = function.Info.Symbol.Syntax;
+			}
+			
+			foreach (var diagnostic in collector.Diagnostics.Concat(checker.Diagnostics)
+				         .Concat(typeChecker.Diagnostics).Concat(flowDiagnostics))
+			{
+				if (diagnostic.Severity != DiagnosticSeverity.Error ||
+				    (contained.FindPart(diagnostic) ?? contained.FindOwner(diagnostic) ??
+					    flowOwners.GetValueOrDefault(diagnostic)) is not { } owner ||
+				    !owned.TryGetValue(owner, out var template))
+					continue;
+				
+				table.Diagnostics.Add(diagnostic);
+				table.Failed.Add(template);
+			}
+			
+			snapshot.Restore();
+			foreach (var restore in restores)
+				restore();
+		}
+		
+		static bool IsIn(TemplateNode template, FileNode file) => template.FullPath == file.FullPath;
+		
+		static void AddOwned(IDeclarationNode declaration, TemplateNode template,
+			Dictionary<object, TemplateNode> owned)
+		{
+			owned[declaration] = template;
+			IEnumerable<IDeclarationNode> nested = declaration switch
+			{
+				RecordNode record => [..record.Members, ..record.Forms],
+				EnumNode enumNode => enumNode.Members,
+				TraitNode trait => [..trait.Members, ..trait.Forms],
+				ImplNode impl => impl.Members,
+				PropertyNode property => property.Accessors,
+				_ => []
+			};
+			
+			foreach (var member in nested)
+				AddOwned(member, template, owned);
 		}
 		
 		Dictionary<IDeclarationNode, HashSet<IDeclarationNode>> ExpandOnce(List<IDeclarationNode> expanded,
@@ -410,7 +506,8 @@ public sealed partial class Builder
 			diagnostics =
 			[
 				new(TemplateDiagnostics.Merge(diagnostics.SelectMany(static list => list), templates, files,
-						diagnostic => containment.FindOwner(diagnostic) ?? functionOwners.GetValueOrDefault(diagnostic))
+						diagnostic => containment.FindOwner(diagnostic) ?? functionOwners.GetValueOrDefault(diagnostic),
+						containment.FindPart)
 					.Select(diagnostic => Lints.Apply(diagnostic, lintLevels))
 					.OfType<Diagnostic>())
 			];

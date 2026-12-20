@@ -200,7 +200,7 @@ public sealed record TypeDerivation
 	ImmutableArray<TypeParameterSymbol> Variables
 );
 
-public sealed record LengthFact(MetadataListType List, BigInteger Minimum, MetadataLoop? Position);
+public sealed record LengthFact(MetadataListType? List, BigInteger Minimum, MetadataLoop? Position);
 
 public sealed record MetadataItem(int Index, string Name, FieldSymbol? Field, EnumCaseSymbol? Case, TypeSymbol? Type)
 {

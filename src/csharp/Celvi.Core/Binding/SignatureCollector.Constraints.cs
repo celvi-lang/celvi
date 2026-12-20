@@ -135,8 +135,13 @@ public sealed partial class SignatureCollector
 				: CompletionPlace.Constraint
 		};
 		
-		var bounds = node.Traits.Select(trait => WithTemplate(deferring, trait).ResolveTraitReference(trait)).ToList();
-		_constraintLists.ReportRepeatedTraits(node.Traits, bounds);
+		var bounds = node.Traits.Select(trait =>
+		{
+			using var part = OwnPart(trait);
+			return WithTemplate(deferring, trait).ResolveTraitReference(trait);
+		}).ToList();
+		
+		_constraintLists.ReportRepeatedTraits(node.Traits, bounds, trait => OwnPart(trait));
 		if (node.EnumTag is { } tagNode && !parameter.IsSelf &&
 		    _constraintLists.ResolveEnumTag(tagNode, context) is { } tag)
 			_typePool.SetEnumTag(parameter, tag);

@@ -14,7 +14,7 @@ public static class TemplateDiagnostics
 	];
 	
 	public static List<Diagnostic> Merge(IEnumerable<Diagnostic> diagnostics, TemplateTable table,
-		IEnumerable<FileNode> files, Func<Diagnostic, IDeclarationNode?> findOwner)
+		IEnumerable<FileNode> files, Func<Diagnostic, IDeclarationNode?> findOwner, Func<Diagnostic, object?> findPart)
 	{
 		var copies = FindCopies(table, files);
 		var totals = copies.Values
@@ -29,8 +29,13 @@ public static class TemplateDiagnostics
 		
 		foreach (var diagnostic in diagnostics)
 		{
-			if (findOwner(diagnostic) is { } owner && copies.TryGetValue(owner, out var choices))
-				groups.GetOrAdd((diagnostic, Shape(choices))).Add(choices);
+			if ((findPart(diagnostic) ?? findOwner(diagnostic)) is { } owner &&
+			    (copies.TryGetValue(owner, out var choices) ||
+			     findOwner(diagnostic) is { } declaration && copies.TryGetValue(declaration, out choices)))
+			{
+				if (!table.Failed.Contains(choices[0].Template))
+					groups.GetOrAdd((diagnostic, Shape(choices))).Add(choices);
+			}
 			else if (seen.Add((diagnostic, "")))
 				merged.Add(diagnostic);
 		}
@@ -62,11 +67,10 @@ public static class TemplateDiagnostics
 		string.Join('|', choices.Select(static choice => choice.Template.Keyword.SourceLocation)
 			.Select(static location => $"{location.Source.FilePath}:{location.Range.Start}"));
 	
-	private static Dictionary<IDeclarationNode, ImmutableArray<TemplateChoice>> FindCopies(TemplateTable table,
+	private static Dictionary<object, ImmutableArray<TemplateChoice>> FindCopies(TemplateTable table,
 		IEnumerable<FileNode> files)
 	{
-		var copies =
-			new Dictionary<IDeclarationNode, ImmutableArray<TemplateChoice>>(ReferenceEqualityComparer.Instance);
+		var copies = new Dictionary<object, ImmutableArray<TemplateChoice>>(ReferenceEqualityComparer.Instance);
 		
 		foreach (var file in files)
 			AddCopies(file.Declarations, null, table, copies);
@@ -76,13 +80,26 @@ public static class TemplateDiagnostics
 	
 	private static void AddCopies(IEnumerable<IDeclarationNode> declarations,
 		ImmutableArray<TemplateChoice>? inherited, TemplateTable table,
-		Dictionary<IDeclarationNode, ImmutableArray<TemplateChoice>> copies)
+		Dictionary<object, ImmutableArray<TemplateChoice>> copies)
 	{
 		foreach (var declaration in declarations)
 		{
 			var choices = table.Choices.TryGetValue(declaration, out var own) ? own : inherited;
 			if (choices is { } found)
 				copies[declaration] = found;
+			
+			IEnumerable<object> parts = declaration switch
+			{
+				EnumNode enumNode => enumNode.Cases,
+				TraitNode trait => trait.Requirements.Traits,
+				_ => []
+			};
+			
+			foreach (var part in parts)
+			{
+				if (table.Choices.TryGetValue(part, out var partChoices))
+					copies[part] = partChoices;
+			}
 			
 			IEnumerable<IDeclarationNode> nested = declaration switch
 			{

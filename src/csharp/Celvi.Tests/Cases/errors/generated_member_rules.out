@@ -18,9 +18,9 @@ Error at generated_member_rules.ce:27:5
 27 │ if Self: Shown
         ╘═════════╛ Cannot generate declarations from 'Self'
 
-Error at generated_member_rules.ce:43:52
-42 │ for field in typeOf(Player).fields
-43 │     "clear{field.name}": fun(player: ptr[Player]) => field.of(player) = field.type()
+Error at generated_member_rules.ce:44:53
+43 │ if field.type: default
+44 │     "clear{field.name}": fun(player: ptr[Player]) => field.of(player) = field.type()
                                                           ╘══════════════╛ Cannot change 'field.of(player)'
 
 [compilation failed]

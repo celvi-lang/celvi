@@ -1605,7 +1605,7 @@ main: fun
 4 true false
 ```
 
-Each copy is checked like a member written out by hand, with `field` standing for one field. Any list can generate members, and the loops and conditions can test attributes and constraints. An enum can generate cases the same way, for example one case for each type in a module that has an attribute:
+A template is checked once as written, like a loop body, with `field` standing for any field, so it's checked even when the list is empty, and a value of type `field.type` needs a test before it can do more than any type can. Then each copy is checked like a member written out by hand, with `field` standing for one field. Any list can generate members, and the loops and conditions can test attributes and constraints. An enum can generate cases the same way, for example one case for each type in a module that has an attribute:
 
 ```celvi group=generated-cases file=main.ce
 ~ mod example
@@ -1972,7 +1972,7 @@ main: fun
 
 `Visitor[Vec3]` requires `visitx`, `visity` and `visitz`. An impl for a concrete instance is checked where it's written. A generic impl like `Counter[T]` is checked for each instance where it's used, so `Counter[Vec3]` meets `V: Visitor[Vec3]` because its own copies match. An error that only one instance has, such as two copies with the same name, is reported where the instance is named, or at the generated member when only generic code names it.
 
-An error that only some copies have says which items they're for, as in "In the copies for 'x' and 'z'". Warnings and hints about how the code is written, such as unreachable code or an unused variable, appear only when every copy has them: a test on the item makes a branch dead in some copies, and that's what the test is for. Warnings about what one copy does, such as a float pattern for a `f32` field, are shown for the copies that have them.
+While a template as written has errors, its copies report nothing more. An error that only some copies have says which items they're for, as in "In the copies for 'x' and 'z'". Warnings and hints about how the code is written, such as unreachable code or an unused variable, appear only when every copy has them: a test on the item makes a branch dead in some copies, and that's what the test is for. Warnings about what one copy does, such as a float pattern for a `f32` field, are shown for the copies that have them.
 
 ### Generated requirements
 
