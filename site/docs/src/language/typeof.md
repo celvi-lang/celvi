@@ -182,7 +182,7 @@ A loop over `typeOf(T).constants` runs once per constant of the type, and `name.
 
 ## `match`
 
-`match` takes a field, a case, a type or a field's value. Its arms are attributes written with `#`, as in `#Range range =>`, or traits for a field's value, and are tested in order: the first one that holds runs. A `match` expression needs an `else`. Bindings, `@` and guards work as with `is`.
+`match` takes a field, a case, a type or a field's value. Its arms are attributes written with `#`, as in `#Range range =>`, traits for a field's value, and types and traits for a type, as in `i32 =>` and `Display =>`, which narrow the type in their arm as `==` and a constraint test do. Arms are tested in order: the first one that holds runs. A `match` expression needs an `else`. Bindings, `@` and guards work as with `is`.
 
 ## Generated declarations
 
@@ -225,6 +225,7 @@ A loop lists only the fields readable where it's written, and `length` counts th
 | Cannot change attributes | An attribute test uses `@`. |
 | Expected a type | A test on a field names something other than a type, or takes it apart with parentheses. |
 | Expected '#' | An attribute test on a type, field, case or other item leaves out the `#`, as in `field is Range`. |
+| Cannot bind names to types | A type or trait arm of a `match` on a type has a name after it. |
 | 'value' has no attributes | An attribute test, `is #Attribute` or a `#` arm, is written on a value rather than on a type or an item. |
 | Cannot generate declarations from 'Self' | A trait's generated declaration has a list or condition that depends on `Self`. |
 | Generated declarations depend on themselves | Templates read each other's generated declarations in a cycle. |

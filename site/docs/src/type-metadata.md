@@ -980,6 +980,29 @@ speed in 0..10
 name
 ```
 
+A `match` on a type also takes types and traits as arms. A type arm holds when the type is that type and a trait arm when it implements the trait, and each narrows the type in its arm, as `==` and a constraint test do:
+
+```celvi
+~ mod example
+~
+~ use std.fmt.Display
+~ use std.io.printLine
+~
+describe[T: copy]: fun(value: T) -> i32 => match T
+{
+	i32 => value * 2
+	bool, char => 1
+	Display => 2
+	else => 0
+}
+
+main: fun => printLine("{describe(12)} {describe(true)} {describe(1.5)}")
+```
+
+```output
+24 1 2
+```
+
 ## Constants
 
 Everything a description gives is a constant: names, lengths, indexes, case values and the results of tests. A `const` can hold one, and loops over fields, cases and type arguments run in [constant functions](constant-functions.md):

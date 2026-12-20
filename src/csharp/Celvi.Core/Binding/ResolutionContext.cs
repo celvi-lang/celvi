@@ -537,6 +537,15 @@ public readonly struct ResolutionContext
 		_ => null
 	};
 	
+	public bool NamesTrait(ITypeNode node) => node switch
+	{
+		IdentifierTypeNode identifier => Resolve(identifier.Token.Text) is TraitSymbol,
+		QualifiedTypeNode qualified => FindQualifiedQuietly(qualified.Parts) is TraitSymbol,
+		GenericTypeNode { Qualifiers.IsEmpty: true } generic => Resolve(generic.Identifier.Text) is TraitSymbol,
+		GenericTypeNode generic => FindQualifiedQuietly([..generic.Qualifiers, generic.Identifier]) is TraitSymbol,
+		_ => false
+	};
+	
 	private TypeSymbol? FindTypeQuietly(ITypeNode node) => node switch
 	{
 		IdentifierTypeNode identifier => Resolve(identifier.Token.Text) as TypeSymbol,

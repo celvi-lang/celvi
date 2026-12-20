@@ -1,0 +1,11 @@
+Error at type_match_arm_errors.ce:5:6
+4 │ {
+5 │     i32 value => 1
+            ╘═══╛ Cannot bind names to types
+
+Error at type_match_arm_errors.ce:6:2
+5 │ i32 value => 1
+6 │ Missing => 2
+    ╘═════╛ Type 'Missing' not found in this scope
+
+[compilation failed]

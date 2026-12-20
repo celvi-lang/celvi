@@ -733,9 +733,11 @@ public sealed partial class Resolver
 			return ([], null);
 		
 		var tested = subject is TypeOfExpressionNode described ? new TypeExpressionNode(described.Target) : subject;
+		var isType = ResolveTestedType(tested) is not null;
 		var tests = patterns
-			.Select(pattern =>
-				VisitNode(new IsExpressionNode(tested, pattern, pattern.SourceLocation), NativeSymbols.Bool))
+			.Select(pattern => isType && pattern.Hash is null
+				? ResolveTypeArm(tested, pattern)
+				: VisitNode(new IsExpressionNode(tested, pattern, pattern.SourceLocation), NativeSymbols.Bool))
 			.ToList();
 		
 		if (tests.Count > 1)
@@ -754,6 +756,24 @@ public sealed partial class Resolver
 			() => VisitInScope(guard, GetTrueBindings(test), new(NativeSymbols.Bool, false)));
 		
 		return (matchesAll, Combine(test, condition, TokenType.OpAmpersandAmpersand));
+	}
+	
+	private IResolvedExpressionNode ResolveTypeArm(IExpressionNode subject, PatternNode pattern)
+	{
+		if (GetTestedTypeNode(new IsExpressionNode(subject, pattern, pattern.SourceLocation)) is not { } typeNode)
+			return new ResolvedInvalidExpressionNode(subject, NativeSymbols.Bool);
+		
+		if (pattern.Binding is { } binding)
+			Diagnostics.Add(new(DiagnosticSeverity.Error, binding.SourceLocation, "Cannot bind names to types"));
+		
+		var location = pattern.SourceLocation;
+		IExpressionNode test = CurrentResolutionContext.NamesTrait(typeNode)
+			? new ConstraintTestExpressionNode(subject,
+				new TypeParameterNode(new Token(TokenType.OpColon, location, ":"), [], [typeNode], []), location)
+			: new BinaryOpExpressionNode(subject, new Token(TokenType.OpEqualEqual, location, "=="),
+				new TypeExpressionNode(typeNode), location);
+		
+		return VisitNode(test, NativeSymbols.Bool);
 	}
 	
 	private static ResolvedBinaryOpExpressionNode Combine(IResolvedExpressionNode left, IResolvedExpressionNode right,
