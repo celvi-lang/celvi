@@ -1,0 +1,22 @@
+mod test
+
+Pair: rec
+{
+	x: i32
+	count: i32
+}
+
+Soa[T]: rec
+{
+	counts: i32
+	
+	for field in typeOf(T).fields
+		"{field.name}s": array[field.type, 4]
+}
+
+measure[U]: fun -> usize => sizeOf(Soa[U])
+
+main: fun
+{
+	measure[Pair]()
+}

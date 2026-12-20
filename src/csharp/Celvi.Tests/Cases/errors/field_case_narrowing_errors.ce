@@ -1,0 +1,25 @@
+mod test
+
+State: enum
+{
+	idle
+	moving(speed: i32)
+}
+
+Outer: rec
+{
+	state: State
+}
+
+main: fun
+{
+	var outer = Outer(State.moving(3))
+	for field in typeOf(Outer).fields
+		for case in typeOf(field.type).cases
+			if field.of(outer) is case
+				for payload in case.fields
+				{
+					outer = Outer(State.idle)
+					val value = payload.of(field.of(outer))
+				}
+}

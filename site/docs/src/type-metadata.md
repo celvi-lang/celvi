@@ -1663,7 +1663,7 @@ main: fun
 3
 ```
 
-`Visitor[Vec3]` requires `visitx`, `visity` and `visitz`. An impl for a concrete instance is checked where it's written. A generic impl like `Counter[T]` is checked for each instance where it's used, so `Counter[Vec3]` meets `V: Visitor[Vec3]` because its own copies match. An error that only one instance has, such as two copies with the same name, is reported where the instance is named.
+`Visitor[Vec3]` requires `visitx`, `visity` and `visitz`. An impl for a concrete instance is checked where it's written. A generic impl like `Counter[T]` is checked for each instance where it's used, so `Counter[Vec3]` meets `V: Visitor[Vec3]` because its own copies match. An error that only one instance has, such as two copies with the same name, is reported where the instance is named, or at the generated member when only generic code names it.
 
 An error that only some copies have says which items they're for, as in "In the copies for 'x' and 'z'". Warnings and hints about how the code is written, such as unreachable code or an unused variable, appear only when every copy has them: a test on the item makes a branch dead in some copies, and that's what the test is for. Warnings about what one copy does, such as a float pattern for a `f32` field, are shown for the copies that have them.
 

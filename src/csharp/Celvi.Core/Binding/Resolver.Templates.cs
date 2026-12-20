@@ -509,12 +509,16 @@ public sealed partial class Resolver
 	private readonly HashSet<MetadataLoop> _formLoops = [];
 	private readonly Dictionary<TypeSymbol, List<(SourceLocation Form, string Message)>> _instanceErrors = [];
 	
-	public void ReportInstanceErrors()
+	public List<Diagnostic> TakeInstanceErrors()
 	{
-		foreach (var (location, message) in _instanceErrors.Values.SelectMany(static errors => errors))
-			Diagnostics.Add(new(DiagnosticSeverity.Error, location, message));
+		List<Diagnostic> errors =
+		[
+			.._instanceErrors.Values.SelectMany(static errors => errors)
+				.Select(static error => new Diagnostic(DiagnosticSeverity.Error, error.Form, error.Message))
+		];
 		
 		_instanceErrors.Clear();
+		return errors;
 	}
 	
 	private void ReportInstanceErrors(TypeSymbol type, SourceLocation location)

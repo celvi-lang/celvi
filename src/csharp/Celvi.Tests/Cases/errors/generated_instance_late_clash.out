@@ -1,0 +1,6 @@
+Error at main.ce:14:3
+13 │ for field in typeOf(T).fields
+14 │     "{field.name}s": array[field.type, 4]
+         ╘═════════════╛ 'counts' is declared more than once in 'Soa[Pair]'
+
+[compilation failed]

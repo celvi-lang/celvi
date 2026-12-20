@@ -154,7 +154,7 @@ A record or enum among the constraints holds when the type is that record or enu
 
 A `for` loop over `typeOf(T).cases` runs its body once per case, in declaration order. `name.name` is the case's name.
 
-`value is name` tests whether `value` is that case. Where the test is known to have passed, `value` is known to be the case, and a loop over `name.fields` lists its payload. Each payload field works like a record field: `field.of(value)` is that payload value of `value`. Reading the payload of a value that isn't known to be the case is an error.
+`value is name` tests whether `value` is that case. `value` can be a variable, `*` of one, or `field.of` of either. Where the test is known to have passed, `value` is known to be the case, and a loop over `name.fields` lists its payload. Each payload field works like a record field: `field.of(value)` is that payload value of `value`. Reading the payload of a value that isn't known to be the case is an error.
 
 `name.value` is the case as a value of the enum, with every payload value set to its default. `name.hasDefault` is a constant `bool`, true when every payload type has a default. `value` can be used where `hasDefault` is known to hold, and anywhere for an enum without payloads: a concrete one, or a type parameter with the `enum` constraint. A variable that starts as `name.value` is known to be the case until it's assigned again, given to `@` or passed to a `mut` parameter. Changing it inside a loop that reads its payload is an error.
 

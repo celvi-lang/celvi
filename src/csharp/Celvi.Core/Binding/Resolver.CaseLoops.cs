@@ -16,7 +16,7 @@ public sealed partial class Resolver
 		public HashSet<int> ReadIn { get; } = [];
 	}
 	
-	private readonly Dictionary<Symbol, CaseNarrowing> _caseNarrowings = [];
+	private readonly Dictionary<object, CaseNarrowing> _caseNarrowings = [];
 	private readonly HashSet<MetadataLoop> _defaultLoops = [];
 	private readonly List<int> _openLoops = [];
 	private int loopCount;
@@ -34,27 +34,37 @@ public sealed partial class Resolver
 		}
 	}
 	
-	private static Symbol? FindNarrowedRoot(IResolvedExpressionNode place) => place switch
+	private static object? FindNarrowedRoot(IResolvedExpressionNode place) => place switch
 	{
 		ResolvedVarExpressionNode { Symbol: var symbol } => symbol,
 		ResolvedUnaryOpExpressionNode
 		{
 			Operation.Op: TokenType.OpStar, Operand: ResolvedVarExpressionNode { Symbol: var symbol }
 		} => symbol,
+		ResolvedAccessExpressionNode { Member: LoopFieldSymbol field, Target: var target } when
+			FindNarrowedRoot(target) is Symbol receiver => (receiver, field.Loop),
 		_ => null
 	};
 	
-	private CaseNarrowing NarrowCase(Symbol variable, MetadataLoop loop) =>
-		_caseNarrowings[variable] = new(loop, _openLoops.Count);
+	private CaseNarrowing NarrowCase(object root, MetadataLoop loop) =>
+		_caseNarrowings[root] = new(loop, _openLoops.Count);
 	
 	private void EndCaseNarrowing(IResolvedExpressionNode place)
 	{
-		if (FindNarrowedRoot(place) is not { } root || !_caseNarrowings.Remove(root, out var narrowing))
+		if (FindNarrowedRoot(place) is not { } root)
 			return;
 		
-		if (_openLoops.Skip(narrowing.OpenLoops).Any(narrowing.ReadIn.Contains))
-			Diagnostics.Add(new(DiagnosticSeverity.Error, place.Syntax.SourceLocation,
-				$"Cannot change '{root.Name}' in a loop that reads its payload"));
+		var ended = _caseNarrowings.Keys
+			.Where(key => Equals(key, root) || key is (Symbol receiver, MetadataLoop) && Equals(receiver, root))
+			.ToList();
+		
+		foreach (var key in ended)
+		{
+			if (_caseNarrowings.Remove(key, out var narrowing) &&
+			    _openLoops.Skip(narrowing.OpenLoops).Any(narrowing.ReadIn.Contains))
+				Diagnostics.Add(new(DiagnosticSeverity.Error, place.Syntax.SourceLocation,
+					$"Cannot change '{place.Syntax.SourceLocation.GetText()}' in a loop that reads its payload"));
+		}
 	}
 	
 	private bool ReadsKnownCase(IResolvedExpressionNode receiver, MetadataLoop caseLoop)

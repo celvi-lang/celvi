@@ -142,7 +142,7 @@ public sealed partial class Resolver
 		
 		var defaulted = FindMetadataTests(tests, MetadataKind.CaseHasDefault).Where(_defaultLoops.Add).ToList();
 		var values = FindMetadataTests(tests, MetadataKind.ArgumentIsValue).Where(_valueArgumentLoops.Add).ToList();
-		var cases = new List<(Symbol Root, CaseNarrowing? Previous, CaseNarrowing Current)>();
+		var cases = new List<(object Root, CaseNarrowing? Previous, CaseNarrowing Current)>();
 		foreach (var test in tests.OfType<ResolvedIsExpressionNode>())
 		{
 			if (test.Pattern.CaseLoop is { } caseLoop && FindNarrowedRoot(test.Value) is { } root)
