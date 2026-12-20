@@ -1,0 +1,25 @@
+mod test
+
+Player: rec
+{
+	health: i32
+}
+
+unguarded[T]: fun -> usize => typeOf(T).fields[0].name.byteLength
+
+unrelated[T, U]: fun
+{
+	for a, i in typeOf(T).fields
+	{
+		val name = typeOf(U).fields[i].name
+	}
+}
+
+main: fun
+{
+	val i = 0
+	val a = typeOf(Player).fields[i].name
+	val b = typeOf(Player).fields[3].name
+	val c = typeOf(Player).fields[0, 1].name
+	val d = unguarded[Player]()
+}

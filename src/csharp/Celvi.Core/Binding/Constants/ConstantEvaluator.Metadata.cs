@@ -52,6 +52,23 @@ public sealed partial class ConstantEvaluator
 		}
 	}
 	
+	private T WithIndexed<T>(FunctionSymbol function, Func<T> run)
+	{
+		var outer = substitution;
+		var activated = new List<MetadataLoop>();
+		substitution = typePool.ActivateIndexed(function, _activeItems, substitution, activated);
+		try
+		{
+			return run();
+		}
+		finally
+		{
+			substitution = outer;
+			foreach (var loop in activated)
+				_activeItems.Remove(loop);
+		}
+	}
+	
 	private Flow ExecuteMetadataLoop(ResolvedMetadataLoopStatementNode node)
 	{
 		var loop = node.Loop;
@@ -66,7 +83,11 @@ public sealed partial class ConstantEvaluator
 				if (node.Index is { } index)
 					Declare(index, Integer(index.Type, item.Index));
 				
-				if (Exits(Execute(node.Body), node.Label, out var exit))
+				var flow = _frames.TryPeek(out var frame)
+					? WithIndexed(frame.Function.Symbol, () => Execute(node.Body))
+					: Execute(node.Body);
+				
+				if (Exits(flow, node.Label, out var exit))
 					return exit;
 			}
 			

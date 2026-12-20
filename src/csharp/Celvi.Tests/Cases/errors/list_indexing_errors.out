@@ -1,0 +1,26 @@
+Error at main.ce:8:31
+7 │ 
+8 │ unguarded[T]: fun -> usize => typeOf(T).fields[0].name.byteLength
+                                  ╘═════════════════╛ Cannot use 'typeOf(T).fields[0]' outside a test of 'typeOf(T).fields.length'
+
+Error at main.ce:14:14
+13 │ {
+14 │     val name = typeOf(U).fields[i].name
+                    ╘═════════════════╛ Cannot use 'typeOf(U).fields[i]' outside a test of 'typeOf(U).fields.length'
+
+Error at main.ce:21:32
+20 │ val i = 0
+21 │ val a = typeOf(Player).fields[i].name
+                                   ^ List indexes must be constants
+
+Error at main.ce:22:10
+21 │ val a = typeOf(Player).fields[i].name
+22 │ val b = typeOf(Player).fields[3].name
+             ╘══════════════════════╛ 'typeOf(Player).fields' has no item 3
+
+Error at main.ce:23:10
+22 │ val b = typeOf(Player).fields[3].name
+23 │ val c = typeOf(Player).fields[0, 1].name
+             ╘═════════════════════════╛ 'typeOf(Player).fields' takes one index
+
+[compilation failed]

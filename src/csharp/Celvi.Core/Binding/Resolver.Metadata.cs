@@ -220,14 +220,16 @@ public sealed partial class Resolver
 			return new ResolvedMetadataExpressionNode(MetadataKind.ListLength, NativeSymbols.UIntSize, node)
 			{
 				Loop = caseLoop,
-				ListKind = MetadataListKind.Payload
+				ListKind = MetadataListKind.Payload,
+				List = list
 			};
 		
 		if (list.FunctionLoop is { } functionLoop)
 			return new ResolvedMetadataExpressionNode(MetadataKind.ListLength, NativeSymbols.UIntSize, node)
 			{
 				Loop = functionLoop,
-				ListKind = list.Kind
+				ListKind = list.Kind,
+				List = list
 			};
 		
 		var view = ViewFields(list.Described);
@@ -236,6 +238,7 @@ public sealed partial class Resolver
 			{
 				Described = list.Described,
 				ListKind = list.Kind,
+				List = list,
 				View = view
 			}
 			: new ResolvedLiteralExpressionNode(NativeSymbols.UIntSize,
@@ -324,22 +327,11 @@ public sealed partial class Resolver
 	private (MetadataLoop Loop, IExpressionNode? Argument)? MatchMetadataOf(IExpressionNode node,
 		NativeMemberIntrinsic intrinsic)
 	{
-		if (node is not CallExpressionNode
-		    {
-			    Target: AccessExpressionNode { Target: VarExpressionNode variable } access
-		    } of ||
-		    CurrentResolutionContext.ResolveNear(variable.Identifier.Text) is not LocalVariableSymbol
-		    {
-			    Type: LoopItemType info
-		    } local ||
-		    _typePool.ResolveMember(info, access.Member.Text) is not PropertySymbol
-		    {
-			    Getter: NativeAccessor { Intrinsic: var found }
-		    } || found != intrinsic)
+		if (node is not CallExpressionNode { Target: AccessExpressionNode { Target: var variable } access } of ||
+		    !IsItemMember(variable, access.Member, intrinsic) ||
+		    FindItemVariable(variable) is not { Type: LoopItemType info } local)
 			return null;
 		
-		MarkUsed(local);
-		RecordName?.Invoke(variable.Identifier, local);
 		if (IsInLambda(info.Loop, variable, local.Name))
 			return (info.Loop, null);
 		
@@ -455,8 +447,10 @@ public sealed partial class Resolver
 	
 	private IResolvedExpressionNode? ResolveInstantiation(IndexerExpressionNode node)
 	{
-		if (node.Target is not AccessExpressionNode { Target: VarExpressionNode variable } access ||
-		    CurrentResolutionContext.ResolveNear(variable.Identifier.Text) is not LocalVariableSymbol
+		if (node.Target is not AccessExpressionNode { Target: var variable } access ||
+		    !IsItemMember(variable, access.Member, NativeMemberIntrinsic.FieldType) &&
+		    !IsItemMember(variable, access.Member, NativeMemberIntrinsic.FunctionValue) ||
+		    FindItemVariable(variable) is not
 		    {
 			    Type: LoopItemType
 			    {
@@ -470,8 +464,6 @@ public sealed partial class Resolver
 		    } || intrinsic is not (NativeMemberIntrinsic.FieldType or NativeMemberIntrinsic.FunctionValue))
 			return null;
 		
-		MarkUsed(local);
-		RecordName?.Invoke(variable.Identifier, local);
 		if (IsInLambda(info.Loop, variable, local.Name) ||
 		    ResolveInstantiationArguments(info.Loop, node) is not { } instantiation)
 			return new ResolvedInvalidExpressionNode(node, CurrentTargetType);
@@ -564,19 +556,11 @@ public sealed partial class Resolver
 	
 	private IResolvedExpressionNode? TryVisitFieldOf(CallExpressionNode node)
 	{
-		if (node.Target is not AccessExpressionNode { Target: VarExpressionNode variable } access ||
-		    CurrentResolutionContext.ResolveNear(variable.Identifier.Text) is not LocalVariableSymbol
-		    {
-			    Type: LoopItemType info
-		    } local ||
-		    _typePool.ResolveMember(info, access.Member.Text) is not PropertySymbol
-		    {
-			    Getter: NativeAccessor { Intrinsic: NativeMemberIntrinsic.FieldOf }
-		    })
+		if (node.Target is not AccessExpressionNode { Target: var variable } access ||
+		    !IsItemMember(variable, access.Member, NativeMemberIntrinsic.FieldOf) ||
+		    FindItemVariable(variable) is not { Type: LoopItemType info } local)
 			return null;
 		
-		MarkUsed(local);
-		RecordName?.Invoke(variable.Identifier, local);
 		if (IsInLambda(info.Loop, variable, local.Name))
 			return new ResolvedInvalidExpressionNode(node, CurrentTargetType);
 		

@@ -7,4 +7,5 @@ public sealed class DescribedTypeNode(SourceLocation sourceLocation, ITypeNode t
 	public SourceLocation SourceLocation { get; } = sourceLocation;
 	public ITypeNode Target { get; } = target;
 	public Token Member { get; } = member;
+	public IExpressionNode? Index { get; init; }
 }

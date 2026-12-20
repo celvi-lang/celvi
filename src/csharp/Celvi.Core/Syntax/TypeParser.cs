@@ -32,7 +32,14 @@ public sealed class TypeParser(ImmutableArray<Token> tokens, List<Token>? contex
 			throw Expected(index, "'.' and a member");
 		
 		var (source, range) = typeOf.SourceLocation;
-		return new(new(source, range.Join(member.SourceLocation.Range)), target, member);
+		if (!Match(ref index, TokenType.OpOpenBracket))
+			return new(new(source, range.Join(member.SourceLocation.Range)), target, member);
+		
+		var position = ParseExpression(ref index);
+		if (!Match(ref index, out var close, TokenType.OpCloseBracket))
+			throw Expected(index, "']'");
+		
+		return new(new(source, range.Join(close.SourceLocation.Range)), target, member) { Index = position };
 	}
 	
 	private ITypeNode ParseType(ref int index)
@@ -46,6 +53,11 @@ public sealed class TypeParser(ImmutableArray<Token> tokens, List<Token>? contex
 		
 		if (Match(ref index, out var typeOf, TokenType.KeywordTypeOf))
 			return ParseDescribedType(ref index, typeOf);
+		
+		if (Peek(index, TokenType.KeywordModOf))
+			return ParseExpression(ref index) is IndexerExpressionNode item
+				? new IndexedTypeNode(item)
+				: throw Expected(index, "an item of a list");
 		
 		if (!Match(ref index, out var identifier, TokenType.Identifier) &&
 		    !(Peek(index + 1, TokenType.OpDot) && Match(ref index, out identifier, TokenType.KeywordMod)))

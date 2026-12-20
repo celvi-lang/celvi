@@ -15,25 +15,18 @@ public sealed partial class Resolver
 	
 	private readonly HashSet<IExpressionNode> _forwardedCalls = new(ReferenceEqualityComparer.Instance);
 	
-	private MetadataLoop? FindItemMember(VarExpressionNode variable, Token member, NativeMemberIntrinsic intrinsic) =>
-		CurrentResolutionContext.ResolveNear(variable.Identifier.Text) is LocalVariableSymbol
-		{
-			Type: LoopItemType info
-		} &&
-		_typePool.ResolveMember(info, member.Text) is PropertySymbol
-		{
-			Getter: NativeAccessor { Intrinsic: var found }
-		} &&
-		found == intrinsic
+	private MetadataLoop? FindItemMember(IExpressionNode variable, Token member, NativeMemberIntrinsic intrinsic) =>
+		IsItemMember(variable, member, intrinsic) &&
+		FindItemVariable(variable, false) is { Type: LoopItemType info } && HasIntrinsic(info, member, intrinsic)
 			? info.Loop
 			: null;
 	
 	private MetadataLoop? FindCalledItem(CallExpressionNode call) => call.Target switch
 	{
-		AccessExpressionNode { Target: VarExpressionNode variable } access =>
-			FindItemMember(variable, access.Member, NativeMemberIntrinsic.FunctionValue),
-		CallExpressionNode { Target: AccessExpressionNode { Target: VarExpressionNode variable } access } =>
-			FindItemMember(variable, access.Member, NativeMemberIntrinsic.MethodOf),
+		AccessExpressionNode access =>
+			FindItemMember(access.Target, access.Member, NativeMemberIntrinsic.FunctionValue),
+		CallExpressionNode { Target: AccessExpressionNode access } =>
+			FindItemMember(access.Target, access.Member, NativeMemberIntrinsic.MethodOf),
 		_ => null
 	};
 	

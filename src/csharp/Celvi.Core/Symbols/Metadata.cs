@@ -1,4 +1,5 @@
 ﻿using System.Collections.Immutable;
+using System.Numerics;
 using Celvi.Core.Binding;
 using Celvi.Core.Binding.Constants;
 using Celvi.Core.Syntax.Nodes;
@@ -68,6 +69,9 @@ public sealed class MetadataLoop(MetadataListType list, string variableName)
 	public MetadataLoop? CaseLoop { get; } = list.CaseLoop;
 	public MetadataLoop? FunctionLoop { get; } = list.FunctionLoop;
 	public ImmutableArray<ParameterSymbol>? SplicedParameters { get; } = list.SplicedParameters;
+	public int? FixedIndex { get; init; }
+	public MetadataLoop? PositionLoop { get; init; }
+	public MetadataListType List { get; } = list;
 	public MetadataListType? ParameterList { get; set; }
 	public MetadataListType? TypeParameterList { get; set; }
 	public List<MetadataInstantiation> Instantiations { get; } = [];
@@ -195,6 +199,8 @@ public sealed record TypeDerivation
 	TypeSymbol Pattern,
 	ImmutableArray<TypeParameterSymbol> Variables
 );
+
+public sealed record LengthFact(MetadataListType List, BigInteger Minimum, MetadataLoop? Position);
 
 public sealed record MetadataItem(int Index, string Name, FieldSymbol? Field, EnumCaseSymbol? Case, TypeSymbol? Type)
 {

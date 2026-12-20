@@ -31,6 +31,7 @@ public sealed partial class TypePool
 		
 		snapshot.Save(SizeChecks);
 		snapshot.SaveNested(GenericSizeChecks);
+		snapshot.SaveNested(IndexedLoops);
 		
 		snapshot.SaveNested(_members);
 		snapshot.Save(_arrayTypes);

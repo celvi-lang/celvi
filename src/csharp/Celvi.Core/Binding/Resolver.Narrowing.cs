@@ -146,6 +146,8 @@ public sealed partial class Resolver
 		var results = FindMetadataTests(tests, MetadataKind.FunctionHasResult).Select(static loop => loop.ResultType)
 			.ToList();
 		
+		var lengths = FindLengthFacts(condition, holds).ToList();
+		
 		var cases = new List<(object Root, CaseNarrowing? Previous, CaseNarrowing Current)>();
 		foreach (var test in tests.OfType<ResolvedIsExpressionNode>())
 		{
@@ -166,7 +168,7 @@ public sealed partial class Resolver
 		
 		var sameTypes = FindSameTypes(tests).ToList();
 		var scoped = typeNarrowings.Count > 0 || sameTypes.Count > 0 || !declared.IsEmpty || typed.Count > 0 ||
-		             values.Count > 0 || results.Count > 0;
+		             values.Count > 0 || results.Count > 0 || lengths.Count > 0;
 		
 		if (scoped)
 		{
@@ -197,6 +199,7 @@ public sealed partial class Resolver
 					..values.Select(static loop => loop.ItemType)
 				],
 				KnownResults = [..context.KnownResults.IsDefault ? [] : context.KnownResults, ..results],
+				KnownLengths = [..context.KnownLengths.IsDefault ? [] : context.KnownLengths, ..lengths],
 				UntestedArguments = context.UntestedArguments.IsDefault
 					? context.UntestedArguments
 					: [..context.UntestedArguments.Where(argument => !typed.Contains(argument))]
@@ -262,9 +265,17 @@ public sealed partial class Resolver
 		for (var i = start; i < block.StatementNodes.Length; i++)
 		{
 			var statement = VisitNode(block.StatementNodes[i]);
+			if (block.StatementNodes[i] is IfStatementNode && statement is not ResolvedIfStatementNode &&
+			    Exits(statement))
+			{
+				statements.Add(statement);
+				return statements;
+			}
+			
 			if (i + 1 < block.StatementNodes.Length &&
 			    statement is ResolvedIfStatementNode { Else: null } exiting && Exits(exiting.Then) &&
 			    (FindHeldTests(exiting.Condition, false).Any(Narrows) ||
+			     FindLengthFacts(exiting.Condition, false).Any() ||
 			     FindKnownTests(exiting.Condition, false)
 				     .Any(known => IsReadOnlyTest(known) || IsTypeArgumentTest(known))))
 			{

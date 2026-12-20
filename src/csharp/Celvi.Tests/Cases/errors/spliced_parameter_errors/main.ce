@@ -1,11 +1,15 @@
 mod test
 
-use std.View
+Run: rec
+{
+	data: ptr[i32]
+	count: usize
+}
 
 Logged: rec
 
 #Logged
-sum: fun(...values: View[i32]) -> i32 => 0
+sum: fun(...values: Run) -> i32 => 0
 
 #Logged
 scale: fun(amount: i32) -> i32 => amount

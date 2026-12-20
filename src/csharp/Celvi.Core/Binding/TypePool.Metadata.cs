@@ -451,6 +451,46 @@ public sealed partial class TypePool
 			: type;
 	}
 	
+	public Dictionary<FunctionSymbol, List<MetadataLoop>> IndexedLoops { get; } = [];
+	
+	public IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol>? ActivateIndexed(FunctionSymbol? function,
+		Dictionary<MetadataLoop, MetadataItem> active,
+		IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol>? substitution,
+		List<MetadataLoop> activated)
+	{
+		if (function is null || !IndexedLoops.TryGetValue(function, out var loops))
+			return substitution;
+		
+		for (var progress = true; progress;)
+		{
+			progress = false;
+			foreach (var loop in loops)
+			{
+				var index = loop.FixedIndex ??
+				            (loop.PositionLoop is { } position && active.TryGetValue(position, out var at)
+					            ? at.Index
+					            : null);
+				
+				if (index is null || active.ContainsKey(loop) ||
+				    loop.FunctionLoop is { } owner && !active.ContainsKey(owner) ||
+				    loop.CaseLoop is { } caseLoop && !active.ContainsKey(caseLoop) ||
+				    (substitution is null
+					    ? loop.Described
+					    : Substitute(loop.Described, substitution)) is var described &&
+				    ContainsTypeParameters(described) ||
+				    FindItems(loop, described, active) is var items && index >= items.Count)
+					continue;
+				
+				active[loop] = items[index.Value];
+				substitution = ExtendCopy(substitution, loop, active[loop]);
+				activated.Add(loop);
+				progress = true;
+			}
+		}
+		
+		return substitution;
+	}
+	
 	public List<MetadataItem> FindItems(MetadataLoop loop, TypeSymbol described,
 		IReadOnlyDictionary<MetadataLoop, MetadataItem> active) => described is ModuleType module
 		? FindModuleItems(loop, module, active)

@@ -38,6 +38,7 @@ typeOf(Type).typeArguments
 typeOf(Type).fields.length
 Type is Attribute binding
 for name in typeOf(Type).fields statement
+typeOf(Type).fields[index]
 for name, index in typeOf(Type).fields statement
 name.name
 name.type
@@ -123,6 +124,10 @@ Only records have fields and only enums have cases. Other types have none, and u
 ## Names
 
 Hover and messages name these values by what they describe: `typeOf(Point)` is a `typeOf[Point]`, its fields list a `typeOf[Point].fields`, and one of its fields a `typeOf[Point].field`. Cases, type arguments, payload fields, functions and methods are a `typeOf[Color].case`, a `typeOf[Box[i32]].typeArgument`, a `typeOf[Shape].case.field`, a `typeOf[Point].function` and a `typeOf[Point].method`. Constants, properties and parameters are a `typeOf[Point].constant`, a `typeOf[Point].property` and a `typeOf[Point].parameter`. A field's type is named by its loop variable, `field.type`, so its description is a `typeOf[field.type]`. These names can't be written in code.
+
+## Items by position
+
+`list[k]` is the item a loop over `list` would give at position `k`, for any list: a field, case, function, parameter, type argument or anything else, with the same members, as in `typeOf(T).fields[0].name` or `args[0].value`. For a list of types, such as `typeArguments` or `modOf(m).types`, it's the type, usable wherever a type goes. `k` is a constant or the index of an enclosing loop, as in `for field, i in typeOf(T).fields`. The item can be used only where `list.length > k` is known to hold, by the same rules as other tests: inside `if typeOf(T).fields.length > 0` or `if typeOf(U).fields.length > i`, after `if args.length == 0 ret`, where the length is a constant there, as for a written type or in a generated copy, or when `k` is the index of a loop over the same list.
 
 ## Loops over fields
 
@@ -244,6 +249,10 @@ A loop lists only the fields readable where it's written, and `length` counts th
 | Expected a trait | A generated requirement is something other than a trait. |
 | Cannot generate imports | A `use` is inside a generated declaration. |
 | Cannot generate 'ext' blocks | An `ext` block is inside a generated declaration. |
+| Cannot use 'typeOf(T).fields[0]' outside a test of 'typeOf(T).fields.length' | An item is used where the list might be too short. |
+| 'typeOf(Player).fields' has no item 3 | A constant position is past the end of a list whose length is known. |
+| List indexes must be constants | A position isn't a constant. |
+| 'typeOf(Player).fields' takes one index | `[]` on a list has more than one position. |
 | Cannot use 'f.result' outside a test of 'f.hasResult' | A listed function's result type is used where it might have none. |
 | Cannot use the result of 'f.value' outside a test of 'f.hasResult' | A call's value is used where the listed function might have no result. |
 | Cannot splice parameters outside generated declarations | `...list` is in the parameters of a written function. |

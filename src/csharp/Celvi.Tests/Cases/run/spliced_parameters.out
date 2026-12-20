@@ -1,68 +1,19 @@
-Error at main.ce:3:5
-2 │ 
-3 │ use std.fmt.Display
-        ╘═╛ Module 'std' not found
-
-Error at main.ce:4:5
-3 │ use std.fmt.Display
-4 │ use std.io.printLine
-        ╘═╛ Module 'std' not found
-
-Error at main.ce:12:26
-11 │ #Export
-12 │ greet: fun(name: str) => printLine("hi {name}")
-                              ╘════════════════════╛ Symbol 'printLine' not found in this scope
-
-Error at main.ce:25:4
-24 │ {
-25 │     printLine("{f.name} takes {args.length}")
-         ╘═══════════════════════════════════════╛ Symbol 'printLine' not found in this scope
-
-Error at main.ce:28:18
-27 │ {
-28 │     if arg.type: Display
-                      ╘═════╛ Trait 'Display' not found in this scope
-
-Error at main.ce:29:6
-28 │ if arg.type: Display
-29 │     printLine("  {arg.name}: {typeOf(arg.type).name} = {arg.value}")
-         ╘══════════════════════════════════════════════════════════════╛ Symbol 'printLine' not found in this scope
-
-Error at main.ce:33:53
-32 │ 
-33 │ "stub{f.name}": fun(tag: str, ...f.parameters) => printLine("{tag} {f.name}")
-                                                       ╘═════════════════════════╛ Symbol 'printLine' not found in this scope
-
-Error at main.ce:40:18
-39 │ val result: f.result = f.value(...args)
-40 │ if f.result: Display
-                  ╘═════╛ Trait 'Display' not found in this scope
-                        | In the copies for 'add' and 'ping'
-
-Error at main.ce:41:6
-40 │ if f.result: Display
-41 │     printLine("{f.name} gave {result}")
-         ╘═════════════════════════════════╛ Symbol 'printLine' not found in this scope
-                                           | In the copies for 'add' and 'ping'
-
-Error at main.ce:46:4
-45 │ 
-46 │ printLine("{f.name} gave nothing")
-     ╘════════════════════════════════╛ Symbol 'printLine' not found in this scope
-
-Error at main.ce:71:2
-70 │ {
-71 │     printLine("{loggedadd(1, 2)} {loggedadd(5)} {loggedping()}")
-         ╘══════════════════════════════════════════════════════════╛ Symbol 'printLine' not found in this scope
-
-Error at main.ce:78:2
-77 │ stubadd("stub", 1)
-78 │ printLine("{tracedadd(2, 3)} {tracedping()}")
-     ╘═══════════════════════════════════════════╛ Symbol 'printLine' not found in this scope
-
-Error at main.ce:82:2
-81 │ loggedhurt(@player, 3)
-82 │ printLine("{loggedtotal(@player, 1)}")
-     ╘════════════════════════════════════╛ Symbol 'printLine' not found in this scope
-
-[compilation failed]
+3 15 42
+hi there
+add takes 2
+  a = 3
+  b = 4
+add takes 2
+  a = 6
+  b = 10
+greet takes 1
+  name = you
+ping takes 0
+stub add
+add gave 5
+ping gave 42
+5 42
+greet gave nothing
+hi traced
+8
+[exit code 0]

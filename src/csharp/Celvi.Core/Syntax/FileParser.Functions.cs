@@ -509,6 +509,7 @@ public sealed partial class FileParser
 		if (expansion.Error is { } error)
 		{
 			Report(Tokens[index - 1] with { SourceLocation = group.SourceLocation }, error);
+			_spliceGroups.Add(group);
 			return;
 		}
 		

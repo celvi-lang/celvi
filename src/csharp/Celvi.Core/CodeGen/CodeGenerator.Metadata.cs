@@ -3,6 +3,7 @@ using System.Text;
 using Celvi.Core.Binding;
 using Celvi.Core.Binding.Constants;
 using Celvi.Core.Binding.Nodes;
+using Celvi.Core.Binding.Operations;
 using Celvi.Core.Lowering;
 using Celvi.Core.Symbols;
 using Celvi.Diagnostics;
@@ -17,27 +18,26 @@ public sealed partial class CodeGenerator
 	
 	private void InCopy(FunctionSymbol function, Action build)
 	{
-		if (TemplateScope.FindCopy(function) is not { IsEmpty: false } copy)
-		{
-			build();
-			return;
-		}
-		
 		var outer = substitution;
 		var added = new List<MetadataLoop>();
-		foreach (var (loop, item) in copy.Items)
+		var outerInstance = copyInstance;
+		if (TemplateScope.FindCopy(function) is { IsEmpty: false } copy)
 		{
-			if (_activeItems.TryAdd(loop, item))
-				added.Add(loop);
+			foreach (var (loop, item) in copy.Items)
+			{
+				if (_activeItems.TryAdd(loop, item))
+					added.Add(loop);
+			}
+			
+			var map = outer.ToDictionary();
+			foreach (var (parameter, type) in copy.Substitution)
+				map[parameter] = type;
+			
+			substitution = map;
+			copyInstance = copy.Instance ?? outerInstance;
 		}
 		
-		var map = outer.ToDictionary();
-		foreach (var (parameter, type) in copy.Substitution)
-			map[parameter] = type;
-		
-		substitution = map;
-		var outerInstance = copyInstance;
-		copyInstance = copy.Instance ?? outerInstance;
+		substitution = _typePool.ActivateIndexed(function, _activeItems, substitution, added)!;
 		try
 		{
 			build();
@@ -148,6 +148,8 @@ public sealed partial class CodeGenerator
 			map[region.Head] = k + 1 < heads.Count ? heads[k + 1] : outerMap[done];
 			substitution = _typePool.ExtendCopy(outerSubstitution, loop, items[k]);
 			_activeItems[loop] = items[k];
+			var indexed = new List<MetadataLoop>();
+			substitution = _typePool.ActivateIndexed(function.Info.Symbol, _activeItems, substitution, indexed)!;
 			var reachable = FindReachableInCopy(region);
 			AllocateLocals(blocks.Where(block => !nestedBlocks.Contains(block) && reachable.Contains(block)), builder);
 			foreach (var block in blocks)
@@ -183,6 +185,8 @@ public sealed partial class CodeGenerator
 			}
 			
 			_activeItems.Remove(loop);
+			foreach (var activated in indexed)
+				_activeItems.Remove(activated);
 		}
 		
 		substitution = outerSubstitution;
@@ -229,11 +233,48 @@ public sealed partial class CodeGenerator
 		_ => []
 	};
 	
-	private bool? FoldMetadata(Value value) => value is MetadataValue metadata
-		? _typePool.FoldMetadataTest(metadata.Kind, metadata.Loop,
+	private bool? FoldMetadata(Value value) => value switch
+	{
+		MetadataValue metadata => _typePool.FoldMetadataTest(metadata.Kind, metadata.Loop,
 			metadata.Loop is { } loop ? _activeItems.GetValueOrDefault(loop) : null, substitution, metadata.Tested,
-			metadata.Described, metadata.IsConstantTest)
-		: null;
+			metadata.Described, metadata.IsConstantTest),
+		BinOpValue binary when FoldLength(binary.Left) is { } left && FoldLength(binary.Right) is { } right =>
+			binary.Op switch
+			{
+				BinaryOperation.Equal => left == right,
+				BinaryOperation.NotEqual => left != right,
+				BinaryOperation.Greater => left > right,
+				BinaryOperation.GreaterEqual => left >= right,
+				BinaryOperation.Less => left < right,
+				BinaryOperation.LessEqual => left <= right,
+				_ => null
+			},
+		_ => null
+	};
+	
+	private BigInteger? FoldLength(Value value) => value switch
+	{
+		MetadataValue { Kind: MetadataKind.ListLength } length when length.Loop is null ||
+		                                                            _activeItems.ContainsKey(length.Loop) =>
+			CountListItems(length, length.Loop is { } loop ? _activeItems[loop] : null),
+		ConstantValue { Value: BigInteger constant } => constant,
+		ConversionValue { Source: var source } => FoldLength(source),
+		MetadataValue { Kind: MetadataKind.ItemIndex, Loop: { } loop } when _activeItems.TryGetValue(loop, out var item)
+			=>
+			item.Index,
+		VariableValue
+		{
+			Variable.Symbol: LocalVariableSymbol
+			{
+				ConstantValue: ParametricConstant
+				{
+					Value: ResolvedMetadataExpressionNode { Kind: MetadataKind.ItemIndex, Loop: { } position }
+				}
+			}
+		} when _activeItems.TryGetValue(position, out var at) => at.Index,
+		FoldedValue { Constant: IntegerConstant constant } => constant.Value,
+		_ => null
+	};
 	
 	private LLVMValueRef EmitName(TypeSymbol type, string name)
 	{

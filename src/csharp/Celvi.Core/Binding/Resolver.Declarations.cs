@@ -47,6 +47,7 @@ public sealed partial class Resolver
 		MarkUsed = MarkUsed,
 		UsedTestNames = _signatures.UsedTestNames,
 		ResolveListedInstance = ResolveListedInstance,
+		ResolveIndexedType = ResolveIndexedType,
 		GenericTypes = [],
 		RecordUndo = Journal,
 		TrackInstance = TrackTypeInstance,

@@ -43,6 +43,7 @@ public sealed class ResolvedMetadataExpressionNode(MetadataKind kind, TypeSymbol
 	public MetadataLoop? Loop { get; init; }
 	public TypeSymbol? Tested { get; init; }
 	public MetadataListKind ListKind { get; init; }
+	public MetadataListType? List { get; init; }
 	public FieldView? View { get; init; }
 	public IResolvedExpressionNode? Subject { get; init; }
 	public ImmutableArray<TypeParameterSymbol> DeclaredTypes { get; init; } = [];
@@ -53,6 +54,7 @@ public sealed class ResolvedMetadataExpressionNode(MetadataKind kind, TypeSymbol
 		Loop = Loop,
 		Tested = Tested,
 		ListKind = ListKind,
+		List = List,
 		View = View,
 		Subject = Subject,
 		DeclaredTypes = DeclaredTypes

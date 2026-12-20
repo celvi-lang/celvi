@@ -127,6 +127,9 @@ public sealed partial class Resolver
 	
 	private IResolvedExpressionNode ResolveIndexing(IndexerExpressionNode node, IResolvedExpressionNode target)
 	{
+		if (target is ResolvedTypeOfExpressionNode { Type: MetadataListType list })
+			return ResolveIndexedItem(node, target, list);
+		
 		target = AsPlace(target);
 		if (!IsInvalid(target) && target.Type is UntypedType)
 			target = MaterializeAsDefault(target);

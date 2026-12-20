@@ -1,7 +1,24 @@
 mod test
 
-use std.fmt.Display
-use std.io.printLine
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+Shown: trait
+{
+	show: fun(self)
+}
+
+i32: impl Shown
+{
+	show: fun(self) => printf("%d", self)
+}
+
+cstr: impl Shown
+{
+	show: fun(self) => printf("%s", self)
+}
 
 Export: rec
 
@@ -9,7 +26,7 @@ Export: rec
 add: fun(a: i32, b: i32 = 10) -> i32 => a + b
 
 #Export
-greet: fun(name: str) => printLine("hi {name}")
+greet: fun(name: cstr) => printf("hi %s\n", name)
 
 #Export
 ping: fun -> i32 => 42
@@ -22,28 +39,36 @@ for f in modOf(test).functions
 
 		"show{f.name}": fun(...f.parameters args)
 		{
-			printLine("{f.name} takes {args.length}")
+			printf("%s takes %d\n", f.name, i32(args.length))
 			for arg in args
 			{
-				if arg.type: Display
-					printLine("  {arg.name}: {typeOf(arg.type).name} = {arg.value}")
+				if arg.type: Shown
+				{
+					printf("  %s = ", arg.name)
+					arg.value.show()
+					printf("\n")
+				}
 			}
 		}
 
-		"stub{f.name}": fun(tag: str, ...f.parameters) => printLine("{tag} {f.name}")
+		"stub{f.name}": fun(tag: cstr, ...f.parameters) => printf("%s %s\n", tag, f.name)
 
 		"traced{f.name}": fun(...f.parameters args) -> f.result
 		{
 			if f.hasResult
 			{
 				val result: f.result = f.value(...args)
-				if f.result: Display
-					printLine("{f.name} gave {result}")
+				if f.result: Shown
+				{
+					printf("%s gave ", f.name)
+					result.show()
+					printf("\n")
+				}
 
 				ret result
 			}
 
-			printLine("{f.name} gave nothing")
+			printf("%s gave nothing\n", f.name)
 			f.value(...args)
 		}
 	}
@@ -68,16 +93,16 @@ for m in typeOf(Player).methods
 
 main: fun
 {
-	printLine("{loggedadd(1, 2)} {loggedadd(5)} {loggedping()}")
+	printf("%d %d %d\n", loggedadd(1, 2), loggedadd(5), loggedping())
 	loggedgreet("there")
 	showadd(3, 4)
 	showadd(6)
 	showgreet("you")
 	showping()
 	stubadd("stub", 1)
-	printLine("{tracedadd(2, 3)} {tracedping()}")
+	printf("%d %d\n", tracedadd(2, 3), tracedping())
 	tracedgreet("traced")
 	var player = Player(10)
 	loggedhurt(@player, 3)
-	printLine("{loggedtotal(@player, 1)}")
+	printf("%d\n", loggedtotal(@player, 1))
 }

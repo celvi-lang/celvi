@@ -39,6 +39,7 @@ public readonly struct ResolutionContext
 	public TemplateScope? Template { get; init; }
 	public ImmutableArray<TypeParameterSymbol> ValueArguments { get; init; }
 	public ImmutableArray<TypeParameterSymbol> KnownResults { get; init; }
+	public ImmutableArray<LengthFact> KnownLengths { get; init; }
 	
 	public bool KnowsResult(MetadataLoop loop) => !KnownResults.IsDefault && KnownResults.Contains(loop.ResultType) ||
 	                                              Template?.Binding?.KnownResults.Contains(loop.ResultType) == true;
@@ -59,6 +60,7 @@ public readonly struct ResolutionContext
 	public Action<LocalVariableSymbol>? MarkUsed { get; init; }
 	public HashSet<SourceLocation>? UsedTestNames { get; init; }
 	public Func<ListedInstance, TypeSymbol?>? ResolveListedInstance { get; init; }
+	public Func<IndexerExpressionNode, TypeSymbol?>? ResolveIndexedType { get; init; }
 	public CompletionProbe? Probe { get; init; }
 	public InlineReturn? InlineReturn { get; init; }
 	
@@ -598,8 +600,32 @@ public readonly struct ResolutionContext
 		return (function, function.Symbol.Kind == FunctionKind.Method ? 1 : 0);
 	}
 	
+	private InvalidType ReportNotType(ITypeNode node)
+	{
+		Diagnostics.Add(new(DiagnosticSeverity.Error, node.SourceLocation,
+			$"'{node.SourceLocation.GetText()}' is not a type"));
+		
+		return NativeSymbols.Invalid;
+	}
+	
 	private TypeSymbol ResolveDescribedType(DescribedTypeNode node)
 	{
+		if (node.Index is { } position)
+		{
+			var (source, range) = node.SourceLocation;
+			var list = new AccessExpressionNode(new TypeOfExpressionNode(node.Target, node.Target.SourceLocation),
+				new(TokenType.OpDot, node.Member.SourceLocation, "."), node.Member,
+				new(source, new(range.Start, node.Member.SourceLocation.Range.End)));
+			
+			if (ResolveIndexedType?.Invoke(new(list, [position], node.SourceLocation)) is { } indexed)
+				return indexed;
+			
+			Diagnostics.Add(new(DiagnosticSeverity.Error, node.SourceLocation,
+				$"'{node.SourceLocation.GetText()}' is not a type"));
+			
+			return NativeSymbols.Invalid;
+		}
+		
 		var target = (this with { UntestedArguments = default }).ResolveType(node.Target);
 		if (target is InvalidType)
 			return target;
@@ -894,6 +920,7 @@ public readonly struct ResolutionContext
 		IdentifierTypeNode n => ResolveNamedType(n.Token),
 		QualifiedTypeNode n => ResolveQualifiedType(n),
 		DescribedTypeNode n => ResolveDescribedType(n),
+		IndexedTypeNode n => ResolveIndexedType?.Invoke(n.Item) ?? ReportNotType(n),
 		SplicedTypeNode n => FindSplicedFunction(n.Group.Source) is var (function, offset)
 			? Narrow(function.Signature.ParameterTypes[offset + n.Index])
 			: NativeSymbols.Invalid,
@@ -1412,6 +1439,9 @@ public readonly struct ResolutionContext
 	
 	private TypeSymbol? ResolveGenericExpression(IndexerExpressionNode node)
 	{
+		if (node.Target is AccessExpressionNode && ResolveIndexedType?.Invoke(node) is { } indexedType)
+			return indexedType;
+		
 		var context = this;
 		if (node.Target is AccessExpressionNode { Target: VarExpressionNode listedVariable } listedAccess &&
 		    ResolveListedInstance?.Invoke(new(this, listedVariable.Identifier, listedAccess.Member,

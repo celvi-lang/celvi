@@ -1,0 +1,13 @@
+add first a = 1
+health = 6
+first = 1
+i64 8
+second is i64
+name
+9 Player
+first -> left first
+second -> right second
+health -> left health
+name -> right name
+left right
+[exit code 0]

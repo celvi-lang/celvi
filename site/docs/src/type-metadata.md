@@ -1006,6 +1006,47 @@ main: fun => printLine("{describe(12)} {describe(true)} {describe(1.5)}")
 24 1 2
 ```
 
+## Items by position
+
+Any list can be indexed: `list[k]` is the item a loop would give at position `k`, with the same members. Where the list's length isn't known, as for a generic type, a test on `length` has to come first:
+
+```celvi
+~ mod example
+~
+~ use std.fmt.Display
+~ use std.io.printLine
+~
+Pair[A, B]: rec
+{
+	first: A
+	second: B
+}
+
+describe[T]: fun(value: imm[T])
+{
+	if typeOf(T).fields.length > 0 && typeOf(T).fields[0].type: Display
+		printLine("{typeOf(T).fields[0].name} = {typeOf(T).fields[0].of(*value)}")
+
+	if typeOf(T).typeArguments.length < 2
+		ret
+
+	printLine("second argument: {typeOf(typeOf(T).typeArguments[1]).name}")
+}
+
+main: fun
+{
+	describe(@Pair[u8, i64](1, 2))
+	describe(@3)
+}
+```
+
+```output
+first = 1
+second argument: i64
+```
+
+The position is a constant or a loop's index, so `typeOf(U).fields[i]` inside `for field, i in typeOf(T).fields` pairs fields by position once `i < typeOf(U).fields.length` is known. For a list of types, such as `typeArguments`, the item is that type.
+
 ## Constants
 
 Everything a description gives is a constant: names, lengths, indexes, case values and the results of tests. A `const` can hold one, and loops over fields, cases and type arguments run in [constant functions](constant-functions.md):
