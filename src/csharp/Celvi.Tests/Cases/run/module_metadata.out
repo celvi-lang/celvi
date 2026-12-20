@@ -47,7 +47,7 @@ type Point, 2 fields, 8 bytes
   has a default
 type Color, 0 fields, 1 bytes
   has a default
-module game.physics, 1 functions
+module physics (game.physics), 1 functions
   falls
 3 tests, 2 top modules, counter 6
 [exit code 0]

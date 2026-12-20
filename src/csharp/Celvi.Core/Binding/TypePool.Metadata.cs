@@ -79,6 +79,8 @@ public sealed partial class TypePool
 		RegisterNativeMember(type, "modules", NativeMemberIntrinsic.ModuleModules,
 			GetMetadataListType(described, MetadataListKind.Modules, "modules"));
 		
+		RegisterNativeMember(type, "path", NativeMemberIntrinsic.ModulePath, NativeSymbols.Str);
+		
 		return type;
 	}
 	
@@ -548,6 +550,12 @@ public sealed partial class TypePool
 	
 	private static bool? CompareTypes(TypeSymbol first, TypeSymbol second) =>
 		first == second ? true : ContainsTypeParameters(first) || ContainsTypeParameters(second) ? null : false;
+	
+	public static string DescribeName(TypeSymbol described, bool isPath) => described switch
+	{
+		ModuleType module => isPath ? module.Path.Path : module.Path.Name,
+		_ => described.Name
+	};
 	
 	public static bool IsMetadataType(TypeSymbol type) =>
 		type is TypeInfoType or ModuleInfoType or MetadataListType or LoopItemType;

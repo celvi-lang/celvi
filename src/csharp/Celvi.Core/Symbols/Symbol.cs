@@ -1027,6 +1027,7 @@ public enum NativeMemberIntrinsic
 	ModuleVariables,
 	ModuleTypes,
 	ModuleModules,
+	ModulePath,
 	VariableValue,
 	StrByteLength,
 	StrData,

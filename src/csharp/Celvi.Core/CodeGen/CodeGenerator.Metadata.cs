@@ -253,7 +253,8 @@ public sealed partial class CodeGenerator
 		var active = v.Loop is { } loop ? _activeItems[loop] : null;
 		return v.Kind switch
 		{
-			MetadataKind.TypeName => EmitName(v.Type, Substitute(v.Described!).Name),
+			MetadataKind.TypeName or MetadataKind.ModulePath => EmitName(v.Type,
+				TypePool.DescribeName(Substitute(v.Described!), v.Kind == MetadataKind.ModulePath)),
 			MetadataKind.ListLength => EmitIntegerConstant(new IntegerConstant(v.Type, CountListItems(v, active))),
 			MetadataKind.ItemName => EmitName(v.Type, active!.Name),
 			MetadataKind.ItemIndex => EmitIntegerConstant(new IntegerConstant(v.Type, new BigInteger(active!.Index))),

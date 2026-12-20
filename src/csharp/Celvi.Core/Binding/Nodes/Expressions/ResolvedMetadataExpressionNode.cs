@@ -7,6 +7,7 @@ namespace Celvi.Core.Binding.Nodes;
 public enum MetadataKind
 {
 	TypeName,
+	ModulePath,
 	ListLength,
 	ItemName,
 	ItemIndex,

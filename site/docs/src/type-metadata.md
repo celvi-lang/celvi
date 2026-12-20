@@ -1327,7 +1327,7 @@ main: fun
 	}
 
 	for inner in modOf(tests).modules
-		printLine("{inner.name} has {inner.functions.length} functions")
+		printLine("{inner.path} has {inner.functions.length} functions")
 }
 ```
 
@@ -1771,7 +1771,7 @@ a wall
 true
 ```
 
-Imports, modules and `ext` blocks can't be generated. Like everywhere else, the lists see only written declarations, so `modOf(example).types` doesn't list `KnightChanges`.
+Imports, modules and `ext` blocks can't be generated. A file's templates don't see what that file's own templates generate, so `modOf(example).types` in them doesn't list `KnightChanges`.
 
 ## Private fields
 

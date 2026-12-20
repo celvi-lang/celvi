@@ -91,8 +91,8 @@ public sealed partial class ConstantEvaluator
 		
 		return node.Kind switch
 		{
-			MetadataKind.TypeName => FoldConcrete(node.Described!, described => new StringConstant(node.Type,
-				described.Name)),
+			MetadataKind.TypeName or MetadataKind.ModulePath => FoldConcrete(node.Described!, described =>
+				new StringConstant(node.Type, TypePool.DescribeName(described, node.Kind == MetadataKind.ModulePath))),
 			MetadataKind.ListLength when node.ListKind is MetadataListKind.Parameters or MetadataListKind.TypeParameters
 				=>
 				Integer(node.Type, TypePool.CountFunctionItems(item!.Function!.Value, node.ListKind)),

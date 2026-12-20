@@ -116,7 +116,7 @@ main: fun
 
 	for inner in modOf(game).modules
 	{
-		printf("module %s, %d functions\n", inner.name, i32(inner.functions.length))
+		printf("module %s (%s), %d functions\n", inner.name, inner.path, i32(inner.functions.length))
 		for function in inner.functions
 			printf("  %s\n", function.name)
 	}

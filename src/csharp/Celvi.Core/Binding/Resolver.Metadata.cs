@@ -79,8 +79,9 @@ public sealed partial class Resolver
 		
 		return (intrinsic, target.Type) switch
 		{
-			(NativeMemberIntrinsic.TypeName, TypeInfoType info) => DescribeTypeName(node, info.Described),
-			(NativeMemberIntrinsic.TypeName, ModuleInfoType info) => DescribeTypeName(node, info.Described),
+			(NativeMemberIntrinsic.TypeName, TypeInfoType info) => DescribeTypeName(node, info.Described, false),
+			(NativeMemberIntrinsic.TypeName, ModuleInfoType info) => DescribeTypeName(node, info.Described, false),
+			(NativeMemberIntrinsic.ModulePath, ModuleInfoType info) => DescribeTypeName(node, info.Described, true),
 			(NativeMemberIntrinsic.ModuleFunctions or NativeMemberIntrinsic.ModuleConstants
 				or NativeMemberIntrinsic.ModuleVariables or NativeMemberIntrinsic.ModuleTypes
 				or NativeMemberIntrinsic.ModuleModules, ModuleInfoType info) =>
@@ -181,13 +182,15 @@ public sealed partial class Resolver
 			: new ResolvedTypeOfExpressionNode(loop.ValueType, _typePool.GetTypeOfMember(property), node);
 	}
 	
-	private IResolvedExpressionNode DescribeTypeName(IExpressionNode node, TypeSymbol described) =>
+	private static IResolvedExpressionNode DescribeTypeName(IExpressionNode node, TypeSymbol described, bool isPath) =>
 		TypePool.ContainsTypeParameters(described)
-			? new ResolvedMetadataExpressionNode(MetadataKind.TypeName, NativeSymbols.UntypedString, node)
+			? new ResolvedMetadataExpressionNode(isPath ? MetadataKind.ModulePath : MetadataKind.TypeName,
+				NativeSymbols.UntypedString, node)
 			{
 				Described = described
 			}
-			: new ResolvedLiteralExpressionNode(NativeSymbols.UntypedString, described.Name, node);
+			: new ResolvedLiteralExpressionNode(NativeSymbols.UntypedString, TypePool.DescribeName(described, isPath),
+				node);
 	
 	private IResolvedExpressionNode CountItems(IExpressionNode node, MetadataListType list)
 	{

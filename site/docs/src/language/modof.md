@@ -20,13 +20,13 @@ main: fun
 ```celvi group=lead file=shapes.ce
 mod shapes
 
-Square: rec
+Square: pub rec
 {
 	side: f32
 }
 
-area: fun(square: Square) -> f32 => square.side * square.side
-scale: fun(square: Square, factor: f32) -> Square => Square(square.side * factor)
+area: pub fun(square: Square) -> f32 => square.side * square.side
+scale: pub fun(square: Square, factor: f32) -> Square => Square(square.side * factor)
 ```
 
 ```output
@@ -43,6 +43,7 @@ modOf(mod.module)
 modOf(mod)
 modOf(module) == modOf(module)
 modOf(module).name
+modOf(module).path
 modOf(module).functions
 modOf(module).constants
 modOf(module).variables
@@ -57,7 +58,7 @@ for name in modOf(module).modules statement
 
 ## Descriptions
 
-`modOf(module)` takes a module's name as code writes it, including the shortened names of nested modules and `mod.` to start from the top of the module tree. `modOf(mod)` describes the top of the tree itself. A description exists only while compiling, as with [`typeOf`](typeof.md). `name` is the module's full name. `==` and `!=` between two module descriptions tell whether they describe the same module, as a constant.
+`modOf(module)` takes a module's name as code writes it, including the shortened names of nested modules and `mod.` to start from the top of the module tree. `modOf(mod)` describes the top of the tree itself. A description exists only while compiling, as with [`typeOf`](typeof.md). `name` is the last part of the module's name, such as `strings` for `tests.strings`, and `path` is the full name; both are empty for `modOf(mod)`. `==` and `!=` between two module descriptions tell whether they describe the same module, as a constant.
 
 ## Lists
 

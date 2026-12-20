@@ -385,7 +385,8 @@ public sealed partial class SignatureCollector
 		ResolvedSizeOfExpressionNode or ResolvedAlignOfExpressionNode or ResolvedValueParameterExpressionNode => true,
 		ResolvedMetadataExpressionNode
 		{
-			Kind: MetadataKind.TypeName or MetadataKind.ListLength or MetadataKind.ItemName or MetadataKind.ItemIndex or
+			Kind: MetadataKind.TypeName or MetadataKind.ModulePath or MetadataKind.ListLength or MetadataKind.ItemName
+			or MetadataKind.ItemIndex or
 			MetadataKind.CaseValue or MetadataKind.FieldIsWritable or MetadataKind.CaseHasDefault
 		} => true,
 		ResolvedTypeConstantExpressionNode n => TypePool.ContainsTypeParameters(n.Owner),
