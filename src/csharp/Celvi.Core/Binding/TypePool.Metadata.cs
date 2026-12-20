@@ -369,6 +369,22 @@ public sealed partial class TypePool
 		return InstantiateFunction(definition, all);
 	}
 	
+	public TypeSymbol? InstantiateForwarded(MetadataItem item, ImmutableArray<TypeSymbol> arguments)
+	{
+		var declared = item.DeclaredTypeParameters;
+		if (declared.Length != arguments.Length || arguments.Where((argument, k) =>
+			    argument is not TypeParameterSymbol { SplicedFrom: var source } || source != declared[k]).Any())
+			return null;
+		
+		return item switch
+		{
+			{ Function: { } function } => Substitute(GetListedFunctionType(function), CreateMap(declared, arguments)),
+			{ Definition: NamedTypeSymbol definition } => Instantiate(definition, arguments),
+			{ Definition: TraitSymbol trait } => GetTraitType(trait, arguments),
+			_ => null
+		};
+	}
+	
 	public TypeSymbol? InstantiateDefinition(Symbol definition, ImmutableArray<TypeSymbol> arguments)
 	{
 		var parameters = definition switch

@@ -68,7 +68,8 @@ public sealed partial class FileParser
 	private bool MatchComputedName(ref int index, out Token name)
 	{
 		name = Tokens[index];
-		if (!IsComputedName(index) || !Peek(SkipName(index), TokenType.OpColon))
+		if (!IsComputedName(index) || !Peek(SkipName(index), TokenType.OpColon) &&
+		    !Peek(SkipName(index), TokenType.OpOpenBracket))
 			return false;
 		
 		RecordComputedName(index);

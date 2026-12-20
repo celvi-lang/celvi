@@ -379,6 +379,11 @@ public sealed partial class Resolver
 	
 	private bool KnowsResult(MetadataLoop loop) => CurrentResolutionContext.KnowsResult(loop);
 	
+	private TypeSymbol? FindForwardedInstance(MetadataLoop loop, MetadataInstantiation instantiation) =>
+		CurrentResolutionContext.Template?.Binding?.Items.GetValueOrDefault(loop) is { } item
+			? _typePool.InstantiateForwarded(item, instantiation.Arguments)
+			: null;
+	
 	private IEnumerable<TypeParameterSymbol> FindPatternParameters(TypeSymbol pattern) =>
 		pattern is TypeParameterSymbol standIn && _instantiationLoops.GetValueOrDefault(standIn) is { } loop
 			? loop.FindInstantiation(standIn)!.Arguments.SelectMany(TypePool.FindTypeParameters)
@@ -408,6 +413,9 @@ public sealed partial class Resolver
 		if (_instantiationNarrowings.TryGetValue(instantiation.StandIn, out var narrowed))
 			return narrowed;
 		
+		if (FindForwardedInstance(info.Loop, instantiation) is { } forwarded)
+			return forwarded;
+		
 		if (isTrait && info.Loop.Kind is MetadataListKind.GenericTraits or MetadataListKind.GenericTypes)
 			return instantiation.StandIn;
 		
@@ -418,10 +426,7 @@ public sealed partial class Resolver
 	}
 	
 	private MetadataInstantiation? ResolveInstantiationArguments(MetadataLoop loop, IndexerExpressionNode node) =>
-		ResolveInstantiationArguments(loop, [
-			..node.Arguments.Select(argument =>
-				CurrentResolutionContext.ResolveGenericArgumentExpression(argument, null))
-		]);
+		ResolveInstantiationArguments(loop, CurrentResolutionContext.ResolveGenericArgumentExpressions(node.Arguments));
 	
 	private MetadataInstantiation? ResolveInstantiationArguments(MetadataLoop loop,
 		ImmutableArray<TypeSymbol> arguments)
@@ -472,7 +477,9 @@ public sealed partial class Resolver
 		return intrinsic == NativeMemberIntrinsic.FieldType
 			? new ResolvedTypeOfExpressionNode(standIn, _typePool.GetTypeInfoType(standIn), node)
 			: new ResolvedMetadataExpressionNode(MetadataKind.FunctionValue,
-				_instantiationNarrowings.GetValueOrDefault(standIn, standIn), node)
+				FindForwardedInstance(info.Loop, instantiation) ??
+				_instantiationNarrowings.GetValueOrDefault(standIn, standIn),
+				node)
 			{
 				Loop = info.Loop,
 				Described = standIn

@@ -90,6 +90,26 @@ public sealed partial class SignatureCollector
 	{
 		for (var i = 0; i < nodes.Length && i < parameters.Length; i++)
 		{
+			if (nodes[i].Splice is { } group && context.FindSplicedTypeParameters(group.Source) is { } sources)
+				parameters[i].SplicedFrom = sources[nodes[i].SpliceIndex];
+		}
+		
+		for (var i = 0; i < nodes.Length && i < parameters.Length; i++)
+		{
+			if (parameters[i].SplicedFrom is { } source)
+			{
+				var map = parameters.Where(static parameter => parameter.SplicedFrom is not null)
+					.ToDictionary(static parameter => parameter.SplicedFrom!,
+						static TypeSymbol (parameter) => parameter);
+				
+				parameters[i].ValueType = source.ValueType is { } sourceValue
+					? _typePool.Substitute(sourceValue, map)
+					: null;
+				
+				_typePool.CopyConstraints(source, parameters[i], map);
+				continue;
+			}
+			
 			if (nodes[i].ValueType is { } valueType)
 				parameters[i].ValueType = ResolveValueType(valueType, context);
 			

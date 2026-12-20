@@ -407,7 +407,8 @@ public sealed partial class Resolver
 		var locals = TakeLocalNames(template, tokens);
 		var parser = new FileParser(tokens.ToImmutable(), template.FileName, template.FullPath, template.Flags)
 		{
-			ExpandSplice = source => DescribeSplice(context, source)
+			ExpandSplice = source => DescribeSplice(context, source),
+			ExpandTypeSplice = source => DescribeTypeSplice(context, source)
 		};
 		
 		var copy = ParseCopy(parser, template, output);
@@ -478,6 +479,8 @@ public sealed partial class Resolver
 		var parser = new FileParser(tokens.ToImmutable(), template.FileName, template.FullPath, template.Flags)
 		{
 			ExpandSplice = source =>
+				RejectSplice(source, "Cannot splice parameters in declarations generated from type parameters"),
+			ExpandTypeSplice = source =>
 				RejectSplice(source, "Cannot splice parameters in declarations generated from type parameters")
 		};
 		
@@ -785,6 +788,14 @@ public sealed partial class Resolver
 			],
 			null);
 	}
+	
+	private SpliceExpansion DescribeTypeSplice(ResolutionContext context, IExpressionNode source) =>
+		context.FindSplicedTypeParameters(source) is { } parameters
+			? new([
+				..parameters.Select(static parameter => new SplicedParameter(parameter.Name, parameter.Keywords,
+					parameter.IsValue))
+			], null)
+			: RejectSplice(source, $"Cannot splice '{source.SourceLocation.GetText()}'");
 	
 	private static TemplateNode? ParseCopy(FileParser parser, TemplateNode template, TemplateOutput output)
 	{

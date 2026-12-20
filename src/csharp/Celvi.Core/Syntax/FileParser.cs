@@ -20,6 +20,7 @@ public sealed partial class FileParser
 	private int templateDepth;
 	
 	public Func<IExpressionNode, SpliceExpansion>? ExpandSplice { get; init; }
+	public Func<IExpressionNode, SpliceExpansion>? ExpandTypeSplice { get; init; }
 	
 	private static readonly Dictionary<string, TokenType> _topLevelContextualKeywords =
 		BuildContextualKeywords(TokenType.KeywordMod, TokenType.KeywordPub, TokenType.KeywordPvt, TokenType.KeywordExt,

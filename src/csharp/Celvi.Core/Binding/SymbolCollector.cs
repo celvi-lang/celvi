@@ -29,7 +29,9 @@ public sealed class SymbolCollector : IDeclarationNodeVisitor<Symbol>
 			DeclaresDefault = parameter.DefaultType is not null || parameter.DefaultValue is not null,
 			IsDerived = isDerived,
 			Owner = owner,
-			Definition = parameter.Identifier
+			Definition = parameter.Identifier,
+			Splice = parameter.Splice,
+			SpliceIndex = parameter.SpliceIndex
 		})
 		.ToImmutableArray();
 	

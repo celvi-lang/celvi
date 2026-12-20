@@ -241,6 +241,14 @@ public sealed class TypeParser(ImmutableArray<Token> tokens, List<Token>? contex
 	
 	private IGenericArgumentNode ParseGenericArgument(ref int index)
 	{
+		if (Match(ref index, out var ellipsis, TokenType.OpDotDotDot))
+		{
+			var spread = ParseExpression(ref index);
+			var (source, range) = ellipsis.SourceLocation;
+			return new ExpressionArgumentNode(new SpreadExpressionNode(spread,
+				new(source, range.Join(spread.SourceLocation.Range))));
+		}
+		
 		if (ParseDeclaredParameter is { } parseDeclared && Declared is { } declared &&
 		    Peek(index, TokenType.Identifier) && Peek(index + 1, TokenType.OpColon) &&
 		    Tokens[index + 1].Line == Tokens[index].Line)

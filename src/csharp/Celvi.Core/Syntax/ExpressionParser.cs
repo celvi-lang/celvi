@@ -1396,6 +1396,11 @@ public sealed class ExpressionParser(ImmutableArray<Token> tokens, List<Token>? 
 			: ParseExpression(ref index);
 	}
 	
+	private IExpressionNode ParseIndexItem(ref int index) =>
+		Match(ref index, out var ellipsis, TokenType.OpDotDotDot)
+			? Spread(ellipsis, ParseExpression(ref index))
+			: ParseExpression(ref index);
+	
 	private IndexerExpressionNode ParseIndexerExpression(ref int index, IExpressionNode target, Token openBracket)
 	{
 		// Caller already consumed open bracket
@@ -1426,7 +1431,7 @@ public sealed class ExpressionParser(ImmutableArray<Token> tokens, List<Token>? 
 					continue;
 			}
 			
-			arguments.Add(ParseListItem(ref index, ParseExpression));
+			arguments.Add(ParseListItem(ref index, ParseIndexItem));
 		}
 		
 		range = range.Join(closeBracket.SourceLocation.Range);

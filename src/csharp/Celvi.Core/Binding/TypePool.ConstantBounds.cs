@@ -9,6 +9,33 @@ public sealed partial class TypePool
 	public void AddConstantBound(TypeParameterSymbol parameter, TraitType trait) =>
 		_constantBounds.GetOrAdd(parameter).Add(trait);
 	
+	public void CopyConstraints(TypeParameterSymbol source, TypeParameterSymbol target,
+		IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol> map)
+	{
+		if (GetBounds(source) is { IsEmpty: false } bounds)
+			SetBounds(target, [..bounds.Select(bound => SubstituteTrait(bound, map))]);
+		
+		if (GetFunctionBounds(source) is { IsEmpty: false } functions)
+			SetFunctionBounds(target, [..functions.Select(function => (FunctionType)Substitute(function, map))]);
+		
+		if (GetParameterBounds(source) is { IsEmpty: false } traits)
+			SetParameterBounds(target,
+				[..traits.Select(trait => map.GetValueOrDefault(trait) as TypeParameterSymbol ?? trait)]);
+		
+		if (GetConstructorBounds(source) is { IsEmpty: false } constructors)
+			SetConstructorBounds(target,
+			[
+				..constructors.Select(constructor =>
+					constructor with { Signature = SubstituteSignature(constructor.Signature, map) })
+			]);
+		
+		if (GetEnumTag(source) is { } tag)
+			SetEnumTag(target, Substitute(tag, map));
+		
+		CopyConstantBounds(source, target);
+		target.Shapes = [..source.Shapes.Select(shape => Substitute(shape, map))];
+	}
+	
 	public void CopyConstantBounds(TypeParameterSymbol source, TypeParameterSymbol target)
 	{
 		if (_constantBounds.TryGetValue(source, out var bounds))

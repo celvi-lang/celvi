@@ -1847,6 +1847,62 @@ add gave 5
 hi there
 ```
 
+Type parameters copy the same way, with their constraints. `[...f.typeParameters ps]` in a generated declaration's brackets gives it the listed function's type parameters, and `...ps` passes them on, so a generic function gets a wrapper with the same signature. For a `genericTypes` item, the copied parameters can declare a new generic type over it, or implement a trait for all its instances:
+
+```celvi
+~ mod example
+~
+~ use std.io.printLine
+~
+Describe: trait
+{
+	describe: fun(self) -> str
+}
+
+Traced: rec
+
+#Traced
+twice[T: copy]: fun(value: T) -> T => value
+
+#Traced
+Box[T: copy]: rec
+{
+	value: T
+}
+
+for f in modOf(example).functions
+	if f is #Traced && f.isGeneric
+		"traced{f.name}"[...f.typeParameters ps]: fun(...f.parameters args) -> f.result => f.value[...ps](...args)
+
+for box in modOf(example).genericTypes
+{
+	if box is #Traced
+	{
+		"{box.name}Ref"[...box.typeParameters ps]: rec
+		{
+			target: ptr[box.type[...ps]]
+		}
+
+		box.type[...box.typeParameters ps]: impl Describe
+		{
+			describe: fun(self) -> str => typeOf(box.type[...ps]).name
+		}
+	}
+}
+
+main: fun
+{
+	var box = Box(tracedtwice(3))
+	val ref = BoxRef(@box)
+	ref.target.value = 5
+	printLine("{box.value} {box.describe()}")
+}
+```
+
+```output
+5 Box[i32]
+```
+
 ### In generic types
 
 A template in a generic record or trait can loop over its type parameters. Each instance gets its own copies, so `Soa[Vec3]` has `xs`, `ys` and `zs`, and `Soa[Pair]` has `keys` and `values`. The template is checked once with stand-ins, as a loop body is, so a field's value needs the same tests it needs in a loop. Code that uses `Soa[T]` with `T` unknown can't name the copies.

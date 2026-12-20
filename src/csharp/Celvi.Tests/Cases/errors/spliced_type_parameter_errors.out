@@ -1,0 +1,22 @@
+Error at main.ce:20:24
+19 │ "traced{f.name}"[...f.typeParameters ps]: fun(...f.parameters args) -> f.result => f.value[...ps](...args)
+20 │ "plain{f.name}": fun(...f.parameters args) => 0
+                          ╘══════════════════╛ Cannot splice the parameters of a generic function without its type parameters
+
+Error at main.ce:21:22
+20 │ "plain{f.name}": fun(...f.parameters args) => 0
+21 │ "named{f.name}"[...f.name]: fun => 0
+                        ╘════╛ Cannot splice 'f.name'
+
+Error at main.ce:25:9
+24 │ 
+25 │ outside[...T.typeParameters]: fun
+             ╘═════════════════╛ Cannot splice parameters outside generated declarations
+
+Error at main.ce:31:2
+30 │ {
+31 │     tracedtwice(Handle(1))
+         ╘═════════╛ 'tracedtwice' requires 'T: copy'
+                   | 'Handle' can't be copied
+
+[compilation failed]

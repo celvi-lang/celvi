@@ -204,6 +204,9 @@ public sealed class TypeParameterSymbol(string name, IEnumerable<Token> keywords
 	public bool DeclaresDefault { get; init; }
 	public TypeSymbol? DefaultArgument { get; internal set; }
 	public Token? Definition { get; init; }
+	public SpliceGroup? Splice { get; init; }
+	public int SpliceIndex { get; init; }
+	public TypeParameterSymbol? SplicedFrom { get; internal set; }
 	public TypeSymbol? ConstantOwner { get; init; }
 	public TraitType? ConstantTrait { get; init; }
 	public GlobalSymbol? Constant { get; init; }

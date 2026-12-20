@@ -199,6 +199,8 @@ A `for` or `if` among the members of a record, enum, trait or `impl` block, in a
 
 In a generated function, `...f.parameters args` copies a listed function's parameters, with their names, types and defaults. `f.hasResult` is a constant `bool`, true when the function has a result. `f.result` is its result type, as the result after `->`, where a function without one gives no result, and elsewhere only where `f.hasResult` is known to hold. The same goes for using the value of a call through `f.value` or `m.of(value)`, except as the result of a function whose result is written `-> f.result`, which forwards it. In the body, `...args` passes them on in a call, `args.length` counts them, and a loop over `args` gives each one's `name`, `type`, attributes and `value`, the parameter itself, which can be read but not changed. Written parameters can come before or after the copied ones, and the name after the list is optional.
 
+`[...f.typeParameters ps]` copies a generic function's or `genericTypes` item's type parameters into a generated declaration's brackets, with their names and constraints, and `...ps` passes them on in brackets, as in `f.value[...ps](...args)` or `box.type[...ps]`. Splicing a generic function's parameters needs its type parameters spliced in the same header. An instance whose arguments are exactly such a copy fits by construction and needs no test. As the target of an `impl`, `box.type[...box.typeParameters ps]: impl Trait` implements the trait for every instance of the listed type.
+
 A name after a computed name, as in `"{field.name}s" items: array[field.type, 4]`, is a local name usable inside the template: in each copy, `self.items` is that copy's member. A declaration's templates see the members written in it and everything other declarations generate. Declarations are expanded in the order their templates read each other; templates that read each other's output in a cycle are an error. In a trait, a list or condition can't depend on `Self`, since every implementer has the same members; member types can. In a generic record or trait, a template over the type's parameters gives each instance its own fields and functions, checked once with stand-ins; a generic impl of such a trait is checked for each instance where it's used. [Generating declarations](../type-metadata.md#generating-declarations) has examples.
 
 ## Private fields
@@ -255,6 +257,7 @@ A loop lists only the fields readable where it's written, and `length` counts th
 | 'typeOf(Player).fields' takes one index | `[]` on a list has more than one position. |
 | Cannot use 'f.result' outside a test of 'f.hasResult' | A listed function's result type is used where it might have none. |
 | Cannot use the result of 'f.value' outside a test of 'f.hasResult' | A call's value is used where the listed function might have no result. |
+| Cannot splice the parameters of a generic function without its type parameters | `...f.parameters` copies a generic function's parameters into a header that doesn't splice `f.typeParameters`. |
 | Cannot splice parameters outside generated declarations | `...list` is in the parameters of a written function. |
 | Cannot splice 'f.name' | What follows `...` isn't a function's `parameters`. |
 | Cannot splice the parameters of variadic functions | The listed function takes a variable number of arguments. |

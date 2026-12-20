@@ -246,8 +246,108 @@ public readonly struct ResolutionContext
 		if (TypeNarrowings is { } narrowings)
 			type = TypePool.Substitute(type, narrowings);
 		
-		return Template?.Binding is { IsEmpty: false } binding ? TypePool.Substitute(type, binding.Substitution) : type;
+		if (Template?.Binding is { IsEmpty: false } binding)
+			type = TypePool.Substitute(type, binding.Substitution);
+		
+		return FindSplicedMap() is { } spliced ? TypePool.Substitute(type, spliced) : type;
 	}
+	
+	private ImmutableArray<TypeParameterSymbol> FindScopedTypeParameters() =>
+	[
+		..TypeParameters.IsDefault ? [] : TypeParameters,
+		..(ContainingType as NamedTypeSymbol)?.TypeParameters ?? [],
+		..ImplBlock?.TypeParameters ?? [],
+		..Trait?.TypeParameters ?? []
+	];
+	
+	private Dictionary<TypeParameterSymbol, TypeSymbol>? FindSplicedMap()
+	{
+		var scoped = FindScopedTypeParameters();
+		if (!scoped.Any(static parameter => parameter.Splice is not null))
+			return null;
+		
+		var map = new Dictionary<TypeParameterSymbol, TypeSymbol>();
+		foreach (var parameter in scoped)
+		{
+			if (FindSpliceSource(parameter) is { } source)
+				map[source] = parameter;
+		}
+		
+		return map;
+	}
+	
+	public TypeParameterSymbol? FindSpliceSource(TypeParameterSymbol parameter)
+	{
+		if (parameter is { SplicedFrom: null, Splice: { } group } &&
+		    FindSplicedTypeParameters(group.Source) is { } sources && parameter.SpliceIndex < sources.Length)
+			parameter.SplicedFrom = sources[parameter.SpliceIndex];
+		
+		return parameter.SplicedFrom;
+	}
+	
+	private TypeSymbol? InstantiateForwarded(MetadataItem item, ImmutableArray<TypeSymbol> arguments)
+	{
+		foreach (var argument in arguments)
+		{
+			if (argument is TypeParameterSymbol parameter)
+				FindSpliceSource(parameter);
+		}
+		
+		return TypePool.InstantiateForwarded(item, arguments);
+	}
+	
+	public ImmutableArray<TypeParameterSymbol>? FindTypeGroup(IExpressionNode argument) =>
+		argument is SpreadExpressionNode { Value: VarExpressionNode { Identifier.Text: var name } } &&
+		FindScopedTypeParameters().Where(parameter => parameter.Splice?.Name?.Text == name).ToImmutableArray() is
+			{ IsEmpty: false } group
+			? group
+			: null;
+	
+	private ImmutableArray<IGenericArgumentNode> ExpandArguments(ImmutableArray<IGenericArgumentNode> arguments)
+	{
+		if (!arguments.Any(static argument => argument is ExpressionArgumentNode { Expression: SpreadExpressionNode }))
+			return arguments;
+		
+		var expanded = new List<IGenericArgumentNode>();
+		foreach (var argument in arguments)
+		{
+			if (argument is ExpressionArgumentNode { Expression: SpreadExpressionNode spread } &&
+			    FindTypeGroup(spread) is { } group)
+				expanded.AddRange(group.Select(parameter =>
+					new IdentifierArgumentNode(new(TokenType.Identifier, spread.SourceLocation, parameter.Name))));
+			else
+				expanded.Add(argument);
+		}
+		
+		return [..expanded];
+	}
+	
+	public ImmutableArray<TypeSymbol> ResolveGenericArgumentExpressions(IEnumerable<IExpressionNode> arguments)
+	{
+		var resolved = new List<TypeSymbol>();
+		foreach (var argument in arguments)
+		{
+			if (FindTypeGroup(argument) is { } group)
+			{
+				foreach (var parameter in group)
+					resolved.Add(Narrow((TypeSymbol)parameter));
+			}
+			else
+				resolved.Add(ResolveGenericArgumentExpression(argument, null));
+		}
+		
+		return [..resolved];
+	}
+	
+	public ImmutableArray<TypeParameterSymbol>? FindSplicedTypeParameters(IExpressionNode source) =>
+		source is AccessExpressionNode { Target: VarExpressionNode variable } access &&
+		Resolve(variable.Identifier.Text) is LocalVariableSymbol { Type: LoopItemType info } &&
+		TypePool.ResolveMember(info, access.Member.Text) is PropertySymbol
+		{
+			Getter: NativeAccessor { Intrinsic: NativeMemberIntrinsic.FunctionTypeParameters }
+		} && Template?.Binding?.Items.GetValueOrDefault(info.Loop) is { } item
+			? item.DeclaredTypeParameters
+			: null;
 	
 	private Symbol? ResolveScoped(string name, Func<TypeSymbol, string, Symbol?>? findMember = null)
 	{
@@ -428,7 +528,7 @@ public readonly struct ResolutionContext
 				if (symbol is null && !generic.Qualifiers.IsEmpty)
 					return null;
 				
-				arguments = generic.Arguments;
+				arguments = ExpandArguments(generic.Arguments);
 				if (!TryChooseOverload(ref symbol, arguments, text, location))
 					return null;
 				
@@ -585,6 +685,21 @@ public readonly struct ResolutionContext
 			: null,
 		_ => null
 	};
+	
+	private TypeSymbol ResolveSplicedType(SplicedTypeNode node)
+	{
+		if (FindSplicedFunction(node.Group.Source) is not var (function, offset))
+			return NativeSymbols.Invalid;
+		
+		var type = Narrow(function.Signature.ParameterTypes[offset + node.Index]);
+		if (!TypePool.FindTypeParameters(type).Any(function.Symbol.DeclaredTypeParameters.Contains))
+			return type;
+		
+		Diagnostics.Add(new(DiagnosticSeverity.Error, node.SourceLocation,
+			"Cannot splice the parameters of a generic function without its type parameters"));
+		
+		return NativeSymbols.Invalid;
+	}
 	
 	public (FunctionInfo Function, int Offset)? FindSplicedFunction(IExpressionNode source)
 	{
@@ -921,9 +1036,11 @@ public readonly struct ResolutionContext
 		QualifiedTypeNode n => ResolveQualifiedType(n),
 		DescribedTypeNode n => ResolveDescribedType(n),
 		IndexedTypeNode n => ResolveIndexedType?.Invoke(n.Item) ?? ReportNotType(n),
-		SplicedTypeNode n => FindSplicedFunction(n.Group.Source) is var (function, offset)
-			? Narrow(function.Signature.ParameterTypes[offset + n.Index])
+		SplicedTypeNode { IsValueType: true } n => FindSplicedTypeParameters(n.Group.Source) is { } spliced &&
+		                                           spliced[n.Index].ValueType is { } valueType
+			? Narrow(valueType)
 			: NativeSymbols.Invalid,
+		SplicedTypeNode n => ResolveSplicedType(n),
 		GenericTypeNode n => ResolveGenericType(n),
 		FunctionTypeNode n => ResolveFunctionType(n),
 		DynTypeNode n => ResolveDyn(n),
@@ -1443,9 +1560,14 @@ public readonly struct ResolutionContext
 			return indexedType;
 		
 		var context = this;
+		if (node.Target is AccessExpressionNode { Target: VarExpressionNode forwardedVariable } forwardedAccess &&
+		    FindForwardedItem(forwardedVariable.Identifier, forwardedAccess.Member) is { } item &&
+		    InstantiateForwarded(item, ResolveGenericArgumentExpressions(node.Arguments)) is { } forwarded)
+			return forwarded;
+		
 		if (node.Target is AccessExpressionNode { Target: VarExpressionNode listedVariable } listedAccess &&
 		    ResolveListedInstance?.Invoke(new(this, listedVariable.Identifier, listedAccess.Member,
-			    () => [..node.Arguments.Select(argument => context.ResolveGenericArgumentExpression(argument, null))],
+			    () => context.ResolveGenericArgumentExpressions(node.Arguments),
 			    node.SourceLocation, false)) is { } listed)
 			return listed;
 		
@@ -1728,14 +1850,35 @@ public readonly struct ResolutionContext
 	private void Report(IExpressionNode node, string message) =>
 		Diagnostics.Add(new(DiagnosticSeverity.Error, node.SourceLocation, message));
 	
+	public Symbol? FindListedDefinition(ITypeNode target) =>
+		target is QualifiedTypeNode { Parts: [var variable, var member] }
+			? FindForwardedItem(variable, member)?.Definition
+			: null;
+	
+	private MetadataItem? FindForwardedItem(Token variable, Token member) =>
+		Resolve(variable.Text) is LocalVariableSymbol { Type: LoopItemType info } &&
+		TypePool.ResolveMember(info, member.Text) is PropertySymbol
+		{
+			Getter: NativeAccessor { Intrinsic: NativeMemberIntrinsic.FieldType }
+		}
+			? Template?.Binding?.Items.GetValueOrDefault(info.Loop)
+			: null;
+	
 	private TypeSymbol? FindListedInstance(GenericTypeNode node, bool isTrait)
 	{
 		if (node.Qualifiers is not [var variable])
 			return null;
 		
 		var context = this;
+		if (FindForwardedItem(variable, node.Identifier) is { } item &&
+		    InstantiateForwarded(item, [..ExpandArguments(node.Arguments).Select(ResolveGenericArgument)]) is
+			    { } forwarded)
+			return forwarded;
+		
 		return ResolveListedInstance?.Invoke(new(this, variable, node.Identifier,
-			() => [..node.Arguments.Select(context.ResolveGenericArgument)], node.SourceLocation, isTrait));
+			() => [..context.ExpandArguments(node.Arguments).Select(context.ResolveGenericArgument)],
+			node.SourceLocation,
+			isTrait));
 	}
 	
 	private TypeSymbol ResolveGenericType(GenericTypeNode node)
@@ -1743,14 +1886,15 @@ public readonly struct ResolutionContext
 		if (FindListedInstance(node, false) is { } listed)
 			return listed;
 		
+		var arguments = ExpandArguments(node.Arguments);
 		var name = node.Identifier;
 		var builtin = node.Qualifiers.IsEmpty ? NativeSymbols.FindGeneric(name.Text) : null;
 		if (builtin is not null)
-			return ResolveGenericApplication(null, builtin, node.Arguments, node.SourceLocation);
+			return ResolveGenericApplication(null, builtin, arguments, node.SourceLocation);
 		
 		ImmutableArray<Token> parts = [..node.Qualifiers, name];
 		var symbol = node.Qualifiers.IsEmpty ? ResolveAll(name) : ResolveQualifiedName(parts, true);
-		if (!TryChooseOverload(ref symbol, node.Arguments, string.Join('.', parts.Select(static part => part.Text)),
+		if (!TryChooseOverload(ref symbol, arguments, string.Join('.', parts.Select(static part => part.Text)),
 			    GetSpan(parts)))
 			return NativeSymbols.Invalid;
 		
@@ -1761,7 +1905,7 @@ public readonly struct ResolutionContext
 				return InstantiateType(generic, [], [], node.SourceLocation);
 			
 			case TypeSymbol:
-				return ResolveGenericApplication(symbol, null, node.Arguments, node.SourceLocation);
+				return ResolveGenericApplication(symbol, null, arguments, node.SourceLocation);
 			
 			case null when node.Qualifiers.IsEmpty:
 				Diagnostics.Add(ReportHidden(name.Text, name.SourceLocation) ??

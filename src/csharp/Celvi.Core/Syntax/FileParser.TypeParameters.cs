@@ -21,6 +21,12 @@ public sealed partial class FileParser
 		
 		do
 		{
+			if (StartsSplice(index))
+			{
+				ParseTypeSplice(ref index, parameters);
+				continue;
+			}
+			
 			var isValue = Match(ref index, TokenType.KeywordConst);
 			if (!Match(ref index, out var name, TokenType.Identifier))
 			{
@@ -130,6 +136,28 @@ public sealed partial class FileParser
 		ReportExpected(index, "',' or ']'", openBracket);
 		isPartial = !IsOnSameLine(index);
 		return isPartial ? parameters : null;
+	}
+	
+	private void ParseTypeSplice(ref int index, List<TypeParameterNode> parameters)
+	{
+		var dots = Tokens[index++];
+		var source = ParseExpression(ref index);
+		Token? name = IsOnSameLine(index) && Match(ref index, out var written, TokenType.Identifier) ? written : null;
+		var group = new SpliceGroup(name, source, Span(dots, Tokens[index - 1]));
+		var expansion = ExpandTypeSplice?.Invoke(source) ?? new([],
+			templateDepth > 0 ? null : "Cannot splice parameters outside generated declarations");
+		
+		if (expansion.Error is { } error)
+			Report(Tokens[index - 1] with { SourceLocation = group.SourceLocation }, error);
+		
+		parameters.AddRange(expansion.Parameters.Select((parameter, k) =>
+			new TypeParameterNode(new(TokenType.Identifier, group.SourceLocation, parameter.Name),
+				parameter.Keywords.IsDefault ? [] : parameter.Keywords, [], [])
+			{
+				ValueType = parameter.IsValue ? new SplicedTypeNode(group, k) { IsValueType = true } : null,
+				Splice = group,
+				SpliceIndex = k
+			}));
 	}
 	
 	private bool ParseConstraints(ref int index, List<Token> keywords, List<ITypeNode> traits,

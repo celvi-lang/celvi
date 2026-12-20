@@ -1,0 +1,32 @@
+mod test
+
+Traced: rec
+
+Handle: own rec
+{
+	id: i32
+
+	drop: op {}
+}
+
+#Traced
+twice[T: copy]: fun(value: T) -> T => value
+
+for f in modOf(test).functions
+{
+	if f is #Traced && f.isGeneric
+	{
+		"traced{f.name}"[...f.typeParameters ps]: fun(...f.parameters args) -> f.result => f.value[...ps](...args)
+		"plain{f.name}": fun(...f.parameters args) => 0
+		"named{f.name}"[...f.name]: fun => 0
+	}
+}
+
+outside[...T.typeParameters]: fun
+{
+}
+
+main: fun
+{
+	tracedtwice(Handle(1))
+}
