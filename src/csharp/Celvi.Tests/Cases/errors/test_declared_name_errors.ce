@@ -43,7 +43,7 @@ uncopied[T]: fun
 	{
 		if method is #Cases[C] cases && cases.items.length > 0
 		{
-			val first = cases.items.data[0]
+			val first: C = cases.items.data[0]
 		}
 	}
 }

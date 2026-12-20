@@ -1,0 +1,60 @@
+mod test
+
+Statement: trait
+{
+	line: fun(self) -> i32
+}
+
+Visit[N, R]: trait
+{
+	visit: fun(mut self, node: N) -> R
+}
+
+Table[K, V]: rec
+{
+	key: K
+	value: V
+}
+
+#Table[i32, bool](1, true)
+Walker: rec
+
+Walker: impl Visit[i32, bool]
+{
+	visit: fun(mut self, node: i32) -> bool => node > 0
+}
+
+Holder[W]: rec
+{
+	for field in typeOf(Walker).fields
+		if W: Visit[field.type, Ghost]
+			"{field.name}Seen" seen: bool
+}
+
+check[T]: fun -> i32
+{
+	if T: Visit[Statment, R]
+		ret 1
+
+	if T: Visit[N, _] && N: copy
+		ret 2
+
+	if T is #Table[K: copy, _] table
+		ret 3
+
+	if T: Visit[Pair, Pair]
+		ret 4
+
+	if T: Visit[_: copy, B]
+	{
+		var probe: B
+		ret 5
+	}
+
+	ret 0
+}
+
+main: fun
+{
+	check[Walker]()
+}

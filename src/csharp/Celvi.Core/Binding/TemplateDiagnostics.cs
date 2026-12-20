@@ -9,7 +9,8 @@ public static class TemplateDiagnostics
 	private static readonly HashSet<string> _writtenCodeLints =
 	[
 		Lints.Redundant, Lints.RedundantImport, Lints.NeverChanged, Lints.UnreachableCode, Lints.UnusedLocal,
-		Lints.UnusedDeclaration, Lints.UnusedImport, Lints.Naming, Lints.Documentation, Lints.MissingDocumentation
+		Lints.UnusedDeclaration, Lints.UnusedImport, Lints.UnusedTestName, Lints.Naming, Lints.Documentation,
+		Lints.MissingDocumentation
 	];
 	
 	public static List<Diagnostic> Merge(IEnumerable<Diagnostic> diagnostics, TemplateTable table,

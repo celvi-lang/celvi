@@ -386,8 +386,11 @@ unbox[T]: fun(value: imm[T])
 {
 	for field in typeOf(T).fields
 	{
-		if field.type: Box[V: Display]
-			printLine("{field.name}: {field.of(*value).value}")
+		if field.type: Box[V: copy + Display]
+		{
+			val held: V = field.of(*value).value
+			printLine("{field.name}: {held}")
+		}
 	}
 }
 
@@ -403,7 +406,7 @@ gold: 40
 title: Satchel
 ```
 
-A declared name can take constraints, such as `V: Display`, and exists only where the test is known to have passed. A name that already names a type tests for that type, and `_` matches any argument without naming it. The same works for traits, as in `T: Iterator[Item]` or `field.of(value) is Iterator[Item] items`, where `Item` is the type the implementation gives.
+A declared name can take constraints, such as `V: Display`, and exists only where the test is known to have passed. A name that already names a type tests for that type, and `_` matches any argument without naming it, with or without constraints, as in `_: Display`. A declared name that's never used is a warning, which catches a misspelled type, as in `Visit[Statment, R]`. The same works for traits, as in `T: Iterator[Item]` or `field.of(value) is Iterator[Item] items`, where `Item` is the type the implementation gives.
 
 ## Traits that loop over `Self`
 

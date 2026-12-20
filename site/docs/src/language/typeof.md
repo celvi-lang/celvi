@@ -148,7 +148,7 @@ A field can't be moved out of a value, unless its type is known to copy.
 
 `Type: constraints` is a constant `bool`, true when the type meets the [constraints](constraints.md). They're written as after a type parameter's `:`, on the same line. The left side is a type, such as `T`, `Self`, `Player` or `Box[T]`, or the description of an item's type, such as `name.type`, but not `typeOf(T)`. Where a test on `name.type` is known to have passed, the field's type meets the constraints: `name.of(value)` is copied under `copy`, and a trait's members can be called on it. Where a test on `T` is known to have passed, `T` meets them: every value of type `T`, including those declared before the test, and every `T` written there.
 
-A record or enum among the constraints holds when the type is that record or enum, with matching arguments, and where it holds, the type is that record or enum. In the brackets of a test, of constraints, a trait on a field's value or an attribute, a name that doesn't name anything else declares a type parameter, as in a bound. It takes the type found in that position, can take constraints, as in `Box[V: copy]`, and exists only where the test is known to have passed. A name that already names a type tests for that type, and `_` matches any argument, type or value, without naming it.
+A record or enum among the constraints holds when the type is that record or enum, with matching arguments, and where it holds, the type is that record or enum. In the brackets of a test, of constraints, a trait on a field's value or an attribute, a name that doesn't name anything else declares a type parameter, as in a bound. It takes the type found in that position, can take constraints, as in `Box[V: copy]`, and exists only where the test is known to have passed. A name that already names a type tests for that type, and `_` matches any argument, type or value, without naming it, with or without constraints. A declared name that's never used is a warning.
 
 ## Loops over cases
 
@@ -225,6 +225,7 @@ A loop lists only the fields readable where it's written, and `length` counts th
 | Cannot change attributes | An attribute test uses `@`. |
 | Expected a type | A test on a field names something other than a type, or takes it apart with parentheses. |
 | Expected '#' | An attribute test on a type, field, case or other item leaves out the `#`, as in `field is Range`. |
+| 'R' is never used | A test declares a name that nothing uses, which is a warning. Often the name is a misspelled type. |
 | Cannot bind names to types | A type or trait arm of a `match` on a type has a name after it. |
 | 'value' has no attributes | An attribute test, `is #Attribute` or a `#` arm, is written on a value rather than on a type or an item. |
 | Cannot generate declarations from 'Self' | A trait's generated declaration has a list or condition that depends on `Self`. |

@@ -129,7 +129,7 @@ firsts[T: default]: fun
 	var suite = T()
 	for method in typeOf(T).methods
 	{
-		if method is #Cases[C: copy + Source[Q]] cases && Q: copy && method.type: fun[Q]
+		if method is #Cases[_: copy + Source[Q]] cases && Q: copy && method.type: fun[Q]
 		{
 			for k in 0..cases.items.length
 				method.of(suite)(cases.items.data[k].first())
@@ -166,7 +166,10 @@ boxed[T]: fun(value: imm[T])
 	for field in typeOf(T).fields
 	{
 		if field.type: Box[Q: copy + Show]
-			field.of(*value).value.show()
+		{
+			val shown: Q = field.of(*value).value
+			shown.show()
+		}
 	}
 }
 
@@ -174,8 +177,11 @@ exact[T, C]: fun -> bool => T is #Table[C, _]
 
 keys[T]: fun
 {
-	if T is #Table[K: Show, _] table
-		table.key.show()
+	if T is #Table[K: copy + Show, _] table
+	{
+		val key: K = table.key
+		key.show()
+	}
 	else
 		printf("%s: no table\n", typeOf(T).name)
 }
@@ -207,7 +213,8 @@ main: fun
 	printf("total %d\n", i32(counted))
 	if Tagged is #Table[_, V] table
 	{
-		val doubled: i64 = table.value * 2
+		val stored: V = table.value
+		val doubled: i64 = stored * 2
 		printf("value %lld\n", doubled)
 	}
 

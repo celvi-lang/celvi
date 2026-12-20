@@ -45,6 +45,7 @@ public sealed partial class Resolver
 		EvaluateConstant = EvaluateConstant,
 		FindValueParameterUse = FindValueParameterUse,
 		MarkUsed = MarkUsed,
+		UsedTestNames = _signatures.UsedTestNames,
 		GenericTypes = [],
 		RecordUndo = Journal,
 		TrackInstance = TrackTypeInstance,

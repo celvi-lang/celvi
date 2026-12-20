@@ -1,0 +1,22 @@
+Warning at unused_test_names.ce:30:27
+29 │ for field in typeOf(Walker).fields
+30 │     if W: Visit[field.type, Ghost]
+                                 ╘═══╛ 'Ghost' is never used
+
+Warning at unused_test_names.ce:36:14
+35 │ {
+36 │     if T: Visit[Statment, R]
+                     ╘══════╛ 'Statment' is never used
+                            | Did you mean 'Statement'?
+
+Warning at unused_test_names.ce:36:24
+35 │ {
+36 │     if T: Visit[Statment, R]
+                               ^ 'R' is never used
+
+Warning at unused_test_names.ce:42:17
+41 │ 
+42 │ if T is #Table[K: copy, _] table
+                    ^ 'K' is never used
+
+[exit code 0]

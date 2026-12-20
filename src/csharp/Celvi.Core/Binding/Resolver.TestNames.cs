@@ -3,6 +3,7 @@ using Celvi.Core.Collections;
 using Celvi.Core.Symbols;
 using Celvi.Core.Syntax.Nodes;
 using Celvi.Core.Text;
+using Celvi.Diagnostics;
 
 namespace Celvi.Core.Binding;
 
@@ -17,6 +18,16 @@ public sealed partial class Resolver
 	{
 		public IEnumerable<TypeParameterSymbol> All => Named.Concat(Discarded.Values);
 	}
+	
+	private readonly Dictionary<SourceLocation, (Token Name, string? Match)> _testNames = [];
+	
+	public IEnumerable<Diagnostic> FindUnusedTestNames(ErrorContainment containment) => _testNames
+		.Where(pair => !_signatures.UsedTestNames.Contains(pair.Key) && !containment.IsBrokenAt(pair.Key))
+		.Select(static pair => DiagnosticReporter.WithSuggestion(
+			new Diagnostic(DiagnosticSeverity.Warning, pair.Key, $"'{pair.Value.Name.Text}' is never used")
+			{
+				Lint = Lints.UnusedTestName
+			}, pair.Value.Match));
 	
 	private TestNames DeclareTestNames(IEnumerable<ITypeNode> types, ImmutableArray<TypeParameterNode> declared)
 	{
@@ -45,7 +56,11 @@ public sealed partial class Resolver
 			if (name.IsDiscard)
 				discards[name] = parameter;
 			else
+			{
 				named.Add(parameter);
+				_testNames.TryAdd(name.SourceLocation, (name, DiagnosticReporter.FindBestMatch(name.Text,
+					CurrentResolutionContext.GetTypeAndTraitNames())));
+			}
 			
 			return parameter;
 		}

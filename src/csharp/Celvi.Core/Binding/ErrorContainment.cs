@@ -180,6 +180,10 @@ public sealed class ErrorContainment : IDiagnosticGate
 	
 	public bool IsBroken(IResolvedDeclarationNode node) => _groups.TryGetValue(node, out var group) && group.IsBroken;
 	
+	public bool IsBrokenAt(SourceLocation location) => _groups.Any(pair =>
+		pair.Value.IsBroken && pair.Key.Syntax.SourceLocation.Source == location.Source &&
+		GetExtent(pair.Key) is var extent && extent.Start <= location.Range.Start && location.Range.End <= extent.End);
+	
 	public bool IsSkipped(IResolvedDeclarationNode node) => _groups.TryGetValue(node, out var group) && group.IsSkipped;
 	
 	public bool HasSyntaxErrors(IStatementNode statement) => _brokenStatements.Contains(statement);

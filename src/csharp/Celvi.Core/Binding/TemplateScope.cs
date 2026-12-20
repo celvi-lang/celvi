@@ -191,6 +191,8 @@ public sealed class TemplateScope(Func<TemplateBinding> bind)
 		? binding.Names.GetValueOrDefault(name) ?? binding.Locals.GetValueOrDefault(name) as TypeSymbol
 		: null;
 	
+	public Symbol? FindBound(string name) => binding?.Names.GetValueOrDefault(name);
+	
 	public Symbol? FindLocal(string name) => Binding?.Locals.GetValueOrDefault(name);
 	
 	public static TemplateBinding? FindCopy(FunctionSymbol? function)

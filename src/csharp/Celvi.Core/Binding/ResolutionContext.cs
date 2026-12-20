@@ -52,6 +52,7 @@ public readonly struct ResolutionContext
 	public Action<ResolutionContext, TypeSymbol, SourceLocation>? TrackInstance { get; init; }
 	public Action<Token, Symbol>? RecordName { get; init; }
 	public Action<LocalVariableSymbol>? MarkUsed { get; init; }
+	public HashSet<SourceLocation>? UsedTestNames { get; init; }
 	public CompletionProbe? Probe { get; init; }
 	public InlineReturn? InlineReturn { get; init; }
 	
@@ -140,9 +141,26 @@ public readonly struct ResolutionContext
 	
 	private const string RootModuleName = "mod";
 	
-	public Symbol? Resolve(Token name) => name.IsDiscard && Discards?.GetValueOrDefault(name) is { } discard
-		? discard
-		: Record(name, Resolve(name.Text));
+	public Symbol? Resolve(Token name)
+	{
+		if (name.IsDiscard && Discards?.GetValueOrDefault(name) is { } discard)
+			return discard;
+		
+		var symbol = Resolve(name.Text);
+		MarkTestNameUsed(name);
+		return Record(name, symbol);
+	}
+	
+	private void MarkTestNameUsed(Token name)
+	{
+		if (UsedTestNames is null || LocalScope?.Resolve(name.Text) is not null)
+			return;
+		
+		var scoped = ScopedTypes.IsDefault ? null : ScopedTypes.LastOrDefault(scoped => scoped.Name == name.Text);
+		if ((scoped ?? Template?.FindBound(name.Text)) is TypeParameterSymbol { Definition: { } definition } &&
+		    definition.SourceLocation != name.SourceLocation)
+			UsedTestNames.Add(definition.SourceLocation);
+	}
 	
 	public Symbol? ResolveAll(Token name) => Record(name, ResolveAll(name.Text));
 	
@@ -1126,6 +1144,9 @@ public readonly struct ResolutionContext
 		
 		return fixes.Count == 0 ? diagnostic : diagnostic with { Fixes = [..fixes, ..diagnostic.Fixes] };
 	}
+	
+	public IEnumerable<string> GetTypeAndTraitNames() => GetVisibleTypeNames()
+		.Concat(GetAllSymbols().OfType<TraitSymbol>().Select(static trait => trait.Name));
 	
 	private IEnumerable<string> GetVisibleTypeNames() => GetAllSymbols()
 		.OfType<TypeSymbol>()

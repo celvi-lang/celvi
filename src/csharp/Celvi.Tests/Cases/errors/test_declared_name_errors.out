@@ -13,10 +13,10 @@ Hint at test_declared_name_errors.ce:40:1
 40 │ uncopied[T]: fun
      ╘══════╛ 'uncopied' is never used
 
-Error at test_declared_name_errors.ce:46:16
+Error at test_declared_name_errors.ce:46:19
 45 │ {
-46 │     val first = cases.items.data[0]
-                     ╘═════════════════╛ Cannot move 'C' values implicitly
+46 │     val first: C = cases.items.data[0]
+                        ╘═════════════════╛ Cannot move 'C' values implicitly
 
 Error at test_declared_name_errors.ce:56:27
 55 │ if field.type: Box[Q]

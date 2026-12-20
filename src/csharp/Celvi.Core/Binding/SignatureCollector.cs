@@ -113,6 +113,7 @@ public sealed partial class SignatureCollector
 	public ModuleIndex Modules { get; }
 	public bool QualifiesEntryPoint { get; init; }
 	public Action<Token, Symbol>? RecordName { get; init; }
+	public HashSet<SourceLocation> UsedTestNames { get; } = [];
 	public CompletionProbe? Probe { get; init; }
 	public ImmutableArray<ImportExpression> ProjectImports { get; init; } = [];
 	public ImmutableArray<ImportExpression> OwnPrelude { get; init; } = [];
@@ -583,6 +584,7 @@ public sealed partial class SignatureCollector
 			FindValueParameterUse = FindValueParameterUse,
 			GenericTypes = [],
 			DeferConstraintCheck = DeferConstraintCheck,
+			UsedTestNames = UsedTestNames,
 			RecordName = RecordName,
 			Probe = Probe
 		};
