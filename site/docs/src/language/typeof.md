@@ -112,7 +112,7 @@ for Name in list
 
 A description exists only while compiling. It can be read, but not stored in a variable, passed to a function or used when the program runs.
 
-`==` and `!=` between two types, as in `T == Player`, are constant `bool`s that tell whether they're the same type. In a generic function they're worked out for each compiled copy.
+`==` and `!=` between two types, as in `T == Player`, are constant `bool`s that tell whether they're the same type. In a generic function they're worked out for each compiled copy. Where `==` holds, or `!=` doesn't, a type parameter or a loop's type on one side is the other side's type, so `if field.type == i32` lets `field.of(value) + 1` work.
 
 Only records have fields and only enums have cases. Other types have none, and unions can't list their fields.
 

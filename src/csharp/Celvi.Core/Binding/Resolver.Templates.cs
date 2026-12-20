@@ -932,7 +932,8 @@ public sealed partial class Resolver
 				.Select(static test => test.Loop!.ItemType),
 			tests.OfType<ResolvedMetadataExpressionNode>()
 				.Where(NarrowsType)
-				.Select(static test => (NarrowedOrigin(test), test.Tested!)));
+				.Select(static test => (NarrowedOrigin(test), test.Tested!))
+				.Concat(FindSameTypes(tests)));
 	}
 	
 	private LocalVariableSymbol? GetTemplateIndex(MetadataLoop loop, TemplateNode template, ResolutionContext context)

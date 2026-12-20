@@ -1142,6 +1142,46 @@ main: fun
 0 1
 ```
 
+Where `==` holds, or `!=` doesn't, a type parameter or a loop's type on one side is the other side's type, just as a constraint test narrows it:
+
+```celvi
+~ mod example
+~
+~ use std.io.printLine
+~
+double[T: copy]: fun(value: T) -> i32
+{
+	if T == i32
+		ret value + value
+
+	ret -1
+}
+
+Flags: rec
+{
+	shown: bool
+	saved: bool
+	count: i32
+}
+
+main: fun
+{
+	val flags = Flags(true, false, 3)
+	var set = 0
+	for field in typeOf(Flags).fields
+	{
+		if field.type == bool && field.of(flags)
+			set += 1
+	}
+
+	printLine("{double(4)} {double(true)} {set}")
+}
+```
+
+```output
+8 -1 1
+```
+
 ## Functions and methods
 
 A loop over `typeOf(T).functions` runs once for each static function of the type, and a loop over `typeOf(T).methods` once for each method. Like fields, each has a `name`, attributes, and a `type`, here the function's type without its receiver. A constraint test on that type says how the function can be called, and inside it, `function.value(...)` calls a static function and `method.of(value)(...)` calls a method on a value:

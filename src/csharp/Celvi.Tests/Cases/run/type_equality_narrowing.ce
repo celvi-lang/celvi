@@ -1,0 +1,69 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+Outer: rec
+{
+	count: i32
+	ratio: f64
+	ready: bool
+}
+
+double[T: copy]: fun(value: T) -> i32
+{
+	if T == i32
+		ret value + value
+	else if T != f64
+		ret -1
+	else
+		ret i32(value * 2)
+}
+
+Flags: rec
+{
+	a: bool
+	b: bool
+	c: i32
+	
+	count: fun(self) -> i32
+	{
+		var total = 0
+		for flag in typeOf(Flags).fields
+		{
+			if flag.type == bool && flag.of(self)
+				total += 1
+		}
+		
+		ret total
+	}
+}
+
+Pair: rec
+{
+	left: i32
+	right: i32
+}
+
+Sums: rec
+{
+	for field in typeOf(Pair).fields
+		if field.type == i32
+			"twice{field.name}": fun(pair: Pair) -> i32 => field.of(pair) * 2
+}
+
+main: fun
+{
+	printf("%d %d %d\n", double(3), double(1.5), double(true))
+	
+	val outer = Outer(4, 0.5, true)
+	for field in typeOf(Outer).fields
+	{
+		if field.type == i32
+			printf("%d\n", field.of(outer) + 1)
+	}
+	
+	printf("%d %d\n", Flags(true, false, 3).count(), Sums.twiceright(Pair(1, 5)))
+}

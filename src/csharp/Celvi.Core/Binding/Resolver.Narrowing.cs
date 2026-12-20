@@ -37,6 +37,24 @@ public sealed partial class Resolver
 		_ => test is { Loop: not null, Described: null }
 	};
 	
+	private static IEnumerable<(TypeParameterSymbol Origin, TypeSymbol Narrowed)> FindSameTypes(
+		IEnumerable<IResolvedExpressionNode> tests) => tests.OfType<ResolvedMetadataExpressionNode>()
+		.Select(static test => test switch
+		{
+			{
+					Kind: MetadataKind.SameType, Described: TypeParameterSymbol { IsValue: false } first,
+					Tested: { } second
+				} =>
+				(first, second),
+			{
+					Kind: MetadataKind.SameType, Described: { } first,
+					Tested: TypeParameterSymbol { IsValue: false } second
+				} =>
+				(second, first),
+			_ => ((TypeParameterSymbol, TypeSymbol)?)null
+		})
+		.OfType<(TypeParameterSymbol, TypeSymbol)>();
+	
 	private static TypeParameterSymbol NarrowedOrigin(ResolvedMetadataExpressionNode test) =>
 		((TypeParameterSymbol)test.Tested!).Origin ?? test.Loop!.ItemType;
 	
@@ -142,13 +160,19 @@ public sealed partial class Resolver
 			.Select(static known => ((ResolvedMetadataExpressionNode)known.Test).Loop!.ItemType)
 			.ToList();
 		
-		var scoped = typeNarrowings.Count > 0 || !declared.IsEmpty || typed.Count > 0 || values.Count > 0;
+		var sameTypes = FindSameTypes(tests).ToList();
+		var scoped = typeNarrowings.Count > 0 || sameTypes.Count > 0 || !declared.IsEmpty || typed.Count > 0 ||
+		             values.Count > 0;
+		
 		if (scoped)
 		{
 			var context = CurrentResolutionContext;
 			var map = context.TypeNarrowings?.ToDictionary() ?? [];
 			foreach (var (origin, narrowed) in typeNarrowings)
 				map[origin] = narrowed.Shapes is [var shape, ..] ? shape : narrowed;
+			
+			foreach (var (origin, narrowed) in sameTypes)
+				map[origin] = narrowed;
 			
 			foreach (var parameter in declared)
 			{
