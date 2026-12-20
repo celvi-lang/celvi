@@ -159,15 +159,7 @@ public sealed partial class Resolver
 		if (!Templates.Choices.ContainsKey(member))
 			return [..visit(member)];
 		
-		_resolutionContexts.Push(WithTemplate(CurrentResolutionContext, member));
-		try
-		{
-			return [..visit(member)];
-		}
-		finally
-		{
-			_resolutionContexts.Pop();
-		}
+		return InCopy(WithTemplate(CurrentResolutionContext, member), () => visit(member).ToList());
 	}
 	
 	private IEnumerable<IResolvedDeclarationNode> VisitMember(IDeclarationNode member) => member switch

@@ -39,7 +39,9 @@ public sealed partial class Resolver
 	
 	public IResolvedExpressionNode Visit(TypeOfExpressionNode node)
 	{
-		var described = (CurrentResolutionContext with { UntestedArguments = default }).ResolveType(node.Target);
+		var described = FindTemplateType(node.Target) ??
+		                (CurrentResolutionContext with { UntestedArguments = default }).ResolveType(node.Target);
+		
 		if (described is TypeParameterSymbol parameter && _fieldTypeLoops.TryGetValue(parameter, out var loop) &&
 		    loop.Kind is MetadataListKind.Types or MetadataListKind.TypeArguments)
 			return new ResolvedTypeOfExpressionNode(loop.ItemType, _typePool.CreateLoopVariableType(loop), node);
@@ -47,6 +49,16 @@ public sealed partial class Resolver
 		return IsInvalid(described)
 			? new ResolvedInvalidExpressionNode(node, CurrentTargetType)
 			: new ResolvedTypeOfExpressionNode(described, _typePool.GetTypeInfoType(described), node);
+	}
+	
+	private TypeParameterSymbol? FindTemplateType(ITypeNode target)
+	{
+		if (target is not IdentifierTypeNode { Token: var name } ||
+		    CurrentResolutionContext.Template?.Resolve(name.Text) is not TypeParameterSymbol templated)
+			return null;
+		
+		RecordName?.Invoke(name, templated);
+		return templated;
 	}
 	
 	private IResolvedExpressionNode ResolveMetadataMember(AccessExpressionNode node, IResolvedExpressionNode target)
@@ -68,14 +80,6 @@ public sealed partial class Resolver
 		return (intrinsic, target.Type) switch
 		{
 			(NativeMemberIntrinsic.TypeName, TypeInfoType info) => DescribeTypeName(node, info.Described),
-			(NativeMemberIntrinsic.ItemName, FixedItemType item) =>
-				new ResolvedLiteralExpressionNode(NativeSymbols.UntypedString, item.Item.Name, node),
-			(NativeMemberIntrinsic.FieldType, FixedItemType item) =>
-				new ResolvedTypeOfExpressionNode(item.Item.Type!, _typePool.GetTypeInfoType(item.Item.Type!), node),
-			(NativeMemberIntrinsic.FieldIsWritable, FixedItemType { Item.Field: { } field } item) =>
-				new ResolvedLiteralExpressionNode(NativeSymbols.Bool,
-					item.Loop.View.CanWrite(item.Loop.Described, field),
-					node),
 			(NativeMemberIntrinsic.TypeName, ModuleInfoType info) => DescribeTypeName(node, info.Described),
 			(NativeMemberIntrinsic.ModuleFunctions or NativeMemberIntrinsic.ModuleConstants
 				or NativeMemberIntrinsic.ModuleVariables or NativeMemberIntrinsic.ModuleTypes
@@ -219,8 +223,23 @@ public sealed partial class Resolver
 	private FieldView ViewFields(TypeSymbol described)
 	{
 		var context = CurrentResolutionContext;
-		return new(context.Modules, context.File, context.ContainingType,
+		var view = new FieldView(context.Modules, context.File, context.ContainingType,
 			described is TypeParameterSymbol { IsSelf: true });
+		
+		if (expandingOwner is not { } owner)
+			return view;
+		
+		IEnumerable<IDeclarationNode> read = described is ModuleType module
+			? module.Index.GetModules(module.Path)
+				.SelectMany(static found => found.Files)
+				.SelectMany(static file => file.Syntax.WrittenDeclarations.Prepend(file.Syntax))
+			: GetDeclaration(described) is { } declaration
+				? [declaration]
+				: [];
+		
+		TemplateReads.GetOrAdd(owner).UnionWith(read.Where(declaration => declaration != owner));
+		
+		return view with { Hides = found => Templates.Hides(found, owner) };
 	}
 	
 	private static string DescribeList(MetadataListKind kind) => kind switch
@@ -284,7 +303,7 @@ public sealed partial class Resolver
 		    {
 			    Target: AccessExpressionNode { Target: VarExpressionNode variable } access
 		    } of ||
-		    CurrentScope.Resolve(variable.Identifier.Text) is not LocalVariableSymbol
+		    CurrentResolutionContext.ResolveNear(variable.Identifier.Text) is not LocalVariableSymbol
 		    {
 			    Type: LoopItemType info
 		    } local ||
@@ -368,7 +387,7 @@ public sealed partial class Resolver
 	private IResolvedExpressionNode? ResolveInstantiation(IndexerExpressionNode node)
 	{
 		if (node.Target is not AccessExpressionNode { Target: VarExpressionNode variable } access ||
-		    CurrentScope.Resolve(variable.Identifier.Text) is not LocalVariableSymbol
+		    CurrentResolutionContext.ResolveNear(variable.Identifier.Text) is not LocalVariableSymbol
 		    {
 			    Type: LoopItemType { Loop.Kind: MetadataListKind.Functions or MetadataListKind.Methods } info
 		    } local ||
@@ -470,46 +489,10 @@ public sealed partial class Resolver
 		}, setter);
 	}
 	
-	private IResolvedExpressionNode? TryVisitFixedFieldOf(CallExpressionNode node)
+	private IResolvedExpressionNode? TryVisitFieldOf(CallExpressionNode node)
 	{
 		if (node.Target is not AccessExpressionNode { Target: VarExpressionNode variable } access ||
 		    CurrentResolutionContext.ResolveNear(variable.Identifier.Text) is not LocalVariableSymbol
-		    {
-			    Type: FixedItemType { Item.Field: not null } item
-		    } local ||
-		    _typePool.ResolveMember(item, access.Member.Text) is not PropertySymbol
-		    {
-			    Getter: NativeAccessor { Intrinsic: NativeMemberIntrinsic.FieldOf }
-		    })
-			return null;
-		
-		MarkUsed(local);
-		RecordName?.Invoke(variable.Identifier, local);
-		if (node.Arguments is not [var argument])
-			return Error(node, $"'{access.Member.Text}' takes one value", CurrentTargetType,
-				access.Member.SourceLocation);
-		
-		var described = item.Loop.Described;
-		var receiver = AsPlace(VisitNode(argument, null));
-		if (IsInvalid(receiver))
-			return new ResolvedInvalidExpressionNode(node, CurrentTargetType);
-		
-		if (receiver.Type is PointerType { BaseType: var pointee } && pointee == described)
-			receiver = new ResolvedUnaryOpExpressionNode(receiver, new NativeImpl(TokenType.OpStar, pointee), argument);
-		
-		return receiver.Type == described
-			? new ResolvedAccessExpressionNode(receiver, item.Item.Field!, item.Item.Type!, node)
-			: Error(node, $"Cannot convert type '{receiver.Type.Name}' to '{described.Name}'", CurrentTargetType,
-				argument);
-	}
-	
-	private IResolvedExpressionNode? TryVisitFieldOf(CallExpressionNode node)
-	{
-		if (TryVisitFixedFieldOf(node) is { } fixedField)
-			return fixedField;
-		
-		if (node.Target is not AccessExpressionNode { Target: VarExpressionNode variable } access ||
-		    CurrentScope.Resolve(variable.Identifier.Text) is not LocalVariableSymbol
 		    {
 			    Type: LoopItemType info
 		    } local ||
@@ -553,7 +536,7 @@ public sealed partial class Resolver
 	private TypeSymbol GetItemValueType(MetadataLoop loop) =>
 		_narrowings.GetValueOrDefault(loop, loop.ItemType) is { Shapes: [var shape, ..] }
 			? CurrentResolutionContext.Narrow(shape)
-			: _narrowings.GetValueOrDefault(loop, loop.ItemType);
+			: CurrentResolutionContext.Narrow(_narrowings.GetValueOrDefault(loop, loop.ItemType));
 	
 	private bool IsDescribedBy(TypeSymbol type, TypeSymbol described) =>
 		type == described || type is TypeParameterSymbol parameter &&
@@ -562,9 +545,6 @@ public sealed partial class Resolver
 	private IResolvedExpressionNode? TryResolveMetadataTest(IsExpressionNode node, IResolvedExpressionNode value)
 	{
 		RecordLoopVariable(node.Value, value);
-		if (value.Type is FixedItemType fixedItem)
-			return ResolveFixedAttributeTest(node, fixedItem);
-		
 		if (value.Type is LoopItemType info)
 			return IsInLambda(info.Loop, node.Value, node.Value.SourceLocation.GetText().ToString())
 				? new ResolvedInvalidExpressionNode(node, NativeSymbols.Bool)
@@ -576,21 +556,6 @@ public sealed partial class Resolver
 		return value.Type is TypeParameterSymbol parameter && _fieldTypeLoops.TryGetValue(parameter, out var loop)
 			? ResolveFieldTraitTest(node, value, loop)
 			: null;
-	}
-	
-	private IResolvedExpressionNode ResolveFixedAttributeTest(IsExpressionNode node, FixedItemType item)
-	{
-		if (GetAttributeTypeNode(node) is not { } typeNode)
-			return new ResolvedInvalidExpressionNode(node, NativeSymbols.Bool);
-		
-		if (node.Pattern.Binding is { } binding)
-			return Error(node, "Cannot bind attributes in templates", NativeSymbols.Bool, binding.SourceLocation);
-		
-		var type = CurrentResolutionContext.ResolveType(typeNode);
-		return IsInvalid(type)
-			? new ResolvedInvalidExpressionNode(node, NativeSymbols.Bool)
-			: new ResolvedLiteralExpressionNode(NativeSymbols.Bool,
-				_typePool.FindAttribute(item.Item, null, type) is not null, node);
 	}
 	
 	private ITypeNode? GetAttributeTypeNode(IsExpressionNode node)
@@ -793,7 +758,7 @@ public sealed partial class Resolver
 	
 	private bool IsInLambda(MetadataLoop loop, ISyntaxNode node, string name)
 	{
-		if (CurrentResolutionContext.ContainingFunction?.Symbol == loop.Owner)
+		if (CurrentResolutionContext.ContainingFunction?.Symbol == loop.Owner || _templateNames.ContainsKey(loop))
 			return false;
 		
 		Diagnostics.Add(new(DiagnosticSeverity.Error, node.SourceLocation, $"Cannot use '{name}' in lambdas"));

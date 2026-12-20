@@ -230,6 +230,9 @@ public sealed partial class Lowerer
 				Declare(GetOrMakeBlock(), new LocalVarInstruction(captures[i],
 					new ClosureFieldValue(i, fields, captures[i].Type), location));
 			
+			if (TemplateScope.FindCopy(node.FunctionInfo.Symbol) is { } copy)
+				DeclareCopyBindings(copy, location);
+			
 			var signature = node.FunctionInfo.Signature;
 			var parameters = node.FunctionInfo.Symbol.Parameters
 				.Select((p, i) => new VariableInfo(p, signature.ParameterTypes[i]))
@@ -247,6 +250,24 @@ public sealed partial class Lowerer
 			VisitNode(body);
 			EndCurrentScope();
 		}
+		
+		private void DeclareCopyBindings(TemplateBinding copy, SourceLocation location)
+		{
+			foreach (var (index, loop) in copy.Indexes)
+				Declare(GetOrMakeBlock(), new LocalVarInstruction(index,
+					new MetadataValue(MetadataKind.ItemIndex, index.Type, location) { Loop = loop }, location));
+			
+			foreach (var (condition, _) in copy.Conditions.Where(static condition => condition.Holds))
+			{
+				foreach (var test in FindBoundTests(condition))
+					PrepareMetadataTest(test).Bind?.Invoke();
+			}
+		}
+		
+		private static IEnumerable<ResolvedIsExpressionNode> FindBoundTests(IResolvedExpressionNode condition) =>
+			condition is ResolvedIsExpressionNode { Pattern.TypeBinding: not null } test
+				? [test]
+				: ConstantEvaluator.GetOperands(condition).SelectMany(FindBoundTests);
 		
 		private void VisitBody(IResolvedStatementNode body)
 		{

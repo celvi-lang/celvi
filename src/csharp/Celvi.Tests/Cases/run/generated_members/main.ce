@@ -42,7 +42,7 @@ Changes: rec
 		if field.isWritable
 			"{field.name}": field.type
 	
-	if typeOf(Player).fields.length == 3
+	if typeOf(Player).fields.length == 4
 		complete: bool
 }
 

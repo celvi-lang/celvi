@@ -15,10 +15,6 @@ Wrong: trait req
 	for T in 3
 		Visit[T, i32]
 
-Listed: trait req
-	for function in typeOf(Pair).functions
-		Visit[Pair, i32]
-
 Keyword: trait req
 	for field in typeOf(Pair).fields
 		copy

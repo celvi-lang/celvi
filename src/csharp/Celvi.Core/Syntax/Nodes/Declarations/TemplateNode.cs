@@ -12,6 +12,9 @@ public sealed class TemplateNode(Token keyword, ImmutableArray<IDeclarationNode>
 	public bool IsRequirement { get; init; }
 	public ImmutableArray<int> NameIndexes { get; init; } = [];
 	public Token? Binding { get; init; }
+	public ForIndexNode? Index { get; init; }
+	public TemplateNode? Else { get; init; }
+	public bool IsElse { get; init; }
 	public IExpressionNode? Source { get; init; }
 	public IExpressionNode? Condition { get; init; }
 	public required ImmutableArray<Token> SourceTokens { get; init; }

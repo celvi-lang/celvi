@@ -220,8 +220,7 @@ public sealed partial class SignatureCollector
 			return null;
 		}
 		
-		var value = constants!.ResolveInitializer(expression, matchedType, context);
-		switch (EvaluateChecked(value))
+		switch (InCopy(context, () => EvaluateChecked(constants!.ResolveInitializer(expression, matchedType, context))))
 		{
 			case IntegerConstant constant:
 				return constant.Value;
@@ -310,8 +309,7 @@ public sealed partial class SignatureCollector
 	private BigInteger? EvaluateCaseValue(EnumCaseSymbol enumCase, IExpressionNode expression,
 		ResolutionContext context, IntegerType? valueType)
 	{
-		var value = constants!.ResolveInitializer(expression, valueType, context);
-		switch (EvaluateChecked(value))
+		switch (InCopy(context, () => EvaluateChecked(constants!.ResolveInitializer(expression, valueType, context))))
 		{
 			case IntegerConstant constant when valueType is null || constant.Type is UntypedType ||
 			                                   constant.Type == valueType ||

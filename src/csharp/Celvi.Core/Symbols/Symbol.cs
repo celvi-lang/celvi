@@ -159,6 +159,7 @@ public sealed class FunctionSymbol
 	public ImmutableArray<NamePart> QualifiedName { get; internal set; } = [];
 	public ImmutableArray<LocalVariableSymbol> Captures { get; internal set; } = [];
 	public ImmutableArray<ParameterSymbol> KeptParameters { get; internal set; } = [];
+	public TemplateScope? Copy { get; internal set; }
 }
 
 public abstract class TypeSymbol(string name, TypeSymbol? containingType = null, params IEnumerable<Symbol> children)

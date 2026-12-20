@@ -127,7 +127,9 @@ public sealed partial class Builder
 			: (Action<Token, Symbol>?)null;
 		
 		var templates = ExpandTemplates();
-		var (symbolTable, signatureCollector, resolver, containment) = CreateCollectors(recordName, true, templates);
+		var (symbolTable, signatureCollector, resolver, containment) =
+			CreateCollectors(recordName, true, templates, templates);
+		
 		diagnostics.Add(new(templates.Diagnostics));
 		
 		foreach (var alias in signatureCollector.Modules.AliasConflicts)
@@ -140,7 +142,7 @@ public sealed partial class Builder
 		signatureCollector.Collect([..files], resolver);
 		
 		(SymbolTable, SignatureCollector, Resolver, ErrorContainment) CreateCollectors(
-			Action<Token, Symbol>? recordsNames, bool isFinal, TemplateTable table)
+			Action<Token, Symbol>? recordsNames, bool isFinal, TemplateTable table, TemplateTable expansion)
 		{
 			var symbolCollector = new SymbolCollector();
 			foreach (var ast in files)
@@ -166,7 +168,8 @@ public sealed partial class Builder
 				RecordName = recordsNames,
 				Probe = isFinal ? probe : null,
 				ProjectImports = projectImports,
-				Templates = table
+				Templates = table,
+				Expansion = expansion
 			};
 			
 			created.Diagnostics.Gate = contained;
@@ -188,18 +191,42 @@ public sealed partial class Builder
 			if (owners.Count == 0)
 				return table;
 			
+			var found = new Dictionary<IDeclarationNode, List<Diagnostic>>(ReferenceEqualityComparer.Instance);
+			var reads = ExpandOnce(owners, table, found);
+			var levels = Resolver.OrderByReads(owners, reads, table);
+			foreach (var level in levels.Values.Where(static level => level > 0).Distinct().Order())
+			{
+				foreach (var owner in owners.Where(owner => levels[owner] >= level))
+					Resolver.ResetTemplates(owner);
+				
+				ExpandOnce([..owners.Where(owner => levels[owner] == level)], table, found);
+			}
+			
+			table.Diagnostics.AddRange(owners.SelectMany(owner => found.GetValueOrDefault(owner) ?? []));
+			return table;
+		}
+		
+		Dictionary<IDeclarationNode, HashSet<IDeclarationNode>> ExpandOnce(List<IDeclarationNode> expanded,
+			TemplateTable table, Dictionary<IDeclarationNode, List<Diagnostic>> found)
+		{
+			var expansion = new TemplateTable();
 			var snapshot = typePool.CreateSnapshot();
-			var (_, collector, expander, _) = CreateCollectors(null, false, table);
+			var (_, collector, expander, _) = CreateCollectors(null, false, table, expansion);
 			collector.Collect([..files], expander);
 			expander.Diagnostics.Gate = null;
-			foreach (var owner in owners)
+			foreach (var owner in expanded)
 			{
-				if (collector.MemberContexts.TryGetValue(owner, out var context))
-					expander.ExpandTemplates(owner, context);
+				if (!collector.MemberContexts.TryGetValue(owner, out var context))
+					continue;
+				
+				var mark = expansion.Diagnostics.Count;
+				expander.ExpandTemplates(owner, context);
+				found[owner] = [..expansion.Diagnostics.Skip(mark)];
 			}
 			
 			snapshot.Restore();
-			return table;
+			table.Merge(expansion);
+			return expander.TemplateReads;
 		}
 		
 		diagnostics.Add(new(naming.CheckImplTypeParameters(files, signatureCollector.DeclaresTypeParameter,

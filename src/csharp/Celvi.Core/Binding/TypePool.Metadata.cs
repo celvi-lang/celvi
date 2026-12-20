@@ -267,7 +267,7 @@ public sealed partial class TypePool
 	private int CountTypeItems(TypeSymbol type, MetadataListKind kind, FieldView view) => kind switch
 	{
 		MetadataListKind.Fields => GetRecordFields(type, view).Count(),
-		MetadataListKind.Cases => type is EnumSymbol enumType ? enumType.Cases.Length : 0,
+		MetadataListKind.Cases => type is EnumSymbol enumType ? enumType.Cases.Count(view.CanSee) : 0,
 		MetadataListKind.TypeArguments => GetTypeArguments(type).Length,
 		MetadataListKind.Functions or MetadataListKind.Methods => GetListedFunctions(type, kind, view).Count(),
 		MetadataListKind.Constants => GetListedConstants(type, view).Count(),
@@ -383,7 +383,7 @@ public sealed partial class TypePool
 		MetadataListKind.Cases => described is EnumSymbol enumType
 			?
 			[
-				..enumType.Cases.Select(static (enumCase, k) =>
+				..enumType.Cases.Where(loop.View.CanSee).Select(static (enumCase, k) =>
 					new MetadataItem(k, enumCase.Name, null, enumCase, null))
 			]
 			: [],
@@ -550,21 +550,7 @@ public sealed partial class TypePool
 		first == second ? true : ContainsTypeParameters(first) || ContainsTypeParameters(second) ? null : false;
 	
 	public static bool IsMetadataType(TypeSymbol type) =>
-		type is TypeInfoType or ModuleInfoType or MetadataListType or LoopItemType or FixedItemType;
-	
-	public FixedItemType CreateFixedItemType(MetadataLoop loop, MetadataItem item)
-	{
-		var type = new FixedItemType(loop, item);
-		RegisterNativeMember(type, "name", NativeMemberIntrinsic.ItemName, NativeSymbols.Str);
-		if (item.Type is { } itemType)
-		{
-			RegisterNativeMember(type, "type", NativeMemberIntrinsic.FieldType, GetTypeInfoType(itemType));
-			RegisterNativeMember(type, "of", NativeMemberIntrinsic.FieldOf, itemType);
-			RegisterNativeMember(type, "isWritable", NativeMemberIntrinsic.FieldIsWritable, NativeSymbols.Bool);
-		}
-		
-		return type;
-	}
+		type is TypeInfoType or ModuleInfoType or MetadataListType or LoopItemType;
 	
 	private List<MetadataItem> FindModuleItems(MetadataLoop loop, ModuleType module,
 		IReadOnlyDictionary<MetadataLoop, MetadataItem> active) => loop.Kind switch

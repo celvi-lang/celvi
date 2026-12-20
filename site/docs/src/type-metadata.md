@@ -1153,7 +1153,7 @@ A loop over `typeOf(T).functions` runs once for each static function of the type
 ~
 Test: rec
 
-ScoreTests: rec
+ScoreTests: pub rec
 {
 	total: i32
 
@@ -1254,7 +1254,7 @@ Range: rec
 	high: i32
 }
 
-Unit: rec
+Unit: pub rec
 {
 	hp: i32
 
@@ -1343,7 +1343,7 @@ addsNumbers: fun
 	printLine("  {1 + 2}")
 }
 
-helper: fun -> i32 => 4
+helper: pub fun -> i32 => 4
 
 #Test
 countsLetters: fun
@@ -1355,7 +1355,7 @@ countsLetters: fun
 ```celvi group=modules file=tests/strings.ce
 mod tests.strings
 
-joins: fun
+joins: pub fun
 {
 }
 ```
@@ -1414,7 +1414,7 @@ main: fun
 4 true false
 ```
 
-Each copy is checked like a member written out by hand, with `field` standing for one field. Lists of fields, cases, types and type arguments can generate members, and the loops and conditions can test attributes and constraints. An enum can generate cases the same way, for example one case for each type in a module that has an attribute:
+Each copy is checked like a member written out by hand, with `field` standing for one field. Any list can generate members, and the loops and conditions can test attributes and constraints. An enum can generate cases the same way, for example one case for each type in a module that has an attribute:
 
 ```celvi group=generated-cases file=main.ce
 ~ mod example
@@ -1464,7 +1464,55 @@ Pong: pub rec
 1 5
 ```
 
-The lists and conditions see only the declarations written in the code, so a generated member can't decide what else is generated.
+A declaration's templates see the members written in it, and everything other declarations generate. Declarations are expanded in the order their templates read each other, so `Mirror` below copies the fields `Player` generates, while `Player`'s own templates list only its written fields. Templates that read each other's output in a cycle are an error. The index of a `for` and an `if` with `else` work as they do in statements:
+
+```celvi
+~ mod example
+~
+~ use std.io.printLine
+~
+Stats: rec
+{
+	armor: i64
+	speed: f32
+}
+
+Player: rec
+{
+	for field in typeOf(Stats).fields
+		"base{field.name}": field.type
+
+	health: i32
+
+	for field, i in typeOf(Player).fields
+		"{field.name}Slot": const i32 = i
+}
+
+Mirror: rec
+{
+	for field in typeOf(Player).fields
+		"{field.name}Copy": field.type
+}
+
+Sizes: rec
+{
+	if sizeOf(Mirror) > 16
+		tier: const i32 = 2
+	else
+		tier: const i32 = 1
+}
+
+main: fun
+{
+	printLine("{typeOf(Mirror).fields.length} {Player.healthSlot} {Sizes.tier}")
+}
+```
+
+```output
+3 0 1
+```
+
+In a trait, a list or condition can't depend on `Self`, since every implementer of a trait has the same members. The members' types can depend on it.
 
 An error that only some copies have says which items they're for, as in "In the copies for 'x' and 'z'". Warnings and hints about how the code is written, such as unreachable code or an unused variable, appear only when every copy has them: a test on the item makes a branch dead in some copies, and that's what the test is for. Warnings about what one copy does, such as a float pattern for a `f32` field, are shown for the copies that have them.
 
@@ -1699,4 +1747,5 @@ skipping name
 - A field can't be moved out of a value unless its type is known to copy.
 - An array's length can't come from a description, just as it can't come from `sizeOf(T)` in generic code.
 - Only fields, records, enums, enum cases, the functions, parameters, properties and constants of records and enums, and the functions, parameters, constants and variables of modules take attributes.
-- Only lists of fields, cases, types and type arguments can generate declarations.
+- A template over a generic type's parameters, such as one field per field of `T` in `Soa[T]`, generates nothing yet.
+- A template that lists its own record's fields can't use `field.type` as a field's type.

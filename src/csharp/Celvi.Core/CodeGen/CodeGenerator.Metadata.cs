@@ -14,6 +14,39 @@ public sealed partial class CodeGenerator
 {
 	private readonly Dictionary<MetadataLoop, MetadataItem> _activeItems = [];
 	
+	private void InCopy(FunctionSymbol function, Action build)
+	{
+		if (TemplateScope.FindCopy(function) is not { IsEmpty: false } copy)
+		{
+			build();
+			return;
+		}
+		
+		var outer = substitution;
+		var added = new List<MetadataLoop>();
+		foreach (var (loop, item) in copy.Items)
+		{
+			if (_activeItems.TryAdd(loop, item))
+				added.Add(loop);
+		}
+		
+		var map = outer.ToDictionary();
+		foreach (var (parameter, type) in copy.Substitution)
+			map[parameter] = type;
+		
+		substitution = map;
+		try
+		{
+			build();
+		}
+		finally
+		{
+			substitution = outer;
+			foreach (var loop in added)
+				_activeItems.Remove(loop);
+		}
+	}
+	
 	private EnumPayloadValue? ExpandPayload(AccessValue v) =>
 		v.Member is LoopFieldSymbol { Loop: { CaseLoop: { } caseLoop } loop }
 			? new EnumPayloadValue(_activeItems[loop].Type!, v.Target, _activeItems[caseLoop].Case!,

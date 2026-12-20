@@ -187,6 +187,7 @@ public sealed partial class SignatureCollector
 		foreach (var impl in _impls)
 			RegisterImplMembers(impl);
 		
+		MarkCopies();
 		ResolveDefaults();
 		AddImpliedConformances();
 		ReportRedundantBounds();
@@ -221,6 +222,18 @@ public sealed partial class SignatureCollector
 		_typePool.TraitCompleter = null;
 		_typePool.DefaultResolver = null;
 		_typePool.SizeTable.Measurer = null;
+	}
+	
+	private T InCopy<T>(ResolutionContext context, Func<T> evaluate) =>
+		Evaluator.InCopy(context.Template?.Binding, evaluate);
+	
+	private void MarkCopies()
+	{
+		foreach (var (symbol, declaration) in _declarations)
+		{
+			if (symbol is FunctionSymbol function && declaration.Context.Template is { } copy)
+				function.Copy = copy;
+		}
 	}
 	
 	private ISize? Measure(TypeSymbol type, Func<ISize?> computeSize)
@@ -468,20 +481,23 @@ public sealed partial class SignatureCollector
 		
 		var node = (GlobalNode)declaration.Node;
 		var context = declaration.Context;
-		var initializer = node.Initializer is { } expression
-			? constants!.ResolveInitializer(expression, type, context)
-			: null;
-		
-		var value = type is InvalidType
-			? InvalidConstant.Instance
-			: initializer is null
-				? null
-				: Evaluator.EvaluateStandalone(initializer) ??
-				  ((global.ContainingType is NamedTypeSymbol { IsGenericDefinition: true } ||
-				    global.Trait is not null ||
-				    global.Impl is not null) && IsParametric(initializer)
-					  ? new ParametricConstant(initializer)
-					  : null);
+		var (initializer, value) = InCopy(context, () =>
+		{
+			var resolved = node.Initializer is { } expression
+				? constants!.ResolveInitializer(expression, type, context)
+				: null;
+			
+			return (resolved, type is InvalidType
+				? InvalidConstant.Instance
+				: resolved is null
+					? null
+					: Evaluator.EvaluateStandalone(resolved) ??
+					  ((global.ContainingType is NamedTypeSymbol { IsGenericDefinition: true } ||
+					    global.Trait is not null ||
+					    global.Impl is not null) && IsParametric(resolved)
+						  ? new ParametricConstant(resolved)
+						  : null));
+		});
 		
 		if (node.IsConstant && type is not InvalidType && _typePool.NeedsDrop(type))
 			Diagnostics.Add(new(DiagnosticSeverity.Error, node.Type.SourceLocation,

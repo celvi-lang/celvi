@@ -8,9 +8,6 @@ Pair: rec
 
 Bad: rec
 {
-	for x in typeOf(Pair).functions
-		y: i32
-	
 	for x in 3
 		z: i32
 	

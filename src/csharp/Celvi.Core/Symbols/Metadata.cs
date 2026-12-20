@@ -57,12 +57,6 @@ public sealed class LoopItemType(MetadataLoop loop) : TypeSymbol(loop.ItemName)
 	public MetadataLoop Loop { get; } = loop;
 }
 
-public sealed class FixedItemType(MetadataLoop loop, MetadataItem item) : TypeSymbol(loop.ItemName)
-{
-	public MetadataLoop Loop { get; } = loop;
-	public MetadataItem Item { get; } = item;
-}
-
 public sealed class MetadataLoop(MetadataListType list, string variableName)
 {
 	public TypeSymbol Described { get; } = list.Described;
@@ -116,14 +110,20 @@ public sealed class MetadataLoop(MetadataListType list, string variableName)
 
 public sealed record FieldView(ModuleIndex? Modules, FileSymbol File, TypeSymbol? Within, bool SeesAll)
 {
+	public Func<object?, bool>? Hides { get; init; }
+	
 	public bool CanRead(TypeSymbol owner, FieldSymbol field) => CanUse(owner, field.Visibility, field.Node);
 	
 	public bool CanUse(TypeSymbol owner, Visibility visibility, object? declaration) =>
-		SeesAll || IsAttributed(declaration) || Modules?.IsAccessible(owner, visibility, File, Within) != false;
+		Hides?.Invoke(declaration) != true && (SeesAll || IsAttributed(declaration) ||
+		                                       Modules?.IsAccessible(owner, visibility, File, Within) != false);
+	
+	public bool CanSee(EnumCaseSymbol enumCase) => Hides?.Invoke(enumCase.Node) != true;
 	
 	public bool CanWrite(TypeSymbol owner, FieldSymbol field) => CanUse(owner, field.WriteVisibility, field.Node);
 	
-	public bool CanSee(Symbol symbol) => HasAttributes(symbol) || Modules?.IsVisible(symbol, File) != false;
+	public bool CanSee(Symbol symbol) => Hides?.Invoke(GetDeclaration(symbol)) != true &&
+	                                     (HasAttributes(symbol) || Modules?.IsVisible(symbol, File) != false);
 	
 	public static bool HasAttributes(Symbol symbol) => IsAttributed(GetDeclaration(symbol));
 	

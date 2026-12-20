@@ -213,11 +213,15 @@ public readonly struct ResolutionContext
 	private bool IsUntestedArgument(TypeParameterSymbol parameter) =>
 		!UntestedArguments.IsDefault && UntestedArguments.Contains(parameter.Origin ?? parameter);
 	
-	private Symbol Narrow(TypeParameterSymbol parameter) =>
-		TypeNarrowings?.GetValueOrDefault(parameter) ?? parameter;
+	private Symbol Narrow(TypeParameterSymbol parameter) => Narrow((TypeSymbol)parameter);
 	
-	public TypeSymbol Narrow(TypeSymbol type) =>
-		TypeNarrowings is { } narrowings ? TypePool.Substitute(type, narrowings) : type;
+	public TypeSymbol Narrow(TypeSymbol type)
+	{
+		if (TypeNarrowings is { } narrowings)
+			type = TypePool.Substitute(type, narrowings);
+		
+		return Template?.Binding is { IsEmpty: false } binding ? TypePool.Substitute(type, binding.Substitution) : type;
+	}
 	
 	private Symbol? ResolveScoped(string name, Func<TypeSymbol, string, Symbol?>? findMember = null)
 	{
@@ -237,7 +241,7 @@ public readonly struct ResolutionContext
 			return Narrow(typeParameter);
 		
 		if (Template?.Resolve(name) is { } templated)
-			return templated;
+			return templated is TypeSymbol type ? Narrow(type) : templated;
 		
 		if (Trait is { } trait && name == trait.Self.Name)
 			return Narrow(trait.Self);
@@ -581,8 +585,9 @@ public readonly struct ResolutionContext
 			: null;
 	
 	private bool IsKnownValueArgument(TypeSymbol owner) =>
-		owner is TypeInfoType { Described: TypeParameterSymbol argument } && !ValueArguments.IsDefault &&
-		ValueArguments.Contains(argument);
+		owner is TypeInfoType { Described: TypeParameterSymbol argument } &&
+		(!ValueArguments.IsDefault && ValueArguments.Contains(argument) ||
+		 Template?.Binding?.ValueArguments.Contains(argument) == true);
 	
 	private Symbol? FindQualifiedQuietly(ImmutableArray<Token> parts)
 	{

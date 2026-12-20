@@ -11,6 +11,47 @@ public sealed partial class ConstantEvaluator
 		pattern.AttributeLoop is not null || pattern.AttributeOwner is not null || pattern.TraitLoop is not null ||
 		pattern.CaseLoop is not null;
 	
+	public T InCopy<T>(TemplateBinding? copy, Func<T> evaluate)
+	{
+		if (copy is not { IsEmpty: false })
+			return evaluate();
+		
+		var outer = substitution;
+		var added = new List<MetadataLoop>();
+		foreach (var (loop, item) in copy.Items)
+		{
+			if (_activeItems.TryAdd(loop, item))
+				added.Add(loop);
+		}
+		
+		var map = outer?.ToDictionary() ?? [];
+		foreach (var (parameter, type) in copy.Substitution)
+			map[parameter] = type;
+		
+		substitution = map;
+		var bound = _bindings.Keys.ToHashSet();
+		var patterns = _patternBindings.Count;
+		try
+		{
+			foreach (var (condition, _) in copy.Conditions.Where(static condition => condition.Holds))
+				Fold(condition);
+			
+			return evaluate();
+		}
+		finally
+		{
+			substitution = outer;
+			foreach (var loop in added)
+				_activeItems.Remove(loop);
+			
+			foreach (var binding in _bindings.Keys.Where(binding => !bound.Contains(binding)).ToList())
+				_bindings.Remove(binding);
+			
+			if (_patternBindings.Count > patterns)
+				_patternBindings.RemoveRange(patterns, _patternBindings.Count - patterns);
+		}
+	}
+	
 	private Flow ExecuteMetadataLoop(ResolvedMetadataLoopStatementNode node)
 	{
 		var loop = node.Loop;

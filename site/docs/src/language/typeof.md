@@ -186,7 +186,9 @@ A loop over `typeOf(T).constants` runs once per constant of the type, and `name.
 
 ## Generated declarations
 
-A `for` or `if` among the members of a record, enum, trait or `impl` block, in a trait's `req` list, or between a module's declarations, writes out what it holds once for each item, or once if its constant condition holds. Its list must be fields, cases, types or type arguments. A string in a member's or case's name position names it, and `field.type` is the field's type wherever a type goes. Each copy is checked like written code. An error in only some copies names their items. Warnings and hints about how the code is written appear only when every copy has them; warnings about what a copy does appear for the copies that have them. The lists and conditions see only the declarations written in the code. [Generating declarations](../type-metadata.md#generating-declarations) has examples.
+A `for` or `if` among the members of a record, enum, trait or `impl` block, in a trait's `req` list, or between a module's declarations, writes out what it holds once for each item, or once if its constant condition holds. Any list can generate, `for field, i in` gives the item's index, and an `if` can have an `else` or `else if`. A string in a member's or case's name position names it, and `field.type` is the field's type wherever a type goes. Each copy is a loop body whose item is known: the item's members, tests and attribute bindings work as in a loop, and the bindings of an enclosing `if` are in scope. Each copy is checked like written code. An error in only some copies names their items. Warnings and hints about how the code is written appear only when every copy has them; warnings about what a copy does appear for the copies that have them.
+
+A declaration's templates see the members written in it and everything other declarations generate. Declarations are expanded in the order their templates read each other; templates that read each other's output in a cycle are an error. In a trait, a list or condition can't depend on `Self`, since every implementer has the same members; member types can. [Generating declarations](../type-metadata.md#generating-declarations) has examples.
 
 ## Private fields
 
@@ -224,7 +226,8 @@ A loop lists only the fields readable where it's written, and `length` counts th
 | Expected a type | A test on a field names something other than a type, or takes it apart with parentheses. |
 | Expected '#' | An attribute test on a type, field, case or other item leaves out the `#`, as in `field is Range`. |
 | 'value' has no attributes | An attribute test, `is #Attribute` or a `#` arm, is written on a value rather than on a type or an item. |
-| Cannot generate declarations from functions | A generated declaration's list isn't fields, cases, types or type arguments. |
+| Cannot generate declarations from 'Self' | A trait's generated declaration has a list or condition that depends on `Self`. |
+| Generated declarations depend on themselves | Templates read each other's generated declarations in a cycle. |
 | Cannot generate requirements from type 'integer literal' | A generated requirement's list isn't a list of items. |
 | 'a-x' is not a valid name | A computed name isn't a name. |
 | Expected a trait | A generated requirement is something other than a trait. |

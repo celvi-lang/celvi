@@ -102,8 +102,8 @@ public static class TemplateDiagnostics
 		public static ChoiceComparer Instance { get; } = new();
 		
 		public bool Equals(ImmutableArray<TemplateChoice> x, ImmutableArray<TemplateChoice> y) =>
-			Shape(x) == Shape(y) && x.Select(static choice => choice.Item)
-				.SequenceEqual(y.Select(static choice => choice.Item));
+			Shape(x) == Shape(y) && x.Select(static choice => choice.Key)
+				.SequenceEqual(y.Select(static choice => choice.Key));
 		
 		public int GetHashCode(ImmutableArray<TemplateChoice> choices) => Shape(choices).GetHashCode();
 	}

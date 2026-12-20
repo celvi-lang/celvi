@@ -22,9 +22,6 @@ for T in modOf(units).types
 	use test.units.Archer
 }
 
-for T in modOf(units).functions
-	y: fun {}
-
 for T in modOf(units).types
 	"{typeOf(T).name}Copy": rec
 

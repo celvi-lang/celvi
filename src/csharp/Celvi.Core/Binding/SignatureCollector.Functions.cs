@@ -345,10 +345,14 @@ public sealed partial class SignatureCollector
 			}
 			
 			var type = types[i];
-			var resolved = type is InvalidType ? null : constants!.ResolveInitializer(value, type, context);
-			var constant = resolved is null
+			var constant = type is InvalidType
 				? InvalidConstant.Instance
-				: EvaluateChecked(resolved) ?? (IsParametric(resolved) ? new ParametricConstant(resolved) : null);
+				: InCopy(context, () =>
+				{
+					var resolved = constants!.ResolveInitializer(value, type, context);
+					return EvaluateChecked(resolved) ??
+					       (IsParametric(resolved) ? new ParametricConstant(resolved) : null);
+				});
 			
 			if (constant is null)
 				Diagnostics.Add(new(DiagnosticSeverity.Error, value.SourceLocation,

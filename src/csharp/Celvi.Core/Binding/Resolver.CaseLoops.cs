@@ -80,7 +80,7 @@ public sealed partial class Resolver
 			_ => null
 		};
 		
-		if (name is not { } token || CurrentScope.Resolve(token.Text) is not LocalVariableSymbol
+		if (name is not { } token || CurrentResolutionContext.ResolveNear(token.Text) is not LocalVariableSymbol
 		    {
 			    Type: LoopItemType { Loop: { Kind: MetadataListKind.Cases } loop }
 		    } local)

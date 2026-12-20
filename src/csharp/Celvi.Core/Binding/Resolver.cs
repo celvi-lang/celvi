@@ -131,24 +131,33 @@ public sealed partial class Resolver : IStatementNodeVisitor<IResolvedStatementN
 	}
 	
 	public IResolvedExpressionNode ResolveInitializer(IExpressionNode initializer, TypeSymbol? type,
-		ResolutionContext context)
-	{
-		_resolutionContexts.Push(context);
-		var result = InferLocals(() => VisitNode(initializer, type));
-		_resolutionContexts.Pop();
-		return KeepSignatureExpression(initializer, result);
-	}
+		ResolutionContext context) =>
+		KeepSignatureExpression(initializer, InCopy(context, () => InferLocals(() => VisitNode(initializer, type))));
 	
-	public Constant? EvaluateConstant(IExpressionNode expression, ResolutionContext context, TypeSymbol? targetType)
+	public Constant? EvaluateConstant(IExpressionNode expression, ResolutionContext context, TypeSymbol? targetType) =>
+		InCopy(context, () =>
+		{
+			var result = KeepSignatureExpression(expression, VisitNode(expression, targetType));
+			if (targetType is null || _evaluator.FindConstantError(result) is not { } error)
+				return _evaluator.EvaluateRequired(result);
+			
+			Diagnostics.Add(error);
+			return InvalidConstant.Instance;
+		});
+	
+	private T InCopy<T>(ResolutionContext context, Func<T> resolve)
 	{
+		var copy = context.Template?.Binding;
 		_resolutionContexts.Push(context);
-		var result = KeepSignatureExpression(expression, VisitNode(expression, targetType));
-		_resolutionContexts.Pop();
-		if (targetType is null || _evaluator.FindConstantError(result) is not { } error)
-			return _evaluator.EvaluateRequired(result);
-		
-		Diagnostics.Add(error);
-		return InvalidConstant.Instance;
+		try
+		{
+			return _evaluator.InCopy(copy, (copy?.Conditions ?? []).Aggregate(resolve,
+				(inner, condition) => () => WithNarrowings(condition.Condition, condition.Holds, inner)));
+		}
+		finally
+		{
+			_resolutionContexts.Pop();
+		}
 	}
 	
 	public ValueParameterUse? FindValueParameterUse(IExpressionNode expression, ResolutionContext context)

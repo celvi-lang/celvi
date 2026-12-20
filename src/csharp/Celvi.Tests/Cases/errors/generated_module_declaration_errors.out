@@ -33,14 +33,9 @@ Error at main.ce:22:2
 22 │     use test.units.Archer
          ╘═╛ Cannot generate imports
 
-Error at main.ce:25:10
-24 │ 
-25 │ for T in modOf(units).functions
-              ╘════════════════════╛ Cannot generate declarations from functions
-
-Error at main.ce:36:13
-35 │ {
-36 │     val copy = ArcherCopyCopy()
+Error at main.ce:33:13
+32 │ {
+33 │     val copy = ArcherCopyCopy()
                     ╘══════════════╛ Symbol 'ArcherCopyCopy' not found in this scope
 
 [compilation failed]

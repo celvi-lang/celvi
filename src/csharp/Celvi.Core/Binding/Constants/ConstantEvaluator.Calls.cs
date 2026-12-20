@@ -288,7 +288,7 @@ public sealed partial class ConstantEvaluator
 			var saved = Enter(frame, isOutermost);
 			try
 			{
-				var flow = Execute(statement);
+				var flow = InCopy(TemplateScope.FindCopy(function.Symbol), () => Execute(statement));
 				return flow.Kind == FlowKind.Return ? flow.Value ?? _void : _void;
 			}
 			finally

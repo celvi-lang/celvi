@@ -103,7 +103,7 @@ public sealed partial class Resolver
 		return (patterns, bindings, ResolveGuard(guardSyntax, bindings));
 	}
 	
-	private static bool IsDescription(TypeSymbol type) => type is LoopItemType or FixedItemType or TypeInfoType;
+	private static bool IsDescription(TypeSymbol type) => type is LoopItemType or TypeInfoType;
 	
 	private IResolvedExpressionNode? ResolveGuard(IExpressionNode? guard, List<LocalVariableSymbol?> bindings)
 	{

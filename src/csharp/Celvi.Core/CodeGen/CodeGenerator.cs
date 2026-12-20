@@ -394,7 +394,7 @@ public sealed unsafe partial class CodeGenerator : IDisposable
 				builder.BuildUnreachable();
 			}
 			else
-				BuildFunction(_genericBodies[pending.Info.Symbol], pending.Info);
+				InCopy(pending.Info.Symbol, () => BuildFunction(_genericBodies[pending.Info.Symbol], pending.Info));
 			
 			substitution = new Dictionary<TypeParameterSymbol, TypeSymbol>();
 		}
@@ -787,7 +787,7 @@ public sealed unsafe partial class CodeGenerator : IDisposable
 		{
 			// Build function bodies
 			foreach (var function in file.Functions.Where(static function => IsEmitted(function.Info)))
-				BuildFunction(function, function.Info);
+				InCopy(function.Info.Symbol, () => BuildFunction(function, function.Info));
 		}
 		
 		if (current.EntryPoint is { } entryPoint && _assemblySymbol.EntryPoint is { } entryInfo)

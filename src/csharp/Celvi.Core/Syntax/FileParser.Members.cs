@@ -246,6 +246,7 @@ public sealed partial class FileParser
 		var start = index;
 		var keyword = Tokens[index++];
 		Token? binding = null;
+		ForIndexNode? loopIndex = null;
 		IExpressionNode? source = null;
 		IExpressionNode? condition = null;
 		try
@@ -259,6 +260,17 @@ public sealed partial class FileParser
 				}
 				
 				binding = name;
+				if (Match(ref index, TokenType.OpComma))
+				{
+					if (!Match(ref index, out var indexName, TokenType.Identifier))
+					{
+						ReportExpected(index, "a name");
+						return null;
+					}
+					
+					loopIndex = new(indexName);
+				}
+				
 				if (!Match(ref index, TokenType.KeywordIn))
 				{
 					ReportExpected(index, "'in'");
@@ -276,6 +288,62 @@ public sealed partial class FileParser
 			return null;
 		}
 		
+		if (ParseTemplateBranch(ref index, parseBody) is not var (members, cases, traits, names))
+			return null;
+		
+		TemplateNode? elseBranch = null;
+		if (condition is not null && Match(ref index, out var elseKeyword, TokenType.KeywordElse))
+		{
+			var elseHeader = new TemplateHeader(null, null, null, condition, null);
+			if (Peek(index, TokenType.KeywordIf) && IsOnSameLine(index))
+				elseBranch = ParseTemplate(ref index, parseBody, isRequirement) is { } nested
+					? CreateTemplate(elseKeyword, start, isRequirement, ([nested], [], [], []), elseHeader, true)
+					: null;
+			else if (ParseTemplateBranch(ref index, parseBody) is { } branch)
+				elseBranch = CreateTemplate(elseKeyword, start, isRequirement, branch, elseHeader, true);
+			
+			if (elseBranch is null)
+				return null;
+		}
+		
+		return CreateTemplate(keyword, start, isRequirement, (members, cases, traits, names),
+			new(binding, loopIndex, source, condition, elseBranch), false);
+	}
+	
+	private sealed record TemplateHeader
+	(
+		Token? Binding,
+		ForIndexNode? Index,
+		IExpressionNode? Source,
+		IExpressionNode? Condition,
+		TemplateNode? Else
+	);
+	
+	private TemplateNode CreateTemplate(Token keyword, int start, bool isRequirement,
+		(List<IDeclarationNode> Members, List<EnumCaseNode> Cases, List<ITypeNode> Traits, List<int> Names) body,
+		TemplateHeader header, bool isElse) =>
+		new(keyword, [..body.Members])
+		{
+			Cases = [..body.Cases],
+			Traits = [..body.Traits],
+			IsRequirement = isRequirement,
+			NameIndexes = [..body.Names],
+			Binding = header.Binding,
+			Index = header.Index,
+			Source = header.Source,
+			Condition = header.Condition,
+			Else = header.Else,
+			IsElse = isElse,
+			SourceTokens = Tokens,
+			Start = start,
+			FileName = fileName,
+			FullPath = fullPath,
+			Flags = flags
+		};
+	
+	private (List<IDeclarationNode>, List<EnumCaseNode>, List<ITypeNode>, List<int>)? ParseTemplateBranch(
+		ref int index, TemplateBodyParser parseBody)
+	{
 		var members = new List<IDeclarationNode>();
 		var cases = new List<EnumCaseNode>();
 		var traits = new List<ITypeNode>();
@@ -284,29 +352,12 @@ public sealed partial class FileParser
 		templateNames = names;
 		try
 		{
-			if (!parseBody(ref index, members, cases, traits))
-				return null;
+			return parseBody(ref index, members, cases, traits) ? (members, cases, traits, names) : null;
 		}
 		finally
 		{
 			templateNames = outerNames;
 		}
-		
-		return new TemplateNode(keyword, [..members])
-		{
-			Cases = [..cases],
-			Traits = [..traits],
-			IsRequirement = isRequirement,
-			NameIndexes = [..names],
-			Binding = binding,
-			Source = source,
-			Condition = condition,
-			SourceTokens = Tokens,
-			Start = start,
-			FileName = fileName,
-			FullPath = fullPath,
-			Flags = flags
-		};
 	}
 	
 	private List<AttributeNode> ParseAttributes(ref int index)
