@@ -32,10 +32,13 @@ Soa[T]: rec
 	
 	for field in typeOf(T).fields
 	{
-		"{field.name}s": array[field.type, 4]
+		"{field.name}s" column: array[field.type, 4]
 		
 		if field.type: copy
+		{
 			"read{field.name}": fun(self, value: T) -> field.type => field.of(value)
+			"put{field.name}": fun(mut self, index: usize, value: field.type) => self.column[index] = value
+		}
 	}
 	
 	for field in typeOf(T).fields
@@ -78,7 +81,7 @@ walk[V: Visitor[Vec3]]: fun(visitor: ptr[V], point: Vec3)
 main: fun
 {
 	var points = Soa[Vec3]()
-	points.ys[2] = 5
+	points.puty(2, 5)
 	printf("%d %d %d\n", points.ys[2], points.ready(Vec3(1, 2, 3)), Soa[Vec3].yHigh())
 	printf("%zu %zu %zu\n", sizeOf(Soa[Vec3]), measure[Big](), typeOf(Soa[Big]).fields.length)
 	

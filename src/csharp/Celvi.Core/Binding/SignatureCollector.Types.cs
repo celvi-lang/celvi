@@ -239,11 +239,13 @@ public sealed partial class SignatureCollector
 	
 	public TypeSymbol GetFormType(FieldSymbol form)
 	{
-		if (_formTypes.TryGetValue(form, out var type))
+		if (_typePool.FindTypeOfMember(form) is { } type)
 			return type;
 		
 		var declaration = _declarations[form];
-		return _formTypes[form] = declaration.Context.ResolveType(((FieldNode)declaration.Node).Type);
+		type = declaration.Context.ResolveType(((FieldNode)declaration.Node).Type);
+		_typePool.RegisterFormType(form, type);
+		return type;
 	}
 	
 	private void CompleteRecord(RecordSymbol record)

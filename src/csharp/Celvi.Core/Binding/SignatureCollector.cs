@@ -54,7 +54,6 @@ public sealed partial class SignatureCollector
 	private readonly SignatureTable _dependencyTable;
 	private readonly SignatureTable.Builder _builder = new();
 	private readonly OrderedDictionary<Symbol, Declaration> _declarations = [];
-	private readonly Dictionary<FieldSymbol, TypeSymbol> _formTypes = [];
 	private readonly Dictionary<IDeclarationNode, ResolutionContext> _memberContexts = [];
 	
 	public IReadOnlyDictionary<IDeclarationNode, ResolutionContext> MemberContexts => _memberContexts;

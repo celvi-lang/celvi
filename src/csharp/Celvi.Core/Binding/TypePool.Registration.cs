@@ -207,6 +207,10 @@ public sealed partial class TypePool
 		  GetElseCase(enumType)
 		: enumType.Cases.FirstOrDefault(enumCase => GetCaseValue(enumType, enumCase) == value);
 	
+	public void RegisterFormType(FieldSymbol form, TypeSymbol type) => _memberTypes[form] = type;
+	
+	public TypeSymbol? FindTypeOfMember(TypedMemberSymbol member) => _memberTypes.GetValueOrDefault(member);
+	
 	public void RegisterMember(TypeSymbol containingType, TypedMemberSymbol member, TypeSymbol memberType)
 	{
 		InvalidateConformanceCache();

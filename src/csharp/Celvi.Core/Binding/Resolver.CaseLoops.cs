@@ -93,10 +93,10 @@ public sealed partial class Resolver
 			return new ResolvedInvalidExpressionNode(node, NativeSymbols.Bool);
 		
 		var subject = value;
-		if (subject.Type is PointerType { BaseType: var pointee } && pointee == loop.Described)
+		if (subject.Type is PointerType { BaseType: var pointee } && IsDescribedBy(pointee, loop.Described))
 			subject = new ResolvedUnaryOpExpressionNode(subject, new NativeImpl(TokenType.OpStar, pointee), node.Value);
 		
-		return subject.Type == loop.Described
+		return IsDescribedBy(subject.Type, loop.Described)
 			? new ResolvedIsExpressionNode(subject, new ResolvedPattern(null, []) { CaseLoop = loop }, false, false,
 				node)
 			: Error(node, $"Cannot convert type '{subject.Type.Name}' to '{loop.Described.Name}'", NativeSymbols.Bool,

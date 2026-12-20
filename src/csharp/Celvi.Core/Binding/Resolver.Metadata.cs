@@ -539,8 +539,9 @@ public sealed partial class Resolver
 			: CurrentResolutionContext.Narrow(_narrowings.GetValueOrDefault(loop, loop.ItemType));
 	
 	private bool IsDescribedBy(TypeSymbol type, TypeSymbol described) =>
-		type == described || type is TypeParameterSymbol parameter &&
-		_fieldTypeLoops.TryGetValue(parameter, out var loop) && loop.ItemType == described;
+		type == described || type == CurrentResolutionContext.Narrow(described) ||
+		type is TypeParameterSymbol parameter && _fieldTypeLoops.TryGetValue(parameter, out var loop) &&
+		loop.ItemType == described;
 	
 	private IResolvedExpressionNode? TryResolveMetadataTest(IsExpressionNode node, IResolvedExpressionNode value)
 	{

@@ -40,6 +40,30 @@ for T in modOf(units).types
 		"track{typeOf(T).name}": fun -> Changes => Changes()
 	}
 
+one[V: copy]: fun(value: V) -> i32 => 1
+
+Shown: trait
+{
+	total: fun(self) -> i32
+}
+
+for T in modOf(units).types
+	if T is #Saved
+		T: impl Shown
+		{
+			total: fun(self) -> i32
+			{
+				var sum = 0
+				for field in typeOf(T).fields
+				{
+					if field.type: copy
+						sum += one(field.of(self))
+				}
+				
+				ret sum
+			}
+		}
+
 Soa[T]: rec
 {
 	for field in typeOf(T).fields
@@ -75,4 +99,5 @@ main: fun
 	soa.healths[0] = 7
 	soa.armors[1] = 3
 	printf("%d %d %d %d\n", flag(changes.armorChanged), soa.gethealth(0), soa.getarmor(1), soa.firsthealth())
+	printf("%d\n", Knight(1, 2).total())
 }
