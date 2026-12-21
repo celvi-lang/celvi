@@ -88,14 +88,9 @@ public sealed partial class TypePool
 	
 	private readonly Dictionary<RecordSymbol, IReadOnlyList<InstanceCopy>> _instanceCopies = [];
 	
-	private readonly Dictionary<EnumSymbol, IReadOnlyList<(EnumCaseSymbol Case, ImmutableArray<TypeSymbol> Payload)>>
-		_caseCopies = [];
+	private readonly Dictionary<EnumSymbol, IReadOnlyList<CaseCopy>> _caseCopies = [];
 	
-	public Func<EnumSymbol, IReadOnlyList<(EnumCaseSymbol Case, ImmutableArray<TypeSymbol> Payload)>>? CaseExpander
-	{
-		get;
-		set;
-	}
+	public Func<EnumSymbol, IReadOnlyList<CaseCopy>>? CaseExpander { get; set; }
 	
 	public Func<RecordSymbol, IReadOnlyList<InstanceCopy>>? InstanceExpander { get; set; }
 	
@@ -203,23 +198,28 @@ public sealed partial class TypePool
 				RegisterPayloadField(instance.Cases[i].Fields[j], Substitute(payloadTypes[j], map));
 		}
 		
+		var copies = _caseCopies.GetValueOrDefault(instance) ?? [];
+		foreach (var (copy, payload, _) in copies)
+		{
+			for (var j = 0; j < payload.Length; j++)
+				RegisterPayloadField(copy.Fields[j], payload[j]);
+		}
+		
 		if (definition.IsMatch)
 		{
 			RegisterMatchEnum(instance, Substitute(GetMatchedType(definition), map),
-				[..definition.Cases.Select(enumCase => GetMatchValues(definition, enumCase))]);
+			[
+				..definition.Cases.Select(enumCase => GetMatchValues(definition, enumCase)),
+				..copies.Select(static copy => copy.Values)
+			]);
 			
 			return;
 		}
 		
 		List<BigInteger> values = [..definition.Cases.Select(enumCase => GetCaseValue(definition, enumCase))];
 		var next = values.Count == 0 ? BigInteger.Zero : values.Max() + 1;
-		foreach (var (copy, payload) in _caseCopies.GetValueOrDefault(instance) ?? [])
-		{
-			for (var j = 0; j < payload.Length; j++)
-				RegisterPayloadField(copy.Fields[j], payload[j]);
-			
+		foreach (var _ in copies)
 			values.Add(next++);
-		}
 		
 		RegisterEnum(instance, GetTagType(definition), values);
 		

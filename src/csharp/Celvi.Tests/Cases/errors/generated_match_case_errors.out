@@ -1,0 +1,36 @@
+Error at main.ce:38:20
+37 │ for field, i in typeOf(T).fields
+38 │     "{field.name}" = i * 10
+                          ╘════╛ Cannot convert type 'i32' to 'u8'
+
+Error at main.ce:58:27
+57 │ for field in typeOf(T).fields
+58 │     "{field.name}"(value) = else
+                                 ╘══╛ Cannot generate 'else' cases
+
+Error at main.ce:66:3
+65 │ for field in typeOf(T).fields
+66 │     "{field.name}"
+         ╘════════════╛ Case '"{field.name}"' needs a value
+
+Error at main.ce:71:13
+70 │ {
+71 │     var clash: Clash[Player]
+                    ╘═══════════╛ 0 is listed more than once in 'Clash[Player]'
+
+Error at main.ce:72:12
+71 │ var clash: Clash[Player]
+72 │ var wide: Wide[Player]
+               ╘══════════╛ The value of 'speed' overflows
+
+Error at main.ce:74:15
+73 │ var full: Bools[Flag]
+74 │ var partial: Bools[Player]
+                  ╘═══════════╛ false is listed more than once in 'Bools[Player]'
+
+Error at main.ce:75:13
+74 │ var partial: Bools[Player]
+75 │ var short: Short[Bool1]
+                ╘══════════╛ 'Short[Bool1]' needs an 'else' case
+
+[compilation failed]

@@ -2149,6 +2149,46 @@ main: fun
 5 20
 ```
 
+In an `enum match`, each generated case lists its values like a written case, and they can depend on the item, such as its position. Each instance checks its values as the declaration checks written ones: a value listed twice, a value that overflows, or a missing `else` case is an error where the instance is named. A generated case can't be the `else` case:
+
+```celvi
+~ mod example
+~
+~ use std.io.printLine
+~
+Player: rec
+{
+	health: i32
+	level: i32
+}
+
+Changes[T]: enum match u32
+{
+	none = 0
+	several(bits) = else
+
+	for field, i in typeOf(T).fields
+		"{field.name}" = u32(1) << i
+}
+
+describe: fun(changes: Changes[Player]) -> str => match changes
+{
+	none => "none"
+	health => "health"
+	level => "level"
+	several(_) => "several"
+}
+
+main: fun
+{
+	printLine("{describe(Changes[Player](2))} {describe(Changes[Player](3))}")
+}
+```
+
+```output
+level several
+```
+
 While a template as written has errors, its copies report nothing more. An error that only some copies have says which items they're for, as in "In the copies for 'x' and 'z'". Warnings and hints about how the code is written, such as unreachable code or an unused variable, appear only when every copy has them: a test on the item makes a branch dead in some copies, and that's what the test is for. Warnings about what one copy does, such as a float pattern for a `f32` field, are shown for the copies that have them.
 
 ### Generated requirements
@@ -2438,5 +2478,4 @@ skipping name
 - A field can't be moved out of a value unless its type is known to copy.
 - An array's length can't come from a description, just as it can't come from `sizeOf(T)` in generic code.
 - Only fields, records, enums, enum cases, the functions, parameters, properties and constants of records and enums, and the functions, parameters, constants and variables of modules take attributes.
-- The cases of an `enum match` can't be generated from a type's parameters.
 - A template that lists its own record's fields can't use `field.type` as a field's type.

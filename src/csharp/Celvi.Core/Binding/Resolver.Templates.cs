@@ -1,4 +1,5 @@
 ﻿using System.Collections.Immutable;
+using System.Numerics;
 using Celvi.Core.Binding.Constants;
 using Celvi.Core.Binding.Nodes;
 using Celvi.Core.Symbols;
@@ -540,8 +541,10 @@ public sealed partial class Resolver
 		
 		foreach (var enumCase in copy?.Cases ?? [])
 		{
-			if (output is { InEnum: true, MatchedType: null } &&
-			    originals.TryGetValue(enumCase.Identifier.SourceLocation, out var original))
+			if (enumCase.Else is { } elseKeyword)
+				Diagnostics.Add(new(DiagnosticSeverity.Error, elseKeyword.SourceLocation,
+					"Cannot generate 'else' cases"));
+			else if (output.InEnum && originals.TryGetValue(enumCase.Identifier.SourceLocation, out var original))
 			{
 				output.CaseForms.Add(enumCase);
 				Expansion.Add(enumCase, choices, expandingOwner!, output.CaseForms.Count);
@@ -869,25 +872,27 @@ public sealed partial class Resolver
 		}
 	}
 	
-	private IReadOnlyList<(EnumCaseSymbol Case, ImmutableArray<TypeSymbol> Payload)> ExpandEnumInstance(
-		EnumSymbol instance)
+	private IReadOnlyList<CaseCopy> ExpandEnumInstance(EnumSymbol instance)
 	{
 		var definition = (EnumSymbol)instance.Definition;
 		if (definition.CaseForms.IsEmpty || !_signatures.MemberContexts.TryGetValue(definition.Node, out var context))
 			return [];
 		
 		var names = instance.Cases.Select(static enumCase => enumCase.Name).ToHashSet();
-		var copies = new List<(EnumCaseSymbol, ImmutableArray<TypeSymbol>)>();
+		var copies = new List<CaseCopy>();
 		var instanceBinding = new TemplateBinding(_typePool,
 			TypePool.CreateMap(definition.TypeParameters, instance.TypeArguments));
+		
+		var matchedType = definition.IsMatch
+			? _typePool.Substitute(_typePool.GetMatchedType(definition), instanceBinding.Substitution)
+			: null;
 		
 		foreach (var form in definition.CaseForms)
 		{
 			foreach (var binding in BindForm(Templates.Choices[form.Node], 0, context, instanceBinding))
 			{
-				if (ComputeName(Templates.FormNames[form.Node],
-					    context with { Template = TemplateScope.Of(binding) }) is
-				    not { } name)
+				var copyContext = context with { Template = TemplateScope.Of(binding) };
+				if (ComputeName(Templates.FormNames[form.Node], copyContext) is not { } name)
 					continue;
 				
 				if (!names.Add(name))
@@ -904,11 +909,14 @@ public sealed partial class Resolver
 					Type = instance
 				};
 				
-				copies.Add((copy, [
-					..form.Fields.Select(field =>
-						_typePool.Substitute(_typePool.FindTypeOfMember(field) ?? NativeSymbols.Invalid,
-							binding.Substitution))
-				]));
+				copies.Add(matchedType is null
+					? new(copy, [
+						..form.Fields.Select(field =>
+							_typePool.Substitute(_typePool.FindTypeOfMember(field) ?? NativeSymbols.Invalid,
+								binding.Substitution))
+					], [])
+					: new(copy, [..form.Fields.Select(_ => matchedType)],
+						EvaluateMatchCopy(instance, form, name, matchedType, binding)));
 			}
 		}
 		
@@ -916,7 +924,26 @@ public sealed partial class Resolver
 			_instanceErrors.GetOrAdd(instance).Add((definition.Node.Identifier.SourceLocation,
 				$"'{instance.Name}' needs at least one case"));
 		
+		if (matchedType is not null)
+			foreach (var message in _signatures.CheckMatchInstance(instance, matchedType,
+			         [
+				         ..definition.Cases.Select(enumCase => _typePool.GetMatchValues(definition, enumCase)),
+				         ..copies.Select(static copy => copy.Values)
+			         ]))
+				_instanceErrors.GetOrAdd(instance).Add((definition.Node.Identifier.SourceLocation, message));
+		
 		return copies;
+	}
+	
+	private ImmutableArray<BigInteger> EvaluateMatchCopy(EnumSymbol instance, EnumCaseSymbol form, string name,
+		TypeSymbol matchedType, TemplateBinding binding)
+	{
+		var errors = new List<string>();
+		var values = _signatures.EvaluateMatchCopy(form, name, matchedType, binding, errors);
+		foreach (var error in errors)
+			_instanceErrors.GetOrAdd(instance).Add((Templates.FormNames[form.Node].SourceLocation, error));
+		
+		return values;
 	}
 	
 	private readonly Dictionary<TraitType, IReadOnlyList<TraitType>> _requirementCopies = [];

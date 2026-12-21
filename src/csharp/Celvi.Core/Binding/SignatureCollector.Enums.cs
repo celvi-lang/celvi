@@ -1,6 +1,7 @@
 ﻿using System.Collections.Immutable;
 using System.Numerics;
 using Celvi.Core.Binding.Constants;
+using Celvi.Core.Binding.Nodes;
 using Celvi.Core.Symbols;
 using Celvi.Core.Syntax.Nodes;
 using Celvi.Core.Text;
@@ -86,10 +87,21 @@ public sealed partial class SignatureCollector
 		foreach (var form in enumType.CaseForms)
 		{
 			using var part = OwnPart(form.Node);
+			var formContext = WithTemplate(memberContext, form.Node);
 			foreach (var field in form.Fields)
 				_typePool.RegisterPayloadField(field,
-					RejectValueDyn(field.Node!.Type,
-						WithTemplate(memberContext, form.Node).ResolveType(field.Node!.Type)));
+					matchedType ?? RejectValueDyn(field.Node!.Type, formContext.ResolveType(field.Node!.Type)));
+			
+			if (matchedType is not null && form.Node.Values.IsEmpty)
+				Diagnostics.Add(new(DiagnosticSeverity.Error, form.Node.Identifier.SourceLocation,
+					$"Case '{form.Name}' needs a value"));
+			
+			if (matchedType is not null)
+				_matchFormValues[form] =
+				[
+					..form.Node.Values.Select(expression =>
+						InCopy(formContext, () => constants!.ResolveInitializer(expression, matchedType, formContext)))
+				];
 		}
 		
 		if (matchedType is null)
@@ -217,6 +229,8 @@ public sealed partial class SignatureCollector
 		_typePool.RegisterMatchEnum(enumType, matchedType, values);
 	}
 	
+	private readonly Dictionary<EnumCaseSymbol, ImmutableArray<IResolvedExpressionNode>> _matchFormValues = [];
+	
 	private BigInteger? EvaluateMatchValue(EnumCaseSymbol enumCase, IExpressionNode expression,
 		TypeSymbol matchedType, ResolutionContext context)
 	{
@@ -242,13 +256,17 @@ public sealed partial class SignatureCollector
 			return null;
 		}
 		
-		switch (InCopy(context, () => EvaluateChecked(constants!.ResolveInitializer(expression, matchedType, context))))
+		var resolved = InCopy(context, () => constants!.ResolveInitializer(expression, matchedType, context));
+		switch (InCopy(context, () => EvaluateChecked(resolved)))
 		{
 			case IntegerConstant constant:
 				return constant.Value;
 			
 			case BoolConstant flag:
 				return flag.Value ? BigInteger.One : BigInteger.Zero;
+			
+			case null when IsParametric(resolved):
+				return null;
 			
 			case null:
 				Diagnostics.Add(new(DiagnosticSeverity.Error, expression.SourceLocation,
@@ -275,10 +293,64 @@ public sealed partial class SignatureCollector
 		if (elseKeywords.Count > 1)
 			Diagnostics.AddRange(elseKeywords.Select(keyword => new Diagnostic(DiagnosticSeverity.Error,
 				keyword.SourceLocation, $"'{enumType.Name}' can have only one 'else' case")));
-		else if (elseKeywords.Count == 0 && matchedType is not InvalidType &&
+		else if (elseKeywords.Count == 0 && matchedType is not InvalidType && enumType.CaseForms.IsEmpty &&
 		         !CoversEveryValue(matchedType, listings.Select(static listing => listing.Value).ToHashSet()))
 			Diagnostics.Add(new(DiagnosticSeverity.Error, enumType.Node.Identifier.SourceLocation,
 				$"'{enumType.Name}' needs an 'else' case"));
+	}
+	
+	public ImmutableArray<BigInteger> EvaluateMatchCopy(EnumCaseSymbol form, string name, TypeSymbol matchedType,
+		TemplateBinding binding, List<string> errors)
+	{
+		var values = ImmutableArray.CreateBuilder<BigInteger>();
+		foreach (var node in _matchFormValues.GetValueOrDefault(form, []))
+		{
+			switch (Evaluator.InCopy(binding, () => Evaluator.EvaluateInstance(node, binding.Substitution)))
+			{
+				case IntegerConstant constant when matchedType is not IntegerStorageType storage ||
+				                                   Evaluator.Fits(constant.Value, storage):
+					values.Add(constant.Value);
+					break;
+				
+				case IntegerConstant constant:
+					errors.Add($"'{name}' is {constant.Value}, which doesn't fit in '{matchedType.Name}'");
+					break;
+				
+				case BoolConstant flag:
+					values.Add(flag.Value ? BigInteger.One : BigInteger.Zero);
+					break;
+				
+				case InvalidConstant:
+					break;
+				
+				case var _ when node.Type is InvalidType:
+					break;
+				
+				case var _ when Evaluator.InCopy(binding,
+					() => Evaluator.FindInstanceFault(node, binding.Substitution)) is not null:
+					errors.Add($"The value of '{name}' overflows");
+					break;
+				
+				default:
+					errors.Add($"The value of '{name}' must be a constant");
+					break;
+			}
+		}
+		
+		return values.ToImmutable();
+	}
+	
+	public IEnumerable<string> CheckMatchInstance(EnumSymbol instance, TypeSymbol matchedType,
+		IReadOnlyList<ImmutableArray<BigInteger>> values)
+	{
+		var listed = values.SelectMany(static caseValues => caseValues).ToList();
+		foreach (var repeated in listed.GroupBy(static value => value).Where(static g => g.Count() > 1))
+			yield return
+				$"{DescribeMatchValue(repeated.Key, matchedType)} is listed more than once in '{instance.Name}'";
+		
+		if (TypePool.GetElseCase(instance) is null && matchedType is not InvalidType &&
+		    !CoversEveryValue(matchedType, listed.ToHashSet()))
+			yield return $"'{instance.Name}' needs an 'else' case";
 	}
 	
 	private static string DescribeMatchValue(BigInteger value, TypeSymbol matchedType) => matchedType switch

@@ -1,0 +1,81 @@
+mod test
+
+Player: rec
+{
+	health: i32
+	level: i32
+	speed: i32
+}
+
+Flag: rec
+{
+	on: bool
+	off: bool
+}
+
+Clash[T]: enum match u8
+{
+	zero = 0
+	other(value) = else
+
+	for field, i in typeOf(T).fields
+		"{field.name}" = u8(i)
+}
+
+Wide[T]: enum match u8
+{
+	other(value) = else
+
+	for field, i in typeOf(T).fields
+		"{field.name}" = u8(i) + 254
+}
+
+Typed[T]: enum match u8
+{
+	other(value) = else
+
+	for field, i in typeOf(T).fields
+		"{field.name}" = i * 10
+}
+
+Bools[T]: enum match bool
+{
+	for field, i in typeOf(T).fields
+		"{field.name}" = i == 0
+}
+
+Short[T]: enum match bool
+{
+	for field in typeOf(T).fields
+		"{field.name}" = true
+}
+
+Catch[T]: enum match u8
+{
+	other(value) = else
+
+	for field in typeOf(T).fields
+		"{field.name}"(value) = else
+}
+
+Empty[T]: enum match u8
+{
+	other(value) = else
+
+	for field in typeOf(T).fields
+		"{field.name}"
+}
+
+main: fun
+{
+	var clash: Clash[Player]
+	var wide: Wide[Player]
+	var full: Bools[Flag]
+	var partial: Bools[Player]
+	var short: Short[Bool1]
+}
+
+Bool1: rec
+{
+	only: bool
+}

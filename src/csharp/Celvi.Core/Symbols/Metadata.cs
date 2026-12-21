@@ -228,4 +228,7 @@ public sealed record InstanceCopy
 	IReadOnlyDictionary<MetadataLoop, MetadataItem> Items
 );
 
+public sealed record CaseCopy
+	(EnumCaseSymbol Case, ImmutableArray<TypeSymbol> Payload, ImmutableArray<BigInteger> Values);
+
 public sealed record AttributeValue(TypeSymbol Type, Constant Value, SourceLocation Location);

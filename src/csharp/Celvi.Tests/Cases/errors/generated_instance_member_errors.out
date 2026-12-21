@@ -3,11 +3,6 @@ Error at main.ce:56:25
 56 │     "{field.name}"(value: Missing)
                                ╘═════╛ Type 'Missing' not found in this scope
 
-Error at main.ce:65:3
-64 │ for field in typeOf(T).fields
-65 │     "{field.name}" = 1
-         ╘════════════╛ Cannot generate this declaration from type parameters
-
 Error at main.ce:81:3
 80 │ for field in typeOf(T).fields
 81 │     Handel[field.type]
