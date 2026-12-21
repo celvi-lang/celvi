@@ -423,15 +423,29 @@ public sealed partial class TypePool
 			: null;
 	}
 	
-	public MetadataListType GetSplicedListType(MetadataListType list, ImmutableArray<ParameterSymbol> parameters)
+	public TypeParameterSymbol GetPackInstance(TypeParameterSymbol pack, string name, bool isTrait)
+	{
+		if (_packInstances.TryGetValue(pack, out var existing))
+			return existing;
+		
+		return _packInstances[pack] = new(name, isTrait ? [new Token(TokenType.KeywordTrait, SourceLocation.None)] : [])
+		{
+			IsImplicit = true
+		};
+	}
+	
+	public MetadataListType GetSplicedListType(MetadataListType list, ImmutableArray<ParameterSymbol> parameters,
+		bool isPack)
 	{
 		var type = new MetadataListType(list.Described, list.Kind, list.Name)
 		{
 			FunctionLoop = list.FunctionLoop,
-			SplicedParameters = parameters
+			SplicedParameters = parameters,
+			IsPack = isPack
 		};
 		
 		RegisterNativeMember(type, "length", NativeMemberIntrinsic.ListLength, NativeSymbols.UIntSize);
+		RegisterNativeMember(type, "fit", NativeMemberIntrinsic.ListFit, NativeSymbols.Bool);
 		return type;
 	}
 	

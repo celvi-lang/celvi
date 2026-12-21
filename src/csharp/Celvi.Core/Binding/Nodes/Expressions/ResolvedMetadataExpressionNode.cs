@@ -31,7 +31,10 @@ public enum MetadataKind
 	FunctionHasResult,
 	VariableAddress,
 	SameType,
-	Text
+	Text,
+	ForwardedCall,
+	PackValue,
+	PackFits
 }
 
 public sealed class ResolvedMetadataExpressionNode(MetadataKind kind, TypeSymbol type, IExpressionNode syntax)

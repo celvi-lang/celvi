@@ -521,6 +521,7 @@ public sealed partial class FileParser
 		];
 		
 		group.Parameters = parameters;
+		group.IsPack = expansion.IsPack;
 		_spliceGroups.Add(group);
 		result.AddRange(parameters);
 	}

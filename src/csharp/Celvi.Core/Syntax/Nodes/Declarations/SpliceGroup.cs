@@ -9,10 +9,11 @@ public sealed class SpliceGroup(Token? name, IExpressionNode source, SourceLocat
 	public IExpressionNode Source { get; } = source;
 	public SourceLocation SourceLocation { get; } = sourceLocation;
 	public ImmutableArray<ParameterNode> Parameters { get; internal set; } = [];
+	public bool IsPack { get; internal set; }
 }
 
 public sealed record SplicedParameter(string Name, ImmutableArray<Token> Keywords = default, bool IsValue = false);
-public sealed record SpliceExpansion(ImmutableArray<SplicedParameter> Parameters, string? Error);
+public sealed record SpliceExpansion(ImmutableArray<SplicedParameter> Parameters, string? Error, bool IsPack = false);
 
 public sealed class SplicedTypeNode(SpliceGroup group, int index) : ITypeNode
 {

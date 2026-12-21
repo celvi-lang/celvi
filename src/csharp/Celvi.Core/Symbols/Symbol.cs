@@ -1040,5 +1040,6 @@ public enum NativeMemberIntrinsic
 	StrByteLength,
 	StrData,
 	StrNew,
-	FStrHoles
+	FStrHoles,
+	ListFit
 }

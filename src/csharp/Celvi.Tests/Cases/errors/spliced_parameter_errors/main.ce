@@ -15,12 +15,17 @@ sum: fun(...values: Run) -> i32 => 0
 scale: fun(amount: i32) -> i32 => amount
 
 for f in modOf(test).functions
+	if f is #Logged
+		"bad{f.name}": fun(amount: i32, ...f.parameters) => 0
+
+for f in modOf(test).functions
+	if f is #Logged
+		"named{f.name}": fun(...f.name) => 0
+
+for f in modOf(test).functions
 {
 	if f is #Logged
 	{
-		"bad{f.name}": fun(amount: i32, ...f.parameters) => 0
-		"named{f.name}": fun(...f.name) => 0
-
 		"unchecked{f.name}": fun(...f.parameters args) -> f.result
 		{
 			val result: f.result = f.value(...args)

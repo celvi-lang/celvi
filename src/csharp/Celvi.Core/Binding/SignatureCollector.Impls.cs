@@ -388,6 +388,9 @@ public sealed partial class SignatureCollector
 		if (node.IsBlanket)
 			return ResolveBlanketTarget(impl, node);
 		
+		if (context.FindPackInstance(node.Target, () => impl.TargetArguments) is { } packed)
+			return packed;
+		
 		var symbol = context.FindListedDefinition(node.Target) ?? context.ResolveTypeName(node.Target, true);
 		
 		if (TypeOverloads.FindFamily(symbol) is { } family)

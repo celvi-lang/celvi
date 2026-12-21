@@ -597,7 +597,22 @@ public sealed partial class Resolver
 			GetItemValueType(info.Loop), node);
 	}
 	
-	private TypeSymbol GetItemValueType(MetadataLoop loop) =>
+	private TypeSymbol GetItemValueType(MetadataLoop loop)
+	{
+		if (loop is { List.SplicedParameters: [_, ..] parameters, FixedIndex: { } spliced } &&
+		    spliced < parameters.Length && CurrentResolutionContext.ContainingFunction is { } containing &&
+		    containing.Symbol.Parameters.IndexOf(parameters[spliced]) is >= 0 and var position)
+			return containing.Signature.ParameterTypes[position];
+		
+		if (loop is { List.IsPack: true, FixedIndex: { } index, FunctionLoop: { } function } &&
+		    FindPackShape(function) is { } packShape &&
+		    index + GetPackOffset(function) < packShape.ParameterTypes.Length)
+			return packShape.ParameterTypes[index + GetPackOffset(function)];
+		
+		return GetNarrowedItemType(loop);
+	}
+	
+	private TypeSymbol GetNarrowedItemType(MetadataLoop loop) =>
 		_narrowings.GetValueOrDefault(loop, loop.ItemType) is { Shapes: [var shape, ..] }
 			? CurrentResolutionContext.Narrow(shape)
 			: CurrentResolutionContext.Narrow(_narrowings.GetValueOrDefault(loop, loop.ItemType));

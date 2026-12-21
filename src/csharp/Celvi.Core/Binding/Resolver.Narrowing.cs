@@ -158,6 +158,7 @@ public sealed partial class Resolver
 		
 		var lengths = FindLengthFacts(condition, holds).ToList();
 		var conformances = FindConformances(tests).ToList();
+		var fits = tests.Select(FindFit).OfType<(SpliceGroup, IExpressionNode)>().ToList();
 		
 		var cases = new List<(object Root, CaseNarrowing? Previous, CaseNarrowing Current)>();
 		foreach (var test in tests.OfType<ResolvedIsExpressionNode>())
@@ -179,7 +180,8 @@ public sealed partial class Resolver
 		
 		var sameTypes = FindSameTypes(tests).ToList();
 		var scoped = typeNarrowings.Count > 0 || sameTypes.Count > 0 || !declared.IsEmpty || typed.Count > 0 ||
-		             values.Count > 0 || results.Count > 0 || lengths.Count > 0 || conformances.Count > 0;
+		             values.Count > 0 || results.Count > 0 || lengths.Count > 0 || conformances.Count > 0 ||
+		             fits.Count > 0;
 		
 		if (scoped)
 		{
@@ -211,6 +213,7 @@ public sealed partial class Resolver
 				],
 				KnownResults = [..context.KnownResults.IsDefault ? [] : context.KnownResults, ..results],
 				KnownLengths = [..context.KnownLengths.IsDefault ? [] : context.KnownLengths, ..lengths],
+				KnownFits = [..context.KnownFits.IsDefault ? [] : context.KnownFits, ..fits],
 				KnownConformances =
 				[
 					..context.KnownConformances.IsDefault ? [] : context.KnownConformances, ..conformances

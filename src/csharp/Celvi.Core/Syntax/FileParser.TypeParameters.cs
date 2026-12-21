@@ -150,6 +150,15 @@ public sealed partial class FileParser
 		if (expansion.Error is { } error)
 			Report(Tokens[index - 1] with { SourceLocation = group.SourceLocation }, error);
 		
+		group.IsPack = expansion.IsPack;
+		if (expansion.IsPack)
+		{
+			parameters.Add(new TypeParameterNode(name ?? new(TokenType.Identifier, group.SourceLocation, "..."), [],
+				[], []) { Splice = group, SpliceIndex = -1 });
+			
+			return;
+		}
+		
 		parameters.AddRange(expansion.Parameters.Select((parameter, k) =>
 			new TypeParameterNode(new(TokenType.Identifier, group.SourceLocation, parameter.Name),
 				parameter.Keywords.IsDefault ? [] : parameter.Keywords, [], [])

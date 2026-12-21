@@ -41,6 +41,7 @@ public readonly struct ResolutionContext
 	public ImmutableArray<TypeParameterSymbol> KnownResults { get; init; }
 	public ImmutableArray<LengthFact> KnownLengths { get; init; }
 	public ImmutableArray<(TypeSymbol Type, TypeParameterSymbol Trait)> KnownConformances { get; init; }
+	public ImmutableArray<(SpliceGroup Pack, IExpressionNode Callee)> KnownFits { get; init; }
 	
 	public bool KnowsConformance(TypeSymbol type, TypeParameterSymbol trait) =>
 		!KnownConformances.IsDefault && KnownConformances.Contains((type, trait)) ||
@@ -284,7 +285,8 @@ public readonly struct ResolutionContext
 	public TypeParameterSymbol? FindSpliceSource(TypeParameterSymbol parameter)
 	{
 		if (parameter is { SplicedFrom: null, Splice: { } group } &&
-		    FindSplicedTypeParameters(group.Source) is { } sources && parameter.SpliceIndex < sources.Length)
+		    FindSplicedTypeParameters(group.Source) is { } sources && parameter.SpliceIndex >= 0 &&
+		    parameter.SpliceIndex < sources.Length)
 			parameter.SplicedFrom = sources[parameter.SpliceIndex];
 		
 		return parameter.SplicedFrom;
@@ -1565,6 +1567,11 @@ public readonly struct ResolutionContext
 			return indexedType;
 		
 		var context = this;
+		if (node.Target is AccessExpressionNode { Target: VarExpressionNode packVariable } packAccess &&
+		    FindPackInstance(new QualifiedTypeNode(node.SourceLocation, [packVariable.Identifier, packAccess.Member]),
+			    () => context.ResolveGenericArgumentExpressions(node.Arguments)) is { } packed)
+			return packed;
+		
 		if (node.Target is AccessExpressionNode { Target: VarExpressionNode forwardedVariable } forwardedAccess &&
 		    FindForwardedItem(forwardedVariable.Identifier, forwardedAccess.Member) is { } item &&
 		    InstantiateForwarded(item, ResolveGenericArgumentExpressions(node.Arguments)) is { } forwarded)
@@ -1869,12 +1876,39 @@ public readonly struct ResolutionContext
 			? Template?.Binding?.Items.GetValueOrDefault(info.Loop)
 			: null;
 	
+	public TypeSymbol? FindPackInstance(ITypeNode target, Func<IReadOnlyList<TypeSymbol>> arguments)
+	{
+		if (target is not QualifiedTypeNode { Parts: [var variable, var member] } ||
+		    Resolve(variable.Text) is not LocalVariableSymbol { Type: LoopItemType info } item ||
+		    info.Loop.Kind is not (MetadataListKind.GenericTypes or MetadataListKind.GenericTraits) ||
+		    TypePool.ResolveMember(info, member.Text) is not PropertySymbol
+		    {
+			    Getter: NativeAccessor { Intrinsic: NativeMemberIntrinsic.FieldType }
+		    } ||
+		    arguments() is not
+		    [
+			    TypeParameterSymbol
+			    {
+				    Splice: { IsPack: true, Source: AccessExpressionNode { Target: VarExpressionNode source } },
+				    SpliceIndex: -1
+			    } pack
+		    ] || Resolve(source.Identifier.Text) != item)
+			return null;
+		
+		return TypePool.GetPackInstance(pack, $"{variable.Text}.{member.Text}[...{pack.Name}]",
+			info.Loop.Kind == MetadataListKind.GenericTraits);
+	}
+	
 	private TypeSymbol? FindListedInstance(GenericTypeNode node, bool isTrait)
 	{
 		if (node.Qualifiers is not [var variable])
 			return null;
 		
 		var context = this;
+		if (FindPackInstance(new QualifiedTypeNode(node.SourceLocation, [variable, node.Identifier]),
+			    () => [..context.ExpandArguments(node.Arguments).Select(context.ResolveGenericArgument)]) is { } packed)
+			return packed;
+		
 		if (FindForwardedItem(variable, node.Identifier) is { } item &&
 		    InstantiateForwarded(item, [..ExpandArguments(node.Arguments).Select(ResolveGenericArgument)]) is
 			    { } forwarded)

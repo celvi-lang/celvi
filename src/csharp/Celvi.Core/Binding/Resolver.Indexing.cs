@@ -168,8 +168,13 @@ public sealed partial class Resolver
 		_evaluator.InCopy(CurrentResolutionContext.Template?.Binding, () =>
 			_evaluator.FindConstantError(node) is null ? _evaluator.EvaluateRequired(node) : null);
 	
-	private BigInteger? FindListLength(IResolvedExpressionNode target, MetadataListType list) =>
-		EvaluateInCopy(CountItems(target.Syntax, list)) is IntegerConstant { Value: var length } ? length : null;
+	private BigInteger? FindListLength(IResolvedExpressionNode target, MetadataListType list)
+	{
+		if (list is { IsPack: true, FunctionLoop: { } loop } && FindPackShape(loop) is { } shape)
+			return shape.ParameterTypes.Length - GetPackOffset(loop);
+		
+		return EvaluateInCopy(CountItems(target.Syntax, list)) is IntegerConstant { Value: var length } ? length : null;
+	}
 	
 	private bool KnowsLength(MetadataListType list, BigInteger minimum) =>
 		FindKnownLengths().Any(known => known.List == list && known.Position is null && known.Minimum >= minimum);

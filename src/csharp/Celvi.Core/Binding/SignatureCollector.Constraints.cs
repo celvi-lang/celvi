@@ -90,7 +90,8 @@ public sealed partial class SignatureCollector
 	{
 		for (var i = 0; i < nodes.Length && i < parameters.Length; i++)
 		{
-			if (nodes[i].Splice is { } group && context.FindSplicedTypeParameters(group.Source) is { } sources)
+			if (nodes[i] is { Splice: { } group, SpliceIndex: >= 0 } &&
+			    context.FindSplicedTypeParameters(group.Source) is { } sources)
 				parameters[i].SplicedFrom = sources[nodes[i].SpliceIndex];
 		}
 		

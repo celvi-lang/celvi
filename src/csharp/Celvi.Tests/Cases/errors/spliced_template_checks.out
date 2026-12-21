@@ -1,0 +1,46 @@
+Error at main.ce:19:48
+18 │ {
+19 │     "typo{f.name}": fun(...f.parameters args) => f.value(...args) + missing
+                                                      ╘══════════════╛ Cannot use the result of 'f.value' outside a test of 'f.hasResult'
+
+Error at main.ce:19:67
+18 │ {
+19 │     "typo{f.name}": fun(...f.parameters args) => f.value(...args) + missing
+                                                                         ╘═════╛ Symbol 'missing' not found in this scope
+
+Error at main.ce:20:53
+19 │ "typo{f.name}": fun(...f.parameters args) => f.value(...args) + missing
+20 │ "elsewhere{f.name}": fun(...f.parameters args) => record(...args)
+                                                       ╘═════════════╛ Cannot pass 'args' to 'record' outside a test of 'args.fit(record)'
+
+Error at main.ce:21:61
+20 │ "elsewhere{f.name}": fun(...f.parameters args) => record(...args)
+21 │ "first{f.name}": fun(...f.parameters args) -> f.result => args[0].value
+                                                               ╘═════╛ Cannot use 'args[0]' outside a test of 'args.length'
+
+Error at main.ce:22:58
+21 │ "first{f.name}": fun(...f.parameters args) -> f.result => args[0].value
+22 │ "badfit{f.name}": fun(...f.parameters args) -> bool => args.fit(3)
+                                                            ╘═════════╛ 'fit' takes one function
+
+Error at main.ce:26:5
+25 │ if args.fit(record)
+26 │     other(...args)
+         ╘════════════╛ Cannot pass 'args' to 'other' outside a test of 'args.fit(other)'
+
+Error at main.ce:33:64
+32 │ if m is #Export
+33 │     "wrap{m.name}": fun(player: Player, ...m.parameters args) => m.of(player)(...args) + nothing
+                                                                      ╘═══════════════════╛ Cannot use the result of 'm.of(player)' outside a test of 'm.hasResult'
+
+Error at main.ce:33:88
+32 │ if m is #Export
+33 │     "wrap{m.name}": fun(player: Player, ...m.parameters args) => m.of(player)(...args) + nothing
+                                                                                              ╘═════╛ Symbol 'nothing' not found in this scope
+
+Error at main.ce:40:11
+39 │ target: ptr[box.type[...ps]]
+40 │ count: Missing
+            ╘═════╛ Type 'Missing' not found in this scope
+
+[compilation failed]

@@ -56,6 +56,7 @@ public sealed partial class TypePool
 		snapshot.Save(_functionBounds);
 		snapshot.Save(_memberTypes);
 		snapshot.Save(_fieldsInProgress);
+		snapshot.Save(_packInstances);
 		snapshot.Save(_facts);
 		snapshot.SaveNested(_constructors);
 		snapshot.Save(_blockConstructors);

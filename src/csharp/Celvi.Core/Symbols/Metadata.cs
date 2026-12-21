@@ -55,6 +55,7 @@ public sealed class MetadataListType(TypeSymbol described, MetadataListKind kind
 	public MetadataLoop? CaseLoop { get; init; }
 	public MetadataLoop? FunctionLoop { get; init; }
 	public ImmutableArray<ParameterSymbol>? SplicedParameters { get; init; }
+	public bool IsPack { get; init; }
 }
 
 public sealed class LoopItemType(MetadataLoop loop) : TypeSymbol(loop.ItemName)

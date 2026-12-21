@@ -203,6 +203,9 @@ public sealed partial class Resolver
 		if (_splicedArguments.TryGetValue(node, out var spliced))
 			return ResolveSymbolValue(node, spliced);
 		
+		if (_packValues.TryGetValue(node, out var packValue))
+			return packValue;
+		
 		var resolutionContext = CurrentResolutionContext;
 		var varName = node.Identifier.Text;
 		var symbol = resolutionContext.Resolve(varName);

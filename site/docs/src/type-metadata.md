@@ -1799,6 +1799,50 @@ add.b = 2
 
 Written parameters can come before or after the copied ones, and the name after the list can be left out. Copying works where a template's items are known, not in a template over a generic type's parameters, and not for variadic functions.
 
+`...args` can always go back to the function it came from. Passing it to anything else needs a test, since each copy has different parameters. `args.fit(log)` is true in the copies whose parameters `log` accepts, and lets `log(...args)` through. A test of the function's shape, such as `f.type: fun[i32, i32 -> i32]`, gives each parameter's type, so `args[0].value` is an `i32`:
+
+```celvi
+~ mod example
+~
+~ use std.io.printLine
+~
+Traced: rec
+
+#Traced
+add: fun(a: i32, b: i32) -> i32 => a + b
+
+#Traced
+greet: fun(name: str) => printLine("hi {name}")
+
+log: fun(name: str) => printLine("log {name}")
+
+for f in modOf(example).functions
+{
+	if f is #Traced
+	{
+		"logged{f.name}": fun(...f.parameters args)
+		{
+			if args.fit(log)
+				log(...args)
+
+			if f.type: fun[i32, i32 -> i32]
+				printLine("{args[0].value + args[1].value}")
+		}
+	}
+}
+
+main: fun
+{
+	loggedadd(2, 3)
+	loggedgreet("there")
+}
+```
+
+```output
+5
+log there
+```
+
 `-> f.result => f.value(...args)` forwards whether or not there's a result. Anything else that uses the result, or names `f.result` as a type in a body, needs `f.hasResult` to be known first. In each copy, an `if` on a constant condition is checked as the branch it takes, so one body serves both kinds:
 
 ```celvi

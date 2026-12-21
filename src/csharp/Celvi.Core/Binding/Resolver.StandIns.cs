@@ -106,7 +106,7 @@ public sealed partial class Resolver
 	}
 	
 	private static (TemplateNode Parsed, TemplateNode? Copy)? ParseStandIn(IDeclarationNode owner,
-		TemplateNode template, HashSet<string> used, out HashSet<SourceLocation> fixedNames,
+		TemplateNode template, HashSet<string> used, out Dictionary<SourceLocation, Token> fixedNames,
 		out Dictionary<SourceLocation, Token> locals)
 	{
 		var tokens = template.SourceTokens.ToBuilder();
@@ -134,7 +134,7 @@ public sealed partial class Resolver
 			
 			renames[name.SourceLocation] = text;
 			if (!computed.Contains(name.SourceLocation))
-				fixedNames.Add(name.SourceLocation);
+				fixedNames[name.SourceLocation] = name;
 		}
 		
 		for (var k = 0; k < tokens.Count; k++)
@@ -150,11 +150,10 @@ public sealed partial class Resolver
 	private static TemplateNode? ParseStandInTokens(IDeclarationNode owner, TemplateNode template,
 		ImmutableArray<Token>.Builder tokens)
 	{
-		var spliced = false;
 		var parser = new FileParser(tokens.ToImmutable(), template.FileName, template.FullPath, template.Flags)
 		{
-			ExpandSplice = _ => Splice(),
-			ExpandTypeSplice = _ => Splice()
+			ExpandSplice = static _ => new([], null, true),
+			ExpandTypeSplice = static _ => new([], null, true)
 		};
 		
 		var output = new TemplateOutput([], [], (owner as EnumNode)?.MatchedType, owner is EnumNode)
@@ -163,14 +162,7 @@ public sealed partial class Resolver
 			AtTopLevel = owner is FileNode
 		};
 		
-		var parsed = ParseCopy(parser, template, output);
-		return spliced ? null : parsed;
-		
-		SpliceExpansion Splice()
-		{
-			spliced = true;
-			return new([], null);
-		}
+		return ParseCopy(parser, template, output);
 	}
 	
 	private static void PlaceStandIn(IDeclarationNode owner, IDeclarationNode member,
@@ -214,15 +206,14 @@ public sealed partial class Resolver
 	}
 	
 	private static void AddLocal(object declaration, ImmutableArray<TemplateChoice> choices,
-		HashSet<SourceLocation> fixedNames, Dictionary<SourceLocation, Token> locals, TemplateTable table)
+		Dictionary<SourceLocation, Token> fixedNames, Dictionary<SourceLocation, Token> locals, TemplateTable table)
 	{
 		if (GetDeclaredName(declaration) is not { } name)
 			return;
 		
 		if (locals.TryGetValue(name.SourceLocation, out var local))
 			table.Locals.Add((choices, declaration, local));
-		else if (fixedNames.Contains(name.SourceLocation))
-			table.Locals.Add((choices, declaration,
-				new(TokenType.Identifier, name.SourceLocation, name.Text[..name.Text.IndexOf('\'')])));
+		else if (fixedNames.TryGetValue(name.SourceLocation, out var original))
+			table.Locals.Add((choices, declaration, original));
 	}
 }

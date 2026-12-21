@@ -121,6 +121,9 @@ public sealed partial class Resolver
 	
 	public IResolvedExpressionNode Visit(CallExpressionNode node)
 	{
+		if ((ResolveFit(node) ?? ResolvePackCall(node)) is { } packed)
+			return packed;
+		
 		if (ExpandSplicedArguments(node) is { } expanded)
 			return Visit(expanded);
 		
