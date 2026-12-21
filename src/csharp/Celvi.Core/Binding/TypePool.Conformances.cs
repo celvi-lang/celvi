@@ -7,6 +7,17 @@ using Celvi.Core.Text;
 
 namespace Celvi.Core.Binding;
 
+public sealed record ImplCopies
+(
+	List<MethodSymbol> Functions,
+	List<PropertySymbol> Properties,
+	List<GlobalSymbol> Constants,
+	List<FunctionSymbol> Constructors
+)
+{
+	public static ImplCopies Empty { get; } = new([], [], [], []);
+}
+
 public sealed partial class TypePool
 {
 	public int ConformanceVersion { get; private set; }
@@ -338,18 +349,15 @@ public sealed partial class TypePool
 		return [..result];
 	}
 	
-	public ImmutableArray<TraitType> GetDynRequirements(TraitSymbol trait) =>
-		[..GetRequiredTraits(trait).Where(required => !FindTypeParameters(required).Contains(trait.Self))];
-	
-	public int CountDynRequirements(TraitSymbol trait) =>
-		GetDynRequirements(trait).Length + GetParameterBounds(trait.Self).Length;
-	
 	public ImmutableArray<TraitType?> GetDynRequirements(TraitType trait)
 	{
 		var map = CreateMap(trait.Trait.TypeParameters, trait.Arguments);
 		return
 		[
-			..GetDynRequirements(trait.Trait).Select(required => SubstituteTrait(required, map)),
+			..GetRequiredTraits(trait.Trait)
+				.Concat(RequirementExpander?.Invoke(trait) ?? [])
+				.Where(required => !FindTypeParameters(required).Contains(trait.Trait.Self))
+				.Select(required => SubstituteTrait(required, map)),
 			..GetParameterBounds(trait.Trait.Self).Select(bound => map.GetValueOrDefault(bound) as TraitType)
 		];
 	}
@@ -676,7 +684,7 @@ public sealed partial class TypePool
 			: null;
 	
 	public Func<TraitType, IReadOnlyList<MethodSymbol>>? TraitExpander { get; set; }
-	public Func<ImplSymbol, TypeSymbol, IReadOnlyList<MethodSymbol>>? ImplExpander { get; set; }
+	public Func<ImplSymbol, TypeSymbol, ImplCopies>? ImplExpander { get; set; }
 	
 	private bool HasCopyWitnesses(TypeSymbol self, TraitType trait) =>
 		FindConformance(self, trait) is not { } conformance || TraitExpander?.Invoke(trait).All(copy =>
@@ -697,7 +705,7 @@ public sealed partial class TypePool
 		
 		var map = CreateMap(named.Definition.TypeParameters, named.TypeArguments);
 		return named.Methods
-			.Concat(conformance.Impl is { } impl ? ImplExpander?.Invoke(impl, self) ?? [] : [])
+			.Concat(conformance.Impl is { } impl ? ImplExpander?.Invoke(impl, self).Functions ?? [] : [])
 			.Where(method => method.Name == requirement.DeclaredName)
 			.Select(method => FunctionInfos?.Invoke(method.Function))
 			.OfType<FunctionInfo>()

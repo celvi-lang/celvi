@@ -1,0 +1,31 @@
+Error at main.ce:29:3
+28 │ {
+29 │     "{field.name}Count": const i32 = 1
+         ╘═════════════════╛ Cannot declare static fields in impl blocks
+
+Error at main.ce:30:3
+29 │ "{field.name}Count": const i32 = 1
+30 │ "{field.name}Value": i32
+     ╘═════════════════╛ Cannot declare fields in impl blocks
+
+Error at main.ce:47:3
+46 │ for field in typeOf(T).fields
+47 │     new: op(value: field.type) {}
+         ╘═╛ Cannot declare constructors in trait impls
+
+Error at main.ce:52:13
+51 │ {
+52 │     val slot = Slot[Twin](1)
+                    ╘════════╛ 'Slot[Twin].new' is declared more than once with the same signature
+
+Error at main.ce:52:13
+51 │ {
+52 │     val slot = Slot[Twin](1)
+                    ╘═══════════╛ Conversion to 'Slot[Twin]' is ambiguous
+
+Error at main.ce:53:14
+52 │ val slot = Slot[Twin](1)
+53 │ val ready = Box[Twin].bReady
+                 ╘═══════╛ 'aReady' is declared more than once in 'Box[Twin]'
+
+[compilation failed]

@@ -1,8 +1,3 @@
-Error at main.ce:27:3
-26 │ for field in typeOf(T).fields
-27 │     "{field.name}Limit": const i32 = 1
-         ╘═════════════════╛ Cannot generate this declaration from type parameters
-
 Error at main.ce:56:25
 55 │ for field in typeOf(T).fields
 56 │     "{field.name}"(value: Missing)
@@ -34,14 +29,24 @@ Error at main.ce:104:13
 104 │     val twin = Slot[Twin](1)
                      ╘═══════════╛ Conversion to 'Slot[Twin]' is ambiguous
 
-Error at main.ce:105:14
+Error at main.ce:105:15
 104 │ val twin = Slot[Twin](1)
-105 │ val clash = Changed[Odd].none
+105 │ val holder = Holder[Twin]()
+                   ╘══════════╛ 'aLimit' isn't a member of 'Shown'
+
+Error at main.ce:105:15
+104 │ val twin = Slot[Twin](1)
+105 │ val holder = Holder[Twin]()
+                   ╘══════════╛ 'bLimit' isn't a member of 'Shown'
+
+Error at main.ce:106:14
+105 │ val holder = Holder[Twin]()
+106 │ val clash = Changed[Odd].none
                   ╘══════════╛ Case 'none' is declared more than once in 'Changed[Odd]'
 
-Error at main.ce:106:13
-105 │ val clash = Changed[Odd].none
-106 │ var empty: Flag[Empty]
+Error at main.ce:107:13
+106 │ val clash = Changed[Odd].none
+107 │ var empty: Flag[Empty]
                  ╘═════════╛ 'Flag[Empty]' needs at least one case
 
 [compilation failed]

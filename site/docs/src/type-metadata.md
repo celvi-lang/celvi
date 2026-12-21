@@ -2016,7 +2016,7 @@ main: fun
 
 `Visitor[Vec3]` requires `visitx`, `visity` and `visitz`. An impl for a concrete instance is checked where it's written. A generic impl like `Counter[T]` is checked for each instance where it's used, so `Counter[Vec3]` meets `V: Visitor[Vec3]` because its own copies match. An error that only one instance has, such as two copies with the same name, is reported where the instance is named, or at the generated member when only generic code names it.
 
-Besides fields and functions, a generic record's templates can generate constants, `val`s, properties and constructors for each instance, and a generic `impl` block's templates can generate its functions. Constructors have no computed name; each instance gets one per item, and two with the same parameter types are an error for that instance:
+Besides fields and functions, a generic record's templates can generate constants, `val`s, properties and constructors for each instance. A generic `impl` block's templates can generate whatever that block can declare: functions and properties, constructors in a block in the type's own module, and constants in an extension block. Constructors have no computed name; each instance gets one per item, and two with the same parameter types are an error for that instance:
 
 ```celvi
 ~ mod example
@@ -2170,7 +2170,7 @@ if return
 
 Keeping the generated part in a trait of its own, like `VisitsStatements` here, keeps the main trait's `req` list short. Another `req` item can follow a generated one after a `+` at the end of its line.
 
-In a generic trait, the list can loop over the trait's type parameters, and each instance gets its own requirements. `Handles[Player]` requires `Handle[i32]` and `Handle[u8]`, and a bound `H: Handles[Player]` gives both `handle` methods:
+In a generic trait, the list can loop over the trait's type parameters, and each instance gets its own requirements. `Handles[Player]` requires `Handle[i32]` and `Handle[u8]`, and a bound `H: Handles[Player]` or a `dyn[Handles[Player]]` gives both `handle` methods:
 
 ```celvi
 ~ mod example
@@ -2215,11 +2215,15 @@ run[H: Handles[Player]]: fun(handler: H) -> i32 => handler.handle(3) + handler.h
 main: fun
 {
 	printLine("{run(Logger())}")
+	val logger = Logger()
+	val viewed: dyn[Handles[Player]] = @logger
+	printLine("{viewed.handle(u8(4))}")
 }
 ```
 
 ```output
 23
+40
 ```
 
 ### At the top of a module
@@ -2386,5 +2390,5 @@ skipping name
 - A field can't be moved out of a value unless its type is known to copy.
 - An array's length can't come from a description, just as it can't come from `sizeOf(T)` in generic code.
 - Only fields, records, enums, enum cases, the functions, parameters, properties and constants of records and enums, and the functions, parameters, constants and variables of modules take attributes.
-- Only fields and functions can be generated from a type's parameters, and only in records and traits; enum cases and `impl` blocks can't.
+- The cases of an `enum match` can't be generated from a type's parameters.
 - A template that lists its own record's fields can't use `field.type` as a field's type.

@@ -40,4 +40,9 @@ run[H: Handles[Player]]: fun(handler: H) -> i32 => handler.handle(3) + handler.h
 main: fun
 {
 	printf("%d\n", run(Logger()))
+	val logger = Logger()
+	val viewed: dyn[Handles[Player]] = @logger
+	printf("%d %d\n", viewed.handle(4), viewed.handle(u8(5)))
+	val narrowed: dyn[Handle[u8]] = viewed
+	printf("%d\n", narrowed.handle(u8(6)))
 }

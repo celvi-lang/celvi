@@ -102,6 +102,7 @@ Mixed: rec
 main: fun
 {
 	val twin = Slot[Twin](1)
+	val holder = Holder[Twin]()
 	val clash = Changed[Odd].none
 	var empty: Flag[Empty]
 }

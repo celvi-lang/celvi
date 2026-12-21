@@ -526,12 +526,14 @@ public sealed partial class SignatureCollector
 			target = _typePool.Instantiate(definition, [..impl.TargetArguments]);
 		
 		_implTargets[impl] = target;
-		foreach (var property in impl.Properties)
+		var node = (ImplNode)declaration.Node;
+		foreach (var property in impl.Properties.Concat(node.Forms.Select(form => _symbolTable.DeclarationSymbols[form])
+			         .OfType<PropertySymbol>()))
 			property.ContainingType = target;
 		
 		var memberContext = declaration.Context with { ContainingType = target, ImplBlock = impl };
 		_memberContexts[declaration.Node] = memberContext;
-		foreach (var member in ((ImplNode)declaration.Node).Members.Concat(((ImplNode)declaration.Node).Forms))
+		foreach (var member in node.Members.Concat(node.Forms))
 		{
 			var templated = WithTemplate(memberContext, member);
 			var memberSymbol = _symbolTable.DeclarationSymbols[member];

@@ -453,7 +453,8 @@ public sealed class SymbolCollector : IDeclarationNodeVisitor<Symbol>
 		_typeParameters.Push(node.Traits.IsEmpty ? typeParameters : typeParameters.AddRange(free).AddRange(candidates));
 		_freeParameters.Push(node.Traits.IsEmpty ? free.AddRange(candidates) : []);
 		var (functions, properties, constructors) = CollectMembers(node.Members);
-		var forms = node.Forms.Select(VisitNode).OfType<FunctionSymbol>().ToList();
+		var forms = node.Forms.Select(VisitNode).ToList();
+		var formProperties = forms.OfType<PropertySymbol>().ToList();
 		_typeStack.Pop();
 		_typeVisibilities.Pop();
 		_typeParameters.Pop();
@@ -470,13 +471,14 @@ public sealed class SymbolCollector : IDeclarationNodeVisitor<Symbol>
 			FreeCandidates = candidates
 		};
 		
-		foreach (var constant in impl.Constants)
+		foreach (var constant in impl.Constants.Concat(forms.OfType<GlobalSymbol>()))
 			constant.Impl = impl;
 		
-		foreach (var function in GetMemberFunctions(functions, properties).Concat(constructors).Concat(forms))
+		foreach (var function in GetMemberFunctions(functions, properties.Concat(formProperties)).Concat(constructors)
+			         .Concat(forms.OfType<FunctionSymbol>()))
 			function.Impl = impl;
 		
-		foreach (var property in properties)
+		foreach (var property in properties.Concat(formProperties))
 			property.Impl = impl;
 		
 		_builder.DeclarationSymbols[node] = impl;

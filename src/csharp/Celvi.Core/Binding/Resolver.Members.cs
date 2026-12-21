@@ -227,7 +227,7 @@ public sealed partial class Resolver
 	
 	private IEnumerable<GlobalSymbol> GetExtensionConstants(TypeSymbol type) => GetActiveMemberBlocks(type)
 		.Where(static impl => impl.IsExtension)
-		.SelectMany(static impl => impl.Constants);
+		.SelectMany(impl => impl.Constants.Concat(ExpandImpl(impl, type).Constants));
 	
 	private IResolvedExpressionNode VisitStaticMember(AccessExpressionNode node, TypeSymbol type)
 	{
@@ -474,7 +474,7 @@ public sealed partial class Resolver
 		
 		var conformances = GetVisibleConformances(type).ToList();
 		return GetImpls(conformances, type)
-			.SelectMany(impl => impl.Functions.Concat(ExpandImpl(impl, type)).Where(method =>
+			.SelectMany(impl => impl.Functions.Concat(ExpandImpl(impl, type).Functions).Where(method =>
 				query.Finds(method) && IsVisibleExtensionMember(impl, method.Function.Visibility)))
 			.Concat(conformances.SelectMany(conformance =>
 				GetInstanceMethods(_typePool.GetConformanceTrait(conformance, type), query)
@@ -586,8 +586,8 @@ public sealed partial class Resolver
 		
 		var conformances = GetVisibleConformances(type).ToList();
 		return GetImpls(conformances, type)
-			.Select(impl =>
-				impl.Properties.FirstOrDefault(p => p.Name == name && IsVisibleExtensionMember(impl, p.Visibility)))
+			.Select(impl => impl.Properties.Concat(ExpandImpl(impl, type).Properties)
+				.FirstOrDefault(p => p.Name == name && IsVisibleExtensionMember(impl, p.Visibility)))
 			.OfType<PropertySymbol>()
 			.Concat(conformances
 				.Select(conformance => conformance.Trait.GetProperty(name) is { } traitProperty &&

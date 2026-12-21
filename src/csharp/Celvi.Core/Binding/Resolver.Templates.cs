@@ -237,8 +237,7 @@ public sealed partial class Resolver
 				
 				var implOutput = new TemplateOutput([], [], null, false);
 				impl.Members = ExpandList(impl.WrittenMembers, written, implContext, names, outer, implOutput);
-				impl.Forms = [..implOutput.Forms.OfType<FunctionNode>()];
-				RejectForms(implOutput.Forms.Where(static form => form is not FunctionNode));
+				impl.Forms = [..implOutput.Forms];
 				break;
 		}
 	}
@@ -669,7 +668,7 @@ public sealed partial class Resolver
 				}
 			}
 			
-			ReportSameConstructors(instance, copies);
+			ReportSameConstructors(instance, copies.Select(static copy => copy.Member).OfType<FunctionSymbol>());
 			return copies;
 		}
 		finally
@@ -678,14 +677,11 @@ public sealed partial class Resolver
 		}
 	}
 	
-	private void ReportSameConstructors(RecordSymbol instance, List<InstanceCopy> copies)
+	private void ReportSameConstructors(TypeSymbol instance, IEnumerable<FunctionSymbol> constructors)
 	{
 		var seen = new List<FunctionSignature>();
-		foreach (var copy in copies)
+		foreach (var constructor in constructors.Where(static function => function.Kind == FunctionKind.Constructor))
 		{
-			if (copy.Member is not FunctionSymbol { Kind: FunctionKind.Constructor } constructor)
-				continue;
-			
 			var signature = _signatures.GetFunctionInfo(constructor).Signature;
 			if (seen.Any(other => other.ParameterTypes.SequenceEqual(signature.ParameterTypes)))
 				_instanceErrors.GetOrAdd(instance).Add((Templates.FormNames[constructor.Syntax]
@@ -733,16 +729,16 @@ public sealed partial class Resolver
 		return copy;
 	}
 	
-	private readonly Dictionary<(ImplSymbol, TypeSymbol), IReadOnlyList<MethodSymbol>> _implCopies = [];
+	private readonly Dictionary<(ImplSymbol, TypeSymbol), ImplCopies> _implCopies = [];
 	
-	public IReadOnlyList<MethodSymbol> ExpandImpl(ImplSymbol impl, TypeSymbol type)
+	public ImplCopies ExpandImpl(ImplSymbol impl, TypeSymbol type)
 	{
 		if (impl.Node.Forms.IsEmpty || type is not NamedTypeSymbol named ||
 		    !_signatures.MemberContexts.TryGetValue(impl.Node, out var context))
-			return [];
+			return ImplCopies.Empty;
 		
-		if (_implCopies.TryGetValue((impl, type), out var copies))
-			return copies;
+		if (_implCopies.TryGetValue((impl, type), out var existing))
+			return existing;
 		
 		var map = new Dictionary<TypeParameterSymbol, TypeSymbol>();
 		for (var i = 0; i < impl.TargetArguments.Length && i < named.TypeArguments.Length; i++)
@@ -752,34 +748,81 @@ public sealed partial class Resolver
 		}
 		
 		if (!impl.TypeParameters.All(map.ContainsKey))
-			return _implCopies[(impl, type)] = [];
+			return _implCopies[(impl, type)] = ImplCopies.Empty;
 		
-		_implCopies[(impl, type)] = [];
-		var methods = new List<MethodSymbol>();
+		_implCopies[(impl, type)] = ImplCopies.Empty;
+		var copies = new ImplCopies([], [], [], []);
 		var traits = impl.Traits.Select(trait => (TraitType)_typePool.Substitute(trait, map)).ToList();
-		var members = traits.SelectMany(trait => trait.Trait.Functions.Concat(ExpandTrait(trait)))
-			.Select(static method => method.Name)
+		var names = impl.Constants.Select(static constant => constant.Name)
+			.Concat(impl.Properties.Select(static property => property.Name))
 			.ToHashSet();
 		
 		var instance = new TemplateBinding(_typePool, map);
 		foreach (var form in impl.Node.Forms)
 		{
 			foreach (var binding in BindForm(Templates.Choices[form], 0, context, instance))
-			{
-				if (ComputeName(Templates.FormNames[form], context with { Template = TemplateScope.Of(binding) }) is
-					    not { } name || _symbolTable.DeclarationSymbols[form] is not FunctionSymbol function)
-					continue;
-				
-				if (traits.Count > 0 && !members.Contains(name))
-					_instanceErrors.GetOrAdd(type).Add((Templates.FormNames[form].SourceLocation,
-						$"'{name}' isn't a member of {string.Join(" or ", traits.Select(static t => $"'{t.Name}'"))}"));
-				
-				methods.Add(new MethodSymbol(name, CopyFunction(function, name, binding)));
-			}
+				CopyImplForm(form, context with { Template = TemplateScope.Of(binding) }, binding, type, traits, names,
+					copies);
 		}
 		
-		return _implCopies[(impl, type)] = methods;
+		ReportSameConstructors(type, copies.Constructors);
+		return _implCopies[(impl, type)] = copies;
 	}
+	
+	private void CopyImplForm(IDeclarationNode node, ResolutionContext context, TemplateBinding binding,
+		TypeSymbol type, List<TraitType> traits, HashSet<string> names, ImplCopies copies)
+	{
+		var form = _symbolTable.DeclarationSymbols[node];
+		if (form is FunctionSymbol { Kind: FunctionKind.Constructor } constructor)
+		{
+			copies.Constructors.Add(CopyFunction(constructor, constructor.Name, binding));
+			return;
+		}
+		
+		var formName = Templates.FormNames[node];
+		if (ComputeName(formName, context) is not { } name)
+			return;
+		
+		if (traits.Count > 0 && !traits.Any(trait => GetTraitMemberNames(trait, form).Contains(name)))
+			_instanceErrors.GetOrAdd(type).Add((formName.SourceLocation,
+				$"'{name}' isn't a member of {string.Join(" or ", traits.Select(static t => $"'{t.Name}'"))}"));
+		
+		if (form is not FunctionSymbol && !names.Add(name))
+		{
+			_instanceErrors.GetOrAdd(type).Add((formName.SourceLocation,
+				$"'{name}' is declared more than once in '{type.Name}'"));
+			
+			return;
+		}
+		
+		switch (form)
+		{
+			case FunctionSymbol function:
+				copies.Functions.Add(new MethodSymbol(name, CopyFunction(function, name, binding)));
+				break;
+			
+			case PropertySymbol property:
+				copies.Properties.Add(CopyProperty(property, name, binding, type));
+				break;
+			
+			case GlobalSymbol global:
+				copies.Constants.Add(new GlobalSymbol(global.Syntax, global.Visibility, name)
+				{
+					Definition = global,
+					Copy = binding,
+					Impl = global.Impl
+				});
+				
+				break;
+		}
+	}
+	
+	private IEnumerable<string> GetTraitMemberNames(TraitType trait, Symbol form) => form switch
+	{
+		PropertySymbol => trait.Trait.Properties.Select(static property => property.Name),
+		GlobalSymbol => trait.Trait.Constants.Select(static constant => constant.Name),
+		_ => trait.Trait.Functions.Concat(ExpandTrait(trait)).Select(static method => method.Name)
+	};
 	
 	private void ExpandImpls(TypeSymbol type)
 	{

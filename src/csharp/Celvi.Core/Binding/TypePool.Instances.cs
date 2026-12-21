@@ -5,6 +5,7 @@ using Celvi.Core.Binding.Constants;
 using Celvi.Core.Binding.Nodes;
 using Celvi.Core.Collections;
 using Celvi.Core.Symbols;
+using Celvi.Core.Syntax.Nodes;
 
 namespace Celvi.Core.Binding;
 
@@ -166,8 +167,30 @@ public sealed partial class TypePool
 				AddConstructor(instance, InstantiateFunction(info, instance.TypeArguments));
 		}
 		
+		AddBlockConstructorCopies(instance);
 		if (GetDestructor(definition) is { } destructor)
 			SetDestructor(instance, InstantiateFunction(destructor, instance.TypeArguments));
+	}
+	
+	private void AddBlockConstructorCopies(RecordSymbol instance)
+	{
+		var blocks = _memberBlocks.Select(static block => block.Impl)
+			.Where(impl => impl.Node.Forms.Any(static form => form is ConstructorNode) && IsBlockOf(impl, instance))
+			.Distinct()
+			.ToList();
+		
+		foreach (var block in blocks)
+		{
+			if (BindBlock(block, GetShapeArguments(instance)) is not { } bound ||
+			    !Satisfies(block.TypeParameters, bound))
+				continue;
+			
+			foreach (var constructor in ImplExpander?.Invoke(block, instance).Constructors ?? [])
+			{
+				if (FunctionInfos?.Invoke(constructor) is { } info)
+					AddConstructor(instance, InstantiateFunction(info, bound));
+			}
+		}
 	}
 	
 	private void CompleteEnumInstance(EnumSymbol instance, EnumSymbol definition,

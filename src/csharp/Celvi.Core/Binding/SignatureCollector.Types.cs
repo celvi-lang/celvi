@@ -85,7 +85,7 @@ public sealed partial class SignatureCollector
 			return;
 		
 		var node = (ImplNode)declaration.Node;
-		CompleteMembers(node.Members, "impl blocks");
+		CompleteMembers(node.Members.Concat(node.Forms), "impl blocks");
 		var target = GetImplTarget(impl);
 		ReportMembers(target.Name, target, node.Members);
 		ReportUnusedFreeParameters(impl, node);
@@ -193,11 +193,15 @@ public sealed partial class SignatureCollector
 		if (GetImplTarget(impl).OriginalDefinition is not RecordSymbol || DescribeConstructorPlace(impl) is not null)
 			return;
 		
-		foreach (var constructor in
-		         impl.Constructors.Where(constructor => !_builder.Functions.ContainsKey(constructor)))
+		var forms = impl.Node.Forms.OfType<ConstructorNode>()
+			.Select(form => (FunctionSymbol)_symbolTable.DeclarationSymbols[form]);
+		
+		foreach (var constructor in impl.Constructors.Concat(forms)
+			         .Where(constructor => !_builder.Functions.ContainsKey(constructor)))
 		{
 			using var frame = Own(constructor);
-			CollectConstructor(constructor, (ConstructorNode)constructor.Syntax, _declarations[constructor].Context);
+			CollectConstructor(constructor, (ConstructorNode)constructor.Syntax, _declarations[constructor].Context,
+				impl.Constructors.Contains(constructor));
 		}
 	}
 	

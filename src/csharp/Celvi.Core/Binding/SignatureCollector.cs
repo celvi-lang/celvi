@@ -391,6 +391,9 @@ public sealed partial class SignatureCollector
 		if (_globalTypes.TryGetValue(global, out var type))
 			return type;
 		
+		if (global is { Impl: not null, Definition: { } form, Copy: { } copy })
+			return _typePool.Substitute(GetGlobalType(form), copy.Substitution);
+		
 		if (global is
 		    {
 			    ContainingType: NamedTypeSymbol { IsGenericInstance: true } instance, Definition: { } definition
@@ -480,6 +483,9 @@ public sealed partial class SignatureCollector
 		if (_builder.Globals.TryGetValue(global, out var info))
 			return info;
 		
+		if (global is { Impl: not null, Definition: { } form, Copy: { } copy })
+			return GetImplCopyInfo(global, form, copy);
+		
 		if (global is { ContainingType: NamedTypeSymbol { IsGenericInstance: true }, Definition: { } definition })
 			return GetGlobalInfo(definition) is null
 				? null
@@ -525,6 +531,28 @@ public sealed partial class SignatureCollector
 		
 		Exit();
 		return info;
+	}
+	
+	private readonly Dictionary<GlobalSymbol, GlobalInfo> _implCopyGlobals = [];
+	
+	private GlobalInfo? GetImplCopyInfo(GlobalSymbol global, GlobalSymbol form, TemplateBinding copy)
+	{
+		if (_implCopyGlobals.TryGetValue(global, out var existing))
+			return existing;
+		
+		if (GetGlobalInfo(form) is not { } definition)
+			return null;
+		
+		var value = definition.Value is ParametricConstant parametric
+			? Evaluator.InCopy(copy, () => Evaluator.EvaluateInstance(parametric.Value, copy.Substitution))
+			: definition.Value;
+		
+		return _implCopyGlobals[global] = definition with
+		{
+			Symbol = global,
+			Type = _typePool.Substitute(definition.Type, copy.Substitution),
+			Value = value ?? InvalidConstant.Instance
+		};
 	}
 	
 	private Constant GetGlobalValue(GlobalSymbol global) =>

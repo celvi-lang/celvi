@@ -96,7 +96,7 @@ public sealed partial class CodeGenerator
 			case DynType { Instance: { } trait }:
 			{
 				var traitTable = builder.BuildExtractValue(address, 1, "table");
-				var slot = builder.BuildStructGEP2(GetDynTableType(trait.Trait), traitTable,
+				var slot = builder.BuildStructGEP2(GetDynTableType(trait), traitTable,
 					GetDynCallSlot(trait, target),
 					"entry");
 				

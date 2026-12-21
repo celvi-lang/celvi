@@ -30,7 +30,7 @@ public sealed partial class CodeGenerator
 		var table = EmitDynPath(dyn.Instance!, trait, builder.BuildExtractValue(args[0], 1, "table"), builder);
 		args[0] = builder.BuildExtractValue(args[0], 0, "object");
 		var slot = (uint)(_typePool.GetDynSlot(trait.Trait, info.Symbol) + DynTableHeader.Length);
-		var entry = builder.BuildStructGEP2(GetDynTableType(trait.Trait), table, slot, "entry");
+		var entry = builder.BuildStructGEP2(GetDynTableType(trait), table, slot, "entry");
 		var method = builder.BuildLoad2(OpaquePointer, entry, "method");
 		var parameterTypes = MapParameterTypes(info, type => type is DynType ? OpaquePointer : MapValueType(type));
 		parameterTypes[0] = OpaquePointer;
@@ -45,7 +45,7 @@ public sealed partial class CodeGenerator
 		{
 			var members = _typePool.FindDynMembers(owner.Trait)!.Value.Length;
 			var slot = (uint)(DynTableHeader.Length + members + _typePool.GetDynRequirements(owner).IndexOf(next));
-			var entry = builder.BuildStructGEP2(GetDynTableType(owner.Trait), table, slot, "entry");
+			var entry = builder.BuildStructGEP2(GetDynTableType(owner), table, slot, "entry");
 			table = builder.BuildLoad2(OpaquePointer, entry, "table");
 			owner = next;
 		}
@@ -59,9 +59,9 @@ public sealed partial class CodeGenerator
 		MapTypeSymbol(NativeSymbols.UIntSize)
 	];
 	
-	private LLVMTypeRef GetDynTableType(TraitSymbol trait)
+	private LLVMTypeRef GetDynTableType(TraitType trait)
 	{
-		var entries = _typePool.FindDynMembers(trait)!.Value.Length + _typePool.CountDynRequirements(trait) +
+		var entries = _typePool.FindDynMembers(trait.Trait)!.Value.Length + _typePool.GetDynRequirements(trait).Length +
 		              _typePool.GetDynCalls(trait).Length;
 		
 		return _context.GetStructType([..DynTableHeader, ..Enumerable.Repeat(OpaquePointer, entries)], false);
@@ -154,7 +154,7 @@ public sealed partial class CodeGenerator
 			throw new InvalidOperationException($"'{trait.Name}' has no call slot for '{function.Name}'");
 		
 		return (uint)(DynTableHeader.Length + _typePool.FindDynMembers(trait.Trait)!.Value.Length +
-		              _typePool.CountDynRequirements(trait.Trait) + index);
+		              _typePool.GetDynRequirements(trait).Length + index);
 	}
 	
 	private ImmutableArray<FunctionInfo> GetDynMemberInfos(TraitType trait, TypeSymbol objectType) =>
@@ -181,7 +181,7 @@ public sealed partial class CodeGenerator
 		];
 		
 		var size = _typePool.SizeTable.GetSize(objectType);
-		var table = current.Module.AddGlobal(GetDynTableType(trait.Trait), name);
+		var table = current.Module.AddGlobal(GetDynTableType(trait), name);
 		table.Initializer = _context.GetConstStruct(
 		[
 			EmitTypeId(objectType), GetObjectDropGlue(objectType),
