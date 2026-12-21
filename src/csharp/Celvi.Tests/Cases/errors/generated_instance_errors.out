@@ -8,11 +8,6 @@ Error at generated_instance_errors.ce:53:19
 53 │ Partial: rec impl Visitor[Vec2]
                        ╘═══════════╛ 'Partial' needs 'Visitor[Vec2].visity'
 
-Error at generated_instance_errors.ce:61:6
-60 │ for field in typeOf(T).fields
-61 │     if field.name == "x"
-            ╘═══════════════╛ No operation defined for '==' between 'string literal' and 'string literal'
-
 Error at generated_instance_errors.ce:69:14
 68 │ {
 69 │     val clash = Soa[Pair]()
@@ -27,6 +22,11 @@ Error at generated_instance_errors.ce:69:14
 68 │ {
 69 │     val clash = Soa[Pair]()
                      ╘═══════╛ 'getcount' isn't a member of 'Shown'
+
+Error at generated_instance_errors.ce:70:13
+69 │ val clash = Soa[Pair]()
+70 │ var half = Half[Vec2]()
+                ╘════════╛ 'Half[Vec2]' needs 'Visitor[Vec2].visity'
 
 Error at generated_instance_errors.ce:71:2
 70 │ var half = Half[Vec2]()

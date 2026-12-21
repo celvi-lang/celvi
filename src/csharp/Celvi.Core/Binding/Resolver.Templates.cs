@@ -219,7 +219,8 @@ public sealed partial class Resolver
 			case TraitNode trait:
 				var traitOutput = new TemplateOutput([], [], null, false);
 				trait.Members = ExpandList(trait.WrittenMembers, written, context, names, outer, traitOutput);
-				trait.Forms = [..traitOutput.Forms];
+				trait.Forms = [..traitOutput.Forms.Where(static form => form is not ConstructorNode)];
+				RejectForms(traitOutput.Forms.Where(static form => form is ConstructorNode));
 				
 				var requirements = new TemplateOutput([], [], null, false) { InRequirements = true };
 				var identities = ((TraitNode)identity).RequirementTemplates;
@@ -729,13 +730,13 @@ public sealed partial class Resolver
 		return copy;
 	}
 	
-	private readonly Dictionary<(ImplSymbol, TypeSymbol), ImplCopies> _implCopies = [];
+	private readonly Dictionary<(ImplSymbol, TypeSymbol), MemberCopies> _implCopies = [];
 	
-	public ImplCopies ExpandImpl(ImplSymbol impl, TypeSymbol type)
+	public MemberCopies ExpandImpl(ImplSymbol impl, TypeSymbol type)
 	{
 		if (impl.Node.Forms.IsEmpty || type is not NamedTypeSymbol named ||
 		    !_signatures.MemberContexts.TryGetValue(impl.Node, out var context))
-			return ImplCopies.Empty;
+			return MemberCopies.Empty;
 		
 		if (_implCopies.TryGetValue((impl, type), out var existing))
 			return existing;
@@ -748,10 +749,10 @@ public sealed partial class Resolver
 		}
 		
 		if (!impl.TypeParameters.All(map.ContainsKey))
-			return _implCopies[(impl, type)] = ImplCopies.Empty;
+			return _implCopies[(impl, type)] = MemberCopies.Empty;
 		
-		_implCopies[(impl, type)] = ImplCopies.Empty;
-		var copies = new ImplCopies([], [], [], []);
+		_implCopies[(impl, type)] = MemberCopies.Empty;
+		var copies = new MemberCopies([], [], [], []);
 		var traits = impl.Traits.Select(trait => (TraitType)_typePool.Substitute(trait, map)).ToList();
 		var names = impl.Constants.Select(static constant => constant.Name)
 			.Concat(impl.Properties.Select(static property => property.Name))
@@ -770,7 +771,7 @@ public sealed partial class Resolver
 	}
 	
 	private void CopyImplForm(IDeclarationNode node, ResolutionContext context, TemplateBinding binding,
-		TypeSymbol type, List<TraitType> traits, HashSet<string> names, ImplCopies copies)
+		TypeSymbol type, List<TraitType> traits, HashSet<string> names, MemberCopies copies)
 	{
 		var form = _symbolTable.DeclarationSymbols[node];
 		if (form is FunctionSymbol { Kind: FunctionKind.Constructor } constructor)
@@ -819,10 +820,36 @@ public sealed partial class Resolver
 	
 	private IEnumerable<string> GetTraitMemberNames(TraitType trait, Symbol form) => form switch
 	{
-		PropertySymbol => trait.Trait.Properties.Select(static property => property.Name),
-		GlobalSymbol => trait.Trait.Constants.Select(static constant => constant.Name),
-		_ => trait.Trait.Functions.Concat(ExpandTrait(trait)).Select(static method => method.Name)
+		PropertySymbol => trait.Trait.Properties.Concat(ExpandTrait(trait).Properties)
+			.Select(static property => property.Name),
+		GlobalSymbol => trait.Trait.Constants.Concat(ExpandTrait(trait).Constants)
+			.Select(static constant => constant.Name),
+		_ => trait.Trait.Functions.Concat(ExpandTrait(trait).Functions).Select(static method => method.Name)
 	};
+	
+	private readonly HashSet<TypeSymbol> _checkedInstances = [];
+	
+	private void CheckInstanceRequirements(TypeSymbol type)
+	{
+		if (type is not NamedTypeSymbol { IsGenericInstance: true } || !_checkedInstances.Add(type))
+			return;
+		
+		var conformances = _typePool.FindConformances(type)
+			.Where(static conformance => conformance.Deferred.Count > 0 || !conformance.Trait.Node.Forms.IsEmpty);
+		
+		foreach (var conformance in conformances)
+		{
+			var trait = _typePool.GetConformanceTrait(conformance, type);
+			var unmet = _typePool.FindUnmetRequirements(type, conformance)
+				.DistinctBy(static entry => entry.Requirement is FunctionSymbol { Property: { } property }
+					? property
+					: entry.Requirement);
+			
+			foreach (var (name, _) in unmet)
+				_instanceErrors.GetOrAdd(type).Add((conformance.Location,
+					$"'{DiagnosticReporter.DescribeType(type)}' needs '{trait.Name}.{name}'"));
+		}
+	}
 	
 	private void ExpandImpls(TypeSymbol type)
 	{
@@ -925,31 +952,52 @@ public sealed partial class Resolver
 		return _requirementCopies[trait] = required;
 	}
 	
-	private readonly Dictionary<TraitType, IReadOnlyList<MethodSymbol>> _traitCopies = [];
+	private readonly Dictionary<TraitType, MemberCopies> _traitCopies = [];
 	
-	public IReadOnlyList<MethodSymbol> ExpandTrait(TraitType trait)
+	public MemberCopies ExpandTrait(TraitType trait)
 	{
-		if (_traitCopies.TryGetValue(trait, out var copies))
-			return copies;
+		if (_traitCopies.TryGetValue(trait, out var existing))
+			return existing;
 		
 		if (trait.Trait.Node.Forms.IsEmpty ||
 		    !_signatures.MemberContexts.TryGetValue(trait.Trait.Node, out var context))
-			return _traitCopies[trait] = [];
+			return _traitCopies[trait] = MemberCopies.Empty;
 		
-		_traitCopies[trait] = [];
-		var methods = new List<MethodSymbol>();
+		_traitCopies[trait] = MemberCopies.Empty;
+		var copies = new MemberCopies([], [], [], []);
 		var instance = new TemplateBinding(_typePool, TypePool.CreateMap(trait.Trait.TypeParameters, trait.Arguments));
 		foreach (var form in trait.Trait.Node.Forms.Where(form => !Templates.StandInDeclarations.Contains(form)))
 		{
 			foreach (var binding in BindForm(Templates.Choices[form], 0, context, instance))
 			{
 				if (ComputeName(Templates.FormNames[form], context with { Template = TemplateScope.Of(binding) }) is
-					    { } name && _symbolTable.DeclarationSymbols[form] is FunctionSymbol function)
-					methods.Add(new MethodSymbol(name, CopyFunction(function, name, binding)));
+				    not { } name)
+					continue;
+				
+				switch (_symbolTable.DeclarationSymbols[form])
+				{
+					case FunctionSymbol function:
+						copies.Functions.Add(new MethodSymbol(name, CopyFunction(function, name, binding)));
+						break;
+					
+					case PropertySymbol property:
+						copies.Properties.Add(CopyProperty(property, name, binding, trait.Trait.Self));
+						break;
+					
+					case GlobalSymbol global:
+						copies.Constants.Add(new GlobalSymbol(global.Syntax, global.Visibility, name)
+						{
+							Definition = global,
+							Copy = binding,
+							Trait = global.Trait
+						});
+						
+						break;
+				}
 			}
 		}
 		
-		return _traitCopies[trait] = methods;
+		return _traitCopies[trait] = copies;
 	}
 	
 	private IEnumerable<TemplateBinding> BindForm(ImmutableArray<TemplateChoice> choices, int index,

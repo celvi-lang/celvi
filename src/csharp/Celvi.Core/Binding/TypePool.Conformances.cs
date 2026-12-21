@@ -7,7 +7,7 @@ using Celvi.Core.Text;
 
 namespace Celvi.Core.Binding;
 
-public sealed record ImplCopies
+public sealed record MemberCopies
 (
 	List<MethodSymbol> Functions,
 	List<PropertySymbol> Properties,
@@ -15,7 +15,7 @@ public sealed record ImplCopies
 	List<FunctionSymbol> Constructors
 )
 {
-	public static ImplCopies Empty { get; } = new([], [], [], []);
+	public static MemberCopies Empty { get; } = new([], [], [], []);
 }
 
 public sealed partial class TypePool
@@ -678,36 +678,96 @@ public sealed partial class TypePool
 	public IReadOnlyList<Conformance> Conformances => _conformances;
 	
 	public Witness? FindWitness(TypeSymbol self, FunctionSymbol requirement,
-		ImmutableArray<TypeSymbol> traitArguments) =>
-		requirement.Trait is { } trait && FindConformance(self, GetTraitType(trait, traitArguments)) is { } conformance
-			? conformance.Witnesses.GetValueOrDefault(requirement) ?? FindCopyWitness(self, requirement, conformance)
-			: null;
-	
-	public Func<TraitType, IReadOnlyList<MethodSymbol>>? TraitExpander { get; set; }
-	public Func<ImplSymbol, TypeSymbol, ImplCopies>? ImplExpander { get; set; }
-	
-	private bool HasCopyWitnesses(TypeSymbol self, TraitType trait) =>
-		FindConformance(self, trait) is not { } conformance || TraitExpander?.Invoke(trait).All(copy =>
-			conformance.Witnesses.ContainsKey(copy.Function) ||
-			FindCopyWitness(self, copy.Function, conformance) is not null) !=
-		false;
-	
-	private FunctionWitness? FindCopyWitness(TypeSymbol self, FunctionSymbol requirement, Conformance conformance)
+		ImmutableArray<TypeSymbol> traitArguments)
 	{
-		if (requirement.Form is null || self is not NamedTypeSymbol named ||
-		    FunctionInfos?.Invoke(requirement)?.Signature is not { } required)
+		if (requirement.Trait is not { } trait ||
+		    FindConformance(self, GetTraitType(trait, traitArguments)) is not { } conformance)
 			return null;
 		
-		var expected = SubstituteSignature(required, new Dictionary<TypeParameterSymbol, TypeSymbol>
-		{
-			[requirement.Trait!.Self] = self
-		});
+		var written = conformance.Witnesses.GetValueOrDefault(requirement);
+		return written is not null && !IsDefaultWitness(written, requirement)
+			? written
+			: FindCopyWitness(self, requirement, conformance) ?? written;
+	}
+	
+	private static bool IsDefaultWitness(Witness witness, FunctionSymbol requirement) =>
+		witness is FunctionWitness { Function: var function } &&
+		(function == requirement || function.Refines == requirement);
+	
+	public Func<TraitType, MemberCopies>? TraitExpander { get; set; }
+	public Func<ImplSymbol, TypeSymbol, MemberCopies>? ImplExpander { get; set; }
+	
+	private MemberCopies ExpandImplOf(Conformance conformance, TypeSymbol self) =>
+		conformance.Impl is { } impl ? ImplExpander?.Invoke(impl, self) ?? MemberCopies.Empty : MemberCopies.Empty;
+	
+	private bool HasCopyWitnesses(TypeSymbol self, TraitType trait) =>
+		FindConformance(self, trait) is not { } conformance || !FindUnmetRequirements(self, conformance).Any();
+	
+	public IEnumerable<(string Name, Symbol Requirement)> FindUnmetRequirements(TypeSymbol self,
+		Conformance conformance)
+	{
+		var generated = TraitExpander?.Invoke(GetConformanceTrait(conformance, self)) ?? MemberCopies.Empty;
+		var functions = generated.Functions.Select(static method => (method.Name, method.Function))
+			.Concat(GetAccessorRequirements(generated.Properties))
+			.Where(entry => !conformance.Witnesses.ContainsKey(entry.Function))
+			.Concat(GetRequirements(conformance.Trait).Where(entry => conformance.Deferred.Contains(entry.Function)))
+			.Where(entry => FindCopyWitness(self, entry.Function, conformance) is null)
+			.Select(static entry => (entry.Name, (Symbol)entry.Function));
+		
+		var constants = generated.Constants
+			.Where(constant => !conformance.ConstantWitnesses.ContainsKey(constant) &&
+			                   constant.Syntax.Initializer is null)
+			.Concat(conformance.Trait.Constants.Where(conformance.Deferred.Contains))
+			.Where(constant => FindCopyConstant(self, constant, conformance) is null)
+			.Select(static constant => (constant.Name, (Symbol)constant));
+		
+		return functions.Concat(constants);
+	}
+	
+	public static IEnumerable<(string Name, FunctionSymbol Function)> GetRequirements(TraitSymbol trait) =>
+	[
+		..trait.Functions
+			.Where(static method => method.Function.Kind != FunctionKind.Destructor &&
+			                        method.Function.Visibility != Visibility.Private &&
+			                        method.Function.Refines is null)
+			.Select(static method => (method.Name, method.Function)),
+		..GetAccessorRequirements(trait.Properties)
+	];
+	
+	public static IEnumerable<(string Name, FunctionSymbol Function)> GetAccessorRequirements(
+		IEnumerable<PropertySymbol> properties) => properties.SelectMany(static property =>
+		GetAccessorFunctions(property)
+			.Where(static accessor => accessor.Visibility != Visibility.Private)
+			.Select(accessor => (property.Name, accessor)));
+	
+	public static IEnumerable<FunctionSymbol> GetAccessorFunctions(PropertySymbol property) =>
+		new[] { property.Getter, property.Setter }.OfType<FunctionAccessor>()
+			.Select(static accessor => accessor.Function);
+	
+	public GlobalSymbol? FindCopyConstant(TypeSymbol self, GlobalSymbol requirement, Conformance conformance) =>
+		ExpandImplOf(conformance, self).Constants
+			.Concat((self as NamedTypeSymbol)?.StaticFields.Where(static field => field.Copy is not null) ?? [])
+			.FirstOrDefault(constant => constant.Name == requirement.Name);
+	
+	public FunctionWitness? FindCopyWitness(TypeSymbol self, FunctionSymbol requirement, Conformance conformance)
+	{
+		if (self is not NamedTypeSymbol named || FunctionInfos?.Invoke(requirement)?.Signature is not { } required)
+			return null;
+		
+		var expected = SubstituteSignature(required, CreateTraitMap(GetConformanceTrait(conformance, self), self));
+		var copies = ExpandImplOf(conformance, self);
+		var candidates = requirement.Property is { } property
+			? named.Properties.Concat(copies.Properties)
+				.Where(candidate => candidate.Name == property.Name)
+				.SelectMany(GetAccessorFunctions)
+				.Where(accessor => accessor.Operator == requirement.Operator)
+			: named.Methods.Concat(copies.Functions)
+				.Where(method => method.Name == requirement.DeclaredName)
+				.Select(static method => method.Function);
 		
 		var map = CreateMap(named.Definition.TypeParameters, named.TypeArguments);
-		return named.Methods
-			.Concat(conformance.Impl is { } impl ? ImplExpander?.Invoke(impl, self).Functions ?? [] : [])
-			.Where(method => method.Name == requirement.DeclaredName)
-			.Select(method => FunctionInfos?.Invoke(method.Function))
+		return candidates
+			.Select(function => FunctionInfos?.Invoke(function))
 			.OfType<FunctionInfo>()
 			.Where(info => SubstituteSignature(info.Signature, map) is var actual &&
 			               actual.ReturnType == expected.ReturnType &&

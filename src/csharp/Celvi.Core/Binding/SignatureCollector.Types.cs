@@ -54,7 +54,7 @@ public sealed partial class SignatureCollector
 		
 		var node = (TraitNode)declaration.Node;
 		ReportTypeParameters(node.TypeParameters, node.Members);
-		CompleteMembers(node.Members, "traits");
+		CompleteMembers(node.Members.Concat(node.Forms), "traits");
 		foreach (var constructor in node.Members.OfType<ConstructorNode>().Where(static c => c.Body is not null))
 			Diagnostics.Add(constructor.Default is { } defaultKeyword
 				? new(DiagnosticSeverity.Error, defaultKeyword.SourceLocation, "Cannot use 'default' in traits")

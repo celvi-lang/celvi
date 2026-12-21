@@ -218,7 +218,8 @@ public sealed partial class Resolver
 			: GetVisibleConformances(type).Select(conformance => _typePool.GetConformanceTrait(conformance, type));
 		
 		return traits
-			.SelectMany(trait => trait.Trait.Constants.Select(constant => new TypeConstantUse(type, trait, constant)))
+			.SelectMany(trait => trait.Trait.Constants.Concat(ExpandTrait(trait).Constants)
+				.Select(constant => new TypeConstantUse(type, trait, constant)))
 			.ToOrderedSet()
 			.Concat(GetExtensionConstants(type)
 				.Where(constant => IsVisibleExtensionMember(constant.Impl!, constant.Visibility))
@@ -479,7 +480,8 @@ public sealed partial class Resolver
 			.Concat(conformances.SelectMany(conformance =>
 				GetInstanceMethods(_typePool.GetConformanceTrait(conformance, type), query)
 					.Where(method => method.Function.Visibility == Visibility.Private ||
-					                 IsDefaultWitness(conformance, method.Function))));
+					                 IsDefaultWitness(conformance, method.Function) &&
+					                 _typePool.FindCopyWitness(type, method.Function, conformance) is null)));
 	}
 	
 	private IEnumerable<MethodSymbol> GetInstanceMethods(TraitType trait, string writtenName) =>
@@ -487,7 +489,7 @@ public sealed partial class Resolver
 	
 	private IEnumerable<MethodSymbol> GetInstanceMethods(TraitType trait, MethodQuery query)
 	{
-		var methods = trait.Trait.Functions.Concat(ExpandTrait(trait))
+		var methods = trait.Trait.Functions.Concat(ExpandTrait(trait).Functions)
 			.Where(method => query.Finds(method) && method.Function.Refines is null);
 		
 		return trait.Arguments.IsEmpty
@@ -515,21 +517,27 @@ public sealed partial class Resolver
 		}
 	}
 	
-	private static PropertySymbol? GetInstanceProperty(TraitType trait, string name) =>
-		trait.Trait.GetProperty(name) is { } property && !trait.Arguments.IsEmpty
-			? new PropertySymbol(property.Name)
-			{
-				BackingField = property.BackingField,
-				Getter = property.Getter,
-				Setter = property.Setter,
-				Node = property.Node,
-				Visibility = property.Visibility,
-				ContainingType = property.ContainingType,
-				Trait = property.Trait,
-				Impl = property.Impl,
-				TraitArguments = trait.Arguments
-			}
-			: trait.Trait.GetProperty(name);
+	private PropertySymbol? GetInstanceProperty(TraitType trait, string name)
+	{
+		var property = trait.Trait.GetProperty(name) ??
+		               ExpandTrait(trait).Properties.FirstOrDefault(copy => copy.Name == name);
+		
+		if (property is null || trait.Arguments.IsEmpty)
+			return property;
+		
+		return new PropertySymbol(property.Name)
+		{
+			BackingField = property.BackingField,
+			Getter = property.Getter,
+			Setter = property.Setter,
+			Node = property.Node,
+			Visibility = property.Visibility,
+			ContainingType = property.ContainingType,
+			Trait = property.Trait,
+			Impl = property.Impl,
+			TraitArguments = trait.Arguments
+		};
+	}
 	
 	private PropertySymbol WithDefaultAccessor(PropertySymbol property, TypeSymbol owner, bool isSetter)
 	{
@@ -590,17 +598,16 @@ public sealed partial class Resolver
 				.FirstOrDefault(p => p.Name == name && IsVisibleExtensionMember(impl, p.Visibility)))
 			.OfType<PropertySymbol>()
 			.Concat(conformances
-				.Select(conformance => conformance.Trait.GetProperty(name) is { } traitProperty &&
-				                       (traitProperty.Visibility == Visibility.Private ||
-				                        GetAccessors(traitProperty).Any(accessor =>
-					                        IsDefaultWitness(conformance, accessor)))
-					? GetInstanceProperty(_typePool.GetConformanceTrait(conformance, type), name)
-					: null)
+				.Select(conformance =>
+					GetInstanceProperty(_typePool.GetConformanceTrait(conformance, type), name) is { } traitProperty &&
+					(traitProperty.Visibility == Visibility.Private || TypePool.GetAccessorFunctions(traitProperty)
+						.Any(accessor =>
+							IsDefaultWitness(conformance, accessor) &&
+							_typePool.FindCopyWitness(type, accessor, conformance) is null))
+						? traitProperty
+						: null)
 				.OfType<PropertySymbol>());
 	}
-	
-	private static IEnumerable<FunctionSymbol> GetAccessors(PropertySymbol property) =>
-		new[] { property.Getter, property.Setter }.OfType<FunctionAccessor>().Select(static a => a.Function);
 	
 	private (TraitType? Trait, IExpressionNode Argument)? FindTraitView(IExpressionNode node)
 	{

@@ -95,7 +95,7 @@ public sealed partial class Resolver
 		[
 			..trait.Functions
 				.Select(static method => method.Function)
-				.Concat(trait.Properties.SelectMany(GetAccessors))
+				.Concat(trait.Properties.SelectMany(TypePool.GetAccessorFunctions))
 				.Where(IsDynCallable)
 				.Select(GetFunctionInfo)
 		];

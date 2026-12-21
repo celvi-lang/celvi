@@ -19,7 +19,7 @@ public interface IConstantResolver
 	
 	ResolutionContext WithTemplate(ResolutionContext context, object member);
 	
-	IReadOnlyList<MethodSymbol> ExpandTrait(TraitType trait);
+	MemberCopies ExpandTrait(TraitType trait);
 	
 	bool IsStandIn(object declaration);
 }
@@ -391,7 +391,7 @@ public sealed partial class SignatureCollector
 		if (_globalTypes.TryGetValue(global, out var type))
 			return type;
 		
-		if (global is { Impl: not null, Definition: { } form, Copy: { } copy })
+		if (IsTemplateCopy(global) && global is { Definition: { } form, Copy: { } copy })
 			return _typePool.Substitute(GetGlobalType(form), copy.Substitution);
 		
 		if (global is
@@ -438,7 +438,8 @@ public sealed partial class SignatureCollector
 		{
 			return GetGlobalInfo(declared)?.Value switch
 			{
-				ParametricConstant parametric => Evaluator.EvaluateInstance(parametric.Value, map),
+				ParametricConstant parametric => Evaluator.InCopy(declared.Copy,
+					() => Evaluator.EvaluateInstance(parametric.Value, map)),
 				var value => value
 			};
 		}
@@ -460,8 +461,15 @@ public sealed partial class SignatureCollector
 		if (trait is null)
 			return (constant, _typePool.GetTypeConstantMap(use));
 		
-		if (_typePool.FindConformance(type, trait) is not { } conformance ||
-		    FindConstantWitness(conformance, constant) is not { } witness)
+		if (_typePool.FindConformance(type, trait) is not { } conformance)
+			return null;
+		
+		var written = FindConstantWitness(conformance, constant);
+		var copied = written is null || written == constant
+			? _typePool.FindCopyConstant(type, constant, conformance)
+			: null;
+		
+		if ((copied ?? written) is not { } witness)
 			return null;
 		
 		var declared = witness.Trait is null && witness.Impl is null
@@ -483,8 +491,8 @@ public sealed partial class SignatureCollector
 		if (_builder.Globals.TryGetValue(global, out var info))
 			return info;
 		
-		if (global is { Impl: not null, Definition: { } form, Copy: { } copy })
-			return GetImplCopyInfo(global, form, copy);
+		if (IsTemplateCopy(global) && global is { Definition: { } form, Copy: { } copy })
+			return GetTemplateCopyInfo(global, form, copy);
 		
 		if (global is { ContainingType: NamedTypeSymbol { IsGenericInstance: true }, Definition: { } definition })
 			return GetGlobalInfo(definition) is null
@@ -533,21 +541,23 @@ public sealed partial class SignatureCollector
 		return info;
 	}
 	
-	private readonly Dictionary<GlobalSymbol, GlobalInfo> _implCopyGlobals = [];
+	private static bool IsTemplateCopy(GlobalSymbol global) => global.Impl is not null || global.Trait is not null;
 	
-	private GlobalInfo? GetImplCopyInfo(GlobalSymbol global, GlobalSymbol form, TemplateBinding copy)
+	private readonly Dictionary<GlobalSymbol, GlobalInfo> _templateCopyGlobals = [];
+	
+	private GlobalInfo? GetTemplateCopyInfo(GlobalSymbol global, GlobalSymbol form, TemplateBinding copy)
 	{
-		if (_implCopyGlobals.TryGetValue(global, out var existing))
+		if (_templateCopyGlobals.TryGetValue(global, out var existing))
 			return existing;
 		
 		if (GetGlobalInfo(form) is not { } definition)
 			return null;
 		
-		var value = definition.Value is ParametricConstant parametric
+		var value = definition.Value is ParametricConstant parametric && global.Trait is null
 			? Evaluator.InCopy(copy, () => Evaluator.EvaluateInstance(parametric.Value, copy.Substitution))
 			: definition.Value;
 		
-		return _implCopyGlobals[global] = definition with
+		return _templateCopyGlobals[global] = definition with
 		{
 			Symbol = global,
 			Type = _typePool.Substitute(definition.Type, copy.Substitution),

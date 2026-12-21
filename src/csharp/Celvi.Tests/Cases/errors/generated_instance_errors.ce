@@ -9,7 +9,7 @@ Pair: rec
 Vec2: rec
 {
 	x: i32
-	y: i32
+	y: f32
 }
 
 Soa[T]: rec
@@ -58,7 +58,7 @@ Partial: rec impl Visitor[Vec2]
 Half[T]: rec impl Visitor[T]
 {
 	for field in typeOf(T).fields
-		if field.name == "x"
+		if field.type == i32
 			"visit{field.name}": fun(mut self, value: field.type) {}
 }
 

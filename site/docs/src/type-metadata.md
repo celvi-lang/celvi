@@ -2016,6 +2016,54 @@ main: fun
 
 `Visitor[Vec3]` requires `visitx`, `visity` and `visitz`. An impl for a concrete instance is checked where it's written. A generic impl like `Counter[T]` is checked for each instance where it's used, so `Counter[Vec3]` meets `V: Visitor[Vec3]` because its own copies match. An error that only one instance has, such as two copies with the same name, is reported where the instance is named, or at the generated member when only generic code names it.
 
+A trait's templates can generate properties and constants as well as functions. A generic impl's copies can implement any member of the trait, written or generated: whatever the impl's written members leave out is looked for among each instance's copies, and a copy takes the place of a default. An instance that still lacks a member is an error where it's named, such as `'Box[Text]' needs 'Shown.health'`:
+
+```celvi
+~ mod example
+~
+~ use std.io.printLine
+~
+Player: rec
+{
+	health: i32
+	level: i32
+}
+
+Columns[T]: trait
+{
+	for field in typeOf(T).fields
+	{
+		"{field.name}Index": const i32
+		"{field.name}Label": get(self) -> str
+	}
+}
+
+Table[T]: rec
+
+Table[T]: impl Columns[T]
+{
+	for field, i in typeOf(T).fields
+	{
+		"{field.name}Index": const i32 = i
+		"{field.name}Label": get(self) -> str => field.name
+	}
+}
+
+describe[C: Columns[Player]]: fun(columns: C)
+{
+	printLine("{C.levelIndex} {columns.healthLabel}")
+}
+
+main: fun
+{
+	describe(Table[Player]())
+}
+```
+
+```output
+1 health
+```
+
 Besides fields and functions, a generic record's templates can generate constants, `val`s, properties and constructors for each instance. A generic `impl` block's templates can generate whatever that block can declare: functions and properties, constructors in a block in the type's own module, and constants in an extension block. Constructors have no computed name; each instance gets one per item, and two with the same parameter types are an error for that instance:
 
 ```celvi

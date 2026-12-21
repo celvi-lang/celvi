@@ -398,7 +398,8 @@ public sealed class SymbolCollector : IDeclarationNodeVisitor<Symbol>
 		_typeVisibilities.Push(Visibility.FromKeyword(node.Visibility));
 		_typeParameters.Push([self, ..typeParameters]);
 		var (functions, properties, constructors) = CollectMembers(node.Members);
-		var forms = node.Forms.Select(VisitNode).OfType<FunctionSymbol>().ToList();
+		var forms = node.Forms.Select(VisitNode).ToList();
+		var formProperties = forms.OfType<PropertySymbol>().ToList();
 		
 		_typeStack.Pop();
 		_typeVisibilities.Pop();
@@ -410,13 +411,14 @@ public sealed class SymbolCollector : IDeclarationNodeVisitor<Symbol>
 			Constants = [..GetConstants(node.Members)]
 		};
 		
-		foreach (var constant in trait.Constants)
+		foreach (var constant in trait.Constants.Concat(forms.OfType<GlobalSymbol>()))
 			constant.Trait = trait;
 		
-		foreach (var function in GetMemberFunctions(functions, properties).Concat(constructors).Concat(forms))
+		foreach (var function in GetMemberFunctions(functions, properties.Concat(formProperties)).Concat(constructors)
+			         .Concat(forms.OfType<FunctionSymbol>()))
 			function.Trait = trait;
 		
-		foreach (var property in properties)
+		foreach (var property in properties.Concat(formProperties))
 		{
 			property.ContainingType = self;
 			property.Trait = trait;
