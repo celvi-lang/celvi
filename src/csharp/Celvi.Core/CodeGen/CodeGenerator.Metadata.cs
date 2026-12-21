@@ -1,4 +1,5 @@
-﻿using System.Numerics;
+﻿using System.Globalization;
+using System.Numerics;
 using System.Text;
 using Celvi.Core.Binding;
 using Celvi.Core.Binding.Constants;
@@ -286,6 +287,20 @@ public sealed partial class CodeGenerator
 		return EmitConstant(new ConstantValue(NativeSymbols.CStr, bytes));
 	}
 	
+	private string FoldText(MetadataValue v) =>
+		string.Concat(v.Parts.Select((part, i) => FoldTextPart(part) + v.Texts[i + 1]).Prepend(v.Texts[0]));
+	
+	private string FoldTextPart(Value part) => part switch
+	{
+		MetadataValue { Kind: MetadataKind.TypeName or MetadataKind.ModulePath } name =>
+			TypePool.DescribeName(Substitute(name.Described!), name.Kind == MetadataKind.ModulePath),
+		MetadataValue { Kind: MetadataKind.ItemName, Loop: { } loop } => _activeItems[loop].Name,
+		MetadataValue { Kind: MetadataKind.Text } text => FoldText(text),
+		MetadataValue { Kind: MetadataKind.ArgumentValue, Loop: { } loop } =>
+			((ValueArgumentType)_activeItems[loop].Type!).Value.ToString(CultureInfo.InvariantCulture),
+		_ => FoldLength(part)?.ToString(CultureInfo.InvariantCulture) ?? throw new InvalidOperationException()
+	};
+	
 	private LLVMValueRef FindParameterStorage(ParameterSymbol parameter) =>
 		current.Variables.First(pair => pair.Key.Symbol == parameter).Value;
 	
@@ -301,6 +316,7 @@ public sealed partial class CodeGenerator
 				TypePool.DescribeName(Substitute(v.Described!), v.Kind == MetadataKind.ModulePath)),
 			MetadataKind.ListLength => EmitIntegerConstant(new IntegerConstant(v.Type, CountListItems(v, active))),
 			MetadataKind.ItemName => EmitName(v.Type, active!.Name),
+			MetadataKind.Text => EmitName(v.Type, FoldText(v)),
 			MetadataKind.ItemIndex => EmitIntegerConstant(new IntegerConstant(v.Type, new BigInteger(active!.Index))),
 			MetadataKind.CaseValue => EmitCaseValue(v, active!, builder),
 			MetadataKind.FunctionValue => EmitFunctionReference(FindItemFunction(v, active!), Substitute(v.Type)),

@@ -30,7 +30,8 @@ public enum MetadataKind
 	FunctionIsGeneric,
 	FunctionHasResult,
 	VariableAddress,
-	SameType
+	SameType,
+	Text
 }
 
 public sealed class ResolvedMetadataExpressionNode(MetadataKind kind, TypeSymbol type, IExpressionNode syntax)
@@ -47,6 +48,8 @@ public sealed class ResolvedMetadataExpressionNode(MetadataKind kind, TypeSymbol
 	public FieldView? View { get; init; }
 	public IResolvedExpressionNode? Subject { get; init; }
 	public ImmutableArray<TypeParameterSymbol> DeclaredTypes { get; init; } = [];
+	public ImmutableArray<string> Texts { get; init; } = [];
+	public ImmutableArray<IResolvedExpressionNode> Parts { get; init; } = [];
 	
 	public ResolvedMetadataExpressionNode WithType(TypeSymbol type) => new(Kind, type, Syntax)
 	{
@@ -57,7 +60,9 @@ public sealed class ResolvedMetadataExpressionNode(MetadataKind kind, TypeSymbol
 		List = List,
 		View = View,
 		Subject = Subject,
-		DeclaredTypes = DeclaredTypes
+		DeclaredTypes = DeclaredTypes,
+		Texts = Texts,
+		Parts = Parts
 	};
 }
 

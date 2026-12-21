@@ -244,7 +244,7 @@ public sealed partial class SignatureCollector
 		
 		var declaration = _declarations[form];
 		type = declaration.Context.ResolveType(((FieldNode)declaration.Node).Type);
-		_typePool.RegisterFormType(form, type);
+		_typePool.RegisterFieldType(form, type);
 		return type;
 	}
 	
@@ -267,6 +267,19 @@ public sealed partial class SignatureCollector
 		AddMemberAttributes(node.Members);
 		var storedTypes = new List<(FieldNode Field, ITypeNode Node, TypeSymbol Type)>();
 		var signatures = new List<Symbol>();
+		var written = new Dictionary<FieldNode, TypeSymbol>(ReferenceEqualityComparer.Instance);
+		foreach (var field in node.Members.OfType<FieldNode>())
+		{
+			var fieldSymbol = (FieldSymbol)_symbolTable.DeclarationSymbols[field];
+			if (_declarations[fieldSymbol].Context.Template is not null)
+				continue;
+			
+			using var frame = Own(field);
+			written[field] = RejectValueDyn(field.Type, _declarations[fieldSymbol].Context.ResolveType(field.Type));
+			_typePool.RegisterFieldType(fieldSymbol, written[field]);
+		}
+		
+		_typePool.SetFieldsInProgress(record, true);
 		foreach (var member in node.Members)
 		{
 			using var frame = Own(member);
@@ -283,7 +296,10 @@ public sealed partial class SignatureCollector
 						Diagnostics.Add(new(DiagnosticSeverity.Error, scope.SourceLocation,
 							$"Cannot use '{scope.Text} set' in '{typeVisibility.Text}' types"));
 					
-					var fieldType = RejectValueDyn(field.Type, context.ResolveType(field.Type));
+					var fieldType = written.TryGetValue(field, out var known)
+						? known
+						: RejectValueDyn(field.Type, context.ResolveType(field.Type));
+					
 					_typePool.RegisterMember(record, fieldSymbol, fieldType);
 					if (fieldSymbol.IsRequired)
 						_requiredFields.Add((field, fieldType));
@@ -324,6 +340,7 @@ public sealed partial class SignatureCollector
 			}
 		}
 		
+		_typePool.SetFieldsInProgress(record, false);
 		_typePool.RegisterRecord(record);
 		_completedTypes.Add(record);
 		Exit();

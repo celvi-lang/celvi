@@ -17,7 +17,8 @@ public sealed partial class Resolver
 		DynType { Instance: { } from } => dyn.Instance is { } to &&
 		                                  _typePool.FindDynPath(from, to) is { IsEmpty: false },
 		DynType or InvalidType => false,
-		_ => _typePool.Conforms(type, dyn)
+		_ => _typePool.Conforms(type, dyn) ||
+		     dyn.Parameter is { } trait && CurrentResolutionContext.KnowsConformance(type, trait)
 	};
 	
 	private bool CanConvertToDyn(TypeSymbol source, TypeSymbol target) => target switch

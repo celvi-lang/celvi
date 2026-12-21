@@ -257,10 +257,18 @@ public sealed partial class Resolver
 		
 		var syntax = node.Interpolation;
 		var texts = new List<string> { syntax.Segments[0] };
+		var segments = new List<string>();
+		var parts = new List<IResolvedExpressionNode>();
 		var isValid = true;
 		for (var i = 0; i < node.Values.Length; i++)
 		{
-			if (FoldString(node.Values[i]) is { } value)
+			if (FindTextPart(node.Values[i]) is { } part)
+			{
+				segments.Add(string.Concat(texts));
+				texts.Clear();
+				parts.Add(part);
+			}
+			else if (FoldString(node.Values[i]) is { } value)
 				texts.Add(value);
 			else
 				isValid = false;
@@ -276,15 +284,25 @@ public sealed partial class Resolver
 			texts.Add(syntax.Segments[i + 1]);
 		}
 		
-		folded = isValid && JoinStrings(syntax, texts) is { } text
-			? new ResolvedLiteralExpressionNode(NativeSymbols.UntypedString, text, syntax)
-			{
-				Parts = node.Values
-			}
+		return _foldedStrings[node] = isValid
+			? JoinParts(node, segments, texts, parts)
 			: new ResolvedInvalidExpressionNode(syntax);
+	}
+	
+	private IResolvedExpressionNode JoinParts(ResolvedInterpolatedStringExpressionNode node, List<string> segments,
+		List<string> texts, List<IResolvedExpressionNode> parts)
+	{
+		var syntax = node.Interpolation;
+		if (parts.Count > 0)
+			return new ResolvedMetadataExpressionNode(MetadataKind.Text, NativeSymbols.UntypedString, syntax)
+			{
+				Texts = [..segments, string.Concat(texts)],
+				Parts = [..parts]
+			};
 		
-		_foldedStrings[node] = folded;
-		return folded;
+		return JoinStrings(syntax, texts) is { } text
+			? new ResolvedLiteralExpressionNode(NativeSymbols.UntypedString, text, syntax) { Parts = node.Values }
+			: new ResolvedInvalidExpressionNode(syntax);
 	}
 	
 	private bool HolesConform(ResolvedInterpolatedStringExpressionNode node, FStrType type)
@@ -334,6 +352,20 @@ public sealed partial class Resolver
 		_evaluator.Evaluate(text) is StringConstant constant
 			? new ResolvedFStrExpressionNode(type, [constant.Text], [], null, text.Syntax)
 			: new ResolvedFStrExpressionNode(type, [], [], text, text.Syntax);
+	
+	private IResolvedExpressionNode? FindTextPart(IResolvedExpressionNode value) => value switch
+	{
+		ResolvedMetadataExpressionNode
+		{
+			Kind: MetadataKind.TypeName or MetadataKind.ModulePath or MetadataKind.ItemName or MetadataKind.ItemIndex
+			or MetadataKind.ListLength or MetadataKind.ArgumentValue or MetadataKind.Text
+		} when ConstantText.Print(_evaluator.Evaluate(value)) is null => value,
+		ResolvedVarExpressionNode { Symbol: LocalVariableSymbol { ConstantValue: ParametricConstant parametric } } =>
+			FindTextPart(parametric.Value),
+		ResolvedInterpolatedStringExpressionNode interpolation when FoldInterpolation(interpolation) is
+			ResolvedMetadataExpressionNode { Kind: MetadataKind.Text } text => text,
+		_ => null
+	};
 	
 	private string? FoldString(IResolvedExpressionNode value)
 	{

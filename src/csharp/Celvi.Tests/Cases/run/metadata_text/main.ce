@@ -1,0 +1,40 @@
+mod test
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Outer: rec
+{
+	a: i32
+	b: bool
+}
+
+Box[T, const n: usize]: rec
+{
+	value: T
+}
+
+describe: fun(text: str) => printf("%.*s\n", i32(text.byteLength), text.data)
+
+show[T]: fun
+{
+	describe("{typeOf(T).name}!")
+	describe("{typeOf(T).name} has {typeOf(T).fields.length} fields")
+}
+
+main: fun
+{
+	for field, i in typeOf(Outer).fields
+	{
+		describe("{typeOf(Outer).name}.{field.name} #{i}")
+	}
+	
+	for Argument in typeOf(Box[u8, 4]).typeArguments
+	{
+		if typeOf(Argument).isValue
+			describe("value {typeOf(Argument).value}")
+	}
+	
+	show[Outer]()
+	show[Box[i32, 2]]()
+	describe("{typeOf(Outer).name} plain")
+}

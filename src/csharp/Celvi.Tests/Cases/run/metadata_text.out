@@ -1,0 +1,9 @@
+Outer.a #0
+Outer.b #1
+value 4
+Outer!
+Outer has 2 fields
+Box[i32, 2]!
+Box[i32, 2] has 1 fields
+Outer plain
+[exit code 0]

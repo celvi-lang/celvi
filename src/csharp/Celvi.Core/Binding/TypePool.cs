@@ -39,6 +39,7 @@ public sealed partial class TypePool
 	private readonly Dictionary<FunctionType, DynType> _functionDynTypes = [];
 	private readonly Dictionary<TypeParameterSymbol, ImmutableArray<FunctionType>> _functionBounds = [];
 	private readonly Dictionary<TypedMemberSymbol, TypeSymbol> _memberTypes = [];
+	private readonly HashSet<RecordSymbol> _fieldsInProgress = [];
 	private readonly Dictionary<TypeSymbol, TypeFacts> _facts = [];
 	private readonly Dictionary<TypeSymbol, List<FunctionInfo>> _constructors = [];
 	private readonly List<(ImplSymbol Impl, FunctionInfo Info)> _blockConstructors = [];

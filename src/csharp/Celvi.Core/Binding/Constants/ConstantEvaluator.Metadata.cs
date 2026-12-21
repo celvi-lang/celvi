@@ -124,6 +124,7 @@ public sealed partial class ConstantEvaluator
 			MetadataKind.ListLength => FoldConcrete(node.Described!, described =>
 				Integer(node.Type, typePool.CountItems(described, node.ListKind, node.View!))),
 			MetadataKind.ItemName => new StringConstant(node.Type, item!.Name),
+			MetadataKind.Text => FoldText(node),
 			MetadataKind.ItemIndex => Integer(node.Type, item!.Index),
 			MetadataKind.CaseValue => FoldCaseValue(node, item!),
 			MetadataKind.FunctionValue => new FunctionConstant(
@@ -133,6 +134,21 @@ public sealed partial class ConstantEvaluator
 					: item!.Function!.Value, SubstituteType(node.Type)),
 			_ => null
 		};
+	}
+	
+	private StringConstant? FoldText(ResolvedMetadataExpressionNode node)
+	{
+		var texts = new List<string> { node.Texts[0] };
+		for (var i = 0; i < node.Parts.Length; i++)
+		{
+			if (ConstantText.Print(Evaluate(node.Parts[i])) is not { } text)
+				return null;
+			
+			texts.Add(text);
+			texts.Add(node.Texts[i + 1]);
+		}
+		
+		return new StringConstant(node.Type, string.Concat(texts));
 	}
 	
 	private Constant? FoldConcrete(TypeSymbol type, Func<TypeSymbol, Constant> fold) =>

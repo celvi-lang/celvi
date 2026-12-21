@@ -95,6 +95,8 @@ public sealed class MetadataValue(MetadataKind kind, TypeSymbol type, SourceLoca
 	public FieldView? View { get; init; }
 	public Value? Subject { get; init; }
 	public bool IsConstantTest { get; init; }
+	public ImmutableArray<string> Texts { get; init; } = [];
+	public ImmutableArray<Value> Parts { get; init; } = [];
 }
 
 public sealed class TypeConstantValue(TypeConstantUse use, TypeSymbol type, SourceLocation sourceLocation)

@@ -55,6 +55,16 @@ public sealed partial class Resolver
 		})
 		.OfType<(TypeParameterSymbol, TypeSymbol)>();
 	
+	private IEnumerable<(TypeSymbol Type, TypeParameterSymbol Trait)> FindConformances(
+		IEnumerable<IResolvedExpressionNode> tests) => tests.OfType<ResolvedMetadataExpressionNode>()
+		.Where(static test => test is
+		{
+			Kind: MetadataKind.ConstraintTest, Loop: null, Described: not (null or TypeParameterSymbol),
+			Tested: TypeParameterSymbol
+		})
+		.SelectMany(test => _typePool.GetParameterBounds((TypeParameterSymbol)test.Tested!)
+			.Select(bound => (test.Described!, bound)));
+	
 	private static TypeParameterSymbol NarrowedOrigin(ResolvedMetadataExpressionNode test) =>
 		((TypeParameterSymbol)test.Tested!).Origin ?? test.Loop!.ItemType;
 	
@@ -147,6 +157,7 @@ public sealed partial class Resolver
 			.ToList();
 		
 		var lengths = FindLengthFacts(condition, holds).ToList();
+		var conformances = FindConformances(tests).ToList();
 		
 		var cases = new List<(object Root, CaseNarrowing? Previous, CaseNarrowing Current)>();
 		foreach (var test in tests.OfType<ResolvedIsExpressionNode>())
@@ -168,7 +179,7 @@ public sealed partial class Resolver
 		
 		var sameTypes = FindSameTypes(tests).ToList();
 		var scoped = typeNarrowings.Count > 0 || sameTypes.Count > 0 || !declared.IsEmpty || typed.Count > 0 ||
-		             values.Count > 0 || results.Count > 0 || lengths.Count > 0;
+		             values.Count > 0 || results.Count > 0 || lengths.Count > 0 || conformances.Count > 0;
 		
 		if (scoped)
 		{
@@ -200,6 +211,10 @@ public sealed partial class Resolver
 				],
 				KnownResults = [..context.KnownResults.IsDefault ? [] : context.KnownResults, ..results],
 				KnownLengths = [..context.KnownLengths.IsDefault ? [] : context.KnownLengths, ..lengths],
+				KnownConformances =
+				[
+					..context.KnownConformances.IsDefault ? [] : context.KnownConformances, ..conformances
+				],
 				UntestedArguments = context.UntestedArguments.IsDefault
 					? context.UntestedArguments
 					: [..context.UntestedArguments.Where(argument => !typed.Contains(argument))]

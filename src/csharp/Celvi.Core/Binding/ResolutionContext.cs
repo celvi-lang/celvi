@@ -40,6 +40,11 @@ public readonly struct ResolutionContext
 	public ImmutableArray<TypeParameterSymbol> ValueArguments { get; init; }
 	public ImmutableArray<TypeParameterSymbol> KnownResults { get; init; }
 	public ImmutableArray<LengthFact> KnownLengths { get; init; }
+	public ImmutableArray<(TypeSymbol Type, TypeParameterSymbol Trait)> KnownConformances { get; init; }
+	
+	public bool KnowsConformance(TypeSymbol type, TypeParameterSymbol trait) =>
+		!KnownConformances.IsDefault && KnownConformances.Contains((type, trait)) ||
+		Template?.Binding?.KnownConformances.Contains((type, trait)) == true;
 	
 	public bool KnowsResult(MetadataLoop loop) => !KnownResults.IsDefault && KnownResults.Contains(loop.ResultType) ||
 	                                              Template?.Binding?.KnownResults.Contains(loop.ResultType) == true;

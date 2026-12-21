@@ -71,6 +71,7 @@ public sealed class TemplateBinding
 	private readonly List<TypeParameterSymbol> _valueArguments = [];
 	private readonly List<TypeParameterSymbol> _knownResults = [];
 	private readonly List<LengthFact> _knownLengths = [];
+	private readonly List<(TypeSymbol Type, TypeParameterSymbol Trait)> _knownConformances = [];
 	private readonly List<(TypeParameterSymbol Origin, TypeSymbol Narrowed)> _narrowings = [];
 	private IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol>? substitution;
 	private int version;
@@ -87,6 +88,7 @@ public sealed class TemplateBinding
 	public IReadOnlyList<TypeParameterSymbol> ValueArguments => _valueArguments;
 	public IReadOnlyList<TypeParameterSymbol> KnownResults => _knownResults;
 	public IReadOnlyList<LengthFact> KnownLengths => _knownLengths;
+	public IReadOnlyList<(TypeSymbol Type, TypeParameterSymbol Trait)> KnownConformances => _knownConformances;
 	public bool IsEmpty => _items.Count == 0 && _conditions.Count == 0 && instance is null;
 	
 	public TemplateBinding Generic => field ??= Copy(false);
@@ -115,10 +117,12 @@ public sealed class TemplateBinding
 	
 	public TemplateBinding With(IResolvedExpressionNode condition, bool holds, IEnumerable<Symbol> names,
 		IEnumerable<TypeParameterSymbol> valueArguments, IEnumerable<TypeParameterSymbol> knownResults,
-		IEnumerable<(TypeParameterSymbol Origin, TypeSymbol Narrowed)> narrowings, IEnumerable<LengthFact> lengths)
+		IEnumerable<(TypeParameterSymbol Origin, TypeSymbol Narrowed)> narrowings, IEnumerable<LengthFact> lengths,
+		IEnumerable<(TypeSymbol Type, TypeParameterSymbol Trait)> conformances)
 	{
 		var binding = Copy(true);
 		binding._knownLengths.AddRange(lengths);
+		binding._knownConformances.AddRange(conformances);
 		binding._conditions.Add((condition, holds));
 		binding._valueArguments.AddRange(valueArguments);
 		binding._knownResults.AddRange(knownResults);
@@ -144,6 +148,7 @@ public sealed class TemplateBinding
 			binding._valueArguments.AddRange(_valueArguments);
 			binding._knownResults.AddRange(_knownResults);
 			binding._knownLengths.AddRange(_knownLengths);
+			binding._knownConformances.AddRange(_knownConformances);
 			binding._narrowings.AddRange(_narrowings);
 		}
 		

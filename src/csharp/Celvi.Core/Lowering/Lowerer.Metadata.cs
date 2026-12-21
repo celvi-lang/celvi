@@ -52,7 +52,9 @@ public sealed partial class Lowerer
 				Tested = node.Tested,
 				ListKind = node.ListKind,
 				View = node.View,
-				Subject = node.Subject is { } subject ? VisitNode(subject) : null
+				Subject = node.Subject is { } subject ? VisitNode(subject) : null,
+				Texts = node.Texts,
+				Parts = [..node.Parts.Select(VisitNode)]
 			};
 		
 		public Value Visit(ResolvedTypeOfExpressionNode node) => new UndefValue(node.Type);

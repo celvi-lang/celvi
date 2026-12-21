@@ -286,10 +286,14 @@ public sealed partial class TypePool
 		return _attributes.TryGetValue(node, out var attributes) ? attributes : [];
 	}
 	
-	public IEnumerable<FieldSymbol> GetRecordFields(TypeSymbol type, FieldView view) =>
-		type is RecordSymbol { IsUnion: false }
-			? GetMembers(type).OfType<FieldSymbol>().Where(field => view.CanRead(type, field))
-			: [];
+	public IEnumerable<FieldSymbol> GetRecordFields(TypeSymbol type, FieldView view) => type switch
+	{
+		RecordSymbol { IsUnion: false } record when _fieldsInProgress.Contains(record) => record.Members
+			.OfType<FieldSymbol>().Where(field => _memberTypes.ContainsKey(field) && view.CanRead(type, field)),
+		RecordSymbol { IsUnion: false } => GetMembers(type).OfType<FieldSymbol>()
+			.Where(field => view.CanRead(type, field)),
+		_ => []
+	};
 	
 	public int CountItems(TypeSymbol type, MetadataListKind kind, FieldView view) => type is ModuleType module
 		? CountModuleItems(module, kind, view)
@@ -621,20 +625,26 @@ public sealed partial class TypePool
 		IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol>? substitution, TypeSymbol? tested, TypeSymbol? owner,
 		bool requiresConstant)
 	{
+		var isChecking = substitution is null;
 		substitution ??= _known;
-		var result = FoldTest(kind, loop, item, substitution, tested, owner, requiresConstant);
+		var result = FoldTest(kind, loop, item, substitution, tested, owner, requiresConstant, isChecking);
 		return result == true && !HoldsDerived(tested, substitution) ? false : result;
 	}
 	
+	private bool HasUnknownBounds(TypeParameterSymbol tested,
+		IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol> substitution) =>
+		GetParameterBounds(tested).Any(bound => Substitute(bound, substitution) is TypeParameterSymbol);
+	
 	private bool? FoldTest(MetadataKind kind, MetadataLoop? loop, MetadataItem? item,
 		IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol> substitution, TypeSymbol? tested, TypeSymbol? owner,
-		bool requiresConstant)
+		bool requiresConstant, bool isChecking)
 	{
 		if (kind == MetadataKind.SameType)
 			return CompareTypes(RemoveNarrowing(Concrete(owner!)), RemoveNarrowing(Concrete(tested!)));
 		
 		if (kind == MetadataKind.ConstraintTest && loop is null)
-			return Concrete(owner!) is var concrete && !ContainsTypeParameters(concrete)
+			return Concrete(owner!) is var concrete && !ContainsTypeParameters(concrete) &&
+			       !(isChecking && HasUnknownBounds((TypeParameterSymbol)tested!, substitution))
 				? FindConstraintViolation((TypeParameterSymbol)tested!, concrete, substitution) is null
 				: null;
 		

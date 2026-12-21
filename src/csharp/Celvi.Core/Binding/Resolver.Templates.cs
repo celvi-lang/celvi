@@ -982,7 +982,7 @@ public sealed partial class Resolver
 		});
 	}
 	
-	private static TemplateBinding BindCondition(IResolvedExpressionNode condition, TemplateBinding outer, bool holds)
+	private TemplateBinding BindCondition(IResolvedExpressionNode condition, TemplateBinding outer, bool holds)
 	{
 		var tests = FindHeldTests(condition, holds).ToList();
 		return outer.With(condition, holds,
@@ -997,7 +997,7 @@ public sealed partial class Resolver
 				.Where(NarrowsType)
 				.Select(static test => (NarrowedOrigin(test), test.Tested!))
 				.Concat(FindSameTypes(tests)),
-			FindLengthFacts(condition, holds));
+			FindLengthFacts(condition, holds), FindConformances(tests));
 	}
 	
 	private LocalVariableSymbol? GetTemplateIndex(MetadataLoop loop, TemplateNode template, ResolutionContext context)
