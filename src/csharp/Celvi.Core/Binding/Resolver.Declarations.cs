@@ -179,7 +179,7 @@ public sealed partial class Resolver
 		
 		_resolutionContexts.Push(CurrentResolutionContext with { ContainingType = record });
 		ResolveTemplateHeaders(node.WrittenMembers);
-		foreach (var member in node.Members.Concat(node.Forms.OfType<FunctionNode>()))
+		foreach (var member in node.Members.Concat(node.Forms.Where(static form => form is not FieldNode)))
 			members.AddRange(InTemplate(member, VisitMember));
 		
 		_resolutionContexts.Pop();
@@ -220,7 +220,9 @@ public sealed partial class Resolver
 		var target = _signatures.GetImplTarget(impl);
 		_resolutionContexts.Push(WithImplBlock(CurrentResolutionContext, impl, target));
 		ResolveTemplateHeaders(node.WrittenMembers);
-		var members = node.Members.SelectMany(member => InTemplate(member, VisitImplMember)).ToList();
+		var members = node.Members.Concat(node.Forms).SelectMany(member => InTemplate(member, VisitImplMember))
+			.ToList();
+		
 		_resolutionContexts.Pop();
 		return new ResolvedImplNode(impl, target, members, node);
 	}

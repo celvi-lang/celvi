@@ -234,6 +234,9 @@ public sealed partial class Resolver
 		if (type is InvalidType)
 			return new ResolvedInvalidExpressionNode(node, CurrentTargetType);
 		
+		if (FindLocalStatic(type, node.Member.Text) is { } local)
+			return ResolveSymbolValue(node, local);
+		
 		if (type.GetStaticField(node.Member.Text) is null &&
 		    FindTypeConstants(type, node.Member.Text) is [_, ..] constants)
 			return constants is [var use]
@@ -471,7 +474,7 @@ public sealed partial class Resolver
 		
 		var conformances = GetVisibleConformances(type).ToList();
 		return GetImpls(conformances, type)
-			.SelectMany(impl => impl.Functions.Where(method =>
+			.SelectMany(impl => impl.Functions.Concat(ExpandImpl(impl, type)).Where(method =>
 				query.Finds(method) && IsVisibleExtensionMember(impl, method.Function.Visibility)))
 			.Concat(conformances.SelectMany(conformance =>
 				GetInstanceMethods(_typePool.GetConformanceTrait(conformance, type), query)

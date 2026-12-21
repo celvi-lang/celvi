@@ -298,8 +298,8 @@ public sealed class SymbolCollector : IDeclarationNodeVisitor<Symbol>
 			}
 		}
 		
-		foreach (var form in node.Forms)
-			VisitNode(form);
+		var forms = node.Forms.Select(VisitNode).ToList();
+		var formStatics = forms.OfType<GlobalSymbol>().ToList();
 		
 		var name = node.Identifier.Text;
 		var record = new RecordSymbol(name, node, members, typeParameters)
@@ -308,10 +308,10 @@ public sealed class SymbolCollector : IDeclarationNodeVisitor<Symbol>
 			Properties = [..properties]
 		};
 		
-		foreach (var field in statics)
+		foreach (var field in statics.Concat(formStatics))
 			field.ContainingType = record;
 		
-		foreach (var property in properties)
+		foreach (var property in properties.Concat(forms.OfType<PropertySymbol>()))
 			property.ContainingType = record;
 		
 		_builder.DeclarationSymbols[node] = record;
@@ -335,6 +335,9 @@ public sealed class SymbolCollector : IDeclarationNodeVisitor<Symbol>
 	{
 		var cases = node.Cases.Select((e, i) =>
 			new EnumCaseSymbol(e, i, e.Payload.Select(f => (FieldSymbol)VisitNode(f))));
+		
+		var caseForms = node.CaseForms.Select(e =>
+			new EnumCaseSymbol(e, -1, e.Payload.Select(f => (FieldSymbol)VisitNode(f)))).ToList();
 		
 		_typeStack.Push(node.Identifier.Text);
 		_typeVisibilities.Push(Visibility.FromKeyword(node.Visibility));
@@ -367,8 +370,12 @@ public sealed class SymbolCollector : IDeclarationNodeVisitor<Symbol>
 		var symbol = new EnumSymbol(node, cases, functions, typeParameters)
 		{
 			StaticFields = [..statics],
-			Properties = [..properties]
+			Properties = [..properties],
+			CaseForms = [..caseForms]
 		};
+		
+		foreach (var form in caseForms)
+			form.Type = symbol;
 		
 		foreach (var field in statics)
 			field.ContainingType = symbol;
@@ -446,6 +453,7 @@ public sealed class SymbolCollector : IDeclarationNodeVisitor<Symbol>
 		_typeParameters.Push(node.Traits.IsEmpty ? typeParameters : typeParameters.AddRange(free).AddRange(candidates));
 		_freeParameters.Push(node.Traits.IsEmpty ? free.AddRange(candidates) : []);
 		var (functions, properties, constructors) = CollectMembers(node.Members);
+		var forms = node.Forms.Select(VisitNode).OfType<FunctionSymbol>().ToList();
 		_typeStack.Pop();
 		_typeVisibilities.Pop();
 		_typeParameters.Pop();
@@ -465,7 +473,7 @@ public sealed class SymbolCollector : IDeclarationNodeVisitor<Symbol>
 		foreach (var constant in impl.Constants)
 			constant.Impl = impl;
 		
-		foreach (var function in GetMemberFunctions(functions, properties).Concat(constructors))
+		foreach (var function in GetMemberFunctions(functions, properties).Concat(constructors).Concat(forms))
 			function.Impl = impl;
 		
 		foreach (var property in properties)

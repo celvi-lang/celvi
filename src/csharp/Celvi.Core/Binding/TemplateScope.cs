@@ -25,7 +25,7 @@ public sealed class TemplateTable
 	
 	public Dictionary<object, CopyOrigin> Origins { get; } = new(ReferenceEqualityComparer.Instance);
 	public Dictionary<object, IDeclarationNode> Owners { get; } = new(ReferenceEqualityComparer.Instance);
-	public Dictionary<IDeclarationNode, Token> FormNames { get; } = new(ReferenceEqualityComparer.Instance);
+	public Dictionary<object, Token> FormNames { get; } = new(ReferenceEqualityComparer.Instance);
 	public List<(ImmutableArray<TemplateChoice> Choices, object Declaration, Token Name)> Locals { get; } = [];
 	public List<Diagnostic> Diagnostics { get; } = [];
 	public Dictionary<IDeclarationNode, List<TemplateNode>> StandIns { get; } = new(ReferenceEqualityComparer.Instance);
@@ -108,10 +108,16 @@ public sealed class TemplateBinding
 		return binding;
 	}
 	
-	public TemplateBinding With(string name, Symbol symbol)
+	public TemplateBinding With(string name, Symbol symbol, LocalVariableSymbol? index = null,
+		MetadataLoop? loop = null)
 	{
 		var binding = Copy(true);
 		binding.Names[name] = symbol;
+		if (index is null || loop is null)
+			return binding;
+		
+		binding._indexes.Add((index, loop));
+		binding.Names[index.Name] = index;
 		return binding;
 	}
 	

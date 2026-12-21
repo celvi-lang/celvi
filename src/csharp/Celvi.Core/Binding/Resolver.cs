@@ -109,6 +109,9 @@ public sealed partial class Resolver : IStatementNodeVisitor<IResolvedStatementN
 		_evaluator.ResolveBody = ResolveConstantBody;
 		typePool.InstanceExpander = ExpandInstance;
 		typePool.TraitExpander = ExpandTrait;
+		typePool.ImplExpander = ExpandImpl;
+		typePool.CaseExpander = ExpandEnumInstance;
+		typePool.RequirementExpander = ExpandRequirements;
 		_coverage = new PatternCoverage(typePool, _evaluator);
 		
 		var ptrBits = (int)pointerBitSize;

@@ -1,5 +1,6 @@
 ﻿using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
+using System.Numerics;
 using Celvi.Core.Binding.Constants;
 using Celvi.Core.Binding.Nodes;
 using Celvi.Core.Collections;
@@ -39,7 +40,7 @@ public sealed partial class TypePool
 			return existing;
 		
 		var statics = definition.StaticFields
-			.Select(static field => new GlobalSymbol(field.Syntax, field.Visibility))
+			.Select(static field => new GlobalSymbol(field.Syntax, field.Visibility) { Definition = field })
 			.ToImmutableArray();
 		
 		var shown = CountShownArguments(definition.TypeParameters, typeArguments);
@@ -60,16 +61,40 @@ public sealed partial class TypePool
 			field.ContainingType = created;
 		
 		instances.Add(created);
+		if (created is EnumSymbol enumInstance && CaseExpander?.Invoke(enumInstance) is { Count: > 0 } cases)
+		{
+			_caseCopies[enumInstance] = cases;
+			enumInstance.Cases = [..enumInstance.Cases, ..cases.Select(static copy => copy.Case)];
+		}
+		
 		if (created is RecordSymbol recordInstance && InstanceExpander?.Invoke(recordInstance) is { Count: > 0 } copies)
 		{
 			_instanceCopies[recordInstance] = copies;
-			recordInstance.Members = [..recordInstance.Members, ..copies.Select(static copy => copy.Member)];
+			recordInstance.Members =
+				[..recordInstance.Members, ..copies.Select(static copy => copy.Member).OfType<MemberSymbol>()];
+			
+			var globals = copies.Select(static copy => copy.Member).OfType<GlobalSymbol>().ToList();
+			foreach (var global in globals)
+				global.ContainingType = recordInstance;
+			
+			recordInstance.StaticFields = [..recordInstance.StaticFields, ..globals];
+			recordInstance.Properties =
+				[..recordInstance.Properties, ..copies.Select(static copy => copy.Member).OfType<PropertySymbol>()];
 		}
 		
 		return created;
 	}
 	
 	private readonly Dictionary<RecordSymbol, IReadOnlyList<InstanceCopy>> _instanceCopies = [];
+	
+	private readonly Dictionary<EnumSymbol, IReadOnlyList<(EnumCaseSymbol Case, ImmutableArray<TypeSymbol> Payload)>>
+		_caseCopies = [];
+	
+	public Func<EnumSymbol, IReadOnlyList<(EnumCaseSymbol Case, ImmutableArray<TypeSymbol> Payload)>>? CaseExpander
+	{
+		get;
+		set;
+	}
 	
 	public Func<RecordSymbol, IReadOnlyList<InstanceCopy>>? InstanceExpander { get; set; }
 	
@@ -134,6 +159,13 @@ public sealed partial class TypePool
 		foreach (var constructor in GetBodyConstructors(definition))
 			AddConstructor(instance, InstantiateFunction(constructor, instance.TypeArguments));
 		
+		foreach (var copy in _instanceCopies.GetValueOrDefault(instance) ?? [])
+		{
+			if (copy.Member is FunctionSymbol { Kind: FunctionKind.Constructor } constructor &&
+			    FunctionInfos?.Invoke(constructor) is { } info)
+				AddConstructor(instance, InstantiateFunction(info, instance.TypeArguments));
+		}
+		
 		if (GetDestructor(definition) is { } destructor)
 			SetDestructor(instance, InstantiateFunction(destructor, instance.TypeArguments));
 	}
@@ -156,8 +188,17 @@ public sealed partial class TypePool
 			return;
 		}
 		
-		RegisterEnum(instance, GetTagType(definition),
-			[..definition.Cases.Select(enumCase => GetCaseValue(definition, enumCase))]);
+		List<BigInteger> values = [..definition.Cases.Select(enumCase => GetCaseValue(definition, enumCase))];
+		var next = values.Count == 0 ? BigInteger.Zero : values.Max() + 1;
+		foreach (var (copy, payload) in _caseCopies.GetValueOrDefault(instance) ?? [])
+		{
+			for (var j = 0; j < payload.Length; j++)
+				RegisterPayloadField(copy.Fields[j], payload[j]);
+			
+			values.Add(next++);
+		}
+		
+		RegisterEnum(instance, GetTagType(definition), values);
 		
 		if (!instance.HasPayload)
 			RegisterEnumConversions(instance);
@@ -558,11 +599,11 @@ public sealed partial class TypePool
 				_ => constant
 			};
 	
-	public Func<IResolvedExpressionNode, IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol>, Constant?>?
-		FoldParametric { get; set; }
+	public Func<IResolvedExpressionNode, IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol>, TemplateBinding?,
+		Constant?>? FoldParametric { get; set; }
 	
-	public Func<IResolvedExpressionNode, IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol>, StaticFault?>?
-		FindParametricFault { get; set; }
+	public Func<IResolvedExpressionNode, IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol>, TemplateBinding?,
+		StaticFault?>? FindParametricFault { get; set; }
 	
 	public void RegisterGenericGlobal(GlobalInfo definition) => _genericGlobals[definition.Symbol] = definition;
 	
@@ -572,16 +613,19 @@ public sealed partial class TypePool
 			return existing;
 		
 		var instance = (NamedTypeSymbol)global.ContainingType!;
-		var definition = _genericGlobals[instance.Definition.GetStaticField(global.Name)!];
-		var map = CreateMap(instance.Definition.TypeParameters, instance.TypeArguments);
+		var definition = _genericGlobals[global.Definition!];
+		var map = global.Copy?.Substitution ?? CreateMap(instance.Definition.TypeParameters, instance.TypeArguments);
 		var type = Substitute(definition.Type, map);
 		var folded = definition.Value is ParametricConstant parametric
-			? FoldParametric?.Invoke(parametric.Value, map) is { } result and not InvalidConstant ? result : null
+			? FoldParametric?.Invoke(parametric.Value, map, global.Copy) is { } result and not InvalidConstant
+				? result
+				: null
 			: null;
 		
+		var mangledBase = global.Copy is null ? definition.MangledName : $"{definition.MangledName}.{global.Name}";
 		var instantiated = definition with
 		{
-			MangledName = Mangling.MangleInstantiation(definition.MangledName, instance.TypeArguments, modules),
+			MangledName = Mangling.MangleInstantiation(mangledBase, instance.TypeArguments, modules),
 			Symbol = global,
 			Type = type,
 			Value = definition.Value switch
@@ -591,7 +635,7 @@ public sealed partial class TypePool
 				null => null
 			},
 			Fault = definition.Value is ParametricConstant { Value: var expression } && folded is null
-				? FindParametricFault?.Invoke(expression, map) ??
+				? FindParametricFault?.Invoke(expression, map, global.Copy) ??
 				  new StaticFault("constant overflow", expression.Syntax.SourceLocation)
 				: null
 		};

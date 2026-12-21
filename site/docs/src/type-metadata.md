@@ -2016,6 +2016,91 @@ main: fun
 
 `Visitor[Vec3]` requires `visitx`, `visity` and `visitz`. An impl for a concrete instance is checked where it's written. A generic impl like `Counter[T]` is checked for each instance where it's used, so `Counter[Vec3]` meets `V: Visitor[Vec3]` because its own copies match. An error that only one instance has, such as two copies with the same name, is reported where the instance is named, or at the generated member when only generic code names it.
 
+Besides fields and functions, a generic record's templates can generate constants, `val`s, properties and constructors for each instance, and a generic `impl` block's templates can generate its functions. Constructors have no computed name; each instance gets one per item, and two with the same parameter types are an error for that instance:
+
+```celvi
+~ mod example
+~
+~ use std.io.printLine
+~
+Player: rec
+{
+	health: i32
+	name: str
+}
+
+Columns[T]: rec
+{
+	for field, i in typeOf(T).fields
+	{
+		"{field.name}Index": const i32 = i
+		"{field.name}Label": get -> str => field.name
+	}
+}
+
+Slot[T]: rec
+{
+	which: str
+
+	for field in typeOf(T).fields
+	{
+		new: op(value: field.type)
+		{
+			self.which = field.name
+		}
+	}
+}
+
+main: fun
+{
+	printLine("{Columns[Player].nameIndex} {Columns[Player].healthLabel}")
+	printLine("{Slot[Player](3).which} {Slot[Player]("hi").which}")
+}
+```
+
+```output
+1 health
+health name
+```
+
+A generic enum's templates can generate its cases the same way. Each instance has its written cases and then one copy per item, with the values after the written ones; an instance with no cases at all, or with two cases of the same name, is an error where it's named:
+
+```celvi
+~ mod example
+~
+~ use std.io.printLine
+~
+Player: rec
+{
+	health: i32
+	level: u8
+}
+
+Changed[T]: enum
+{
+	none
+
+	for field in typeOf(T).fields
+		"{field.name}"(value: field.type)
+}
+
+describe: fun(change: Changed[Player]) -> i32 => match change
+{
+	none => 0
+	health(val amount) => amount
+	level(val amount) => i32(amount) * 10
+}
+
+main: fun
+{
+	printLine("{describe(Changed[Player].health(5))} {describe(Changed[Player].level(2))}")
+}
+```
+
+```output
+5 20
+```
+
 While a template as written has errors, its copies report nothing more. An error that only some copies have says which items they're for, as in "In the copies for 'x' and 'z'". Warnings and hints about how the code is written, such as unreachable code or an unused variable, appear only when every copy has them: a test on the item makes a branch dead in some copies, and that's what the test is for. Warnings about what one copy does, such as a float pattern for a `f32` field, are shown for the copies that have them.
 
 ### Generated requirements
@@ -2084,6 +2169,58 @@ if return
 ```
 
 Keeping the generated part in a trait of its own, like `VisitsStatements` here, keeps the main trait's `req` list short. Another `req` item can follow a generated one after a `+` at the end of its line.
+
+In a generic trait, the list can loop over the trait's type parameters, and each instance gets its own requirements. `Handles[Player]` requires `Handle[i32]` and `Handle[u8]`, and a bound `H: Handles[Player]` gives both `handle` methods:
+
+```celvi
+~ mod example
+~
+~ use std.io.printLine
+~
+Player: rec
+{
+	health: i32
+	level: u8
+}
+
+Handle[V]: trait
+{
+	handle: fun(self, value: V) -> i32
+}
+
+Handles[T]: trait req
+	for field in typeOf(T).fields
+		Handle[field.type]
+{
+}
+
+Logger: rec
+
+Logger: impl Handle[i32]
+{
+	handle: fun(self, value: i32) -> i32 => value
+}
+
+Logger: impl Handle[u8]
+{
+	handle: fun(self, value: u8) -> i32 => i32(value) * 10
+}
+
+Logger: impl Handles[Player]
+{
+}
+
+run[H: Handles[Player]]: fun(handler: H) -> i32 => handler.handle(3) + handler.handle(u8(2))
+
+main: fun
+{
+	printLine("{run(Logger())}")
+}
+```
+
+```output
+23
+```
 
 ### At the top of a module
 

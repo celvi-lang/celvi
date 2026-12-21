@@ -248,8 +248,10 @@ public sealed class ExportSurface
 	
 	private void ReachGlobal(GlobalSymbol global)
 	{
-		if (global.ContainingType is NamedTypeSymbol { IsGenericInstance: true } instance &&
-		    instance.Definition.GetStaticField(global.Name) is { } definition)
+		if (global is
+		    {
+			    ContainingType: NamedTypeSymbol { IsGenericInstance: true } instance, Definition: { } definition
+		    })
 		{
 			Reach(definition);
 			ReachType(instance);

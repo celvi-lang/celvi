@@ -29,4 +29,5 @@ public sealed class TraitNode
 	public ImmutableArray<AttributeNode> Attributes { get; internal set; } = [];
 	public TypeParameterNode Requirements { get; init; } = new(identifier, [], [], []);
 	public ImmutableArray<TemplateNode> RequirementTemplates { get; init; } = [];
+	public ImmutableArray<ITypeNode> RequirementForms { get; set; } = [];
 }

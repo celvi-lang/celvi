@@ -305,10 +305,13 @@ public sealed partial class TypePool
 	public ImmutableArray<TraitType> GetRequiredTraits(TraitSymbol trait) =>
 		_requiredTraits.GetValueOrDefault(trait, []);
 	
+	public Func<TraitType, IReadOnlyList<TraitType>>? RequirementExpander { get; set; }
+	
 	public IEnumerable<TraitType> GetRequiredTraits(TraitType trait, TypeSymbol self)
 	{
 		var map = CreateTraitMap(trait, self);
 		return GetRequiredTraits(trait.Trait)
+			.Concat(RequirementExpander?.Invoke(trait) ?? [])
 			.Select(required => SubstituteTrait(required, map))
 			.Concat(GetParameterBounds(trait.Trait.Self).Select(bound => map.GetValueOrDefault(bound))
 				.OfType<TraitType>());
@@ -316,7 +319,9 @@ public sealed partial class TypePool
 	
 	private ImmutableArray<TraitType> AddRequiredTraits(ImmutableArray<TraitType> traits, TypeSymbol self)
 	{
-		if (traits.All(trait => GetRequiredTraits(trait.Trait).IsEmpty && GetParameterBounds(trait.Trait.Self).IsEmpty))
+		if (traits.All(trait => GetRequiredTraits(trait.Trait).IsEmpty &&
+		                        GetParameterBounds(trait.Trait.Self).IsEmpty &&
+		                        trait.Trait.Node.RequirementForms.IsEmpty))
 			return traits;
 		
 		var result = new OrderedSet<TraitType>();
@@ -667,17 +672,19 @@ public sealed partial class TypePool
 	public Witness? FindWitness(TypeSymbol self, FunctionSymbol requirement,
 		ImmutableArray<TypeSymbol> traitArguments) =>
 		requirement.Trait is { } trait && FindConformance(self, GetTraitType(trait, traitArguments)) is { } conformance
-			? conformance.Witnesses.GetValueOrDefault(requirement) ?? FindCopyWitness(self, requirement)
+			? conformance.Witnesses.GetValueOrDefault(requirement) ?? FindCopyWitness(self, requirement, conformance)
 			: null;
 	
 	public Func<TraitType, IReadOnlyList<MethodSymbol>>? TraitExpander { get; set; }
+	public Func<ImplSymbol, TypeSymbol, IReadOnlyList<MethodSymbol>>? ImplExpander { get; set; }
 	
 	private bool HasCopyWitnesses(TypeSymbol self, TraitType trait) =>
 		FindConformance(self, trait) is not { } conformance || TraitExpander?.Invoke(trait).All(copy =>
-			conformance.Witnesses.ContainsKey(copy.Function) || FindCopyWitness(self, copy.Function) is not null) !=
+			conformance.Witnesses.ContainsKey(copy.Function) ||
+			FindCopyWitness(self, copy.Function, conformance) is not null) !=
 		false;
 	
-	private FunctionWitness? FindCopyWitness(TypeSymbol self, FunctionSymbol requirement)
+	private FunctionWitness? FindCopyWitness(TypeSymbol self, FunctionSymbol requirement, Conformance conformance)
 	{
 		if (requirement.Form is null || self is not NamedTypeSymbol named ||
 		    FunctionInfos?.Invoke(requirement)?.Signature is not { } required)
@@ -690,6 +697,7 @@ public sealed partial class TypePool
 		
 		var map = CreateMap(named.Definition.TypeParameters, named.TypeArguments);
 		return named.Methods
+			.Concat(conformance.Impl is { } impl ? ImplExpander?.Invoke(impl, self) ?? [] : [])
 			.Where(method => method.Name == requirement.DeclaredName)
 			.Select(method => FunctionInfos?.Invoke(method.Function))
 			.OfType<FunctionInfo>()

@@ -350,6 +350,13 @@ public sealed partial class SignatureCollector
 			GetFormType((FieldSymbol)_symbolTable.DeclarationSymbols[form]);
 		}
 		
+		foreach (var form in node.Forms.OfType<ConstructorNode>())
+		{
+			using var frame = Own(form);
+			var constructor = (FunctionSymbol)_symbolTable.DeclarationSymbols[form];
+			CollectConstructor(constructor, form, _declarations[constructor].Context, false);
+		}
+		
 		foreach (var symbol in signatures)
 			Complete(symbol);
 		

@@ -687,10 +687,12 @@ public sealed class LocalVariableSymbol(Token identifier, TypeSymbol type, bool 
 	public Constant? ConstantValue { get; init; }
 }
 
-public sealed class GlobalSymbol(GlobalNode syntax, Visibility visibility)
-	: VariableSymbol(syntax.Identifier.Text), IExportable
+public sealed class GlobalSymbol(GlobalNode syntax, Visibility visibility, string? name = null)
+	: VariableSymbol(name ?? syntax.Identifier.Text), IExportable
 {
 	public GlobalNode Syntax { get; } = syntax;
+	public GlobalSymbol? Definition { get; init; }
+	public TemplateBinding? Copy { get; init; }
 	public bool IsMutable => Syntax.IsMutable;
 	public bool IsConstant => Syntax.IsConstant;
 	public Visibility Visibility { get; internal set; } = visibility;
@@ -773,8 +775,8 @@ public abstract class NamedTypeSymbol : TypeSymbol, IExportable
 	public override TypeSymbol OriginalDefinition => Definition;
 	public bool IsGenericDefinition => !TypeParameters.IsEmpty;
 	public bool IsGenericInstance => Definition != this;
-	public ImmutableArray<GlobalSymbol> StaticFields { get; init; } = [];
-	public ImmutableArray<PropertySymbol> Properties { get; init; } = [];
+	public ImmutableArray<GlobalSymbol> StaticFields { get; internal set; } = [];
+	public ImmutableArray<PropertySymbol> Properties { get; internal set; } = [];
 	public Visibility Visibility { get; }
 	public abstract bool IsOwn { get; }
 	
@@ -847,7 +849,8 @@ public sealed class RecordSymbol : NamedTypeSymbol
 public sealed class EnumSymbol : NamedTypeSymbol
 {
 	public EnumNode Node { get; }
-	public ImmutableArray<EnumCaseSymbol> Cases { get; }
+	public ImmutableArray<EnumCaseSymbol> Cases { get; internal set; }
+	public ImmutableArray<EnumCaseSymbol> CaseForms { get; init; } = [];
 	public ImmutableArray<MethodSymbol> Functions { get; }
 	public bool HasPayload => Cases.Any(static c => c.Fields.Length > 0);
 	public bool IsExternal => Node.IsExternal;
@@ -871,14 +874,15 @@ public sealed class EnumSymbol : NamedTypeSymbol
 	{
 		Node = definition.Node;
 		Cases = cases.ToImmutableArray();
+		CaseForms = definition.CaseForms;
 		Functions = definition.Functions;
 	}
 	
 	public override IEnumerable<MethodSymbol> Methods => Functions;
 }
 
-public sealed class EnumCaseSymbol(EnumCaseNode node, int index, IEnumerable<FieldSymbol> fields)
-	: Symbol(node.Identifier.Text)
+public sealed class EnumCaseSymbol(EnumCaseNode node, int index, IEnumerable<FieldSymbol> fields, string? name = null)
+	: Symbol(name ?? node.Identifier.Text)
 {
 	public EnumCaseNode Node { get; } = node;
 	public EnumSymbol? Type { get; internal set; }

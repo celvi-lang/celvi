@@ -29,6 +29,8 @@ public sealed class EnumNode
 		set;
 	}
 	
+	public ImmutableArray<EnumCaseNode> CaseForms { get; set; } = [];
+	
 	public ImmutableArray<IDeclarationNode> WrittenMembers { get; } = members.ToImmutableArray();
 	
 	public ImmutableArray<IDeclarationNode> Members

@@ -1,0 +1,47 @@
+Error at main.ce:27:3
+26 │ for field in typeOf(T).fields
+27 │     "{field.name}Limit": const i32 = 1
+         ╘═════════════════╛ Cannot generate this declaration from type parameters
+
+Error at main.ce:56:25
+55 │ for field in typeOf(T).fields
+56 │     "{field.name}"(value: Missing)
+                               ╘═════╛ Type 'Missing' not found in this scope
+
+Error at main.ce:65:3
+64 │ for field in typeOf(T).fields
+65 │     "{field.name}" = 1
+         ╘════════════╛ Cannot generate this declaration from type parameters
+
+Error at main.ce:81:3
+80 │ for field in typeOf(T).fields
+81 │     Handel[field.type]
+         ╘════╛ Trait 'Handel' not found in this scope
+              | Did you mean 'Handle'?
+
+Error at main.ce:92:15
+91 │ 
+92 │ Partial: impl Handles[Mixed]
+                   ╘════════════╛ 'Partial' needs 'Handle[bool].handle'
+
+Error at main.ce:104:13
+103 │ {
+104 │     val twin = Slot[Twin](1)
+                     ╘════════╛ 'Slot[Twin].new' is declared more than once with the same signature
+
+Error at main.ce:104:13
+103 │ {
+104 │     val twin = Slot[Twin](1)
+                     ╘═══════════╛ Conversion to 'Slot[Twin]' is ambiguous
+
+Error at main.ce:105:14
+104 │ val twin = Slot[Twin](1)
+105 │ val clash = Changed[Odd].none
+                  ╘══════════╛ Case 'none' is declared more than once in 'Changed[Odd]'
+
+Error at main.ce:106:13
+105 │ val clash = Changed[Odd].none
+106 │ var empty: Flag[Empty]
+                 ╘═════════╛ 'Flag[Empty]' needs at least one case
+
+[compilation failed]

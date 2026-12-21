@@ -222,7 +222,7 @@ public sealed record MetadataItem(int Index, string Name, FieldSymbol? Field, En
 
 public sealed record InstanceCopy
 (
-	MemberSymbol Member,
+	Symbol Member,
 	TypeSymbol? Type,
 	Symbol Form,
 	IReadOnlyDictionary<MetadataLoop, MetadataItem> Items

@@ -143,13 +143,17 @@ public sealed partial class SignatureCollector
 			.Select(static a => a.SignatureTable));
 		
 		Evaluator = new ConstantEvaluator(typePool, pointerBitSize, GetGlobalValue) { ReportFault = Diagnostics.Add };
-		typePool.FoldParametric = Evaluator.EvaluateInstance;
+		typePool.FoldParametric =
+			(node, map, copy) => Evaluator.InCopy(copy, () => Evaluator.EvaluateInstance(node, map));
+		
 		typePool.ResolveAttributes = EvaluateAttributes;
 		typePool.FunctionInfos = FindFunctionInfo;
 		typePool.GlobalInfos = GetGlobalInfo;
 		typePool.TypeConstantValue = EvaluateTypeConstant;
 		typePool.GlobalTypeOf = GetGlobalType;
-		typePool.FindParametricFault = Evaluator.FindInstanceFault;
+		typePool.FindParametricFault =
+			(node, map, copy) => Evaluator.InCopy(copy, () => Evaluator.FindInstanceFault(node, map));
+		
 		typePool.IntegerFits = Evaluator.Fits;
 		Modules = new ModuleIndex(assemblyName, symbolTable, dependencyList, indirectList, aliases);
 		typePool.EnterProject(Modules.ProjectFiles);
@@ -387,8 +391,12 @@ public sealed partial class SignatureCollector
 		if (_globalTypes.TryGetValue(global, out var type))
 			return type;
 		
-		if (global.ContainingType is NamedTypeSymbol { IsGenericInstance: true } instance)
-			return _typePool.Substitute(GetGlobalType(instance.Definition.GetStaticField(global.Name)!),
+		if (global is
+		    {
+			    ContainingType: NamedTypeSymbol { IsGenericInstance: true } instance, Definition: { } definition
+		    })
+			return _typePool.Substitute(GetGlobalType(definition),
+				global.Copy?.Substitution ??
 				TypePool.CreateMap(instance.Definition.TypeParameters, instance.TypeArguments));
 		
 		if (!_declarations.TryGetValue(global, out var declaration))
@@ -472,8 +480,8 @@ public sealed partial class SignatureCollector
 		if (_builder.Globals.TryGetValue(global, out var info))
 			return info;
 		
-		if (global.ContainingType is NamedTypeSymbol { IsGenericInstance: true } instance)
-			return GetGlobalInfo(instance.Definition.GetStaticField(global.Name)!) is null
+		if (global is { ContainingType: NamedTypeSymbol { IsGenericInstance: true }, Definition: { } definition })
+			return GetGlobalInfo(definition) is null
 				? null
 				: _typePool.InstantiateGlobal(global, Modules);
 		

@@ -33,17 +33,19 @@ public sealed partial class Resolver
 				return () => (record.Members, record.Forms) = (recordMembers, recordForms);
 			
 			case EnumNode enumNode:
-				var (enumMembers, cases) = (enumNode.Members, enumNode.Cases);
-				return () => (enumNode.Members, enumNode.Cases) = (enumMembers, cases);
+				var (enumMembers, cases, caseForms) = (enumNode.Members, enumNode.Cases, enumNode.CaseForms);
+				return () => (enumNode.Members, enumNode.Cases, enumNode.CaseForms) = (enumMembers, cases, caseForms);
 			
 			case TraitNode trait:
-				var (traitMembers, traitForms, traits) = (trait.Members, trait.Forms, trait.Requirements.Traits);
-				return () => (trait.Members, trait.Forms, trait.Requirements.Traits) =
-					(traitMembers, traitForms, traits);
+				var (traitMembers, traitForms, traits, requirementForms) =
+					(trait.Members, trait.Forms, trait.Requirements.Traits, trait.RequirementForms);
+				
+				return () => (trait.Members, trait.Forms, trait.Requirements.Traits, trait.RequirementForms) =
+					(traitMembers, traitForms, traits, requirementForms);
 			
 			case ImplNode impl:
-				var implMembers = impl.Members;
-				return () => impl.Members = implMembers;
+				var (implMembers, implForms) = (impl.Members, impl.Forms);
+				return () => (impl.Members, impl.Forms) = (implMembers, implForms);
 			
 			default:
 				return static () => { };

@@ -531,7 +531,7 @@ public sealed partial class SignatureCollector
 		
 		var memberContext = declaration.Context with { ContainingType = target, ImplBlock = impl };
 		_memberContexts[declaration.Node] = memberContext;
-		foreach (var member in ((ImplNode)declaration.Node).Members)
+		foreach (var member in ((ImplNode)declaration.Node).Members.Concat(((ImplNode)declaration.Node).Forms))
 		{
 			var templated = WithTemplate(memberContext, member);
 			var memberSymbol = _symbolTable.DeclarationSymbols[member];

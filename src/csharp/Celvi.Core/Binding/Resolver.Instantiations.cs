@@ -55,6 +55,7 @@ public sealed partial class Resolver
 	
 	private void TrackTypeInstance(ResolutionContext context, TypeSymbol type, SourceLocation location)
 	{
+		ExpandImpls(type);
 		ReportInstanceErrors(type, location);
 		if (FindGenericCaller(context) is { } caller)
 			RecordInstantiations(caller, caller.TypeParameters, type, location);

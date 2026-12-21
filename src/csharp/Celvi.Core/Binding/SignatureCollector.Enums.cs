@@ -28,7 +28,7 @@ public sealed partial class SignatureCollector
 		}
 		
 		var memberContext = context with { ContainingType = enumType };
-		if (node.Cases.IsEmpty)
+		if (node.Cases.IsEmpty && node.CaseForms.IsEmpty)
 			Diagnostics.Add(new(DiagnosticSeverity.Error, node.Identifier.SourceLocation,
 				$"'{enumType.Name}' needs at least one case"));
 		
@@ -81,6 +81,15 @@ public sealed partial class SignatureCollector
 			}
 			
 			payloads[enumCase] = types;
+		}
+		
+		foreach (var form in enumType.CaseForms)
+		{
+			using var part = OwnPart(form.Node);
+			foreach (var field in form.Fields)
+				_typePool.RegisterPayloadField(field,
+					RejectValueDyn(field.Node!.Type,
+						WithTemplate(memberContext, form.Node).ResolveType(field.Node!.Type)));
 		}
 		
 		if (matchedType is null)

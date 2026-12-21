@@ -1,0 +1,107 @@
+mod test
+
+Twin: rec
+{
+	a: i32
+	b: i32
+}
+
+Slot[T]: rec
+{
+	for field in typeOf(T).fields
+		new: op(value: field.type) {}
+}
+
+Shown: trait
+{
+	show: fun(self)
+}
+
+Holder[T]: rec
+
+Holder[T]: impl Shown
+{
+	show: fun(self) {}
+	
+	for field in typeOf(T).fields
+		"{field.name}Limit": const i32 = 1
+}
+
+Empty: rec
+
+Odd: rec
+{
+	none: i32
+}
+
+Changed[T]: enum
+{
+	none
+	
+	for field in typeOf(T).fields
+		"{field.name}"(value: field.type)
+}
+
+Flag[T]: enum
+{
+	for field in typeOf(T).fields
+		"{field.name}"
+}
+
+Broken[T]: enum
+{
+	plain
+	
+	for field in typeOf(T).fields
+		"{field.name}"(value: Missing)
+}
+
+Matched[T]: enum match i32
+{
+	zero = 0
+	other(value) = else
+	
+	for field in typeOf(T).fields
+		"{field.name}" = 1
+}
+
+Handle[V]: trait
+{
+	handle: fun(self, value: V)
+}
+
+Handles[T]: trait req
+	for field in typeOf(T).fields
+		Handle[field.type]
+{
+}
+
+Typo[T]: trait req
+	for field in typeOf(T).fields
+		Handel[field.type]
+{
+}
+
+Partial: rec
+
+Partial: impl Handle[i32]
+{
+	handle: fun(self, value: i32) {}
+}
+
+Partial: impl Handles[Mixed]
+{
+}
+
+Mixed: rec
+{
+	count: i32
+	ready: bool
+}
+
+main: fun
+{
+	val twin = Slot[Twin](1)
+	val clash = Changed[Odd].none
+	var empty: Flag[Empty]
+}

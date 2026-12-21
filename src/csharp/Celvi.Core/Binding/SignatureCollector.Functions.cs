@@ -11,7 +11,8 @@ namespace Celvi.Core.Binding;
 
 public sealed partial class SignatureCollector
 {
-	private void CollectConstructor(FunctionSymbol function, ConstructorNode node, ResolutionContext context)
+	private void CollectConstructor(FunctionSymbol function, ConstructorNode node, ResolutionContext context,
+		bool registers = true)
 	{
 		var containingType = context.ContainingType!;
 		var visibility = GetEffectiveVisibility(function, context);
@@ -56,6 +57,9 @@ public sealed partial class SignatureCollector
 		};
 		
 		_builder.Functions[function] = info;
+		if (!registers)
+			return;
+		
 		if (context.Trait is { } trait)
 			_typePool.AddTraitConstructor(trait, info);
 		else if (context.ImplBlock is { } block)

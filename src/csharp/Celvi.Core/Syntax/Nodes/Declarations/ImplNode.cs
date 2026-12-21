@@ -24,6 +24,7 @@ public sealed class ImplNode
 		set;
 	}
 	
+	public ImmutableArray<IDeclarationNode> Forms { get; set; } = [];
 	public ImmutableArray<TypeParameterNode> TypeParameters { get; init; } = [];
 	public SourceLocation? Body { get; init; }
 	public Token? LastHeaderToken { get; init; }

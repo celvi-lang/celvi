@@ -239,6 +239,12 @@ public sealed partial class SignatureCollector
 		
 		_constraintLists.ReportKeywordConflicts(requirements.Keywords);
 		_typePool.SetRequiredTraits(trait, RegisterConstraintList(requirements, trait.Self, context, trait));
+		foreach (var form in node.RequirementForms)
+		{
+			using var part = OwnPart(form);
+			WithTemplate(context with { TraitSelf = trait.Self, TraitPlace = CompletionPlace.Requirement }, form)
+				.ResolveTraitReference(form);
+		}
 	}
 	
 	private void ReportRedundantBounds()

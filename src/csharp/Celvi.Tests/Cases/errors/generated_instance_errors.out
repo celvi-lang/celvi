@@ -3,16 +3,6 @@ Error at generated_instance_errors.ce:23:54
 23 │     "take{field.name}": fun(value: T) -> field.type => field.of(value)
                                                             ╘═════════════╛ Cannot move values out of 'T'
 
-Error at generated_instance_errors.ce:36:3
-35 │ for field in typeOf(T).fields
-36 │     "get{field.name}": fun(self) -> i32 => 1
-         ╘═══════════════╛ Cannot generate this declaration from type parameters
-
-Error at generated_instance_errors.ce:44:3
-43 │ for field in typeOf(T).fields
-44 │     "{field.name}"(value: field.type)
-         ╘════════════╛ Cannot generate this declaration from type parameters
-
 Error at generated_instance_errors.ce:53:19
 52 │ 
 53 │ Partial: rec impl Visitor[Vec2]
@@ -27,6 +17,16 @@ Error at generated_instance_errors.ce:69:14
 68 │ {
 69 │     val clash = Soa[Pair]()
                      ╘═══════╛ 'counts' is declared more than once in 'Soa[Pair]'
+
+Error at generated_instance_errors.ce:69:14
+68 │ {
+69 │     val clash = Soa[Pair]()
+                     ╘═══════╛ 'getx' isn't a member of 'Shown'
+
+Error at generated_instance_errors.ce:69:14
+68 │ {
+69 │     val clash = Soa[Pair]()
+                     ╘═══════╛ 'getcount' isn't a member of 'Shown'
 
 Error at generated_instance_errors.ce:71:2
 70 │ var half = Half[Vec2]()
