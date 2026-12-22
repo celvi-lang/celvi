@@ -82,6 +82,7 @@ public sealed class MetadataLoop(MetadataListType list, string variableName)
 	public ImmutableArray<ParameterSymbol>? SplicedParameters { get; } = list.SplicedParameters;
 	public int? FixedIndex { get; init; }
 	public MetadataLoop? PositionLoop { get; init; }
+	public Pairing? Pairing { get; init; }
 	public MetadataListType List { get; } = list;
 	public MetadataListType? ParameterList { get; set; }
 	public MetadataListType? TypeParameterList { get; set; }
@@ -136,6 +137,25 @@ public sealed class MetadataLoop(MetadataListType list, string variableName)
 		MetadataListKind.Modules => "module",
 		_ => "case.field"
 	};
+}
+
+public sealed record Pairing(LocalMember Local, MetadataLoop Source, TypeSymbol? Type)
+{
+	public bool IsWritable { get; init; }
+	public bool IsReadOnlyMethod { get; init; }
+}
+
+public sealed record LocalOrigin(TypeSymbol Listed, MetadataListKind Kind, MetadataItem Item);
+
+public sealed class LocalMember(Token name, object declaration, int loopCount)
+{
+	public Token Name { get; } = name;
+	public object Declaration { get; } = declaration;
+	public int LoopCount { get; } = loopCount;
+	public Symbol? Example { get; init; }
+	public HashSet<object> Forms { get; } = new(ReferenceEqualityComparer.Instance);
+	public Dictionary<object, Lazy<LocalOrigin?>> Copies { get; } = new(ReferenceEqualityComparer.Instance);
+	public required Lazy<(MetadataLoop Loop, TypeSymbol? Type)?> Declared { get; init; }
 }
 
 public sealed record FieldView(ModuleIndex? Modules, FileSymbol File, TypeSymbol? Within, bool SeesAll)
@@ -239,6 +259,11 @@ public sealed record InstanceCopy
 );
 
 public sealed record CaseCopy
-	(EnumCaseSymbol Case, ImmutableArray<TypeSymbol> Payload, ImmutableArray<BigInteger> Values);
+(
+	EnumCaseSymbol Case,
+	ImmutableArray<TypeSymbol> Payload,
+	ImmutableArray<BigInteger> Values,
+	IReadOnlyDictionary<MetadataLoop, MetadataItem> Items
+);
 
 public sealed record AttributeValue(TypeSymbol Type, Constant Value, SourceLocation Location);

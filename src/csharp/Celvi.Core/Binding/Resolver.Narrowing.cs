@@ -38,7 +38,7 @@ public sealed partial class Resolver
 	};
 	
 	private static IEnumerable<(TypeParameterSymbol Origin, TypeSymbol Narrowed)> FindSameTypes(
-		IEnumerable<IResolvedExpressionNode> tests) => tests.OfType<ResolvedMetadataExpressionNode>()
+		List<IResolvedExpressionNode> tests) => tests.OfType<ResolvedMetadataExpressionNode>()
 		.Select(static test => test switch
 		{
 			{
@@ -53,7 +53,13 @@ public sealed partial class Resolver
 				(second, first),
 			_ => ((TypeParameterSymbol, TypeSymbol)?)null
 		})
-		.OfType<(TypeParameterSymbol, TypeSymbol)>();
+		.OfType<(TypeParameterSymbol, TypeSymbol)>()
+		.Concat(FindPairLoops(tests)
+			.Where(static loop => loop.Pairing!.Type is not null)
+			.Select(static loop => (loop.ItemType, loop.Pairing!.Type!)));
+	
+	private static IEnumerable<MetadataLoop> FindPairLoops(IEnumerable<IResolvedExpressionNode> tests) =>
+		tests.OfType<ResolvedIsExpressionNode>().Select(static test => test.Pattern.PairLoop).OfType<MetadataLoop>();
 	
 	private IEnumerable<(TypeSymbol Type, TypeParameterSymbol Trait)> FindConformances(
 		IEnumerable<IResolvedExpressionNode> tests) => tests.OfType<ResolvedMetadataExpressionNode>()
@@ -144,10 +150,15 @@ public sealed partial class Resolver
 		foreach (var (loop, narrowed) in narrowings)
 			_narrowings[loop] = narrowed;
 		
-		var writable = FindMetadataTests(tests, MetadataKind.FieldIsWritable).Where(_writableLoops.Add).ToList();
+		var writable = FindMetadataTests(tests, MetadataKind.FieldIsWritable)
+			.Concat(FindPairLoops(tests).Where(static loop => loop.Pairing!.IsWritable))
+			.Where(_writableLoops.Add)
+			.ToList();
+		
 		var readOnly = FindKnownTests(condition, holds)
 			.Where(IsReadOnlyTest)
 			.Select(static known => ((ResolvedMetadataExpressionNode)known.Test).Loop!)
+			.Concat(FindPairLoops(tests).Where(static loop => loop.Pairing!.IsReadOnlyMethod))
 			.Where(_readOnlyMethodLoops.Add)
 			.ToList();
 		

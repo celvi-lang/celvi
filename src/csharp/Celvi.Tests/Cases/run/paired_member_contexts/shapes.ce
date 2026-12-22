@@ -1,0 +1,19 @@
+mod shapes
+
+Tracked: pub rec
+{
+	id: i32
+}
+
+#Tracked(3)
+Circle: pub rec
+{
+	radius: i32
+	x: i32
+}
+
+#Tracked(4)
+Square: pub rec
+{
+	side: i32
+}

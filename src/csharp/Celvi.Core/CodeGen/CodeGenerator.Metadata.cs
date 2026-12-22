@@ -236,6 +236,8 @@ public sealed partial class CodeGenerator
 	
 	private bool? FoldMetadata(Value value) => value switch
 	{
+		MetadataValue { Kind: MetadataKind.PairTest, Loop: { } paired } =>
+			_typePool.FindPairedItem(paired, _activeItems, substitution)?.Holds,
 		MetadataValue metadata => _typePool.FoldMetadataTest(metadata.Kind, metadata.Loop,
 			metadata.Loop is { } loop ? _activeItems.GetValueOrDefault(loop) : null, substitution, metadata.Tested,
 			metadata.Described, metadata.IsConstantTest),

@@ -12,6 +12,7 @@ public enum MetadataKind
 	ItemName,
 	ItemIndex,
 	HasItem,
+	PairTest,
 	CaseValue,
 	CaseTest,
 	CaseHasDefault,

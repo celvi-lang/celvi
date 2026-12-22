@@ -61,7 +61,7 @@ public sealed partial class Lowerer
 		
 		private static bool IsMetadataTest(ResolvedPattern pattern) =>
 			pattern.AttributeLoop is not null || pattern.AttributeOwner is not null || pattern.TraitLoop is not null ||
-			pattern.CaseLoop is not null;
+			pattern.CaseLoop is not null || pattern.PairLoop is not null;
 		
 		private Value LowerMetadataTest(ResolvedIsExpressionNode node)
 		{
@@ -118,6 +118,9 @@ public sealed partial class Lowerer
 					Loop = caseLoop,
 					Subject = LowerScrutinee(node.Value)
 				}, null);
+			
+			if (pattern.PairLoop is { } paired)
+				return (new MetadataValue(MetadataKind.PairTest, NativeSymbols.Bool, location) { Loop = paired }, null);
 			
 			if (pattern.AttributeLoop is not null || pattern.AttributeOwner is not null)
 			{

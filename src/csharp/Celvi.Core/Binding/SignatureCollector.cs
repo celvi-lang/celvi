@@ -22,6 +22,10 @@ public interface IConstantResolver
 	MemberCopies ExpandTrait(TraitType trait);
 	
 	bool IsStandIn(object declaration);
+	
+	void RegisterLocalMembers(IEnumerable<IDeclarationNode> declarations);
+	
+	void SettleLocalMembers();
 }
 
 public sealed partial class SignatureCollector
@@ -172,6 +176,7 @@ public sealed partial class SignatureCollector
 		foreach (var file in files)
 			Register(file);
 		
+		constantResolver.RegisterLocalMembers(files.SelectMany(static file => file.Declarations));
 		DeclareDerivedParameters();
 		
 		foreach (var file in files)
@@ -228,6 +233,7 @@ public sealed partial class SignatureCollector
 		EvaluateAttributes();
 		CheckImplBlocks();
 		ReportVariadicTypes();
+		constantResolver.SettleLocalMembers();
 		_typePool.TypeCompleter = null;
 		_typePool.TraitCompleter = null;
 		_typePool.DefaultResolver = null;

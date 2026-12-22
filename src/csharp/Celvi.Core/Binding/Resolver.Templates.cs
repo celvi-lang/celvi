@@ -914,9 +914,9 @@ public sealed partial class Resolver
 						..form.Fields.Select(field =>
 							_typePool.Substitute(_typePool.FindTypeOfMember(field) ?? NativeSymbols.Invalid,
 								binding.Substitution))
-					], [])
+					], [], binding.Items)
 					: new(copy, [..form.Fields.Select(_ => matchedType)],
-						EvaluateMatchCopy(instance, form, name, matchedType, binding)));
+						EvaluateMatchCopy(instance, form, name, matchedType, binding), binding.Items));
 			}
 		}
 		
@@ -1326,7 +1326,11 @@ public sealed partial class Resolver
 	private static IEnumerable<TypeSymbol?> GetMentionedTypes(IResolvedExpressionNode node) => node switch
 	{
 		ResolvedMetadataExpressionNode metadata => [metadata.Type, metadata.Described, metadata.Tested],
-		ResolvedIsExpressionNode test => [test.Pattern.TestedType, test.Pattern.AttributeOwner],
+		ResolvedIsExpressionNode test =>
+		[
+			test.Pattern.TestedType, test.Pattern.AttributeOwner, test.Pattern.PairLoop?.Described,
+			test.Pattern.PairLoop?.Pairing!.Source.Described
+		],
 		ResolvedSizeOfExpressionNode size => [size.Target],
 		ResolvedAlignOfExpressionNode alignment => [alignment.Target],
 		_ => [node.Type]
@@ -1371,7 +1375,9 @@ public sealed partial class Resolver
 				.Where(NarrowsType)
 				.Select(static test => (NarrowedOrigin(test), test.Tested!))
 				.Concat(FindSameTypes(tests)),
-			FindLengthFacts(condition, holds), FindConformances(tests));
+			FindLengthFacts(condition, holds), FindConformances(tests),
+			FindPairLoops(tests).Select(loop =>
+				(loop, _typePool.FindPairedItem(loop, outer.Items, outer.Substitution)?.Item)));
 	}
 	
 	private LocalVariableSymbol? GetTemplateIndex(MetadataLoop loop, TemplateNode template, ResolutionContext context)

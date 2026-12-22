@@ -1,0 +1,14 @@
+mod lib
+
+Player: pub rec
+{
+	health: i32
+	secret: pvt i32
+	speed: i32
+
+	for field in typeOf(Player).fields
+	{
+		"{field.name}Changed" changed: bool
+		"{field.name}Old" old: field.type
+	}
+}

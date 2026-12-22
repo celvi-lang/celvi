@@ -1,0 +1,95 @@
+mod test
+
+use game.Hero
+
+Player: rec
+{
+	health: i32
+	speed: f32
+
+	for field in typeOf(Player).fields
+	{
+		if field.type == i32
+			"{field.name}Changed" changed: bool
+		else
+			"{field.name}Count" changed: i32
+
+		"{field.name}Label" label: get -> i32 => 1
+		"{field.name}Total" total: var i32 = 0
+	}
+
+	for field in typeOf(Player).fields
+		for other in typeOf(Player).fields
+			"{field.name}{other.name}" both: bool
+
+	if typeOf(Player).fields.length == 2
+		"extra" extra: bool
+
+	for field in typeOf(Player).fields
+		"{field.name}Flag" flag: bool
+
+	for field in typeOf(Player).fields
+		if field is typeOf(Player).flag flag
+			"clear{field.name}": fun(mut self) => flag.of(self) = false
+}
+
+run[F: fun[]]: fun(f: F) => f()
+
+unknown[T]: fun(value: T)
+{
+	for field in typeOf(T).fields
+	{
+		if field is typeOf(T).flag flag
+			flag.of(value)
+	}
+}
+
+main: fun
+{
+	var hero = Hero()
+	for field in typeOf(Hero).fields
+	{
+		if field is typeOf(Hero).changed changed
+			changed.of(hero) = true
+		if field is typeOf(Hero).seen seen
+			seen.of(hero) = true
+		if field is typeOf(Hero).hidden hidden
+			hidden.of(hero)()
+	}
+
+	var player = Player()
+	for field in typeOf(Player).fields
+	{
+		if field is typeOf(Player).changed changed
+			changed.of(player) = true
+		if field is typeOf(Player).missing missing
+			missing.of(player) = true
+		if field is typeOf(Player).fields fields
+			fields.of(player) = true
+		if field is typeOf(Player).label label
+			label.of(player)
+		if field is typeOf(Player).total total
+			total.of(player)
+		if field is typeOf(Player).both both
+			both.of(player) = true
+		if field is typeOf(Player).extra extra
+			extra.of(player) = true
+		if field is typeOf(Player).flag @flag
+			flag.of(player) = true
+		if field is typeOf(Nothing).flag flag
+			flag.of(player) = true
+		if field is typeOf(Player).flag flag
+			flag.of(player) = 3
+		if field is typeOf(Player).flag flag
+			flag.of(hero) = true
+		if field is typeOf(Player).flag flag
+		{
+			run(fun => flag.of(player) = true)
+		}
+		if field is typeOf(Player).flag flag || field.type == i32
+			flag.of(player) = true
+	}
+
+	if player is typeOf(Player).flag flag
+		flag.of(player) = true
+}

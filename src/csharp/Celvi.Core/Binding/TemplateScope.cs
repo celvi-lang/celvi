@@ -124,9 +124,16 @@ public sealed class TemplateBinding
 	public TemplateBinding With(IResolvedExpressionNode condition, bool holds, IEnumerable<Symbol> names,
 		IEnumerable<TypeParameterSymbol> valueArguments, IEnumerable<TypeParameterSymbol> knownResults,
 		IEnumerable<(TypeParameterSymbol Origin, TypeSymbol Narrowed)> narrowings, IEnumerable<LengthFact> lengths,
-		IEnumerable<(TypeSymbol Type, TypeParameterSymbol Trait)> conformances)
+		IEnumerable<(TypeSymbol Type, TypeParameterSymbol Trait)> conformances,
+		IEnumerable<(MetadataLoop Loop, MetadataItem? Item)> paired)
 	{
 		var binding = Copy(true);
+		foreach (var (loop, item) in paired)
+		{
+			if (item is not null)
+				binding._items.Add((loop, item));
+		}
+		
 		binding._knownLengths.AddRange(lengths);
 		binding._knownConformances.AddRange(conformances);
 		binding._conditions.Add((condition, holds));

@@ -1,0 +1,63 @@
+mod test
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Player: rec
+{
+	health: i32
+	speed: i32
+
+	for field in typeOf(Player).fields
+		"{field.name}Changed" changed: bool
+
+	for field in typeOf(Player).fields
+	{
+		"clear{field.name}": fun(mut self)
+		{
+			if field is typeOf(Player).changed flag
+				flag.of(self) = false
+		}
+	}
+
+	setAll: fun(mut self, value: bool)
+	{
+		for field in typeOf(Player).fields
+		{
+			if field is typeOf(Player).changed flag
+				flag.of(self) = value
+		}
+	}
+}
+
+Tracker: rec
+{
+	player: Player
+
+	for field in typeOf(Player).fields
+		if field is typeOf(Player).changed flag
+			"reset{field.name}": fun(mut self) => flag.of(self.player) = false
+}
+
+show: fun(player: Player)
+{
+	for field in typeOf(Player).fields
+	{
+		if field is typeOf(Player).changed flag
+			printf("%s -> %s = %d\n", cstr(field.name), cstr(flag.name), i32(flag.of(player)))
+		else
+			printf("%s has none\n", cstr(field.name))
+	}
+}
+
+main: fun
+{
+	var player = Player()
+	player.setAll(true)
+	player.clearhealth()
+	show(player)
+	var tracker = Tracker(player)
+	tracker.resetspeed()
+	printf("%d %d\n", i32(player.speedChanged), i32(tracker.player.speedChanged))
+	for method in typeOf(Tracker).methods
+		printf("%s\n", cstr(method.name))
+}

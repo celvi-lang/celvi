@@ -6,10 +6,11 @@ namespace Celvi.Core.Binding.Constants;
 public sealed partial class ConstantEvaluator
 {
 	private readonly Dictionary<MetadataLoop, MetadataItem> _activeItems = [];
+	private readonly List<MetadataLoop> _pairedLoops = [];
 	
 	private static bool IsMetadataPattern(ResolvedPattern pattern) =>
 		pattern.AttributeLoop is not null || pattern.AttributeOwner is not null || pattern.TraitLoop is not null ||
-		pattern.CaseLoop is not null;
+		pattern.CaseLoop is not null || pattern.PairLoop is not null;
 	
 	public T InCopy<T>(TemplateBinding? copy, Func<T> evaluate)
 	{
@@ -31,6 +32,7 @@ public sealed partial class ConstantEvaluator
 		substitution = map;
 		var bound = _bindings.Keys.ToHashSet();
 		var patterns = _patternBindings.Count;
+		var pairs = _pairedLoops.Count;
 		try
 		{
 			foreach (var (condition, _) in copy.Conditions.Where(static condition => condition.Holds))
@@ -41,9 +43,10 @@ public sealed partial class ConstantEvaluator
 		finally
 		{
 			substitution = outer;
-			foreach (var loop in added)
+			foreach (var loop in added.Concat(_pairedLoops.Skip(pairs)))
 				_activeItems.Remove(loop);
 			
+			_pairedLoops.RemoveRange(pairs, _pairedLoops.Count - pairs);
 			foreach (var binding in _bindings.Keys.Where(binding => !bound.Contains(binding)).ToList())
 				_bindings.Remove(binding);
 			
@@ -168,6 +171,9 @@ public sealed partial class ConstantEvaluator
 				? BoolConstant.From(value.Case.Index == active.Case!.Index)
 				: null;
 		
+		if (pattern.PairLoop is { } paired)
+			return FoldPairTest(paired);
+		
 		var loop = pattern.AttributeLoop ?? pattern.TraitLoop;
 		var item = loop is null ? null : _activeItems.GetValueOrDefault(loop);
 		var kind = pattern.TraitLoop is null ? MetadataKind.AttributeTest : MetadataKind.TraitTest;
@@ -188,6 +194,20 @@ public sealed partial class ConstantEvaluator
 		}
 		
 		return BoolConstant.From(matches);
+	}
+	
+	private BoolConstant? FoldPairTest(MetadataLoop loop)
+	{
+		if (typePool.FindPairedItem(loop, _activeItems, substitution) is not var (holds, item))
+			return null;
+		
+		if (item is not null && loop.Owner is null && _activeItems.TryAdd(loop, item))
+		{
+			substitution = typePool.ExtendCopy(substitution, loop, item);
+			_pairedLoops.Add(loop);
+		}
+		
+		return BoolConstant.From(holds);
 	}
 	
 	private PlaceStep LoopStep(LoopFieldSymbol field)

@@ -50,6 +50,7 @@ public sealed partial class TypePool
 		snapshot.Save(_typeInfoTypes);
 		snapshot.Save(_metadataListTypes);
 		snapshot.Save(_metadataProjections);
+		snapshot.Save(_localMembers);
 		snapshot.Save(_moduleTypes);
 		snapshot.Save(_moduleInfoTypes);
 		snapshot.Save(_attributes);

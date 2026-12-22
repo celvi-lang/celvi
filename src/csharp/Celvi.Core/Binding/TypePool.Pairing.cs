@@ -1,0 +1,84 @@
+using Celvi.Core.Symbols;
+
+namespace Celvi.Core.Binding;
+
+public sealed partial class TypePool
+{
+	private readonly Dictionary<TypeSymbol, List<LocalMember>> _localMembers = [];
+	
+	public void SetLocalMembers(TypeSymbol definition, List<LocalMember> locals) => _localMembers[definition] = locals;
+	
+	public List<LocalMember> FindLocalMembers(TypeSymbol type, string name) =>
+		[..(_localMembers.GetValueOrDefault(type.OriginalDefinition) ?? []).Where(local => local.Name.Text == name)];
+	
+	public MetadataListType GetListType(TypeInfoType info, MetadataListKind kind) =>
+		_metadataListTypes[(info.Described, kind)];
+	
+	public (bool Holds, MetadataItem? Item)? FindPairedItem(MetadataLoop loop,
+		IReadOnlyDictionary<MetadataLoop, MetadataItem> active,
+		IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol>? substitution)
+	{
+		var (local, source, _) = loop.Pairing!;
+		if (!active.TryGetValue(source, out var tested))
+			return null;
+		
+		var owner = SubstituteCopy(loop.Described, substitution);
+		var listed = SubstituteCopy(source.Described, substitution);
+		if (ContainsTypeParameters(owner) || ContainsTypeParameters(listed))
+			return null;
+		
+		var item = FindItems(loop, owner, active).FirstOrDefault(item =>
+			FindOrigin(local, owner, item) is { } origin && origin.Kind == source.Kind && origin.Listed == listed &&
+			IsSameItem(origin.Kind, origin.Item, tested));
+		
+		return (item is not null, item);
+	}
+	
+	private TypeSymbol SubstituteCopy(TypeSymbol type, IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol>? map) =>
+		map is null ? type : Substitute(type, map);
+	
+	private LocalOrigin? FindOrigin(LocalMember local, TypeSymbol owner, MetadataItem item)
+	{
+		var declaration = item.Declaration ?? item.Field?.Node ?? (object?)item.Case?.Node;
+		if (declaration is null)
+			return null;
+		
+		if (local.Copies.TryGetValue(declaration, out var copied))
+			return copied.Value;
+		
+		if (!local.Forms.Contains(declaration) || local.Declared.Value is not var (loop, _))
+			return null;
+		
+		var items = owner switch
+		{
+			RecordSymbol record => _instanceCopies.GetValueOrDefault(record)?
+				.FirstOrDefault(copy => IsMember(copy.Member, item))?.Items,
+			EnumSymbol enumType => _caseCopies.GetValueOrDefault(enumType)?
+				.FirstOrDefault(copy => copy.Case == item.Case)?.Items,
+			_ => null
+		};
+		
+		return items?.GetValueOrDefault(loop) is { } origin
+			? new(Substitute(loop.Described, CreateMap(owner.OriginalDefinition is NamedTypeSymbol definition
+				? definition.TypeParameters
+				: [], owner.TypeArguments)), loop.Kind, origin)
+			: null;
+	}
+	
+	private static bool IsMember(Symbol member, MetadataItem item) => member switch
+	{
+		MethodSymbol method => method.Function == item.Function?.Symbol,
+		PropertySymbol property => property.Getter is FunctionAccessor { Function: var getter } &&
+		                           getter == item.Function?.Symbol,
+		GlobalSymbol global => global == item.Global?.Symbol,
+		_ => member == item.Field
+	};
+	
+	private static bool IsSameItem(MetadataListKind kind, MetadataItem first, MetadataItem second) =>
+		kind == MetadataListKind.TypeArguments
+			? first.Index == second.Index
+			: IdentifyItem(first) is { } identity && identity == IdentifyItem(second);
+	
+	private static Symbol? IdentifyItem(MetadataItem item) => item.Field ?? item.Case ?? item.Function?.Symbol ??
+		item.Global?.Symbol ?? item.Definition ?? item.Type;
+}

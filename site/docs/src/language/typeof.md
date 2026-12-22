@@ -242,7 +242,7 @@ A loop lists only the fields readable where it's written, and `length` counts th
 | Cannot bind names to types | A type or trait arm of a `match` on a type has a name after it. |
 | 'value' has no attributes | An attribute test, `is #Attribute` or a `#` arm, is written on a value rather than on a type or an item. |
 | Cannot generate declarations from 'Self' | A trait's generated declaration has a list or condition that depends on `Self`. |
-| Generated declarations depend on themselves | Templates read each other's generated declarations in a cycle. |
+| Generated declarations depend on themselves | Templates read each other's generated declarations in a cycle, or a type's own template tests for a member the type generates. |
 | Cannot generate this declaration from type parameters | A template over a type's parameters holds something its owner can't generate per instance, such as a constructor in a trait. |
 | Cannot generate 'else' cases | A generated case of an `enum match` is its `else` case. |
 | 0 is listed more than once in 'Codes[Player]' | Two cases of an `enum match` instance list the same value. |
@@ -250,6 +250,11 @@ A loop lists only the fields readable where it's written, and `length` counts th
 | 'Codes[Player]' needs an 'else' case | An `enum match` instance's values don't cover its type and it has no `else` case. |
 | 'xs' is declared more than once in 'Soa[Pair]' | Two of an instance's members have the same name. |
 | 'count' names more than one member | A local name is also another local name or the name of a written member. |
+| 'Player' generates no members named 'changed' | `is typeOf(Player).changed` uses a name that isn't a local name in the type's templates. |
+| 'changed' names more than one member of 'Player' | `is typeOf(Player).changed` uses a local name that the type's templates declare more than once. |
+| Cannot pair with 'changed': its template has more than one loop | `is typeOf(Player).changed` uses a local name from a template inside another loop, or from one without a loop. |
+| Cannot pair with 'label': 'typeOf' doesn't list it | `is typeOf(Player).label` uses the local name of a member no list has, such as a static property. |
+| Cannot use '@' in this pattern | A test for a generated member puts `@` before the name it binds. |
 | Cannot generate requirements from type 'integer literal' | A generated requirement's list isn't a list of items. |
 | 'a-x' is not a valid name | A computed name isn't a name. |
 | Expected a trait | A generated requirement is something other than a trait. |

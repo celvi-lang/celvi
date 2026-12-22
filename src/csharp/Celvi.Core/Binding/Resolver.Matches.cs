@@ -17,6 +17,9 @@ public sealed partial class Resolver
 		if (node.Value is TypeOfExpressionNode)
 			return RejectTypeOfTest(node, node.Value);
 		
+		if (TryResolvePairing(node) is { } pairing)
+			return pairing;
+		
 		if ((ResolveTestedType(node.Value) ?? (node.Pattern.Hash is null ? null : ResolveTestedTrait(node.Value))) is
 		    { } tested)
 			return ResolveAttributeTest(node, null, tested);
@@ -104,7 +107,7 @@ public sealed partial class Resolver
 		return (patterns, bindings, ResolveGuard(guardSyntax, bindings));
 	}
 	
-	private static bool IsDescription(TypeSymbol type) => type is LoopItemType or TypeInfoType;
+	private static bool IsDescription(TypeSymbol type) => type is LoopItemType or TypeInfoType or InvalidType;
 	
 	private IResolvedExpressionNode? ResolveGuard(IExpressionNode? guard, List<LocalVariableSymbol?> bindings)
 	{

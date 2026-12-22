@@ -199,7 +199,7 @@ public sealed partial class TypePool
 		}
 		
 		var copies = _caseCopies.GetValueOrDefault(instance) ?? [];
-		foreach (var (copy, payload, _) in copies)
+		foreach (var (copy, payload, _, _) in copies)
 		{
 			for (var j = 0; j < payload.Length; j++)
 				RegisterPayloadField(copy.Fields[j], payload[j]);

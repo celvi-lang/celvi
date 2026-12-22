@@ -1,0 +1,31 @@
+mod test
+
+use lib.Player
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Tracker: rec
+{
+	player: Player
+
+	for field in typeOf(Player).fields
+		if field is typeOf(Player).changed flag
+			"mark{field.name}": fun(mut self) => flag.of(self.player) = true
+}
+
+main: fun
+{
+	var tracker = Tracker()
+	tracker.markspeed()
+	tracker.player.health = 8
+	for field in typeOf(Player).fields
+	{
+		if field is typeOf(Player).old old && field.type: copy
+			old.of(tracker.player) = field.of(tracker.player)
+
+		if field is typeOf(Player).changed flag
+			printf("%s %d\n", cstr(flag.name), i32(flag.of(tracker.player)))
+	}
+
+	printf("%d\n", tracker.player.healthOld)
+}

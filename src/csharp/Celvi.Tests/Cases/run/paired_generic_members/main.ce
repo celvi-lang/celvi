@@ -1,0 +1,84 @@
+mod test
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Point: rec
+{
+	x: i32
+	y: f32
+}
+
+Pair[A, B]: rec
+{
+	a: A
+	b: B
+}
+
+Table[T]: rec
+{
+	value: T
+
+	for field in typeOf(T).fields
+	{
+		"{field.name}Changed" changed: bool
+		"{field.name}Old" old: field.type
+		"seen{field.name}" seen: fun(self) -> i32 => 7
+	}
+}
+
+Tracker[U]: rec
+{
+	table: Table[U]
+
+	for field in typeOf(U).fields
+		if field is typeOf(Table[U]).changed flag
+			"reset{field.name}": fun(mut self) => flag.of(self.table) = false
+}
+
+count[T]: fun(table: Table[T]) -> i32
+{
+	var total = 0
+	for field in typeOf(T).fields
+	{
+		if field is typeOf(Table[T]).changed flag
+		{
+			if flag.of(table)
+				total += 1
+		}
+
+		if field is typeOf(Table[T]).seen seen
+			total += seen.of(table)() * 10
+	}
+
+	ret total
+}
+
+keep[T]: fun(table: ptr[Table[T]], value: T)
+{
+	for field in typeOf(T).fields
+	{
+		if field is typeOf(Table[T]).old old && field.type: copy
+			old.of(*table) = field.of(value)
+	}
+}
+
+main: fun
+{
+	var table = Table[Point]()
+	table.yChanged = true
+	printf("%d\n", count(table))
+	keep(@table, Point(4, 2.5))
+	printf("%d %.1f\n", table.xOld, f64(table.yOld))
+	var tracker = Tracker[Point](table)
+	tracker.resety()
+	printf("%d %d\n", i32(tracker.table.yChanged), count(tracker.table))
+
+	var ints = Table[Pair[i32, bool]]()
+	keep(@ints, Pair[i32, bool](9, true))
+	printf("%d %d\n", ints.aOld, i32(ints.bOld))
+	for field in typeOf(Pair[bool, i32]).fields
+	{
+		if field is typeOf(Table[Pair[i32, bool]]).changed
+			printf("wrong %s\n", cstr(field.name))
+	}
+}

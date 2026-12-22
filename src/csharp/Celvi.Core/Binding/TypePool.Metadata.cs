@@ -500,22 +500,12 @@ public sealed partial class TypePool
 			progress = false;
 			foreach (var loop in loops)
 			{
-				var index = loop.FixedIndex ??
-				            (loop.PositionLoop is { } position && active.TryGetValue(position, out var at)
-					            ? at.Index
-					            : null);
-				
-				if (index is null || active.ContainsKey(loop) ||
-				    loop.FunctionLoop is { } owner && !active.ContainsKey(owner) ||
-				    loop.CaseLoop is { } caseLoop && !active.ContainsKey(caseLoop) ||
-				    (substitution is null
-					    ? loop.Described
-					    : Substitute(loop.Described, substitution)) is var described &&
-				    ContainsTypeParameters(described) ||
-				    FindItems(loop, described, active) is var items && index >= items.Count)
+				if (active.ContainsKey(loop) || (loop.Pairing is null
+					    ? FindIndexedItem(loop, active, substitution)
+					    : FindPairedItem(loop, active, substitution)?.Item) is not { } item)
 					continue;
 				
-				active[loop] = items[index.Value];
+				active[loop] = item;
 				substitution = ExtendCopy(substitution, loop, active[loop]);
 				activated.Add(loop);
 				progress = true;
@@ -523,6 +513,22 @@ public sealed partial class TypePool
 		}
 		
 		return substitution;
+	}
+	
+	private MetadataItem? FindIndexedItem(MetadataLoop loop, Dictionary<MetadataLoop, MetadataItem> active,
+		IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol>? substitution)
+	{
+		var index = loop.FixedIndex ??
+		            (loop.PositionLoop is { } position && active.TryGetValue(position, out var at)
+			            ? at.Index
+			            : null);
+		
+		if (index is null || loop.FunctionLoop is { } owner && !active.ContainsKey(owner) ||
+		    loop.CaseLoop is { } caseLoop && !active.ContainsKey(caseLoop) ||
+		    SubstituteCopy(loop.Described, substitution) is var described && ContainsTypeParameters(described))
+			return null;
+		
+		return FindItems(loop, described, active).ElementAtOrDefault(index.Value);
 	}
 	
 	public List<MetadataItem> FindItems(MetadataLoop loop, TypeSymbol described,

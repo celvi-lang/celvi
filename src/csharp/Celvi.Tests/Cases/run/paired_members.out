@@ -1,0 +1,8 @@
+health -> healthChanged = 0
+speed -> speedChanged = 1
+healthChanged has none
+speedChanged has none
+1 0
+resethealth
+resetspeed
+[exit code 0]

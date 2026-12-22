@@ -1745,7 +1745,70 @@ main: fun
 5 true false
 ```
 
-Local names follow the naming rules of what they name, and a local name that names more than one member, written or generated, is an error. A local name reaches only the declarations of its own template; two templates that need each other's members are written as one.
+Local names follow the naming rules of what they name, and a local name that names more than one member, written or generated, is an error. Written on its own, a local name reaches only the declarations of its own template. Other code finds the member through a test.
+
+### Finding a generated member
+
+`field is typeOf(Player).changed flag` asks whether `Player` generated a member with the local name `changed` for this field. Where the test holds, `flag` describes that member, like the variable of a loop: `flag.name` is its name, `flag.of(value)` reaches a field, and a function, property, constant or enum case is used as it is in a loop over its list. The test works in any loop, in functions and in the templates of other types:
+
+```celvi
+~ mod example
+~
+~ use std.io.printLine
+~
+Player: rec
+{
+	health: i32
+	speed: i32
+
+	for field in typeOf(Player).fields
+		"{field.name}Changed" changed: bool
+
+	clearChanges: fun(mut self)
+	{
+		for field in typeOf(Player).fields
+		{
+			if field is typeOf(Player).changed flag
+				flag.of(self) = false
+		}
+	}
+}
+
+Tracker: rec
+{
+	player: Player
+
+	for field in typeOf(Player).fields
+		if field is typeOf(Player).changed flag
+			"touch{field.name}": fun(mut self) => flag.of(self.player) = true
+}
+
+main: fun
+{
+	var tracker = Tracker()
+	tracker.touchspeed()
+	for field in typeOf(Player).fields
+	{
+		if field is typeOf(Player).changed flag
+			printLine("{field.name}: {flag.name} is {flag.of(tracker.player)}")
+	}
+
+	tracker.player.clearChanges()
+	printLine("{tracker.player.speedChanged}")
+}
+```
+
+```output
+health: healthChanged is false
+speed: speedChanged is true
+false
+```
+
+The test fails for a field `Player` generated nothing for, such as `healthChanged` itself, or a field the template's condition left out. Items are matched by what they are, so it doesn't matter that code elsewhere sees fewer fields or sees them in another position.
+
+What the generated declaration says is known without more tests: `changed: bool` makes `flag.of(value)` a `bool`, writable where the field can be changed. If its type is `field.type`, it's the type of the field that was tested.
+
+A type's own templates see only its written members, so their conditions can't use this test on the type itself; the functions they generate can. The local name has to be declared once in the type, in a template with one loop, and the member has to be visible where the test is.
 
 ### Copying parameter lists
 
