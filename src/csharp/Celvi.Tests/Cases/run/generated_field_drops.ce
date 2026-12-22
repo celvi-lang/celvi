@@ -1,0 +1,217 @@
+mod test
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Loud: own rec
+{
+	id: i32
+
+	drop: op
+	{
+		printf(" -%d", self.id)
+	}
+}
+
+take: fun(loud: Loud)
+{
+	printf(" take %d", loud.id)
+}
+
+Point: rec
+{
+	x: i32
+	y: i32
+}
+
+Direct: own rec
+{
+	first: Loud
+
+	for field in typeOf(Point).fields
+	{
+		"{field.name}One" one: Loud
+		"{field.name}Two" two: Loud
+
+		"take{field.name}": fun(own self)
+		{
+			take(self.one)
+			printf(" taken")
+		}
+
+		"maybe{field.name}": fun(own self, moves: bool)
+		{
+			if moves
+				take(self.two)
+
+			printf(" maybe")
+		}
+
+		"replace{field.name}": fun(own self)
+		{
+			take(self.two)
+			self.two = Loud(9)
+			printf(" replaced")
+		}
+	}
+
+	last: Loud
+}
+
+Table[T]: own rec
+{
+	first: Loud
+
+	for field in typeOf(T).fields
+	{
+		"{field.name}One" one: Loud
+		"{field.name}Two" two: Loud
+
+		"take{field.name}": fun(own self)
+		{
+			take(self.one)
+			printf(" taken")
+		}
+
+		"maybe{field.name}": fun(own self, moves: bool)
+		{
+			if moves
+				take(self.two)
+
+			printf(" maybe")
+		}
+
+		"replace{field.name}": fun(own self)
+		{
+			take(self.two)
+			self.two = Loud(9)
+			printf(" replaced")
+		}
+	}
+
+	last: Loud
+}
+
+DirectOption: own enum
+{
+	none
+	some(value: Direct)
+}
+
+Option[T]: own enum
+{
+	none
+	some(value: Table[T])
+}
+
+holdDirect: fun(table: Direct)
+{
+	printf(" hold")
+}
+
+partDirect: fun(table: Direct)
+{
+	take(table.first)
+	take(table.last)
+	printf(" part")
+}
+
+refillDirect: fun(table: Direct, next: Direct)
+{
+	var current = table
+	take(current.first)
+	current.first = Loud(8)
+	current = next
+	printf(" refilled")
+}
+
+openDirect: fun(option: DirectOption)
+{
+	match option
+	{
+		none => printf(" none")
+		some(Direct(val first)) => take(first)
+	}
+
+	printf(" opened")
+}
+
+hold[T]: fun(table: Table[T])
+{
+	printf(" hold")
+}
+
+part[T]: fun(table: Table[T])
+{
+	take(table.first)
+	take(table.last)
+	printf(" part")
+}
+
+refill[T]: fun(table: Table[T], next: Table[T])
+{
+	var current = table
+	take(current.first)
+	current.first = Loud(8)
+	current = next
+	printf(" refilled")
+}
+
+open[T]: fun(option: Option[T])
+{
+	match option
+	{
+		none => printf(" none")
+		some(Table(val first)) => take(first)
+	}
+
+	printf(" opened")
+}
+
+makeDirect: fun -> Direct => Direct(Loud(1), Loud(2), Loud(3), Loud(4), Loud(5), Loud(6))
+make: fun -> Table[Point] => Table[Point](Loud(1), Loud(2), Loud(3), Loud(4), Loud(5), Loud(6))
+
+main: fun
+{
+	{
+		val table = makeDirect()
+		printf("direct:")
+	}
+	printf("\n")
+	makeDirect().takex()
+	printf("\n")
+	makeDirect().maybey(true)
+	printf("\n")
+	makeDirect().maybey(false)
+	printf("\n")
+	makeDirect().replacex()
+	printf("\n")
+	holdDirect(makeDirect())
+	printf("\n")
+	partDirect(makeDirect())
+	printf("\n")
+	refillDirect(makeDirect(), makeDirect())
+	printf("\n")
+	openDirect(DirectOption.some(makeDirect()))
+	printf("\n")
+	{
+		val table = make()
+		printf("table:")
+	}
+	printf("\n")
+	make().takex()
+	printf("\n")
+	make().maybey(true)
+	printf("\n")
+	make().maybey(false)
+	printf("\n")
+	make().replacex()
+	printf("\n")
+	hold(make())
+	printf("\n")
+	part(make())
+	printf("\n")
+	refill(make(), make())
+	printf("\n")
+	open(Option[Point].some(make()))
+	printf("\n")
+}

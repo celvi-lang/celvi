@@ -1,0 +1,42 @@
+mod lib
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Loud: pub own rec
+{
+	id: i32
+
+	drop: op
+	{
+		printf("drop %d\n", self.id)
+	}
+}
+
+Table[T]: pub own rec
+{
+	first: Loud
+
+	for field in typeOf(T).fields
+		"{field.name}Loud": Loud
+
+	last: Loud
+
+	drop: op
+	{
+		printf("table\n")
+	}
+}
+
+Quiet[T]: pub own rec
+{
+	for field in typeOf(T).fields
+		"{field.name}Loud": Loud
+
+	last: Loud
+}
+
+keep[T]: pub fun(quiet: Quiet[T])
+{
+	val gone = quiet.last
+	printf("keep\n")
+}

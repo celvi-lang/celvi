@@ -304,7 +304,7 @@ public sealed unsafe partial class CodeGenerator
 			return EmitEnumPayloadAddress(payload, builder);
 		
 		var targetPtr = EmitAddress(v.Target, builder);
-		if (Substitute(v.Target.Type) is RecordSymbol { IsUnion: true })
+		if (v.Member is GeneratedFieldsSymbol || Substitute(v.Target.Type) is RecordSymbol { IsUnion: true })
 			return targetPtr;
 		
 		var targetType = MapTypeSymbol(v.Target.Type);
@@ -449,6 +449,9 @@ public sealed unsafe partial class CodeGenerator
 	{
 		if (ExpandPayload(v) is { } payload)
 			return EmitEnumPayload(payload, builder);
+		
+		if (v.Member is GeneratedFieldsSymbol)
+			return EmitValue(v.Target, builder);
 		
 		// Intrinsic properties
 		switch (v.Member)

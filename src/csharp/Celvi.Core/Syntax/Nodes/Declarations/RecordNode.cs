@@ -26,6 +26,9 @@ public sealed class RecordNode
 	
 	public ImmutableArray<IDeclarationNode> Forms { get; set; } = [];
 	
+	public IReadOnlyDictionary<IDeclarationNode, int> FormSlots { get; set; } =
+		ImmutableDictionary<IDeclarationNode, int>.Empty;
+	
 	public ImmutableArray<TypeParameterNode> TypeParameters { get; init; } = [];
 	public SourceLocation? Body { get; init; }
 	public Token? LastHeaderToken { get; init; }

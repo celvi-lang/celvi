@@ -1,0 +1,150 @@
+mod test
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Loud: own rec
+{
+	id: i32
+
+	drop: op
+	{
+		printf(" -%d", self.id)
+	}
+}
+
+take: fun(loud: Loud)
+{
+	printf(" take %d", loud.id)
+}
+
+Point: rec
+{
+	x: i32
+	y: i32
+}
+
+Known: rec
+{
+	k: i32
+}
+
+Direct: own rec
+{
+	for field in typeOf(Point).fields
+		"{field.name}A": Loud
+
+	middle: Loud
+
+	for field in typeOf(Point).fields
+		"{field.name}B": Loud
+
+	drop: op
+	{
+		printf(" direct")
+		take(self.middle)
+	}
+}
+
+Table[T]: own rec
+{
+	for field in typeOf(T).fields
+		"{field.name}A": Loud
+
+	middle: Loud
+
+	for field in typeOf(T).fields
+		"{field.name}B": Loud
+
+	drop: op
+	{
+		printf(" table")
+		take(self.middle)
+	}
+}
+
+Outer[T]: own rec
+{
+	table: Table[T]
+
+	for field in typeOf(T).fields
+		"{field.name}Outer": Loud
+}
+
+Mixed[T]: own rec
+{
+	for field in typeOf(T).fields
+		"{field.name}Before": Loud
+
+	for field in typeOf(Known).fields
+		"{field.name}Known": Loud
+
+	for field in typeOf(T).fields
+		"{field.name}After": Loud
+}
+
+Slot[T]: own enum
+{
+	empty
+
+	for field in typeOf(T).fields
+		"{field.name}Slot"(value: Loud)
+}
+
+Count[T]: rec
+{
+	for field in typeOf(T).fields
+		"{field.name}Count": i32
+
+	for field in typeOf(T).fields
+	{
+		if field.type: copy
+			"{field.name}Held": field.type
+	}
+}
+
+hold[T]: fun(outer: Outer[T])
+{
+	printf(" hold")
+}
+
+known[T]: fun(mixed: Mixed[T])
+{
+	take(mixed.kKnown)
+	printf(" known")
+}
+
+consume[T]: fun(slot: Slot[T])
+{
+	printf(" consume")
+}
+
+look[T]: fun(count: Count[T])
+{
+	printf(" look")
+}
+
+twice[T]: fun(count: Count[T])
+{
+	look(count)
+	look(count)
+}
+
+main: fun
+{
+	{
+		val direct = Direct(Loud(1), Loud(2), Loud(3), Loud(4), Loud(5))
+	}
+	printf("\n")
+	{
+		val table = Table[Point](Loud(1), Loud(2), Loud(3), Loud(4), Loud(5))
+	}
+	printf("\n")
+	hold(Outer[Point](Table[Point](Loud(1), Loud(2), Loud(3), Loud(4), Loud(5)), Loud(6), Loud(7)))
+	printf("\n")
+	known(Mixed[Point](Loud(1), Loud(2), Loud(3), Loud(4), Loud(5)))
+	printf("\n")
+	consume(Slot[Point].ySlot(Loud(1)))
+	printf("\n")
+	twice(Count[Point](1, 2, 3, 4))
+	printf("\n")
+}

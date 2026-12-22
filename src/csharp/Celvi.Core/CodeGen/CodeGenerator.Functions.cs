@@ -336,7 +336,7 @@ public sealed partial class CodeGenerator
 	
 	private bool IsLarge(TypeSymbol type)
 	{
-		type = Substitute(type);
+		type = GetStorageType(type);
 		if (_largeTypes.TryGetValue(type, out var isLarge))
 			return isLarge;
 		

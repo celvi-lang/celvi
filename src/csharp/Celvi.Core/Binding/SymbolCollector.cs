@@ -305,7 +305,8 @@ public sealed class SymbolCollector : IDeclarationNodeVisitor<Symbol>
 		var record = new RecordSymbol(name, node, members, typeParameters)
 		{
 			StaticFields = [..statics],
-			Properties = [..properties]
+			Properties = [..properties],
+			FieldForms = [..forms.OfType<FieldSymbol>()]
 		};
 		
 		foreach (var field in statics.Concat(formStatics))

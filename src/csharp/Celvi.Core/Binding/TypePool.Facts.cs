@@ -31,9 +31,9 @@ public sealed partial class TypePool
 		TypeParameterSymbol or InvalidType => true,
 		_ when HasDefault(type) => true,
 		RecordSymbol { HasDestructor: true } => false,
-		RecordSymbol record => visited.Add(record) && GetMembers(record)
-			.OfType<FieldSymbol>()
+		RecordSymbol record => visited.Add(record) && GetStoredFields(record)
 			.Any(field => !field.IsRequired && HasDefaultPart(GetTypeOfMember(field), visited)),
+		GeneratedFieldsType generated => generated.FieldTypes.Any(part => HasDefaultPart(part, visited)),
 		ArrayType array => HasDefaultPart(array.ElementType, visited),
 		_ => false
 	};
@@ -44,7 +44,8 @@ public sealed partial class TypePool
 	{
 		PointerType => true,
 		ArrayType array => HoldsPointers(array.ElementType, visited),
-		RecordSymbol or EnumSymbol => visited.Add(type) && GetParts(type).Any(part => HoldsPointers(part, visited)),
+		RecordSymbol or EnumSymbol or GeneratedFieldsType => visited.Add(type) &&
+		                                                     GetParts(type).Any(part => HoldsPointers(part, visited)),
 		_ => false
 	};
 	
@@ -63,7 +64,7 @@ public sealed partial class TypePool
 			case RecordSymbol { IsOwn: true } or RecordSymbol { HasDestructor: true } or EnumSymbol { IsOwn: true }:
 				return true;
 			
-			case not (NamedTypeSymbol or ArrayType):
+			case not (NamedTypeSymbol or ArrayType or GeneratedFieldsType):
 				return !ContainsTypeParameters(type) && !IsCopy(type);
 		}
 		
@@ -403,14 +404,14 @@ public sealed partial class TypePool
 				IsCopy = !r.IsOwn && Combine(r.HasDestructor, GetParts(r)).IsCopy,
 				HasDefault = DeclaresConstructors(r)
 					? HasDefaultConstructor(r)
-					: !r.HasDestructor && GetMembers(r).OfType<FieldSymbol>().All(HasDefault)
+					: !r.HasDestructor && GetStoredFields(r).All(HasDefault)
 			},
 			EnumSymbol e => Combine(false, GetParts(e)) with
 			{
 				IsCopy = !e.IsOwn && Combine(false, GetParts(e)).IsCopy,
 				HasDefault = e.IsExternal || FindCase(e, BigInteger.Zero) is { Fields.IsEmpty: true }
 			},
-			ArrayType => Combine(false, GetParts(type)),
+			ArrayType or GeneratedFieldsType => Combine(false, GetParts(type)),
 			ClosureType => Combine(false, GetParts(type)) with { HasDefault = false },
 			FunctionType or FStrType => TypeFacts.Plain with { HasDefault = TakesNullLiteral(type) },
 			TypeParameterSymbol parameter => new(!parameter.IsCopy, parameter.IsCopy, parameter.HasDefault),
@@ -424,8 +425,9 @@ public sealed partial class TypePool
 	
 	private IEnumerable<TypeSymbol> GetParts(TypeSymbol type) => type switch
 	{
-		RecordSymbol r => GetMembers(r).OfType<FieldSymbol>().Select(GetTypeOfMember),
-		EnumSymbol e => e.Cases.SelectMany(c => GetPayloadTypes(e, c)),
+		RecordSymbol r => GetStoredFields(r).Select(GetTypeOfMember),
+		EnumSymbol e => GetPayloadParts(e),
+		GeneratedFieldsType generated => generated.FieldTypes,
 		ArrayType array => [array.ElementType],
 		ClosureType closure => closure.CaptureTypes,
 		_ => []

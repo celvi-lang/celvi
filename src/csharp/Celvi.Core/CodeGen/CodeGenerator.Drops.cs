@@ -27,7 +27,11 @@ public sealed partial class CodeGenerator
 			address = SpillValue(builder, value.Type, EmitValue(value, builder), "dropped");
 		}
 		
-		EmitDropCall(value.Type, address, builder);
+		if (Substitute(value.Type) is GeneratedFieldsType generated)
+			EmitFieldDrops(generated.Owner,
+				_typePool.GetGeneratedFields(generated.Owner, generated.Fields, _activeItems), address, builder);
+		else
+			EmitDropCall(value.Type, address, builder);
 	}
 	
 	private void EmitDropCall(TypeSymbol type, LLVMValueRef address, LLVMBuilderRef builder)
@@ -87,8 +91,14 @@ public sealed partial class CodeGenerator
 			return;
 		}
 		
+		EmitFieldDrops(record, record.Members.OfType<FieldSymbol>(), address, builder);
+	}
+	
+	private void EmitFieldDrops(RecordSymbol record, IEnumerable<FieldSymbol> fields, LLVMValueRef address,
+		LLVMBuilderRef builder)
+	{
 		var recordType = MapTypeSymbol(record);
-		foreach (var field in record.Members.OfType<FieldSymbol>().Reverse())
+		foreach (var field in fields.Reverse())
 		{
 			var fieldType = _typePool.GetTypeOfMember(field);
 			if (!_typePool.NeedsDrop(fieldType))

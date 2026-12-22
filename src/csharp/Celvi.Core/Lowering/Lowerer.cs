@@ -201,7 +201,7 @@ public sealed partial class Lowerer
 			    function.Info.Signature.GetDeclaredType(0) is not RecordSymbol record)
 				return;
 			
-			var fields = typePool.GetMembers(record).OfType<FieldSymbol>().Reverse().ToList();
+			var fields = typePool.GetStoredFields(record).Reverse().ToList();
 			var selfValue =
 				new VariableValue(new(self, function.Info.Signature.ParameterTypes[0]), SourceLocation.None);
 			

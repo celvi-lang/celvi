@@ -789,8 +789,7 @@ public sealed class MemoryChecker(TypePool typePool, ConstantEvaluator evaluator
 	}
 	
 	private bool UntrackedPartsHaveDefaults(MovePath path) =>
-		path is { IsComplete: false, Type: RecordSymbol record } && typePool.GetMembers(record)
-			.OfType<FieldSymbol>()
+		path is { IsComplete: false, Type: RecordSymbol record } && typePool.GetStoredFields(record)
 			.Where(field => path.GetChild(new FieldProjection(field)) is null)
 			.All(typePool.HasDefault);
 	

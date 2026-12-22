@@ -214,7 +214,12 @@ public sealed partial class Resolver
 			case RecordNode record:
 				var recordOutput = new TemplateOutput([], [], null, false);
 				record.Members = ExpandList(record.WrittenMembers, written, context, names, outer, recordOutput);
-				_newForms.Add(() => record.Forms = [..recordOutput.Forms]);
+				_newForms.Add(() =>
+				{
+					record.Forms = [..recordOutput.Forms];
+					record.FormSlots = recordOutput.FormSlots;
+				});
+				
 				break;
 			
 			case EnumNode enumNode:
@@ -378,6 +383,7 @@ public sealed partial class Resolver
 		public bool AtTopLevel { get; init; }
 		public List<ITypeNode> Traits { get; } = [];
 		public List<IDeclarationNode> Forms { get; } = [];
+		public Dictionary<IDeclarationNode, int> FormSlots { get; } = new(ReferenceEqualityComparer.Instance);
 		public List<EnumCaseNode> CaseForms { get; } = [];
 		public List<ITypeNode> RequirementForms { get; } = [];
 	}
@@ -542,14 +548,14 @@ public sealed partial class Resolver
 				output.Forms.Add(copy.Members[j]);
 				Expansion.Add(copy.Members[j], choices, expandingOwner!, j);
 				Expansion.FormNames[copy.Members[j]] = original;
-				Expansion.FormSlots[copy.Members[j]] = output.Members.Count;
+				output.FormSlots[copy.Members[j]] = output.Members.Count;
 			}
 			else if (copy.Members[j] is ConstructorNode constructor)
 			{
 				output.Forms.Add(constructor);
 				Expansion.Add(constructor, choices, expandingOwner!, j);
 				Expansion.FormNames[constructor] = constructor.Keyword;
-				Expansion.FormSlots[constructor] = output.Members.Count;
+				output.FormSlots[constructor] = output.Members.Count;
 			}
 			else
 				Diagnostics.Add(new(DiagnosticSeverity.Error, copy.Members[j].SourceLocation,
@@ -677,7 +683,7 @@ public sealed partial class Resolver
 			continue;
 			
 			void Add(Symbol member, TypeSymbol? type) =>
-				copies.Add(new(member, type, form, Templates.FormSlots[node], binding.Items));
+				copies.Add(new(member, type, form, definition.Node.FormSlots[node], binding.Items));
 		}
 		
 		ReportSameConstructors(instance, copies.Select(static copy => copy.Member).OfType<FunctionSymbol>());

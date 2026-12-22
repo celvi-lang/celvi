@@ -2079,6 +2079,71 @@ main: fun
 
 `Visitor[Vec3]` requires `visitx`, `visity` and `visitz`. An impl for a concrete instance is checked where it's written. A generic impl like `Counter[T]` is checked for each instance where it's used, so `Counter[Vec3]` meets `V: Visitor[Vec3]` because its own copies match. An error that only one instance has, such as two copies with the same name, is reported where the instance is named, or at the generated member when only generic code names it.
 
+Generated fields are dropped like written ones, in reverse order of all the fields. In generic code, where the copies aren't known yet, a value whose generated fields could own something is moved when it's passed on, so using it again is an error. Generating only fields that pass `field.type: copy` keeps the value copyable:
+
+```celvi
+~ mod example
+~
+~ ext
+~ {
+~ 	printf: fun(format: cstr, ...) -> i32
+~ }
+~
+Text: own rec
+{
+	id: i32
+
+	drop: op
+	{
+		printf("drop %d\n", self.id)
+	}
+}
+
+Letter: own rec
+{
+	title: Text
+	body: Text
+	pages: i32
+}
+
+Draft[T]: own rec
+{
+	for field in typeOf(T).fields
+		"{field.name}Draft": field.type
+}
+
+Summary[T]: rec
+{
+	for field in typeOf(T).fields
+	{
+		if field.type: copy
+			"{field.name}Summary": field.type
+	}
+}
+
+discard[T]: fun(draft: Draft[T])
+{
+	printf("discarding\n")
+}
+
+count[T]: fun(summary: Summary[T]) -> usize => typeOf(Summary[T]).fields.length
+
+countTwice[T]: fun(summary: Summary[T]) -> usize => count(summary) + count(summary)
+
+main: fun
+{
+	discard(Draft[Letter](Text(1), Text(2), 3))
+	printf("%d\n", i32(countTwice(Summary[Letter](3))))
+}
+```
+
+```output
+discarding
+drop 2
+drop 1
+2
+```
+
 A trait's templates can generate properties and constants as well as functions. A generic impl's copies can implement any member of the trait, written or generated: whatever the impl's written members leave out is looked for among each instance's copies, and a copy takes the place of a default. An instance that still lacks a member is an error where it's named, such as `'Box[Text]' needs 'Shown.health'`:
 
 ```celvi

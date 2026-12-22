@@ -6,18 +6,18 @@ namespace Celvi.Core.Analysis;
 
 public sealed class ShapeLayout(TypePool typePool)
 {
-	private readonly Dictionary<RecordSymbol, List<FieldSymbol>> _fields = [];
+	private readonly Dictionary<RecordSymbol, IReadOnlyList<FieldSymbol>> _fields = [];
 	
 	public static BigInteger? GetLength(TypeSymbol type) =>
 		type is ArrayType { LengthParameter: null } array && array.Length.Sign >= 0 ? array.Length : null;
 	
-	public List<FieldSymbol>? GetFields(TypeSymbol type)
+	public IReadOnlyList<FieldSymbol>? GetFields(TypeSymbol type)
 	{
 		if (type is not RecordSymbol { IsUnion: false } record)
 			return null;
 		
 		if (!_fields.TryGetValue(record, out var fields))
-			_fields[record] = fields = typePool.GetMembers(record).OfType<FieldSymbol>().ToList();
+			_fields[record] = fields = typePool.GetStoredFields(record);
 		
 		return fields;
 	}
@@ -97,5 +97,5 @@ public sealed class ShapeLayout(TypePool typePool)
 		GetLength(type) is { } length && index.Sign >= 0 && index < length;
 	
 	private int FindField(TypeSymbol type, FieldProjection projection) =>
-		GetFields(type) is { } fields ? fields.IndexOf(projection.Field) : -1;
+		GetFields(type)?.ToList().FindIndex(field => field == projection.Field) ?? -1;
 }

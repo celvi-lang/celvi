@@ -518,7 +518,7 @@ public sealed partial class Lowerer
 		
 		private void ReleaseFields(Value record, ResolvedPattern pattern)
 		{
-			foreach (var field in _typePool.GetMembers(record.Type).OfType<FieldSymbol>())
+			foreach (var field in _typePool.GetStoredFields((RecordSymbol)record.Type))
 			{
 				var index = pattern.Fields.IndexOf(field);
 				var value = new AccessValue(_typePool.GetTypeOfMember(field), record, field, record.SourceLocation);

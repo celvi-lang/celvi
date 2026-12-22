@@ -26,7 +26,6 @@ public sealed class TemplateTable
 	public Dictionary<object, CopyOrigin> Origins { get; } = new(ReferenceEqualityComparer.Instance);
 	public Dictionary<object, IDeclarationNode> Owners { get; } = new(ReferenceEqualityComparer.Instance);
 	public Dictionary<object, Token> FormNames { get; } = new(ReferenceEqualityComparer.Instance);
-	public Dictionary<object, int> FormSlots { get; } = new(ReferenceEqualityComparer.Instance);
 	public List<(ImmutableArray<TemplateChoice> Choices, object Declaration, Token Name)> Locals { get; } = [];
 	public List<Diagnostic> Diagnostics { get; } = [];
 	public Dictionary<IDeclarationNode, List<TemplateNode>> StandIns { get; } = new(ReferenceEqualityComparer.Instance);
@@ -56,9 +55,6 @@ public sealed class TemplateTable
 		
 		foreach (var (form, name) in other.FormNames)
 			FormNames[form] = name;
-		
-		foreach (var (form, slot) in other.FormSlots)
-			FormSlots[form] = slot;
 		
 		Locals.AddRange(other.Locals);
 		foreach (var (owner, templates) in other.StandIns)

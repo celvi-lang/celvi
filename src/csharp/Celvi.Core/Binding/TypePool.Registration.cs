@@ -114,7 +114,7 @@ public sealed partial class TypePool
 		FunctionType function => function.ParameterTypes.Append(function.ReturnType)
 			.Select(part => FindForeign(part, visited))
 			.FirstOrDefault(static foreign => foreign is not null),
-		ArrayType or RecordSymbol or EnumSymbol when visited.Add(type) => GetParts(type)
+		ArrayType or RecordSymbol or EnumSymbol or GeneratedFieldsType when visited.Add(type) => GetParts(type)
 			.Select(part => FindForeign(part, visited))
 			.FirstOrDefault(static foreign => foreign is not null),
 		_ => null

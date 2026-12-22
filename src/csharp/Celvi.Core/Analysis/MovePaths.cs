@@ -8,20 +8,24 @@ namespace Celvi.Core.Analysis;
 public sealed class MovePath(Projection? projection, TypeSymbol type, int partCount)
 {
 	private readonly List<MovePath> _children = [];
+	private int trackedParts;
 	
 	public Projection? Projection { get; } = projection;
 	public TypeSymbol Type { get; } = type;
 	public IReadOnlyList<MovePath> Children => _children;
-	public bool IsComplete => partCount > 0 && _children.Count == partCount;
+	public bool IsComplete => partCount > 0 && trackedParts == partCount;
 	public int Index { get; private set; }
 	public int End { get; private set; }
 	
 	public MovePath? GetChild(Projection projection) => _children.Find(child => child.Projection == projection);
 	
-	internal MovePath AddChild(Projection projection, TypeSymbol type, int childPartCount)
+	internal MovePath AddChild(Projection projection, TypeSymbol type, int childPartCount, bool isPart = true)
 	{
 		var child = new MovePath(projection, type, childPartCount);
 		_children.Add(child);
+		if (isPart)
+			trackedParts++;
+		
 		return child;
 	}
 	
@@ -29,6 +33,7 @@ public sealed class MovePath(Projection? projection, TypeSymbol type, int partCo
 	{
 		var removed = _children.SelectMany(static child => child.WithDescendants()).ToList();
 		_children.Clear();
+		trackedParts = 0;
 		return removed;
 	}
 	
@@ -203,7 +208,7 @@ public sealed class MovePaths
 			return;
 		}
 		
-		foreach (var field in _typePool.GetMembers(record).OfType<FieldSymbol>())
+		foreach (var field in _typePool.GetStoredFields(record))
 		{
 			var projection = new FieldProjection(field);
 			if (path.GetChild(projection) is null)
@@ -231,7 +236,7 @@ public sealed class MovePaths
 			if (GetPartType(path.Type, projection) is not { } type)
 				return null;
 			
-			path = path.AddChild(projection, type, CountParts(type));
+			path = path.AddChild(projection, type, CountParts(type), IsPart(path.Type, projection));
 			SplitMixedParts(path);
 		}
 		
@@ -246,7 +251,7 @@ public sealed class MovePaths
 		if (type is not RecordSymbol { IsUnion: false } record)
 			return false;
 		
-		var fields = _typePool.GetMembers(record).OfType<FieldSymbol>().ToList();
+		var fields = _typePool.GetStoredFields(record);
 		return fields.Any(field => !field.IsRequired && _typePool.HasDefaultPart(_typePool.GetTypeOfMember(field))) &&
 		       !fields.All(_typePool.HasDefault);
 	}
@@ -261,9 +266,17 @@ public sealed class MovePaths
 		_ => null
 	};
 	
+	private bool IsPart(TypeSymbol type, Projection projection) => (type, projection) is not
+	                                                               (RecordSymbol
+	                                                               {
+		                                                               IsUnion: false
+	                                                               } record, FieldProjection field) ||
+	                                                               _typePool.GetStoredFields(record)
+		                                                               .Contains(field.Field);
+	
 	private int CountParts(TypeSymbol type) => type switch
 	{
-		RecordSymbol { IsUnion: false } r => _typePool.GetMembers(r).OfType<FieldSymbol>().Count(),
+		RecordSymbol { IsUnion: false } r => _typePool.GetStoredFields(r).Count,
 		ArrayType a when a.Length.Sign >= 0 && a.Length <= int.MaxValue => (int)a.Length,
 		_ => 0
 	};

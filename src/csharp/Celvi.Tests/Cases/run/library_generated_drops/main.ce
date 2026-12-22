@@ -1,0 +1,25 @@
+mod test
+
+use lib.*
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Point: rec
+{
+	x: i32
+	y: i32
+}
+
+hold[T]: fun(quiet: Quiet[T])
+{
+	printf("hold\n")
+}
+
+main: fun
+{
+	{
+		val table = Table[Point](Loud(1), Loud(2), Loud(3), Loud(4))
+	}
+	hold(Quiet[Point](Loud(1), Loud(2), Loud(3)))
+	keep(Quiet[Point](Loud(4), Loud(5), Loud(6)))
+}

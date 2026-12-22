@@ -575,6 +575,18 @@ public sealed class ClosureType
 	public string DefinitionName { get; } = definitionName;
 }
 
+public sealed class GeneratedFieldsType
+(
+	RecordSymbol owner,
+	GeneratedFieldsSymbol fields,
+	ImmutableArray<TypeSymbol> fieldTypes
+) : TypeSymbol(fields.Name)
+{
+	public RecordSymbol Owner { get; } = owner;
+	public GeneratedFieldsSymbol Fields { get; } = fields;
+	public ImmutableArray<TypeSymbol> FieldTypes { get; } = fieldTypes;
+}
+
 public sealed class PointerType : TypeSymbol, IPrimitiveType
 {
 	public static PointerType VoidPtr { get; } = new("ptr", NativeSymbols.Void, false);
@@ -823,6 +835,7 @@ public sealed class RecordSymbol : NamedTypeSymbol
 {
 	public RecordNode Node { get; }
 	public ImmutableArray<MemberSymbol> Members { get; internal set; }
+	public ImmutableArray<FieldSymbol> FieldForms { get; init; } = [];
 	public bool HasDestructor => Members.Any(static m => m is MethodSymbol { Function.Kind: FunctionKind.Destructor });
 	public bool IsUnion => Node.IsUnion;
 	public override bool IsOwn => Node.IsOwn;
@@ -845,6 +858,7 @@ public sealed class RecordSymbol : NamedTypeSymbol
 	{
 		Node = definition.Node;
 		Members = members.ToImmutableArray();
+		FieldForms = definition.FieldForms;
 	}
 }
 
@@ -904,6 +918,15 @@ public class FieldSymbol(string name, FieldNode? node, bool isMutable) : TypedMe
 	public bool IsRequired { get; } = node?.Modifiers.Any(static m => m.Type == TokenType.KeywordReq) ?? false;
 	public Visibility Visibility { get; } = Visibility.FromKeyword(node?.Visibility);
 	public Visibility WriteVisibility { get; } = Visibility.FromKeyword(node?.WriteVisibility ?? node?.Visibility);
+}
+
+public sealed class GeneratedFieldsSymbol(ImmutableArray<FieldSymbol> forms, FieldSymbol? after)
+	: FieldSymbol("...", null, false)
+{
+	public ImmutableArray<FieldSymbol> Forms { get; } = forms;
+	public FieldSymbol? After { get; } = after;
+	public FieldSymbol? From { get; init; }
+	public FieldSymbol? To { get; init; }
 }
 
 public sealed class PropertySymbol(string name) : TypedMemberSymbol(name)

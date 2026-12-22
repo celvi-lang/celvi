@@ -414,6 +414,7 @@ public sealed partial class TypePool
 		NamedTypeSymbol named => named.TypeArguments.Any(ContainsTypeParameters),
 		PointerType pointer => ContainsTypeParameters(pointer.BaseType),
 		ArrayType array => array.LengthParameter is not null || ContainsTypeParameters(array.ElementType),
+		GeneratedFieldsType generated => ContainsTypeParameters(generated.Owner),
 		FunctionType { Lambda: { } lambda } function => function.ParameterTypes.Append(function.ReturnType)
 			.Concat(GetLambdaArguments(lambda))
 			.Any(ContainsTypeParameters),
@@ -466,6 +467,8 @@ public sealed partial class TypePool
 					SubstituteFunctionType(shared, map), SubstituteLambda(lambda, map), name),
 				FunctionType function => SubstituteFunctionType(function, map),
 				ClosureType closure => SubstituteClosure(closure, map),
+				GeneratedFieldsType generated =>
+					GetGeneratedFieldsType((RecordSymbol)Substitute(generated.Owner, map), generated.Fields),
 				_ => type
 			};
 	

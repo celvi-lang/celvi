@@ -1,0 +1,65 @@
+mod test
+
+Point: rec
+{
+	x: i32
+}
+
+Held[T]: rec
+{
+	for field in typeOf(T).fields
+		"{field.name}Held": field.type
+}
+
+Copied[T]: rec
+{
+	for field in typeOf(T).fields
+	{
+		if field.type: copy
+			"{field.name}Held": field.type
+	}
+}
+
+Slot[T]: enum
+{
+	empty
+
+	for field in typeOf(T).fields
+		"{field.name}Slot"(value: field.type)
+}
+
+look[U]: fun(value: U)
+{
+}
+
+held[T]: fun(value: Held[T])
+{
+	look(value)
+	look(value)
+}
+
+copied[T]: fun(value: Copied[T])
+{
+	look(value)
+	look(value)
+}
+
+slot[T]: fun(value: Slot[T])
+{
+	look(value)
+	look(value)
+}
+
+defaulted[T]: fun -> Held[T]
+{
+	var value: Held[T]
+	ret value
+}
+
+main: fun
+{
+	held(Held[Point](1))
+	copied(Copied[Point](1))
+	slot(Slot[Point].empty)
+	defaulted[Point]()
+}

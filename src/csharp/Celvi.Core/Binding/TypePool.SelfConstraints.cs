@@ -97,6 +97,7 @@ public sealed partial class TypePool
 	{
 		InvalidateConformanceCache();
 		_facts.Clear();
+		_storedFields.Clear();
 	}
 	
 	private List<TraitType> GetInheritedTraits(TypeParameterSymbol parameter) =>

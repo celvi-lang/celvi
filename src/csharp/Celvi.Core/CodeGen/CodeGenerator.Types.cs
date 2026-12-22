@@ -37,6 +37,13 @@ public sealed partial class CodeGenerator
 	
 	private TypeSymbol Substitute(TypeSymbol type) => _typePool.Substitute(type, substitution);
 	
+	private TypeSymbol GetStorageType(TypeSymbol type) =>
+		Substitute(type) switch
+		{
+			GeneratedFieldsType generated => generated.Owner,
+			var stored => stored
+		};
+	
 	private static bool IsEmitted(FunctionInfo function) => !IsOpenGeneric(function) && IsActive(function.Symbol);
 	
 	internal static bool IsActive(FunctionSymbol function) =>
@@ -68,7 +75,7 @@ public sealed partial class CodeGenerator
 		if (symbol is null)
 			return _context.VoidType;
 		
-		symbol = Substitute(symbol);
+		symbol = GetStorageType(symbol);
 		if (current.Types.TryGetValue(symbol, out var type))
 			return type;
 		

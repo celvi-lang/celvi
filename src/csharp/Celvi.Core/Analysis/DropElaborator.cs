@@ -174,7 +174,7 @@ public sealed class DropElaborator(TypePool typePool, Action<InitState, MemoryEv
 				break;
 			
 			case (FieldsShape fields, RecordSymbol record):
-				var members = typePool.GetMembers(record).OfType<FieldSymbol>().ToList();
+				var members = typePool.GetStoredFields(record);
 				for (var i = members.Count - 1; i >= 0; i--)
 					ElaborateShape(new AccessValue(typePool.GetTypeOfMember(members[i]), value, members[i],
 							value.SourceLocation), typePool.GetTypeOfMember(members[i]), fields.Parts[i], origin, guard,
@@ -399,12 +399,41 @@ public sealed class DropElaborator(TypePool typePool, Action<InitState, MemoryEv
 	
 	private IEnumerable<(Value Part, MovePath? Child)> GetParts(Value value, MovePath path) => path.Type switch
 	{
-		RecordSymbol record => typePool.GetMembers(record)
-			.OfType<FieldSymbol>()
-			.Select(field => ((Value)new AccessValue(typePool.GetTypeOfMember(field), value, field,
-				value.SourceLocation), path.GetChild(new FieldProjection(field)))),
+		RecordSymbol record => typePool.GetStoredFields(record).SelectMany(field =>
+			field is GeneratedFieldsSymbol generated
+				? GetGeneratedParts(value, path, generated)
+				: [(Access(value, field), path.GetChild(new FieldProjection(field)))]),
 		_ => []
 	};
+	
+	private IEnumerable<(Value Part, MovePath? Child)> GetGeneratedParts(Value value, MovePath path,
+		GeneratedFieldsSymbol generated)
+	{
+		FieldSymbol? previous = null;
+		var rest = path.GetChild(new FieldProjection(generated));
+		foreach (var form in generated.Forms)
+		{
+			if (path.GetChild(new FieldProjection(form)) is not { } child)
+				continue;
+			
+			yield return (CreateRest(form), rest);
+			yield return (Access(value, form), child);
+			previous = form;
+		}
+		
+		yield return (CreateRest(null), rest);
+		yield break;
+		
+		AccessValue CreateRest(FieldSymbol? next)
+		{
+			var fields = new GeneratedFieldsSymbol(generated.Forms, generated.After) { From = previous, To = next };
+			return new(typePool.GetGeneratedFieldsType((RecordSymbol)path.Type, fields), value, fields,
+				value.SourceLocation);
+		}
+	}
+	
+	private AccessValue Access(Value value, FieldSymbol field) =>
+		new(typePool.GetTypeOfMember(field), value, field, value.SourceLocation);
 	
 	private void Replay(BasicBlock block, InitState state, EventLinearizer linearizer)
 	{
