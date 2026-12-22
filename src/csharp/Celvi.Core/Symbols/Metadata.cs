@@ -168,6 +168,20 @@ public sealed record FieldView(ModuleIndex? Modules, FileSymbol File, TypeSymbol
 		Hides?.Invoke(declaration) != true && (SeesAll || IsAttributed(declaration) ||
 		                                       Modules?.IsAccessible(owner, visibility, File, Within) != false);
 	
+	public bool Covers(FieldView other) => Hides is null && (SeesAll || !other.SeesAll &&
+		File.Module == other.File.Module && (other.Within is null || IsWithin(other.Within)));
+	
+	private bool IsWithin(TypeSymbol outer)
+	{
+		for (var type = Within; type is not null; type = type.ContainingType)
+		{
+			if (type.OriginalDefinition == outer.OriginalDefinition)
+				return true;
+		}
+		
+		return false;
+	}
+	
 	public bool CanSee(EnumCaseSymbol enumCase) => Hides?.Invoke(enumCase.Node) != true;
 	
 	public bool CanWrite(TypeSymbol owner, FieldSymbol field) => CanUse(owner, field.WriteVisibility, field.Node);

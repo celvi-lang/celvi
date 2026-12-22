@@ -57,6 +57,11 @@ Grid[T]: pub rec
 		"{field.name}Seen" seen: bool
 		"{field.name}Text": const cstr = field.name
 	}
+
+	new: op(value: T)
+	{
+		self.value = value
+	}
 }
 
 touch[T]: pub fun(grid: ptr[Grid[T]])

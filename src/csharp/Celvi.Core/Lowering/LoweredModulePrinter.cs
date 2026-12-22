@@ -130,6 +130,10 @@ public static class LoweredModulePrinter
 						sb.AppendLine($"~end:{i.ScopeId}");
 						break;
 					
+					case MetadataLoopInstruction i:
+						sb.AppendLine($"~{i.Step}:{i.Loop.VariableName}");
+						break;
+					
 					default:
 						sb.AppendLine("[??]");
 						break;

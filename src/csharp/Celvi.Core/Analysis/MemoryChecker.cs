@@ -66,11 +66,17 @@ public sealed class MemoryChecker(TypePool typePool, ConstantEvaluator evaluator
 		
 		var found = new List<Diagnostic>(analysis.Diagnostics);
 		var previous = diagnostics.Redirect(found);
-		new DropElaborator(typePool, (state, memoryEvent) => Transfer(state, memoryEvent, analysis.Paths),
-				analysis.Paths)
-			.Elaborate(function, analysis.EntryState, analysis.EntryStates, analysis.Drops, analysis.ElementDrops);
+		var elaborator = new DropElaborator(typePool,
+			(state, memoryEvent) => Transfer(state, memoryEvent, analysis.Paths), analysis.Paths);
+		
+		elaborator.Elaborate(function, analysis.EntryState, analysis.EntryStates, analysis.Drops,
+			analysis.ElementDrops);
 		
 		diagnostics.Redirect(previous);
+		if (found.Count == 0)
+			found.AddRange(elaborator.MixedDrops.Select(static location =>
+				new Diagnostic(DiagnosticSeverity.Error, location, "Cannot drop partly initialized fields")));
+		
 		foreach (var diagnostic in found.Where(diagnostic => !function.IsInlined(diagnostic.SourceLocation)))
 			diagnostics.Add(diagnostic);
 	}
@@ -225,10 +231,12 @@ public sealed class MemoryChecker(TypePool typePool, ConstantEvaluator evaluator
 				    !IsElementLevel(changedArray.Type, changed, at))
 					partWrites.TryAdd(changedArray, memoryEvent.Location);
 				
+				var view = paths.Paired.View(state, GetViewedPlace(memoryEvent), paths);
+				
 				switch (memoryEvent)
 				{
 					case AccessEvent { IsSkipped: false } access:
-						CheckAccess(access, state, paths);
+						CheckAccess(access, view, paths);
 						break;
 					
 					case WriteEvent write when write.Place.Path.Any(IsComputedIndex):
@@ -249,14 +257,14 @@ public sealed class MemoryChecker(TypePool typePool, ConstantEvaluator evaluator
 						break;
 					
 					case StorageDeadEvent { Local: { IsLoopBinding: true, IsMutBinding: true } binding }:
-						CheckLoopRefill(binding, state, paths, reportedMoves);
+						CheckLoopRefill(binding, view, paths, reportedMoves);
 						break;
 					
 					case DropEvent drop when paths.Find(drop.Place) is { } path:
 						if (drops.TryGetValue(drop.Instruction, out var recorded))
-							recorded.State.JoinWith(state);
+							recorded.State.JoinWith(view);
 						else
-							drops[drop.Instruction] = (path, state.Copy());
+							drops[drop.Instruction] = (path, view.Copy());
 						
 						break;
 					
@@ -277,18 +285,23 @@ public sealed class MemoryChecker(TypePool typePool, ConstantEvaluator evaluator
 			if (block.Terminator is not ReturnTerminator)
 				continue;
 			
-			CheckRefills(function, state, paths, reportedMoves);
+			var settled = paths.Paired.View(state);
+			CheckRefills(function, settled, paths, reportedMoves);
 			if (returnState is null)
-				returnState = state;
+				returnState = settled;
 			else
-				returnState.JoinWith(state);
+				returnState.JoinWith(settled);
 		}
 		
 		if (returnState is not null)
 			CheckRequiredFields(function, requiredFields, returnState, paths);
 		
 		foreach (var (drop, (path, state)) in drops)
+		{
 			CollectFlaggedArrays(path, state, paths, flagged, drop);
+			if (HasMixedPart(path, state))
+				Report(drop.SourceLocation, "Cannot drop partly initialized fields", [], null);
+		}
 		
 		foreach (var (drop, kind) in elementDrops)
 		{
@@ -336,6 +349,11 @@ public sealed class MemoryChecker(TypePool typePool, ConstantEvaluator evaluator
 			CollectFlaggedArrays(child, state, paths, flagged, drop);
 	}
 	
+	private bool HasMixedPart(MovePath path, InitState state) => typePool.NeedsDrop(path.Type) &&
+	                                                             (!path.IsComplete && state.IsMixed(path) ||
+	                                                              path.Children.Any(child =>
+		                                                              HasMixedPart(child, state)));
+	
 	private static bool HasMaybeLeaf(Shape shape) => shape switch
 	{
 		LeafShape leaf => leaf.State.HasFlag(PathState.Initialized) && leaf.State != PathState.Initialized,
@@ -364,6 +382,9 @@ public sealed class MemoryChecker(TypePool typePool, ConstantEvaluator evaluator
 		return true;
 	}
 	
+	private static Place? GetViewedPlace(MemoryEvent memoryEvent) =>
+		memoryEvent is DropEvent drop ? drop.Place : GetEventPlace(memoryEvent);
+	
 	private static Place? GetEventPlace(MemoryEvent memoryEvent) => memoryEvent switch
 	{
 		WriteEvent e => e.Place,
@@ -383,12 +404,18 @@ public sealed class MemoryChecker(TypePool typePool, ConstantEvaluator evaluator
 		    function.Info.Signature.GetDeclaredType(0) is not RecordSymbol record)
 			return [];
 		
-		return typePool.GetMembers(record)
-			.OfType<FieldSymbol>()
+		return typePool.GetStoredFields(record)
 			.Where(field => !typePool.HasDefault(field))
-			.Select(field => new Place(self, [new FieldProjection(field)]))
+			.SelectMany(field => GetRequiredParts(record, new(self, [new FieldProjection(field)]), field))
 			.ToList();
 	}
+	
+	private IEnumerable<Place> GetRequiredParts(RecordSymbol record, Place place, FieldSymbol field) =>
+		field is GeneratedFieldsSymbol { Forms.Length: > 1 } run
+			? run.Forms.Where(form => form.IsRequired || !typePool.HasDefault(typePool.GetGeneratedFieldsType(record,
+					new(run.Forms, run.After) { Only = form })))
+				.Select(form => place.Project(new FormProjection(form)))
+			: [place];
 	
 	private void CheckRequiredFields(LoweredFunction function, List<Place> requiredFields, InitState state,
 		MovePaths paths)
@@ -402,9 +429,16 @@ public sealed class MemoryChecker(TypePool typePool, ConstantEvaluator evaluator
 			if (paths.Find(field) is not { } path || !state.GetUninitialized(path).HasFlag(PathState.Unassigned))
 				continue;
 			
-			var name = ((FieldProjection)field.Path[0]).Field.Name;
+			var name = field.Path[^1] switch
+			{
+				FormProjection form => form.Form.Name,
+				FieldProjection { Field: GeneratedFieldsSymbol { Forms: [var only] } } => only.Name,
+				FieldProjection written => $"'{written.Field.Name}'",
+				_ => throw new InvalidOperationException()
+			};
+			
 			var condition = state.HasInitializedPart(path) ? "partly initialized" : "uninitialized";
-			hints.Add($"'{name}' is {condition}");
+			hints.Add($"{name} is {condition}");
 		}
 		
 		if (hints.Count > 0)
@@ -597,6 +631,10 @@ public sealed class MemoryChecker(TypePool typePool, ConstantEvaluator evaluator
 					type = typePool.GetTypeOfMember(p.Field);
 					break;
 				
+				case PairProjection p:
+					type = typePool.GetTypeOfMember(p.Field);
+					break;
+				
 				case IndexProjection when type is ArrayType array:
 					type = array.ElementType;
 					break;
@@ -689,6 +727,7 @@ public sealed class MemoryChecker(TypePool typePool, ConstantEvaluator evaluator
 			ApplyPartDefaults(state, root, paths);
 		}
 		
+		paths.Paired.Enter(state);
 		return state;
 	}
 	
@@ -737,7 +776,7 @@ public sealed class MemoryChecker(TypePool typePool, ConstantEvaluator evaluator
 	private bool RequiresWrite(MovePath path) => RequiresWrite(path.Type, path.Projection);
 	
 	private bool RequiresWrite(TypeSymbol type, Projection? projection) =>
-		projection is FieldProjection { Field.IsRequired: true } ||
+		projection is FieldProjection { Field.IsRequired: true } or FormProjection { Form.IsRequired: true } ||
 		(type is RecordSymbol { HasDestructor: true } || typePool.DeclaresConstructors(type)) &&
 		!typePool.HasDefault(type);
 	
@@ -794,6 +833,14 @@ public sealed class MemoryChecker(TypePool typePool, ConstantEvaluator evaluator
 			.All(typePool.HasDefault);
 	
 	private void Transfer(InitState state, MemoryEvent memoryEvent, MovePaths paths)
+	{
+		if (memoryEvent is MetadataLoopEvent step)
+			paths.Paired.Follow(state, step.Instruction);
+		else
+			paths.Paired.Update(state, memoryEvent, paths, () => Apply(state, memoryEvent, paths));
+	}
+	
+	private void Apply(InitState state, MemoryEvent memoryEvent, MovePaths paths)
 	{
 		switch (memoryEvent)
 		{

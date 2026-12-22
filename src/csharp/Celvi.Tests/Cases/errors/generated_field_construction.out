@@ -1,0 +1,94 @@
+Error at generated_field_construction.ce:55:2
+54 │ 
+55 │ new: op(id: i32)
+     ╘═╛ Cannot leave fields uninitialized
+       | "{field.name}Loud" is uninitialized
+
+Error at generated_field_construction.ce:68:2
+67 │ 
+68 │ new: op(id: i32)
+     ╘═╛ Cannot leave fields uninitialized
+       | "{field.name}Loud" is uninitialized
+
+Error at generated_field_construction.ce:89:2
+88 │ 
+89 │ new: op(id: i32)
+     ╘═╛ Cannot leave fields uninitialized
+       | "{field.name}Loud" is uninitialized
+
+Error at generated_field_construction.ce:110:2
+109 │ 
+110 │ new: op(id: i32)
+      ╘═╛ Cannot leave fields uninitialized
+        | "{field.name}Loud" is uninitialized
+
+Error at generated_field_construction.ce:131:2
+130 │ 
+131 │ new: op(id: i32)
+      ╘═╛ Cannot leave fields uninitialized
+        | "{field.name}Loud" is uninitialized
+
+Error at generated_field_construction.ce:149:2
+148 │ 
+149 │ new: op(id: i32)
+      ╘═╛ Cannot leave fields uninitialized
+        | "{field.name}Loud" is uninitialized
+
+Error at generated_field_construction.ce:174:18
+173 │ {
+174 │     val before = loud.of(self).id
+                       ╘══════════════╛ Cannot use uninitialized values
+
+Error at generated_field_construction.ce:200:4
+199 │ 
+200 │ self.show()
+      ╘══╛ Cannot use partly initialized values
+
+Error at generated_field_construction.ce:214:2
+213 │ 
+214 │ new: op(id: i32)
+      ╘═╛ Cannot leave fields uninitialized
+        | "{field.name}Rest" is uninitialized
+
+Error at generated_field_construction.ce:238:20
+237 │ if field is typeOf(Repeated).loud loud
+238 │     loud.of(self) = Loud(id)
+                        ^ Cannot drop partly initialized fields
+
+Error at generated_field_construction.ce:246:30
+245 │ 
+246 │ owned[T]: fun -> Table[T] => Table[T](1, 2)
+                                   ╘════════════╛ No constructor for 'Table[T]' accepts these arguments
+                                                | 'Table[T]' takes one argument for each field: first, "{field.name}Loud", last
+
+Error at generated_field_construction.ce:248:48
+247 │ 
+248 │ copied[T: copy]: fun(value: T) -> Counts[T] => Counts[T](value)
+                                                     ╘══════════════╛ No constructor for 'Counts[T]' accepts these arguments
+                                                                    | 'Counts[T]' takes one argument for each field: value, "{field.name}Count"
+
+Error at generated_field_construction.ce:250:50
+249 │ 
+250 │ inferred[T: copy]: fun(value: T) -> Counts[T] => Counts(value)
+                                                       ╘═══════════╛ No constructor for 'Counts[T]' accepts these arguments
+                                                                   | 'Counts[T]' takes one argument for each field: value, "{field.name}Count"
+
+Error at generated_field_construction.ce:252:36
+251 │ 
+252 │ required[T]: fun -> Required[T] => Required[T]()
+                                         ╘═══════════╛ No constructor for 'Required[T]' accepts these arguments
+                                                     | 'Required[T]' takes one argument for each field: "{field.name}Count"
+
+Error at generated_field_construction.ce:254:28
+253 │ 
+254 │ only[T]: fun -> Only[T] => Only[T]()
+                                 ╘═══════╛ No constructor for 'Only[T]' accepts these arguments
+                                         | 'Only[T]' takes one argument for each field: "{field.name}Loud"
+
+Error at generated_field_construction.ce:256:46
+255 │ 
+256 │ bounded[T: copy]: fun -> Counts[T] => create[Counts[T]]()
+                                                   ╘═══════╛ 'create' requires 'R: new(i32)'
+                                                           | 'Counts[T]' has no constructor taking 'i32'
+
+[compilation failed]

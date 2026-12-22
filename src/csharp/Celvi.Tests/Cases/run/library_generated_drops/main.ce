@@ -22,4 +22,6 @@ main: fun
 	}
 	hold(Quiet[Point](Loud(1), Loud(2), Loud(3)))
 	keep(Quiet[Point](Loud(4), Loud(5), Loud(6)))
+	val filled = Filled[Point](7)
+	printf("filled %d %d\n", filled.xLoud.id, filled.yLoud.id)
 }

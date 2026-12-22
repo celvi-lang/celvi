@@ -11,4 +11,8 @@ keep
 drop 6
 drop 5
 drop 4
+filled 8 9
+drop 7
+drop 9
+drop 8
 [exit code 0]

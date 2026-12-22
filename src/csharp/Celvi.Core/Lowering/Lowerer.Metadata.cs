@@ -21,12 +21,14 @@ public sealed partial class Lowerer
 			var bodyBlock = CreateBlock($"fields{id}_body");
 			var latchBlock = CreateBlock($"fields{id}_latch");
 			
+			Mark(GetOrMakeBlock(), MetadataLoopStep.Settle);
 			GetOrMakeBlock().SetTerminator(new BranchTerminator(headBlock, location));
 			headBlock.SetTerminator(new ConditionalBranchTerminator(
 				new MetadataValue(MetadataKind.HasItem, NativeSymbols.Bool, location) { Loop = node.Loop }, bodyBlock,
 				doneBlock, location));
 			
 			currentBlock = bodyBlock;
+			Mark(bodyBlock, MetadataLoopStep.BeginItem);
 			if (node.Index is { } index)
 				Declare(GetOrMakeBlock(), new LocalVarInstruction(index,
 					new MetadataValue(MetadataKind.ItemIndex, index.Type, location) { Loop = node.Loop }, location,
@@ -34,14 +36,21 @@ public sealed partial class Lowerer
 			
 			LowerIteration(null, null, node.Body, exitBlock, latchBlock, node.Label, breakDepth);
 			currentBlock?.FillTerminator(new BranchTerminator(latchBlock, location));
+			Mark(latchBlock, MetadataLoopStep.EndItem);
 			latchBlock.SetTerminator(new BranchTerminator(headBlock, location));
 			_function.MetadataLoops.Add(new(node.Loop, headBlock,
 				[.._function.Blocks.Where(block => !outside.Contains(block))]));
 			
 			currentBlock = doneBlock;
+			Mark(doneBlock, MetadataLoopStep.Finish);
 			EndCurrentScope();
 			doneBlock.SetTerminator(new BranchTerminator(exitBlock, location));
 			ContinueWith(exitBlock);
+			Mark(exitBlock, MetadataLoopStep.Settle);
+			return;
+			
+			void Mark(BasicBlock block, MetadataLoopStep step) =>
+				block.Instructions.Add(new MetadataLoopInstruction(node.Loop, step, location));
 		}
 		
 		public Value Visit(ResolvedMetadataExpressionNode node) =>
@@ -92,6 +101,14 @@ public sealed partial class Lowerer
 		{
 			var location = node.Syntax.SourceLocation;
 			var (test, bind) = PrepareMetadataTest(node);
+			if (node.Pattern.PairLoop is { } paired)
+			{
+				var skipBlock = CreateBlock("is_skip");
+				skipBlock.Instructions.Add(new MetadataLoopInstruction(paired, MetadataLoopStep.SkipItem, location));
+				skipBlock.SetTerminator(new BranchTerminator(falseBlock, location));
+				falseBlock = skipBlock;
+			}
+			
 			if (bind is null)
 			{
 				GetOrMakeBlock().SetTerminator(new ConditionalBranchTerminator(test, trueBlock, falseBlock, location));

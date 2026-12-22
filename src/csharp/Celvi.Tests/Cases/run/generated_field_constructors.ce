@@ -1,0 +1,299 @@
+mod test
+
+ext printf: fun(format: cstr, ...) -> i32
+
+panic: op(message: str, location: str) -> never
+{
+	printf("panic\n")
+	loop
+	{
+	}
+}
+
+Loud: own rec
+{
+	id: i32
+
+	drop: op
+	{
+		printf("drop %d\n", self.id)
+	}
+}
+
+Bag: own rec
+{
+	id: i32
+
+	new: op = default
+
+	new: op(id: i32)
+	{
+		self.id = id
+	}
+
+	drop: op
+	{
+		printf("bag %d\n", self.id)
+	}
+}
+
+Point: rec
+{
+	x: i32
+	y: i32
+}
+
+Mix: own rec
+{
+	number: i32
+	text: Loud
+}
+
+Color: enum
+{
+	red
+	blue
+}
+
+Written: own rec
+{
+	first: Loud
+	xLoud: Loud
+	xBag: Bag
+	yLoud: Loud
+	yBag: Bag
+	last: Loud
+
+	new: op(id: i32)
+	{
+		self.first = Loud(id)
+		self.last = Loud(id + 1)
+		self.xLoud = Loud(id + 10)
+		self.xBag = Bag(id + 20)
+		self.yLoud = Loud(id + 11)
+		self.yBag = Bag(id + 21)
+	}
+}
+
+Concrete: own rec
+{
+	first: Loud
+
+	for field in typeOf(Point).fields
+	{
+		"{field.name}Loud" loud: Loud
+		"{field.name}Bag" bag: Bag
+	}
+
+	last: Loud
+
+	new: op(id: i32)
+	{
+		self.first = Loud(id)
+		self.last = Loud(id + 1)
+		for field, i in typeOf(Point).fields
+		{
+			if field is typeOf(Concrete).loud loud
+				loud.of(self) = Loud(id + 10 + i32(i))
+
+			if field is typeOf(Concrete).bag bag
+				bag.of(self) = Bag(id + 20 + i32(i))
+		}
+	}
+}
+
+Table[T]: own rec
+{
+	first: Loud
+
+	for field in typeOf(T).fields
+	{
+		"{field.name}Loud" loud: Loud
+		"{field.name}Bag" bag: Bag
+	}
+
+	last: Loud
+
+	new: op(id: i32)
+	{
+		self.first = Loud(id)
+		self.last = Loud(id + 1)
+		for field, i in typeOf(T).fields
+		{
+			if field is typeOf(Table[T]).loud loud
+				loud.of(self) = Loud(id + 10 + i32(i))
+
+			if field is typeOf(Table[T]).bag bag
+				bag.of(self) = Bag(id + 20 + i32(i))
+		}
+	}
+}
+
+Twice[T]: own rec
+{
+	for field in typeOf(T).fields
+		"{field.name}Loud" loud: Loud
+
+	new: op(count: i32)
+	{
+		for field, i in typeOf(T).fields
+		{
+			if !(field is typeOf(Twice[T]).loud loud)
+				cont
+
+			loud.of(self) = Loud(i32(i))
+			if i == 1
+				cont
+
+			printf("set %d\n", loud.of(self).id)
+		}
+
+		var passes = 0
+		while passes < count
+		{
+			passes += 1
+			for field, i in typeOf(T).fields
+			{
+				if field is typeOf(Twice[T]).loud loud
+					loud.of(self) = Loud(passes * 10 + i32(i))
+			}
+		}
+
+		printf("filled\n")
+	}
+}
+
+Maybe[T]: own rec
+{
+	for field in typeOf(T).fields
+		"{field.name}Loud" loud: Loud
+
+	new: op(isEarly: bool)
+	{
+		if isEarly
+		{
+			for field, i in typeOf(T).fields
+			{
+				if field is typeOf(Maybe[T]).loud loud
+					loud.of(self) = Loud(i32(i))
+			}
+		}
+
+		for field, i in typeOf(T).fields
+		{
+			if field is typeOf(Maybe[T]).loud loud
+				loud.of(self) = Loud(100 + i32(i))
+		}
+	}
+}
+
+Copied[T]: rec
+{
+	for field in typeOf(T).fields
+	{
+		if field.type: copy
+			"{field.name}Copy" copy: field.type
+	}
+
+	new: op(value: imm[T])
+	{
+		for field in typeOf(T).fields
+		{
+			if field is typeOf(Copied[T]).copy copy
+			{
+				if field.type: copy
+					copy.of(self) = field.of(*value)
+				else
+					panic "not a copy"
+			}
+		}
+	}
+}
+
+Named[T]: own rec
+{
+	for entry in typeOf(T).cases
+		"{entry.name}Loud" loud: Loud
+
+	new: op
+	{
+		for entry, i in typeOf(T).cases
+		{
+			if entry is typeOf(Named[T]).loud loud
+				loud.of(self) = Loud(i32(i) + 40)
+		}
+	}
+}
+
+Defaults[T]: own rec
+{
+	id: i32
+
+	for field in typeOf(T).fields
+		"{field.name}Bag" bag: Bag
+
+	new: op(id: i32)
+	{
+		self.id = id
+	}
+}
+
+empty[T]: fun -> Bags[T] => Bags[T]()
+
+Bags[T]: own rec
+{
+	for field in typeOf(T).fields
+		"{field.name}Bag": Bag
+}
+
+create[R: new(i32)]: fun -> R => R(70)
+
+pass[T]: fun -> Table[T] => create[Table[T]]()
+
+main: fun
+{
+	{
+		val written = Written(1)
+		printf("written\n")
+	}
+	{
+		val concrete = Concrete(1)
+		printf("concrete\n")
+	}
+	{
+		val table = Table[Point](1)
+		printf("generic\n")
+	}
+	{
+		val twice = Twice[Point](2)
+	}
+	{
+		val early = Maybe[Point](true)
+		printf("early\n")
+	}
+	{
+		val late = Maybe[Point](false)
+		printf("late\n")
+	}
+	{
+		val mix = Mix(5, Loud(6))
+		val copied = Copied[Mix](@mix)
+		printf("copied %d\n", copied.numberCopy)
+	}
+	{
+		val named = Named[Color]()
+		printf("named %d %d\n", named.redLoud.id, named.blueLoud.id)
+	}
+	{
+		val defaults = Defaults[Point](3)
+		printf("defaults %d\n", defaults.xBag.id)
+	}
+	{
+		val bags = empty[Point]()
+		printf("bags\n")
+	}
+	{
+		val passed = pass[Point]()
+		printf("passed %d\n", passed.yLoud.id)
+	}
+}

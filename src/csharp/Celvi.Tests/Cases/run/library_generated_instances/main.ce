@@ -60,7 +60,7 @@ main: fun
 	for field in typeOf(Table[Point]).fields
 		printf("%s ", cstr(field.name))
 	printf("\n%d %d\n", a.run(), b.run())
-	var grid = Grid[Common]()
+	var grid = Grid[Common](Common(0, 0))
 	touch(@grid)
 	printf("%d %s\n", countSeen(grid), Grid[Common].secondText)
 	printf("%d\n", wrap(Point(1, 2, 3)))

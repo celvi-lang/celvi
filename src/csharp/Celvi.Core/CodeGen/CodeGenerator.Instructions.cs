@@ -24,6 +24,9 @@ public sealed partial class CodeGenerator
 	
 	private void EmitInstructionBody(LLVMBuilderRef builder, IInstruction instruction)
 	{
+		if (instruction is MetadataLoopInstruction)
+			return;
+		
 		SetLocation(builder, instruction.SourceLocation);
 		switch (instruction)
 		{

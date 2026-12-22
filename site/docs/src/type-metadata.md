@@ -2144,6 +2144,50 @@ drop 1
 2
 ```
 
+While `T` is unknown, a record with generated fields can't be built field by field, so `Soa[T](count)` is an error. `Soa[T]()` needs every field to have a default, generated ones included. A constructor sets the generated fields in a loop over the template's list, using [their local name](#finding-a-generated-member):
+
+```celvi
+~ mod example
+~
+~ use std.containers.List
+~ use std.io.printLine
+~
+Point: rec
+{
+	x: i32
+	y: i32
+}
+
+Columns[T]: own rec
+{
+	for field in typeOf(T).fields
+		"{field.name}s" items: List[field.type]
+
+	new: op
+	{
+		for field in typeOf(T).fields
+		{
+			if field is typeOf(Columns[T]).items items
+				items.of(self) = List[field.type]()
+		}
+	}
+}
+
+main: fun
+{
+	var columns = Columns[Point]()
+	columns.xs.add(3)
+	columns.xs.add(4)
+	printLine("{columns.xs.count} {columns.ys.count}")
+}
+```
+
+```output
+2 0
+```
+
+The loop has to set the field for every item that has one. Leaving the loop early, or skipping such an item, leaves fields uninitialized, which is an error.
+
 A trait's templates can generate properties and constants as well as functions. A generic impl's copies can implement any member of the trait, written or generated: whatever the impl's written members leave out is looked for among each instance's copies, and a copy takes the place of a default. An instance that still lacks a member is an error where it's named, such as `'Box[Text]' needs 'Shown.health'`:
 
 ```celvi

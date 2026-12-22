@@ -60,12 +60,22 @@ public sealed partial class TypePool
 		}
 	}
 	
+	public bool HasUnknownFields(RecordSymbol record) =>
+		GetStoredFields(record).Any(static field => field is GeneratedFieldsSymbol);
+	
+	public IReadOnlyList<FieldSymbol> GetWrittenFields(RecordSymbol record) =>
+	[
+		..GetStoredFields(record).SelectMany(IEnumerable<FieldSymbol> (field) =>
+			field is GeneratedFieldsSymbol run ? run.Forms : [field])
+	];
+	
 	public GeneratedFieldsType GetGeneratedFieldsType(RecordSymbol owner, GeneratedFieldsSymbol fields) => new(owner,
 		fields,
 		[
 			..ContainsTypeParameters(owner)
-				? fields.Forms.Select(FindTypeOfMember).OfType<TypeSymbol>().Select(type => SubstituteOwn(owner, type))
-				: GetRunCopies(owner, fields).Select(GetTypeOfMember)
+				? fields.Selected.Select(FindTypeOfMember).OfType<TypeSymbol>()
+					.Select(type => SubstituteOwn(owner, type))
+				: GetRunCopies(owner, fields).Where(fields.Selects).Select(GetTypeOfMember)
 		]);
 	
 	public IEnumerable<FieldSymbol> GetGeneratedFields(RecordSymbol record, GeneratedFieldsSymbol run,
@@ -75,7 +85,7 @@ public sealed partial class TypePool
 		var end = run.To is { } to ? copies.IndexOf((FieldSymbol)FindFormCopy(record, to, active)!) : copies.Count;
 		return copies.Take(end).Skip(run.From is { } from
 			? copies.IndexOf((FieldSymbol)FindFormCopy(record, from, active)!) + 1
-			: 0);
+			: 0).Where(run.Selects);
 	}
 	
 	private List<FieldSymbol> GetRunCopies(RecordSymbol record, GeneratedFieldsSymbol run)

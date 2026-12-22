@@ -40,3 +40,21 @@ keep[T]: pub fun(quiet: Quiet[T])
 	val gone = quiet.last
 	printf("keep\n")
 }
+
+Filled[T]: pub own rec
+{
+	for field in typeOf(T).fields
+		"{field.name}Loud" loud: Loud
+
+	last: Loud
+
+	new: op(id: i32)
+	{
+		self.last = Loud(id)
+		for field, i in typeOf(T).fields
+		{
+			if field is typeOf(Filled[T]).loud loud
+				loud.of(self) = Loud(id + 1 + i32(i))
+		}
+	}
+}

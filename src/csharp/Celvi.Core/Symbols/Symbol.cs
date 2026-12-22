@@ -915,7 +915,7 @@ public class FieldSymbol(string name, FieldNode? node, bool isMutable) : TypedMe
 	public FieldNode? Node { get; } = node;
 	public TemplateBinding? Copy { get; init; }
 	public bool IsMutable { get; } = isMutable;
-	public bool IsRequired { get; } = node?.Modifiers.Any(static m => m.Type == TokenType.KeywordReq) ?? false;
+	public virtual bool IsRequired { get; } = node?.Modifiers.Any(static m => m.Type == TokenType.KeywordReq) ?? false;
 	public Visibility Visibility { get; } = Visibility.FromKeyword(node?.Visibility);
 	public Visibility WriteVisibility { get; } = Visibility.FromKeyword(node?.WriteVisibility ?? node?.Visibility);
 }
@@ -927,6 +927,11 @@ public sealed class GeneratedFieldsSymbol(ImmutableArray<FieldSymbol> forms, Fie
 	public FieldSymbol? After { get; } = after;
 	public FieldSymbol? From { get; init; }
 	public FieldSymbol? To { get; init; }
+	public FieldSymbol? Only { get; init; }
+	public ImmutableArray<FieldSymbol> Selected => Only is null ? Forms : [Only];
+	public override bool IsRequired => Selected.Any(static form => form.IsRequired);
+	
+	public bool Selects(FieldSymbol copy) => Only is null || copy.Node == Only.Node;
 }
 
 public sealed class PropertySymbol(string name) : TypedMemberSymbol(name)

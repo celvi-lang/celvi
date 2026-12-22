@@ -96,6 +96,10 @@ public sealed class EventLinearizer
 				
 				break;
 			
+			case MetadataLoopInstruction i:
+				events.Add(new MetadataLoopEvent(i));
+				break;
+			
 			case EndScopeInstruction i when _scopeLocals.TryGetValue(i.ScopeId, out var locals):
 				foreach (var local in locals)
 					events.Add(new StorageDeadEvent(local, i.SourceLocation));
@@ -333,6 +337,9 @@ public sealed class EventLinearizer
 				_ => null
 			},
 		AccessValue { Target.Type: RecordSymbol { IsUnion: true } } v => GetPlace(v.Target, resolve),
+		AccessValue { Member: LoopFieldSymbol { Loop.Pairing: { } pairing } field } v =>
+			GetPlace(v.Target, resolve)?.Project(new PairProjection(pairing.Local, pairing.Source, false)
+				{ Field = field }),
 		AccessValue { Member: FieldSymbol field } v => GetPlace(v.Target, resolve)?.Project(new FieldProjection(field)),
 		IndexerValue { Target.Type: StringType } => null,
 		IndexerValue v => GetPlace(v.Target, resolve) is { } target

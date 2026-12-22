@@ -335,7 +335,7 @@ public sealed partial class TypePool
 	private bool MatchesFields(RecordSymbol record, List<FieldSymbol> fields, FunctionSignature expected)
 	{
 		var count = expected.ParameterTypes.Length - 1;
-		if (fields.Count != count || record.IsUnion)
+		if (fields.Count != count || record.IsUnion || HasUnknownFields(record))
 			return false;
 		
 		for (var i = 0; i < count; i++)

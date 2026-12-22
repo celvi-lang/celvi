@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Celvi.Core.Symbols;
 
 namespace Celvi.Core.Binding;
@@ -32,6 +33,38 @@ public sealed partial class TypePool
 			IsSameItem(origin.Kind, origin.Item, tested));
 		
 		return (item is not null, item);
+	}
+	
+	public (ImmutableArray<(FieldSymbol Field, FieldSymbol? Form)> Copies, bool IsCovered) GetPairedCopies(
+		RecordSymbol record, LocalMember local, MetadataLoop source)
+	{
+		var copies = ImmutableArray.CreateBuilder<(FieldSymbol, FieldSymbol?)>();
+		var isCovered = local.Declared.Value is var (template, _) && template.Kind == source.Kind &&
+		                source.View.Covers(template.View);
+		
+		foreach (var field in GetStoredFields(record))
+		{
+			if (field is GeneratedFieldsSymbol run)
+			{
+				foreach (var form in run.Forms.Where(form => local.Forms.Contains(form.Node!)))
+				{
+					copies.Add((run, form));
+					isCovered &= local.Declared.Value is var (loop, _) &&
+					             SubstituteOwn(record, loop.Described) == source.Described;
+				}
+				
+				continue;
+			}
+			
+			if (field.Node is not { } node || !local.Forms.Contains(node) && !local.Copies.ContainsKey(node))
+				continue;
+			
+			copies.Add((field, null));
+			isCovered &= FindOrigin(local, record, new(0, field.Name, field, null, null)) is { } origin &&
+			             origin.Kind == source.Kind && origin.Listed == source.Described;
+		}
+		
+		return (copies.ToImmutable(), isCovered);
 	}
 	
 	private TypeSymbol SubstituteCopy(TypeSymbol type, IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol>? map) =>
