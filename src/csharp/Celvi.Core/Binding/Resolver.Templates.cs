@@ -162,6 +162,14 @@ public sealed partial class Resolver
 		}
 	}
 	
+	private readonly List<Action> _newForms = [];
+	
+	public void AddNewForms()
+	{
+		foreach (var add in _newForms)
+			add();
+	}
+	
 	public void ExpandTemplates(IDeclarationNode owner, ResolutionContext context)
 	{
 		var previous = Diagnostics.Redirect(Expansion.Diagnostics);
@@ -206,7 +214,7 @@ public sealed partial class Resolver
 			case RecordNode record:
 				var recordOutput = new TemplateOutput([], [], null, false);
 				record.Members = ExpandList(record.WrittenMembers, written, context, names, outer, recordOutput);
-				record.Forms = [..recordOutput.Forms];
+				_newForms.Add(() => record.Forms = [..recordOutput.Forms]);
 				break;
 			
 			case EnumNode enumNode:
@@ -220,7 +228,9 @@ public sealed partial class Resolver
 			case TraitNode trait:
 				var traitOutput = new TemplateOutput([], [], null, false);
 				trait.Members = ExpandList(trait.WrittenMembers, written, context, names, outer, traitOutput);
-				trait.Forms = [..traitOutput.Forms.Where(static form => form is not ConstructorNode)];
+				_newForms.Add(() =>
+					trait.Forms = [..traitOutput.Forms.Where(static form => form is not ConstructorNode)]);
+				
 				RejectForms(traitOutput.Forms.Where(static form => form is ConstructorNode));
 				
 				var requirements = new TemplateOutput([], [], null, false) { InRequirements = true };
@@ -229,7 +239,7 @@ public sealed partial class Resolver
 					Expand(trait.RequirementTemplates[k], identities[k], context, names, outer, requirements);
 				
 				trait.Requirements.Traits = [..trait.Requirements.WrittenTraits, ..requirements.Traits];
-				trait.RequirementForms = [..requirements.RequirementForms];
+				_newForms.Add(() => trait.RequirementForms = [..requirements.RequirementForms]);
 				break;
 			
 			case ImplNode impl:
@@ -239,7 +249,7 @@ public sealed partial class Resolver
 				
 				var implOutput = new TemplateOutput([], [], null, false);
 				impl.Members = ExpandList(impl.WrittenMembers, written, implContext, names, outer, implOutput);
-				impl.Forms = [..implOutput.Forms];
+				_newForms.Add(() => impl.Forms = [..implOutput.Forms]);
 				break;
 		}
 	}
@@ -568,117 +578,106 @@ public sealed partial class Resolver
 		}
 	}
 	
-	private readonly HashSet<RecordSymbol> _expandingInstances = [];
 	private readonly HashSet<MetadataLoop> _formLoops = [];
-	private readonly Dictionary<TypeSymbol, List<(SourceLocation Form, string Message)>> _instanceErrors = [];
 	
-	public List<Diagnostic> TakeInstanceErrors()
-	{
-		List<Diagnostic> errors =
-		[
-			.._instanceErrors.Values.SelectMany(static errors => errors)
-				.Select(static error => new Diagnostic(DiagnosticSeverity.Error, error.Form, error.Message))
-		];
-		
-		_instanceErrors.Clear();
-		return errors;
-	}
+	public bool Declares(IDeclarationNode declaration) => _signatures.MemberContexts.ContainsKey(declaration);
 	
 	private void ReportInstanceErrors(TypeSymbol type, SourceLocation location)
 	{
-		if (!_instanceErrors.Remove(type, out var errors))
-			return;
-		
-		foreach (var (_, message) in errors)
+		foreach (var message in _typePool.TakeInstanceErrors(type))
 			Diagnostics.Add(new(DiagnosticSeverity.Error, location, message));
 	}
 	
-	private IReadOnlyList<InstanceCopy> ExpandInstance(RecordSymbol instance)
+	public T CollectErrors<T>(Func<T> expand, List<Diagnostic> errors)
 	{
-		var definition = (RecordSymbol)instance.Definition;
-		if (definition.Node.Forms.IsEmpty ||
-		    !_signatures.MemberContexts.TryGetValue(definition.Node, out var context) ||
-		    !_expandingInstances.Add(instance))
-			return [];
-		
+		var previous = Diagnostics.Redirect(errors);
+		var previousSignatures = _signatures.Diagnostics.Redirect(errors);
 		try
 		{
-			var copies = new List<InstanceCopy>();
-			var names = instance.Members.Select(static member => member.Name)
-				.Concat(instance.StaticFields.Select(static global => global.Name))
-				.Concat(instance.Properties.Select(static property => property.Name))
-				.ToHashSet();
-			
-			var instanceBinding = new TemplateBinding(_typePool,
-				TypePool.CreateMap(definition.TypeParameters, instance.TypeArguments)) { Instance = instance };
-			
-			foreach (var form in definition.Node.Forms.Where(form => !Templates.StandInDeclarations.Contains(form)))
-			{
-				foreach (var binding in BindForm(Templates.Choices[form], 0, context, instanceBinding))
-				{
-					if (_symbolTable.DeclarationSymbols[form] is FunctionSymbol
-					    {
-						    Kind: FunctionKind.Constructor
-					    } constructor)
-					{
-						copies.Add(new(CopyFunction(constructor, constructor.Name, binding), null, constructor,
-							binding.Items));
-						
-						continue;
-					}
-					
-					var copyContext = context with { Template = TemplateScope.Of(binding) };
-					if (ComputeName(Templates.FormNames[form], copyContext) is not { } name)
-						continue;
-					
-					if (!names.Add(name))
-					{
-						_instanceErrors.GetOrAdd(instance).Add((Templates.FormNames[form].SourceLocation,
-							$"'{name}' is declared more than once in '{instance.Name}'"));
-						
-						continue;
-					}
-					
-					switch (_symbolTable.DeclarationSymbols[form])
-					{
-						case FieldSymbol field:
-							copies.Add(new(new FieldSymbol(name, field.Node, field.IsMutable),
-								_typePool.Substitute(_signatures.GetFormType(field), binding.Substitution), field,
-								binding.Items));
-							
-							break;
-						
-						case FunctionSymbol function:
-							copies.Add(new(new MethodSymbol(name, CopyFunction(function, name, binding)), null,
-								function, binding.Items));
-							
-							break;
-						
-						case PropertySymbol property:
-							copies.Add(new(CopyProperty(property, name, binding, instance), null, property,
-								binding.Items));
-							
-							break;
-						
-						case GlobalSymbol global:
-							copies.Add(new(new GlobalSymbol(global.Syntax, global.Visibility, name)
-							{
-								Definition = global,
-								Copy = binding
-							}, null, global, binding.Items));
-							
-							break;
-					}
-				}
-			}
-			
-			ReportSameConstructors(instance, copies.Select(static copy => copy.Member).OfType<FunctionSymbol>());
-			return copies;
+			return expand();
 		}
 		finally
 		{
-			_expandingInstances.Remove(instance);
+			Diagnostics.Redirect(previous);
+			_signatures.Diagnostics.Redirect(previousSignatures);
 		}
+	}
+	
+	public IReadOnlyList<InstanceCopy> ExpandInstance(RecordSymbol instance)
+	{
+		var definition = (RecordSymbol)instance.Definition;
+		var context = _signatures.MemberContexts[definition.Node];
+		var copies = new List<InstanceCopy>();
+		var names = instance.Members.Select(static member => member.Name)
+			.Concat(instance.StaticFields.Select(static global => global.Name))
+			.Concat(instance.Properties.Select(static property => property.Name))
+			.ToHashSet();
+		
+		var instanceBinding = new TemplateBinding(_typePool,
+			TypePool.CreateMap(definition.TypeParameters, instance.TypeArguments)) { Instance = instance };
+		
+		foreach (var form in definition.Node.Forms.Where(form => !Templates.StandInDeclarations.Contains(form)))
+		{
+			foreach (var binding in BindForm(Templates.Choices[form], 0, context, instanceBinding))
+			{
+				if (_symbolTable.DeclarationSymbols[form] is FunctionSymbol
+				    {
+					    Kind: FunctionKind.Constructor
+				    } constructor)
+				{
+					copies.Add(new(CopyFunction(constructor, constructor.Name, binding), null, constructor,
+						binding.Items));
+					
+					continue;
+				}
+				
+				var copyContext = context with { Template = TemplateScope.Of(binding) };
+				if (ComputeName(Templates.FormNames[form], copyContext) is not { } name)
+					continue;
+				
+				if (!names.Add(name))
+				{
+					_typePool.AddInstanceError(instance, Templates.FormNames[form].SourceLocation,
+						$"'{name}' is declared more than once in '{instance.Name}'");
+					
+					continue;
+				}
+				
+				switch (_symbolTable.DeclarationSymbols[form])
+				{
+					case FieldSymbol field:
+						copies.Add(new(new FieldSymbol(name, field.Node, field.IsMutable) { Copy = binding },
+							_typePool.Substitute(_signatures.GetFormType(field), binding.Substitution), field,
+							binding.Items));
+						
+						break;
+					
+					case FunctionSymbol function:
+						copies.Add(new(new MethodSymbol(name, CopyFunction(function, name, binding)), null,
+							function, binding.Items));
+						
+						break;
+					
+					case PropertySymbol property:
+						copies.Add(new(CopyProperty(property, name, binding, instance), null, property,
+							binding.Items));
+						
+						break;
+					
+					case GlobalSymbol global:
+						copies.Add(new(new GlobalSymbol(global.Syntax, global.Visibility, name)
+						{
+							Definition = global,
+							Copy = binding
+						}, null, global, binding.Items));
+						
+						break;
+				}
+			}
+		}
+		
+		ReportSameConstructors(instance, copies.Select(static copy => copy.Member).OfType<FunctionSymbol>());
+		return copies;
 	}
 	
 	private void ReportSameConstructors(TypeSymbol instance, IEnumerable<FunctionSymbol> constructors)
@@ -688,8 +687,8 @@ public sealed partial class Resolver
 		{
 			var signature = _signatures.GetFunctionInfo(constructor).Signature;
 			if (seen.Any(other => other.ParameterTypes.SequenceEqual(signature.ParameterTypes)))
-				_instanceErrors.GetOrAdd(instance).Add((Templates.FormNames[constructor.Syntax]
-						.SourceLocation, $"'{instance.Name}.new' is declared more than once with the same signature"));
+				_typePool.AddInstanceError(instance, Templates.FormNames[constructor.Syntax]
+						.SourceLocation, $"'{instance.Name}.new' is declared more than once with the same signature");
 			
 			seen.Add(signature);
 		}
@@ -702,6 +701,7 @@ public sealed partial class Resolver
 		var copy = new PropertySymbol(name)
 		{
 			Node = form.Node,
+			Copy = binding,
 			Visibility = form.Visibility,
 			ContainingType = owner,
 			Getter = getter is null ? form.Getter : new FunctionAccessor(getter),
@@ -733,28 +733,19 @@ public sealed partial class Resolver
 		return copy;
 	}
 	
-	private readonly Dictionary<(ImplSymbol, TypeSymbol), MemberCopies> _implCopies = [];
-	
-	public MemberCopies ExpandImpl(ImplSymbol impl, TypeSymbol type)
+	public MemberCopies ExpandImpl(ImplSymbol impl, NamedTypeSymbol type)
 	{
-		if (impl.Node.Forms.IsEmpty || type is not NamedTypeSymbol named ||
-		    !_signatures.MemberContexts.TryGetValue(impl.Node, out var context))
-			return MemberCopies.Empty;
-		
-		if (_implCopies.TryGetValue((impl, type), out var existing))
-			return existing;
-		
+		var context = _signatures.MemberContexts[impl.Node];
 		var map = new Dictionary<TypeParameterSymbol, TypeSymbol>();
-		for (var i = 0; i < impl.TargetArguments.Length && i < named.TypeArguments.Length; i++)
+		for (var i = 0; i < impl.TargetArguments.Length && i < type.TypeArguments.Length; i++)
 		{
 			if (impl.TargetArguments[i] is TypeParameterSymbol parameter)
-				map[parameter] = named.TypeArguments[i];
+				map[parameter] = type.TypeArguments[i];
 		}
 		
 		if (!impl.TypeParameters.All(map.ContainsKey))
-			return _implCopies[(impl, type)] = MemberCopies.Empty;
+			return MemberCopies.Empty;
 		
-		_implCopies[(impl, type)] = MemberCopies.Empty;
 		var copies = new MemberCopies([], [], [], []);
 		var traits = impl.Traits.Select(trait => (TraitType)_typePool.Substitute(trait, map)).ToList();
 		var names = impl.Constants.Select(static constant => constant.Name)
@@ -770,7 +761,7 @@ public sealed partial class Resolver
 		}
 		
 		ReportSameConstructors(type, copies.Constructors);
-		return _implCopies[(impl, type)] = copies;
+		return copies;
 	}
 	
 	private void CopyImplForm(IDeclarationNode node, ResolutionContext context, TemplateBinding binding,
@@ -788,13 +779,13 @@ public sealed partial class Resolver
 			return;
 		
 		if (traits.Count > 0 && !traits.Any(trait => GetTraitMemberNames(trait, form).Contains(name)))
-			_instanceErrors.GetOrAdd(type).Add((formName.SourceLocation,
-				$"'{name}' isn't a member of {string.Join(" or ", traits.Select(static t => $"'{t.Name}'"))}"));
+			_typePool.AddInstanceError(type, formName.SourceLocation,
+				$"'{name}' isn't a member of {string.Join(" or ", traits.Select(static t => $"'{t.Name}'"))}");
 		
 		if (form is not FunctionSymbol && !names.Add(name))
 		{
-			_instanceErrors.GetOrAdd(type).Add((formName.SourceLocation,
-				$"'{name}' is declared more than once in '{type.Name}'"));
+			_typePool.AddInstanceError(type, formName.SourceLocation,
+				$"'{name}' is declared more than once in '{type.Name}'");
 			
 			return;
 		}
@@ -823,11 +814,12 @@ public sealed partial class Resolver
 	
 	private IEnumerable<string> GetTraitMemberNames(TraitType trait, Symbol form) => form switch
 	{
-		PropertySymbol => trait.Trait.Properties.Concat(ExpandTrait(trait).Properties)
+		PropertySymbol => trait.Trait.Properties.Concat(_typePool.ExpandTrait(trait).Properties)
 			.Select(static property => property.Name),
-		GlobalSymbol => trait.Trait.Constants.Concat(ExpandTrait(trait).Constants)
+		GlobalSymbol => trait.Trait.Constants.Concat(_typePool.ExpandTrait(trait).Constants)
 			.Select(static constant => constant.Name),
-		_ => trait.Trait.Functions.Concat(ExpandTrait(trait).Functions).Select(static method => method.Name)
+		_ => trait.Trait.Functions.Concat(_typePool.ExpandTrait(trait).Functions)
+			.Select(static method => method.Name)
 	};
 	
 	private readonly HashSet<TypeSymbol> _checkedInstances = [];
@@ -840,6 +832,7 @@ public sealed partial class Resolver
 		var conformances = _typePool.FindConformances(type)
 			.Where(static conformance => conformance.Deferred.Count > 0 || !conformance.Trait.Node.Forms.IsEmpty);
 		
+		_typePool.CheckCopyAttributes(type);
 		foreach (var conformance in conformances)
 		{
 			var trait = _typePool.GetConformanceTrait(conformance, type);
@@ -849,8 +842,8 @@ public sealed partial class Resolver
 					: entry.Requirement);
 			
 			foreach (var (name, _) in unmet)
-				_instanceErrors.GetOrAdd(type).Add((conformance.Location,
-					$"'{DiagnosticReporter.DescribeType(type)}' needs '{trait.Name}.{name}'"));
+				_typePool.AddInstanceError(type, conformance.Location,
+					$"'{DiagnosticReporter.DescribeType(type)}' needs '{trait.Name}.{name}'");
 		}
 	}
 	
@@ -859,29 +852,26 @@ public sealed partial class Resolver
 		if (type is not NamedTypeSymbol { IsGenericInstance: true } named)
 			return;
 		
-		var impls = _typePool.Conformances.Select(static conformance => conformance.Impl)
-			.Concat(_typePool.MemberBlocks.Select(static block => block.Impl))
+		var impls = _typePool.Conformances
+			.Select(static conformance => (conformance.Impl, conformance.Target))
+			.Concat(_typePool.MemberBlocks.Select(static block => (Impl: (ImplSymbol?)block.Impl, block.Target)))
+			.Where(entry => entry.Target is NamedTypeSymbol target && target.Definition == named.Definition)
+			.Select(static entry => entry.Impl)
 			.OfType<ImplSymbol>()
-			.Where(static impl => !impl.Node.Forms.IsEmpty)
 			.Distinct();
 		
 		foreach (var impl in impls)
-		{
-			if (_signatures.GetImplTarget(impl) is NamedTypeSymbol target && target.Definition == named.Definition)
-				ExpandImpl(impl, type);
-		}
+			_typePool.ExpandImpl(impl, type);
 	}
 	
-	private IReadOnlyList<CaseCopy> ExpandEnumInstance(EnumSymbol instance)
+	public IReadOnlyList<CaseCopy> ExpandEnumInstance(EnumSymbol instance)
 	{
 		var definition = (EnumSymbol)instance.Definition;
-		if (definition.CaseForms.IsEmpty || !_signatures.MemberContexts.TryGetValue(definition.Node, out var context))
-			return [];
-		
+		var context = _signatures.MemberContexts[definition.Node];
 		var names = instance.Cases.Select(static enumCase => enumCase.Name).ToHashSet();
 		var copies = new List<CaseCopy>();
 		var instanceBinding = new TemplateBinding(_typePool,
-			TypePool.CreateMap(definition.TypeParameters, instance.TypeArguments));
+			TypePool.CreateMap(definition.TypeParameters, instance.TypeArguments)) { Instance = instance };
 		
 		var matchedType = definition.IsMatch
 			? _typePool.Substitute(_typePool.GetMatchedType(definition), instanceBinding.Substitution)
@@ -897,8 +887,8 @@ public sealed partial class Resolver
 				
 				if (!names.Add(name))
 				{
-					_instanceErrors.GetOrAdd(instance).Add((Templates.FormNames[form.Node].SourceLocation,
-						$"Case '{name}' is declared more than once in '{instance.Name}'"));
+					_typePool.AddInstanceError(instance, Templates.FormNames[form.Node].SourceLocation,
+						$"Case '{name}' is declared more than once in '{instance.Name}'");
 					
 					continue;
 				}
@@ -906,7 +896,8 @@ public sealed partial class Resolver
 				var copy = new EnumCaseSymbol(form.Node, definition.Cases.Length + copies.Count,
 					form.Fields.Select(static field => new FieldSymbol(field.Name, field.Node, field.IsMutable)), name)
 				{
-					Type = instance
+					Type = instance,
+					Copy = binding
 				};
 				
 				copies.Add(matchedType is null
@@ -921,8 +912,8 @@ public sealed partial class Resolver
 		}
 		
 		if (instance.Cases.IsEmpty && copies.Count == 0)
-			_instanceErrors.GetOrAdd(instance).Add((definition.Node.Identifier.SourceLocation,
-				$"'{instance.Name}' needs at least one case"));
+			_typePool.AddInstanceError(instance, definition.Node.Identifier.SourceLocation,
+				$"'{instance.Name}' needs at least one case");
 		
 		if (matchedType is not null)
 			foreach (var message in _signatures.CheckMatchInstance(instance, matchedType,
@@ -930,7 +921,7 @@ public sealed partial class Resolver
 				         ..definition.Cases.Select(enumCase => _typePool.GetMatchValues(definition, enumCase)),
 				         ..copies.Select(static copy => copy.Values)
 			         ]))
-				_instanceErrors.GetOrAdd(instance).Add((definition.Node.Identifier.SourceLocation, message));
+				_typePool.AddInstanceError(instance, definition.Node.Identifier.SourceLocation, message);
 		
 		return copies;
 	}
@@ -941,23 +932,14 @@ public sealed partial class Resolver
 		var errors = new List<string>();
 		var values = _signatures.EvaluateMatchCopy(form, name, matchedType, binding, errors);
 		foreach (var error in errors)
-			_instanceErrors.GetOrAdd(instance).Add((Templates.FormNames[form.Node].SourceLocation, error));
+			_typePool.AddInstanceError(instance, Templates.FormNames[form.Node].SourceLocation, error);
 		
 		return values;
 	}
 	
-	private readonly Dictionary<TraitType, IReadOnlyList<TraitType>> _requirementCopies = [];
-	
-	private IReadOnlyList<TraitType> ExpandRequirements(TraitType trait)
+	public IReadOnlyList<TraitType> ExpandRequirements(TraitType trait)
 	{
-		if (trait.Trait.Node.RequirementForms.IsEmpty ||
-		    !_signatures.MemberContexts.TryGetValue(trait.Trait.Node, out var context))
-			return [];
-		
-		if (_requirementCopies.TryGetValue(trait, out var existing))
-			return existing;
-		
-		_requirementCopies[trait] = [];
+		var context = _signatures.MemberContexts[trait.Trait.Node];
 		var required = new List<TraitType>();
 		var instance = new TemplateBinding(_typePool, TypePool.CreateMap(trait.Trait.TypeParameters, trait.Arguments));
 		foreach (var form in trait.Trait.Node.RequirementForms)
@@ -976,21 +958,12 @@ public sealed partial class Resolver
 			}
 		}
 		
-		return _requirementCopies[trait] = required;
+		return required;
 	}
-	
-	private readonly Dictionary<TraitType, MemberCopies> _traitCopies = [];
 	
 	public MemberCopies ExpandTrait(TraitType trait)
 	{
-		if (_traitCopies.TryGetValue(trait, out var existing))
-			return existing;
-		
-		if (trait.Trait.Node.Forms.IsEmpty ||
-		    !_signatures.MemberContexts.TryGetValue(trait.Trait.Node, out var context))
-			return _traitCopies[trait] = MemberCopies.Empty;
-		
-		_traitCopies[trait] = MemberCopies.Empty;
+		var context = _signatures.MemberContexts[trait.Trait.Node];
 		var copies = new MemberCopies([], [], [], []);
 		var instance = new TemplateBinding(_typePool, TypePool.CreateMap(trait.Trait.TypeParameters, trait.Arguments));
 		foreach (var form in trait.Trait.Node.Forms.Where(form => !Templates.StandInDeclarations.Contains(form)))
@@ -1024,7 +997,7 @@ public sealed partial class Resolver
 			}
 		}
 		
-		return _traitCopies[trait] = copies;
+		return copies;
 	}
 	
 	private IEnumerable<TemplateBinding> BindForm(ImmutableArray<TemplateChoice> choices, int index,
@@ -1140,7 +1113,7 @@ public sealed partial class Resolver
 		_ => false
 	};
 	
-	private bool IsForm(object? declaration) => declaration is not null && Templates.FormNames.ContainsKey(declaration);
+	public bool IsForm(object? declaration) => declaration is not null && Templates.FormNames.ContainsKey(declaration);
 	
 	private static Token? GetDeclaredName(object declaration) => declaration switch
 	{

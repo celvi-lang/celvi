@@ -15,7 +15,7 @@ namespace Celvi.Core.CodeGen;
 public sealed partial class CodeGenerator
 {
 	private readonly Dictionary<MetadataLoop, MetadataItem> _activeItems = [];
-	private RecordSymbol? copyInstance;
+	private NamedTypeSymbol? copyInstance;
 	
 	private void InCopy(FunctionSymbol function, Action build)
 	{

@@ -319,13 +319,11 @@ public sealed partial class TypePool
 	public ImmutableArray<TraitType> GetRequiredTraits(TraitSymbol trait) =>
 		_requiredTraits.GetValueOrDefault(trait, []);
 	
-	public Func<TraitType, IReadOnlyList<TraitType>>? RequirementExpander { get; set; }
-	
 	public IEnumerable<TraitType> GetRequiredTraits(TraitType trait, TypeSymbol self)
 	{
 		var map = CreateTraitMap(trait, self);
 		return GetRequiredTraits(trait.Trait)
-			.Concat(RequirementExpander?.Invoke(trait) ?? [])
+			.Concat(ExpandRequirements(trait))
 			.Select(required => SubstituteTrait(required, map))
 			.Concat(GetParameterBounds(trait.Trait.Self).Select(bound => map.GetValueOrDefault(bound))
 				.OfType<TraitType>());
@@ -358,7 +356,7 @@ public sealed partial class TypePool
 		return
 		[
 			..GetRequiredTraits(trait.Trait)
-				.Concat(RequirementExpander?.Invoke(trait) ?? [])
+				.Concat(ExpandRequirements(trait))
 				.Where(required => !FindTypeParameters(required).Contains(trait.Trait.Self))
 				.Select(required => SubstituteTrait(required, map)),
 			..GetParameterBounds(trait.Trait.Self).Select(bound => map.GetValueOrDefault(bound) as TraitType)
@@ -697,11 +695,8 @@ public sealed partial class TypePool
 		witness is FunctionWitness { Function: var function } &&
 		(function == requirement || function.Refines == requirement);
 	
-	public Func<TraitType, MemberCopies>? TraitExpander { get; set; }
-	public Func<ImplSymbol, TypeSymbol, MemberCopies>? ImplExpander { get; set; }
-	
 	private MemberCopies ExpandImplOf(Conformance conformance, TypeSymbol self) =>
-		conformance.Impl is { } impl ? ImplExpander?.Invoke(impl, self) ?? MemberCopies.Empty : MemberCopies.Empty;
+		conformance.Impl is { } impl ? ExpandImpl(impl, self) : MemberCopies.Empty;
 	
 	private bool HasCopyWitnesses(TypeSymbol self, TraitType trait) =>
 		FindConformance(self, trait) is not { } conformance || !FindUnmetRequirements(self, conformance).Any();
@@ -709,7 +704,7 @@ public sealed partial class TypePool
 	public IEnumerable<(string Name, Symbol Requirement)> FindUnmetRequirements(TypeSymbol self,
 		Conformance conformance)
 	{
-		var generated = TraitExpander?.Invoke(GetConformanceTrait(conformance, self)) ?? MemberCopies.Empty;
+		var generated = ExpandTrait(GetConformanceTrait(conformance, self));
 		var functions = generated.Functions.Select(static method => (method.Name, method.Function))
 			.Concat(GetAccessorRequirements(generated.Properties))
 			.Where(entry => !conformance.Witnesses.ContainsKey(entry.Function))

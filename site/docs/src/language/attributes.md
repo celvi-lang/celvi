@@ -44,7 +44,7 @@ health: Hit points
 ## Rules
 
 - An attribute goes on its own line before a field, a record, an enum, a trait, an enum case, a function, property or constant of a record or enum, or a function, constant or variable of a module, after `#`. On a parameter it goes before the parameter's name, on the same line or the line before. A declaration can have several.
-- Its value is any record or enum value that can be a constant, as for a [`const`](const.md). It's worked out once, where it's written.
+- Its value is any record or enum value that can be a constant, as for a [`const`](const.md). It's worked out once, where it's written, or once for each copy of a generated declaration.
 - A record without arguments is written without parentheses: `#Hidden`. `#Hidden()` gets the hint "Redundant '()'".
 - `own` records and enums, unions and built-in types can't be attributes.
 - A declaration has at most one attribute of each type.
@@ -56,7 +56,10 @@ health: Hit points
 | Message | Cause |
 | --- | --- |
 | 'Range' is given more than once | A declaration has two attributes of the same type. Each one is reported. |
+| 'Range' is given more than once to 'healthChanged' | One instance's copy of a generated declaration has two attributes of the same type. |
 | Attributes must be constants | An attribute's value isn't a constant. |
+| The 'Range' attribute of 'healthChanged' overflows | The attribute's value doesn't fit its type in one instance's copy of a generated declaration. |
+| The 'Range' attribute of 'healthChanged' must be a constant | The attribute's value can't be worked out in one instance's copy of a generated declaration. |
 | Attributes cannot depend on themselves | An attribute's value reads the attributes it belongs to. |
 | Cannot use 'own' types as attributes | An attribute's type is `own`. |
 | Cannot use unions as attributes | An attribute's type is a union. |

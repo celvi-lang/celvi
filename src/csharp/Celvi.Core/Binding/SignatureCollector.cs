@@ -19,9 +19,9 @@ public interface IConstantResolver
 	
 	ResolutionContext WithTemplate(ResolutionContext context, object member);
 	
-	MemberCopies ExpandTrait(TraitType trait);
-	
 	bool IsStandIn(object declaration);
+	
+	bool IsForm(object? declaration);
 	
 	void RegisterLocalMembers(IEnumerable<IDeclarationNode> declarations);
 	
@@ -151,6 +151,7 @@ public sealed partial class SignatureCollector
 			(node, map, copy) => Evaluator.InCopy(copy, () => Evaluator.EvaluateInstance(node, map));
 		
 		typePool.ResolveAttributes = EvaluateAttributes;
+		typePool.FoldAttribute = FoldAttribute;
 		typePool.FunctionInfos = FindFunctionInfo;
 		typePool.GlobalInfos = GetGlobalInfo;
 		typePool.TypeConstantValue = EvaluateTypeConstant;
@@ -343,12 +344,15 @@ public sealed partial class SignatureCollector
 		_builder.Functions.ContainsKey(function) || _declarations.ContainsKey(function) ||
 		_dependencyTable.Functions.ContainsKey(function)
 			? GetFunctionInfo(function)
-			: _typePool.FindNativeFunction(function);
+			: _typePool.FindFunctionCopy(function) ?? _typePool.FindNativeFunction(function);
 	
 	public FunctionInfo GetFunctionInfo(FunctionSymbol function)
 	{
 		if (_builder.Functions.TryGetValue(function, out var info))
 			return info;
+		
+		if (_typePool.FindFunctionCopy(function) is { } copy)
+			return copy;
 		
 		if (_typePool.FindNativeFunction(function) is { } native)
 			return native;
@@ -572,8 +576,15 @@ public sealed partial class SignatureCollector
 		};
 	}
 	
-	private Constant GetGlobalValue(GlobalSymbol global) =>
-		GetGlobalInfo(global) is { Value: { } value } ? value : InvalidConstant.Instance;
+	private Constant GetGlobalValue(GlobalSymbol global)
+	{
+		var info = Declares(global) ? GetGlobalInfo(global) : _typePool.GlobalInfos?.Invoke(global);
+		return info?.Value ?? InvalidConstant.Instance;
+	}
+	
+	private bool Declares(GlobalSymbol global) => global.Definition is { } definition
+		? Declares(definition)
+		: _declarations.ContainsKey(global) || _dependencyTable.Globals.ContainsKey(global);
 	
 	private ErrorContainment.Owner CurrentOwner => Containment?.Current ?? default;
 	

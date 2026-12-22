@@ -13,9 +13,6 @@ public sealed partial class TypePool
 	private readonly Dictionary<ModulePathSymbol, ModuleType> _moduleTypes = [];
 	private readonly Dictionary<TypeSymbol, ModuleInfoType> _moduleInfoTypes = [];
 	
-	private readonly Dictionary<object, ImmutableArray<AttributeValue>> _attributes =
-		new(ReferenceEqualityComparer.Instance);
-	
 	public TypeInfoType GetTypeInfoType(TypeSymbol described, string? name = null)
 	{
 		if (_typeInfoTypes.TryGetValue(described, out var existing))
@@ -257,33 +254,6 @@ public sealed partial class TypePool
 		var member = new PropertySymbol(name) { Getter = new NativeAccessor(intrinsic) };
 		_members.GetOrAdd(type)[member.Name] = member;
 		_memberTypes[member] = memberType;
-	}
-	
-	public void SetAttributes(object node, ImmutableArray<AttributeValue> attributes) => _attributes[node] = attributes;
-	
-	public ImmutableArray<AttributeValue> GetAttributes(FieldSymbol field) => GetAttributes(field.Node);
-	
-	public ImmutableArray<AttributeValue> GetAttributes(EnumCaseSymbol enumCase) => GetAttributes(enumCase.Node);
-	
-	public ImmutableArray<AttributeValue> GetAttributes(TypeSymbol type) => type switch
-	{
-		RecordSymbol record => GetAttributes(record.Node),
-		EnumSymbol enumType => GetAttributes(enumType.Node),
-		TraitType trait => GetAttributes(trait.Trait.Node),
-		_ => []
-	};
-	
-	public Action<object>? ResolveAttributes { get; set; }
-	
-	private ImmutableArray<AttributeValue> GetAttributes(object? node)
-	{
-		if (node is null)
-			return [];
-		
-		if (!_attributes.ContainsKey(node))
-			ResolveAttributes?.Invoke(node);
-		
-		return _attributes.TryGetValue(node, out var attributes) ? attributes : [];
 	}
 	
 	public IEnumerable<FieldSymbol> GetRecordFields(TypeSymbol type, FieldView view) => type switch
@@ -558,7 +528,8 @@ public sealed partial class TypePool
 				new MetadataItem(k, function.Symbol.DeclaredName, null, null, GetListedFunctionType(function))
 				{
 					Function = function,
-					Declaration = function.Symbol.Syntax
+					Declaration = function.Symbol.Syntax,
+					Copy = function.Symbol.Copy?.Binding
 				})
 		],
 		MetadataListKind.Constants =>
@@ -567,7 +538,8 @@ public sealed partial class TypePool
 				new MetadataItem(k, constant.Symbol.Name, null, null, constant.Type)
 				{
 					Global = constant,
-					Declaration = constant.Symbol.Syntax
+					Declaration = constant.Symbol.Syntax,
+					Copy = constant.Symbol.Copy
 				})
 		],
 		MetadataListKind.Properties =>
@@ -577,7 +549,8 @@ public sealed partial class TypePool
 				{
 					Function = found.Getter,
 					Setter = found.Setter,
-					Declaration = found.Property.Node
+					Declaration = found.Property.Node,
+					Copy = found.Property.Copy
 				})
 		],
 		MetadataListKind.Parameters => FindParameterItems(active[loop.FunctionLoop!].Function!.Value),
@@ -627,7 +600,8 @@ public sealed partial class TypePool
 					function.Signature.ParameterTypes[k + receivers])
 				{
 					Function = function,
-					Declaration = k < nodes.Length ? nodes[k] : null
+					Declaration = k < nodes.Length ? nodes[k] : null,
+					Copy = function.Symbol.Copy?.Binding
 				})
 		];
 	}
@@ -736,7 +710,8 @@ public sealed partial class TypePool
 				new MetadataItem(k, function.Symbol.DeclaredName, null, null, GetListedFunctionType(function))
 				{
 					Function = function,
-					Declaration = function.Symbol.Syntax
+					Declaration = function.Symbol.Syntax,
+					Copy = function.Symbol.Copy?.Binding
 				})
 		],
 		MetadataListKind.Constants or MetadataListKind.Variables =>

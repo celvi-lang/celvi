@@ -27,7 +27,7 @@ public sealed partial class FileParser
 	
 	private void AttachAttributes(IDeclarationNode? member, List<AttributeNode> attributes)
 	{
-		if (member is FunctionNode { Identifier.Type: TokenType.Identifier } function)
+		if (member is FunctionNode function && IsName(function.Identifier))
 			function.Attributes = [..attributes];
 		else if (member is PropertyNode property)
 			property.Attributes = [..attributes];
@@ -44,9 +44,13 @@ public sealed partial class FileParser
 	private bool StartsTemplate(int index) => (Peek(index, TokenType.KeywordFor) || Peek(index, TokenType.KeywordIf)) &&
 	                                          !Peek(index + 1, TokenType.OpColon);
 	
-	private bool IsComputedName(int index) => templateNames is not null && index < Tokens.Length &&
-	                                          Tokens[index].Type is TokenType.StringLiteral
-		                                          or TokenType.InterpolatedStringLiteral;
+	private bool IsComputedName(int index) =>
+		templateNames is not null && index < Tokens.Length && IsText(Tokens[index]);
+	
+	private static bool IsText(Token token) =>
+		token.Type is TokenType.StringLiteral or TokenType.InterpolatedStringLiteral;
+	
+	private static bool IsName(Token token) => token.Type == TokenType.Identifier || IsText(token);
 	
 	private bool IsMemberName(int index) => Peek(index, TokenType.Identifier) || IsComputedName(index);
 	
@@ -402,7 +406,7 @@ public sealed partial class FileParser
 	
 	private static string DescribeAttributeTarget(IDeclarationNode member) => member switch
 	{
-		FunctionNode { Identifier.Type: not TokenType.Identifier } => "operators",
+		FunctionNode { Identifier: var name } when !IsName(name) => "operators",
 		FunctionNode => "functions",
 		PropertyNode => "properties",
 		ConstructorNode => "constructors",

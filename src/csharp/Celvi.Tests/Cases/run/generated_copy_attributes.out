@@ -1,0 +1,18 @@
+field xChanged 0 2
+level 0
+i32 7
+fixed
+field yChanged 1 2
+level 2
+fixed
+method getx 0
+param 5
+method gety 1
+param 6
+constant xIndex 0
+constant yIndex 1
+property xText 0
+property yText 1
+case x 0
+case y 1
+[exit code 0]

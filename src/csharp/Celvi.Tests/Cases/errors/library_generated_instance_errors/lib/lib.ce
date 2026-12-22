@@ -1,0 +1,51 @@
+mod lib
+
+Named[T]: pub rec
+{
+	count: i32
+
+	for field in typeOf(T).fields
+		"{field.name}": field.type
+}
+
+Typed[T]: pub rec
+{
+	for t in typeOf(T).typeArguments
+		"{typeOf(t).name}Slot" slot: i32
+}
+
+Codes[T]: pub enum match u8
+{
+	other(value) = else
+
+	for field, i in typeOf(T).fields
+		"{field.name}" = u8(i) + 250
+}
+
+Shown[T]: pub trait
+{
+	for field in typeOf(T).fields
+		"show{field.name}": fun(self) -> i32
+}
+
+Box[T]: pub rec
+
+Box[T]: impl Shown[T]
+{
+	for field in typeOf(T).fields
+		if field.type == i32
+			"show{field.name}": fun(self) -> i32 => 1
+}
+
+Bad[T]: pub rec
+
+Bad[T]: impl Shown[Point2]
+{
+	for field in typeOf(T).fields
+		"show{field.name}": fun(self) -> i32 => 1
+}
+
+Point2: pub rec
+{
+	x: i32
+}

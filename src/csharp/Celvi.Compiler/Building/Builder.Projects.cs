@@ -320,6 +320,7 @@ public sealed partial class Builder
 				found[owner] = [..expansion.Diagnostics.Skip(mark)];
 			}
 			
+			expander.AddNewForms();
 			snapshot.Restore();
 			table.Merge(expansion);
 			return expander.TemplateReads;
@@ -423,7 +424,8 @@ public sealed partial class Builder
 			
 			(resolvedFiles, panicAdapters) = resolver.AddPanicAdapters([..files.Select(file => resolved[file])]);
 			resolver.ReportInfiniteInstantiations();
-			resolver.Diagnostics.AddRange(resolver.TakeInstanceErrors());
+			typePool.CheckCopyAttributes();
+			resolver.Diagnostics.AddRange(typePool.TakeInstanceErrors());
 			resolver.ReportAtomicInstances();
 			resolver.ReportTypeConstantInstances();
 		}
@@ -639,7 +641,7 @@ public sealed partial class Builder
 				importedGlobals.UnionWith(result.ImportedGlobals);
 			}
 			
-			if (ReportErrors(project, [codeGenerator.Diagnostics, new(resolver.TakeInstanceErrors())]))
+			if (ReportErrors(project, [codeGenerator.Diagnostics, new(typePool.TakeInstanceErrors())]))
 				return errorResult;
 			
 			if (codeGenFailed)

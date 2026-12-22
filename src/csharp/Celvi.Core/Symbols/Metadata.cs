@@ -239,6 +239,7 @@ public sealed record MetadataItem(int Index, string Name, FieldSymbol? Field, En
 	public FunctionInfo? Setter { get; init; }
 	public GlobalInfo? Global { get; init; }
 	public object? Declaration { get; init; }
+	public TemplateBinding? Copy { get; init; }
 	public TypeSymbol? ValueType { get; init; }
 	public Symbol? Definition { get; init; }
 	

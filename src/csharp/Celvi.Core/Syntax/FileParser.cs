@@ -456,7 +456,7 @@ public sealed partial class FileParser
 			enumNode.Attributes = [..attributes];
 		else if (target is TraitNode traitNode)
 			traitNode.Attributes = [..attributes];
-		else if (target is FunctionNode { Identifier.Type: TokenType.Identifier } function)
+		else if (target is FunctionNode function && IsName(function.Identifier))
 			function.Attributes = [..attributes];
 		else if (target is GlobalNode { IsExternal: false } global)
 			global.Attributes = [..attributes];

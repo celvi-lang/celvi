@@ -385,24 +385,31 @@ public sealed partial class SignatureCollector
 		return position >= 0 ? signature.Defaults[position] : null;
 	}
 	
-	public FunctionInfo RegisterCopy(FunctionSymbol copy, IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol> map)
+	public void RegisterCopy(FunctionSymbol copy, IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol> map)
 	{
 		var form = GetFunctionInfo(copy.Form!);
 		var signature = _typePool.SubstituteSignature(form.Signature, map);
 		var (mangledName, mangledBase) = _declarations[copy.Form!].Context.Mangle(copy, signature);
-		return _builder.Functions[copy] = form with
+		_typePool.AddFunctionCopy(form with
 		{
 			Symbol = copy,
 			Signature = signature,
 			Declared = form.Declared is { } declared ? _typePool.SubstituteSignature(declared, map) : null,
 			MangledName = mangledName,
 			MangledBase = mangledBase
-		};
+		});
 	}
 	
 	public bool IsParametric(IResolvedExpressionNode node) => node switch
 	{
-		ResolvedVarExpressionNode { Symbol: LocalVariableSymbol { ConstantValue: ParametricConstant } } => true,
+		ResolvedVarExpressionNode
+		{
+			Symbol: LocalVariableSymbol { ConstantValue: ParametricConstant } or LocalVariableSymbol
+			{
+				IsAttributeBinding: true
+			}
+		} => true,
+		ResolvedAccessExpressionNode n => IsParametric(n.Target),
 		ResolvedSizeOfExpressionNode or ResolvedAlignOfExpressionNode or ResolvedValueParameterExpressionNode => true,
 		ResolvedMetadataExpressionNode
 		{
@@ -411,6 +418,8 @@ public sealed partial class SignatureCollector
 			or MetadataKind.ItemIndex or
 			MetadataKind.CaseValue or MetadataKind.FieldIsWritable or MetadataKind.CaseHasDefault
 		} => true,
+		ResolvedRecordExpressionNode or ResolvedEnumCaseExpressionNode or ResolvedArrayExpressionNode =>
+			ConstantEvaluator.GetOperands(node).All(IsParametricOperand),
 		ResolvedTypeConstantExpressionNode n => TypePool.ContainsTypeParameters(n.Owner),
 		ResolvedUnaryOpExpressionNode { Operation: NativeImpl } n => IsParametric(n.Operand),
 		ResolvedBinaryOpExpressionNode { Operation: NativeImpl } n => IsParametricOperand(n.Left) &&

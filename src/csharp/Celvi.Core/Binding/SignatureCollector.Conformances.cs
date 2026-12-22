@@ -282,7 +282,7 @@ public sealed partial class SignatureCollector
 		
 		var trait = DescribeTrait(conformance);
 		var traitMap = CreateTraitMap(conformance, self);
-		var generated = constants!.ExpandTrait(_typePool.GetConformanceTrait(conformance, self)).Constants;
+		var generated = _typePool.ExpandTrait(_typePool.GetConformanceTrait(conformance, self)).Constants;
 		foreach (var requirement in conformance.Trait.Constants.Concat(generated))
 		{
 			var name = requirement.Name;
@@ -509,7 +509,7 @@ public sealed partial class SignatureCollector
 		
 		var trait = DescribeTrait(conformance);
 		var traitMap = CreateTraitMap(conformance, self);
-		var generated = constants!.ExpandTrait(_typePool.GetConformanceTrait(conformance, self));
+		var generated = _typePool.ExpandTrait(_typePool.GetConformanceTrait(conformance, self));
 		var copies = generated.Functions.Select(static method => (method.Name, method.Function))
 			.Concat(TypePool.GetAccessorRequirements(generated.Properties));
 		

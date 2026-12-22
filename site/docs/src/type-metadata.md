@@ -2127,6 +2127,66 @@ main: fun
 1 health
 ```
 
+Generated members can take attributes, whose values are worked out for each copy, so they can use the item, the size of `T` or an attribute the item was tested for:
+
+```celvi
+~ mod example
+~
+~ use std.io.printLine
+~
+Column: rec
+{
+	index: i32
+	label: str
+}
+
+Range: rec
+{
+	low: i32
+	high: i32
+}
+
+Player: rec
+{
+	#Range(0, 100)
+	health: i32
+	level: i32
+}
+
+Changes[T]: rec
+{
+	for field, i in typeOf(T).fields
+	{
+		#Column(i, "{field.name}!")
+		"{field.name}Changed": bool
+
+		if field is #Range range
+		{
+			#Range(range.low, range.high / 2)
+			"{field.name}Half": i32
+		}
+	}
+}
+
+main: fun
+{
+	for field in typeOf(Changes[Player]).fields
+	{
+		if field is #Column column
+			printLine("{field.name} {column.index} {column.label}")
+
+		if field is #Range range
+			printLine("{field.name} {range.low}..{range.high}")
+	}
+}
+```
+
+```output
+healthChanged 0 health!
+levelChanged 1 level!
+healthHalf 0..50
+```
+
 Besides fields and functions, a generic record's templates can generate constants, `val`s, properties and constructors for each instance. A generic `impl` block's templates can generate whatever that block can declare: functions and properties, constructors in a block in the type's own module, and constants in an extension block. Constructors have no computed name; each instance gets one per item, and two with the same parameter types are an error for that instance:
 
 ```celvi

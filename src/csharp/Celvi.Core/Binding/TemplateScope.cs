@@ -78,7 +78,8 @@ public sealed class TemplateBinding
 	
 	public Dictionary<string, Symbol> Names { get; } = [];
 	public Dictionary<string, Symbol> Locals { get; } = [];
-	public RecordSymbol? Instance { get; init; }
+	public NamedTypeSymbol? Instance { get; init; }
+	public bool HasOpenLoops { get; private set; }
 	
 	public IReadOnlyDictionary<MetadataLoop, MetadataItem> Items =>
 		_items.ToDictionary(static pair => pair.Loop, static pair => pair.Item);
@@ -112,6 +113,7 @@ public sealed class TemplateBinding
 		MetadataLoop? loop = null)
 	{
 		var binding = Copy(true);
+		binding.HasOpenLoops = true;
 		binding.Names[name] = symbol;
 		if (index is null || loop is null)
 			return binding;
@@ -150,7 +152,8 @@ public sealed class TemplateBinding
 	{
 		var binding = new TemplateBinding(typePool, keepsItems ? instance : null)
 		{
-			Instance = keepsItems ? Instance : null
+			Instance = keepsItems ? Instance : null,
+			HasOpenLoops = HasOpenLoops
 		};
 		
 		if (keepsItems)

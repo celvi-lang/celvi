@@ -931,6 +931,63 @@ public sealed class BuilderTests : IDisposable
 	}
 	
 	[Fact]
+	public async Task ExpandsTemplatesOfReusedLibraries()
+	{
+		await WriteLibraryProjectsAsync();
+		const string library = """
+		                       mod lib
+		                       
+		                       Table[T]: pub rec
+		                       {
+		                       	value: T
+		                       
+		                       	for field in typeOf(T).fields
+		                       		"{field.name}Changed" changed: bool
+		                       }
+		                       """;
+		
+		const string program = """
+		                       mod test
+		                       
+		                       use lib.Table
+		                       
+		                       Point: rec
+		                       {
+		                       	x: i32
+		                       }
+		                       
+		                       main: fun
+		                       {
+		                       	var table = Table[Point]()
+		                       	table.xChanged = true
+		                       }
+		                       """;
+		
+		await File.WriteAllTextAsync(LibraryPath, library, Token);
+		await File.WriteAllTextAsync(ProgramPath, program, Token);
+		var builder = CreateBuilder(new RecordingOutput());
+		var first = await CheckAsync(builder);
+		Assert.True(first.Succeeded, Describe(first));
+		
+		var renamed = await CheckAsync(builder, new Dictionary<string, string>
+		{
+			[Path.GetFullPath(ProgramPath)] = program.Replace("x: i32", "y: i32")
+		});
+		
+		Assert.Same(FindProject(first, "lib"), FindProject(renamed, "lib"));
+		Assert.Contains(FindProject(renamed, "app").Diagnostics,
+			static diagnostic => diagnostic.Message.Contains("has no member 'xChanged'"));
+		
+		var fixedProgram = await CheckAsync(builder, new Dictionary<string, string>
+		{
+			[Path.GetFullPath(ProgramPath)] = program.Replace("x: i32", "y: i32").Replace("xChanged", "yChanged")
+		});
+		
+		Assert.Same(FindProject(first, "lib"), FindProject(fixedProgram, "lib"));
+		Assert.True(fixedProgram.Succeeded, Describe(fixedProgram));
+	}
+	
+	[Fact]
 	public async Task RechecksChangedDependencies()
 	{
 		await WriteLibraryProjectsAsync();

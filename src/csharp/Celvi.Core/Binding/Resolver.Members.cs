@@ -218,7 +218,7 @@ public sealed partial class Resolver
 			: GetVisibleConformances(type).Select(conformance => _typePool.GetConformanceTrait(conformance, type));
 		
 		return traits
-			.SelectMany(trait => trait.Trait.Constants.Concat(ExpandTrait(trait).Constants)
+			.SelectMany(trait => trait.Trait.Constants.Concat(_typePool.ExpandTrait(trait).Constants)
 				.Select(constant => new TypeConstantUse(type, trait, constant)))
 			.ToOrderedSet()
 			.Concat(GetExtensionConstants(type)
@@ -228,7 +228,7 @@ public sealed partial class Resolver
 	
 	private IEnumerable<GlobalSymbol> GetExtensionConstants(TypeSymbol type) => GetActiveMemberBlocks(type)
 		.Where(static impl => impl.IsExtension)
-		.SelectMany(impl => impl.Constants.Concat(ExpandImpl(impl, type).Constants));
+		.SelectMany(impl => impl.Constants.Concat(_typePool.ExpandImpl(impl, type).Constants));
 	
 	private IResolvedExpressionNode VisitStaticMember(AccessExpressionNode node, TypeSymbol type)
 	{
@@ -475,7 +475,7 @@ public sealed partial class Resolver
 		
 		var conformances = GetVisibleConformances(type).ToList();
 		return GetImpls(conformances, type)
-			.SelectMany(impl => impl.Functions.Concat(ExpandImpl(impl, type).Functions).Where(method =>
+			.SelectMany(impl => impl.Functions.Concat(_typePool.ExpandImpl(impl, type).Functions).Where(method =>
 				query.Finds(method) && IsVisibleExtensionMember(impl, method.Function.Visibility)))
 			.Concat(conformances.SelectMany(conformance =>
 				GetInstanceMethods(_typePool.GetConformanceTrait(conformance, type), query)
@@ -489,7 +489,7 @@ public sealed partial class Resolver
 	
 	private IEnumerable<MethodSymbol> GetInstanceMethods(TraitType trait, MethodQuery query)
 	{
-		var methods = trait.Trait.Functions.Concat(ExpandTrait(trait).Functions)
+		var methods = trait.Trait.Functions.Concat(_typePool.ExpandTrait(trait).Functions)
 			.Where(method => query.Finds(method) && method.Function.Refines is null);
 		
 		return trait.Arguments.IsEmpty
@@ -520,7 +520,7 @@ public sealed partial class Resolver
 	private PropertySymbol? GetInstanceProperty(TraitType trait, string name)
 	{
 		var property = trait.Trait.GetProperty(name) ??
-		               ExpandTrait(trait).Properties.FirstOrDefault(copy => copy.Name == name);
+		               _typePool.ExpandTrait(trait).Properties.FirstOrDefault(copy => copy.Name == name);
 		
 		if (property is null || trait.Arguments.IsEmpty)
 			return property;
@@ -594,7 +594,7 @@ public sealed partial class Resolver
 		
 		var conformances = GetVisibleConformances(type).ToList();
 		return GetImpls(conformances, type)
-			.Select(impl => impl.Properties.Concat(ExpandImpl(impl, type).Properties)
+			.Select(impl => impl.Properties.Concat(_typePool.ExpandImpl(impl, type).Properties)
 				.FirstOrDefault(p => p.Name == name && IsVisibleExtensionMember(impl, p.Visibility)))
 			.OfType<PropertySymbol>()
 			.Concat(conformances

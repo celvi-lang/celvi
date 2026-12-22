@@ -116,7 +116,8 @@ public sealed partial class ConstantEvaluator
 		return node.Kind switch
 		{
 			MetadataKind.TypeName or MetadataKind.ModulePath => FoldConcrete(node.Described!, described =>
-				new StringConstant(node.Type, TypePool.DescribeName(described, node.Kind == MetadataKind.ModulePath))),
+				StringConstant.FromText(node.Type,
+					TypePool.DescribeName(described, node.Kind == MetadataKind.ModulePath))),
 			MetadataKind.ListLength when node.ListKind is MetadataListKind.Parameters or MetadataListKind.TypeParameters
 				=>
 				Integer(node.Type, TypePool.CountFunctionItems(item!, node.ListKind)),
@@ -126,7 +127,7 @@ public sealed partial class ConstantEvaluator
 				Integer(node.Type, item!.Case!.Fields.Length),
 			MetadataKind.ListLength => FoldConcrete(node.Described!, described =>
 				Integer(node.Type, typePool.CountItems(described, node.ListKind, node.View!))),
-			MetadataKind.ItemName => new StringConstant(node.Type, item!.Name),
+			MetadataKind.ItemName => StringConstant.FromText(node.Type, item!.Name),
 			MetadataKind.Text => FoldText(node),
 			MetadataKind.ItemIndex => Integer(node.Type, item!.Index),
 			MetadataKind.CaseValue => FoldCaseValue(node, item!),
@@ -151,7 +152,7 @@ public sealed partial class ConstantEvaluator
 			texts.Add(node.Texts[i + 1]);
 		}
 		
-		return new StringConstant(node.Type, string.Concat(texts));
+		return StringConstant.FromText(node.Type, string.Concat(texts));
 	}
 	
 	private Constant? FoldConcrete(TypeSymbol type, Func<TypeSymbol, Constant> fold) =>

@@ -535,6 +535,8 @@ public sealed partial class ConstantEvaluator
 			new Dictionary<LocalVariableSymbol, Constant>(_bindings), [.._patternBindings]);
 		
 		var outerCalls = foldsCalls;
+		var items = _activeItems.ToList();
+		_activeItems.Clear();
 		_frames.Clear();
 		_bindings.Clear();
 		_patternBindings.Clear();
@@ -553,6 +555,10 @@ public sealed partial class ConstantEvaluator
 			substitution = saved.Substitution;
 			foldsBindings = saved.FoldsBindings;
 			foldsCalls = outerCalls;
+			_activeItems.Clear();
+			foreach (var (loop, item) in items)
+				_activeItems[loop] = item;
+			
 			_bindings.Clear();
 			foreach (var (binding, value) in saved.Bindings)
 				_bindings[binding] = value;

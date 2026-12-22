@@ -22,13 +22,14 @@ public sealed partial class SignatureCollector
 		if (!node.Attributes.IsEmpty)
 			AddAttributeOwner(node, node, node.Attributes, context);
 		
-		foreach (var enumCase in node.Cases.Where(static enumCase => !enumCase.Attributes.IsEmpty))
+		var memberContext = context with { ContainingType = enumType };
+		foreach (var enumCase in node.Cases.Concat(node.CaseForms)
+			         .Where(static enumCase => !enumCase.Attributes.IsEmpty))
 		{
 			using var part = OwnPart(enumCase);
-			AddAttributeOwner(enumCase, node, enumCase.Attributes, context);
+			AddAttributeOwner(enumCase, node, enumCase.Attributes, WithTemplate(memberContext, enumCase));
 		}
 		
-		var memberContext = context with { ContainingType = enumType };
 		if (node.Cases.IsEmpty && node.CaseForms.IsEmpty)
 			Diagnostics.Add(new(DiagnosticSeverity.Error, node.Identifier.SourceLocation,
 				$"'{enumType.Name}' needs at least one case"));

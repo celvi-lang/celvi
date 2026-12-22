@@ -268,7 +268,7 @@ public sealed partial class SignatureCollector
 		
 		ReportTypeParameters(node.TypeParameters, node.Members);
 		
-		AddMemberAttributes(node.Members);
+		AddMemberAttributes(node.Members.Concat(node.Forms));
 		var storedTypes = new List<(FieldNode Field, ITypeNode Node, TypeSymbol Type)>();
 		var signatures = new List<Symbol>();
 		var written = new Dictionary<FieldNode, TypeSymbol>(ReferenceEqualityComparer.Instance);
@@ -307,9 +307,6 @@ public sealed partial class SignatureCollector
 					_typePool.RegisterMember(record, fieldSymbol, fieldType);
 					if (fieldSymbol.IsRequired)
 						_requiredFields.Add((field, fieldType));
-					
-					if (!field.Attributes.IsEmpty)
-						AddAttributeOwner(field, field, field.Attributes, context);
 					
 					ReportHiddenType(field.Type, fieldType, GetEffectiveVisibility(fieldSymbol.Visibility, record),
 						field.Identifier.Text);
@@ -363,6 +360,12 @@ public sealed partial class SignatureCollector
 		
 		foreach (var symbol in signatures)
 			Complete(symbol);
+		
+		foreach (var form in node.Forms.Where(static form => form is not (FieldNode or ConstructorNode)))
+		{
+			using var frame = Own(form);
+			Complete(_symbolTable.DeclarationSymbols[form]);
+		}
 		
 		var parsed = ParsedMembers(node.Members);
 		var functions = parsed.OfType<FunctionNode>().ToLookup(IsModeOperator);

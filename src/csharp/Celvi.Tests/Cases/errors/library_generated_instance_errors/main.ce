@@ -1,0 +1,35 @@
+mod test
+
+use lib.*
+
+Clash: rec
+{
+	count: i32
+}
+
+Seven: rec
+{
+	a: i32
+	b: i32
+	c: i32
+	d: i32
+	e: i32
+	f: i32
+	g: u8
+}
+
+Pair[A]: rec
+
+main: fun
+{
+	var named = Named[Clash]()
+	var typed = Typed[Pair[ptr[i32]]]()
+	var short = Typed[Pair[i32]]()
+	short.i32Slot = 3
+	val code: Codes[Seven] = a
+	val box = Box[Seven]()
+	val bad = Bad[Clash]()
+	for field in typeOf(Clash).fields
+		if field is typeOf(Named[Clash]).none none
+			none.of(named) = 3
+}

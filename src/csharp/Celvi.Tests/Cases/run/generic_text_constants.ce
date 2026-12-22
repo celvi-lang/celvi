@@ -1,0 +1,31 @@
+mod test
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Point: rec
+{
+	x: i32
+	y: i32
+}
+
+Grid[T]: rec
+{
+	value: T
+
+	label: const cstr = typeOf(T).name
+	title: const str = "<{typeOf(T).name}>"
+
+	for field in typeOf(T).fields
+	{
+		"{field.name}Text": const cstr = field.name
+		"{field.name}Title": const str = "{field.name}!"
+	}
+}
+
+main: fun
+{
+	printf("%s %s\n", Grid[Point].label, Grid[Point].yText)
+	val title = Grid[Point].title
+	val yTitle = Grid[Point].yTitle
+	printf("%d %c %d %c\n", i32(title.byteLength), i32(title[1]), i32(yTitle.byteLength), i32(yTitle[1]))
+}

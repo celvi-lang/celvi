@@ -1,0 +1,13 @@
+mod a
+
+use lib.Grid
+use lib.Common
+use lib.touch
+use lib.countSeen
+
+run: pub fun -> i32
+{
+	var grid = Grid[Common]()
+	grid.firstSeen = true
+	ret countSeen(grid)
+}

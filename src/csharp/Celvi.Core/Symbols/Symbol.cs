@@ -676,6 +676,7 @@ public sealed class LocalVariableSymbol(Token identifier, TypeSymbol type, bool 
 	public bool IsSynthesized { get; init; }
 	public bool IsPatternBinding { get; init; }
 	public bool IsAlias { get; init; }
+	public bool IsAttributeBinding { get; init; }
 	public bool IsPointerBinding { get; init; }
 	public bool IsMutBinding { get; init; }
 	public SourceLocation? FirstWrite { get; set; }
@@ -886,6 +887,7 @@ public sealed class EnumCaseSymbol(EnumCaseNode node, int index, IEnumerable<Fie
 	: Symbol(name ?? node.Identifier.Text)
 {
 	public EnumCaseNode Node { get; } = node;
+	public TemplateBinding? Copy { get; init; }
 	public EnumSymbol? Type { get; internal set; }
 	public int Index { get; } = index;
 	public ImmutableArray<FieldSymbol> Fields { get; } = fields.ToImmutableArray();
@@ -897,6 +899,7 @@ public abstract class TypedMemberSymbol(string name) : MemberSymbol(name);
 public class FieldSymbol(string name, FieldNode? node, bool isMutable) : TypedMemberSymbol(name)
 {
 	public FieldNode? Node { get; } = node;
+	public TemplateBinding? Copy { get; init; }
 	public bool IsMutable { get; } = isMutable;
 	public bool IsRequired { get; } = node?.Modifiers.Any(static m => m.Type == TokenType.KeywordReq) ?? false;
 	public Visibility Visibility { get; } = Visibility.FromKeyword(node?.Visibility);
@@ -909,6 +912,7 @@ public sealed class PropertySymbol(string name) : TypedMemberSymbol(name)
 	public AccessorImpl? Getter { get; init; }
 	public AccessorImpl? Setter { get; init; }
 	public PropertyNode? Node { get; init; }
+	public TemplateBinding? Copy { get; init; }
 	public Visibility Visibility { get; internal set; } = Visibility.Public;
 	public TypeSymbol? ContainingType { get; internal set; }
 	public TraitSymbol? Trait { get; internal set; }

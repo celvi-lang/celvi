@@ -1,0 +1,36 @@
+mod test
+
+use lib.*
+use mid.Pair
+use mid.makePair
+use mid
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Point: rec
+{
+	x: i32
+	y: i32
+}
+
+sum[V: Visitor[Point]]: fun(visitor: V) -> i32 => visitor.visitx() + visitor.visity() + V.yLevel
+
+main: fun
+{
+	var table = Table[Point]()
+	table.value.y = 4
+	table.marky()
+	printf("%d %d %d %d\n", i32(table.xChanged), i32(table.yChanged), i32(Table[Point].yIndex), table.yCopy)
+	val pair = makePair()
+	printf("%d %d\n", i32(pair.leftChanged), pair.leftCopy)
+	val kind: Kind[Point] = y(9)
+	match kind
+	{
+		y(val value) => printf("y %d\n", value)
+		else => printf("other\n")
+	}
+	val code: Codes[Point] = y
+	printf("%d\n", i32(code))
+	val walker = Walker[Point](3)
+	printf("%d %d\n", sum(walker), walker.twicey())
+}

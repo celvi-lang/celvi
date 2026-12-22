@@ -62,15 +62,11 @@ public sealed partial class TypePool
 			field.ContainingType = created;
 		
 		instances.Add(created);
-		if (created is EnumSymbol enumInstance && CaseExpander?.Invoke(enumInstance) is { Count: > 0 } cases)
-		{
-			_caseCopies[enumInstance] = cases;
+		if (created is EnumSymbol enumInstance && ExpandEnumInstance(enumInstance) is { Count: > 0 } cases)
 			enumInstance.Cases = [..enumInstance.Cases, ..cases.Select(static copy => copy.Case)];
-		}
 		
-		if (created is RecordSymbol recordInstance && InstanceExpander?.Invoke(recordInstance) is { Count: > 0 } copies)
+		if (created is RecordSymbol recordInstance && ExpandInstance(recordInstance) is { Count: > 0 } copies)
 		{
-			_instanceCopies[recordInstance] = copies;
 			recordInstance.Members =
 				[..recordInstance.Members, ..copies.Select(static copy => copy.Member).OfType<MemberSymbol>()];
 			
@@ -85,14 +81,6 @@ public sealed partial class TypePool
 		
 		return created;
 	}
-	
-	private readonly Dictionary<RecordSymbol, IReadOnlyList<InstanceCopy>> _instanceCopies = [];
-	
-	private readonly Dictionary<EnumSymbol, IReadOnlyList<CaseCopy>> _caseCopies = [];
-	
-	public Func<EnumSymbol, IReadOnlyList<CaseCopy>>? CaseExpander { get; set; }
-	
-	public Func<RecordSymbol, IReadOnlyList<InstanceCopy>>? InstanceExpander { get; set; }
 	
 	public Symbol? FindFormCopy(TypeSymbol instance, Symbol form,
 		IReadOnlyDictionary<MetadataLoop, MetadataItem> active) => instance is RecordSymbol record
@@ -180,7 +168,7 @@ public sealed partial class TypePool
 			    !Satisfies(block.TypeParameters, bound))
 				continue;
 			
-			foreach (var constructor in ImplExpander?.Invoke(block, instance).Constructors ?? [])
+			foreach (var constructor in ExpandImpl(block, instance).Constructors)
 			{
 				if (FunctionInfos?.Invoke(constructor) is { } info)
 					AddConstructor(instance, InstantiateFunction(info, bound));

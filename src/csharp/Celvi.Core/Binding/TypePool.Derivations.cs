@@ -164,7 +164,7 @@ public sealed partial class TypePool
 	{
 		{ Field: { } field } => GetAttributes(field),
 		{ Case: { } enumCase } => GetAttributes(enumCase),
-		{ Declaration: { } declaration } => GetAttributes(declaration),
+		{ Declaration: { } declaration } => GetAttributes(declaration, item.Name, item.Copy),
 		_ when owner is not null => GetAttributes(owner),
 		_ => []
 	};

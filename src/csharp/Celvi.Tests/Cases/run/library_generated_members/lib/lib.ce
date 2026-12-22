@@ -1,0 +1,54 @@
+mod lib
+
+Table[T]: pub rec
+{
+	value: T
+
+	for field, i in typeOf(T).fields
+	{
+		"{field.name}Changed" changed: bool
+		"mark{field.name}": fun(mut self) => self.changed = true
+		"{field.name}Index": const i32 = i
+		if field.type: copy
+			"{field.name}Copy": get(self) -> field.type => field.of(self.value)
+	}
+}
+
+Kind[T]: pub enum
+{
+	none
+
+	for field in typeOf(T).fields
+		"{field.name}"(value: field.type)
+}
+
+Codes[T]: pub enum match i32
+{
+	none = 0
+	other(value) = else
+
+	for field, i in typeOf(T).fields
+		"{field.name}" = i + 1
+}
+
+Visitor[T]: pub trait
+{
+	for field, i in typeOf(T).fields
+	{
+		"visit{field.name}": fun(self) -> i32
+		"{field.name}Level": const i32 = i + 10
+	}
+}
+
+Walker[T]: pub rec
+{
+	base: i32
+
+	new: op(base: i32) => self.base = base
+}
+
+Walker[T]: impl Visitor[T]
+{
+	for field, i in typeOf(T).fields
+		"visit{field.name}": fun(self) -> i32 => self.base + i
+}

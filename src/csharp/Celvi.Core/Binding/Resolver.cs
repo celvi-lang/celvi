@@ -15,7 +15,7 @@ namespace Celvi.Core.Binding;
 
 public sealed partial class Resolver : IStatementNodeVisitor<IResolvedStatementNode>,
 	IExpressionNodeVisitor<IResolvedExpressionNode>, IDeclarationNodeVisitor<IResolvedDeclarationNode>,
-	IConstantResolver
+	IConstantResolver, ITemplateExpander
 {
 	// Used to fold unary operations on literals
 	private sealed class UnaryOpJob(TokenType op)
@@ -106,12 +106,11 @@ public sealed partial class Resolver : IStatementNodeVisitor<IResolvedStatementN
 		_symbolTable = symbolTable;
 		_signatures = signatures;
 		_evaluator = signatures.Evaluator;
-		_evaluator.ResolveBody = ResolveConstantBody;
-		typePool.InstanceExpander = ExpandInstance;
-		typePool.TraitExpander = ExpandTrait;
-		typePool.ImplExpander = ExpandImpl;
-		typePool.CaseExpander = ExpandEnumInstance;
-		typePool.RequirementExpander = ExpandRequirements;
+		typePool.ConstantBodies = ResolveConstantBody;
+		_evaluator.ResolveBody = function =>
+			ResolveConstantBody(function) ?? typePool.ConstantBodies?.Invoke(function);
+		
+		typePool.AddExpander(this);
 		_coverage = new PatternCoverage(typePool, _evaluator);
 		
 		var ptrBits = (int)pointerBitSize;

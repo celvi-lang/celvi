@@ -689,7 +689,8 @@ public sealed partial class Resolver
 			? new LocalVariableSymbol(token, _typePool.GetPointerType(type, true), false)
 			{
 				IsPatternBinding = true,
-				IsAlias = true
+				IsAlias = true,
+				IsAttributeBinding = true
 			}
 			: null;
 		

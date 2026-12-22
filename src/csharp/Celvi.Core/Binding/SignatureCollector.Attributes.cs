@@ -1,5 +1,6 @@
 ﻿using System.Collections.Immutable;
 using Celvi.Core.Binding.Constants;
+using Celvi.Core.Binding.Nodes;
 using Celvi.Core.Symbols;
 using Celvi.Core.Syntax.Nodes;
 using Celvi.Core.Text;
@@ -33,6 +34,7 @@ public sealed partial class SignatureCollector
 			
 			var attributes = member switch
 			{
+				FieldNode field => field.Attributes,
 				FunctionNode function => function.Attributes,
 				PropertyNode property => property.Attributes,
 				GlobalNode global => global.Attributes,
@@ -107,10 +109,13 @@ public sealed partial class SignatureCollector
 			return;
 		}
 		
-		var attributes = new List<AttributeValue>();
+		var isForm = constants!.IsForm(node) || constants.IsForm(owner) || constants.IsStandIn(owner) ||
+		             context.Template?.Binding is { HasOpenLoops: true };
+		
+		var attributes = new List<(IResolvedExpressionNode Form, AttributeValue Value)>();
 		foreach (var attribute in written)
 		{
-			if (EvaluateAttribute(attribute, context) is { } evaluated)
+			if (EvaluateAttribute(attribute, context, isForm) is { } evaluated)
 				attributes.Add(evaluated);
 		}
 		
@@ -118,7 +123,8 @@ public sealed partial class SignatureCollector
 		if (!_pendingAttributes.Remove(node))
 			return;
 		
-		foreach (var group in attributes.GroupBy(static attribute => attribute.Type)
+		foreach (var group in attributes.Select(static attribute => attribute.Value)
+			         .GroupBy(static attribute => attribute.Type)
 			         .Where(static g => g.Count() > 1))
 		{
 			foreach (var repeated in group)
@@ -126,10 +132,24 @@ public sealed partial class SignatureCollector
 					$"'{repeated.Type.Name}' is given more than once"));
 		}
 		
-		_typePool.SetAttributes(node, [..attributes]);
+		_typePool.SetAttributes(node, [..attributes.Select(static attribute => attribute.Value)]);
+		if (attributes.Any(static attribute => attribute.Value.Value is ParametricConstant))
+			_typePool.SetAttributeForms(node, [..attributes.Select(static attribute => attribute.Form)]);
 	}
 	
-	private AttributeValue? EvaluateAttribute(AttributeNode attribute, ResolutionContext context)
+	private (Constant? Value, bool Faults) FoldAttribute(IResolvedExpressionNode form, TemplateBinding copy)
+	{
+		(Constant? Value, bool Faults) folded = default;
+		Evaluator.Isolate(() => folded = Evaluator.InCopy(copy, () =>
+			Evaluator.EvaluateInstance(form, copy.Substitution) is { } value
+				? (value, false)
+				: ((Constant?)null, Evaluator.FindInstanceFault(form, copy.Substitution) is not null)));
+		
+		return folded;
+	}
+	
+	private (IResolvedExpressionNode Form, AttributeValue Value)? EvaluateAttribute(AttributeNode attribute,
+		ResolutionContext context, bool isForm)
 	{
 		var value = attribute.Value;
 		if (value is CallExpressionNode { Arguments.IsEmpty: true, CloseParen: { } close } call &&
@@ -150,7 +170,14 @@ public sealed partial class SignatureCollector
 			};
 		
 		var errors = Diagnostics.ErrorCount;
-		if (EvaluateConstant(value, context, null) is not { } constant || constant is InvalidConstant)
+		var resolved = constants!.ResolveInitializer(value, null, context);
+		var constant = InCopy(context, () => EvaluateChecked(resolved));
+		if (isForm && (constant is null
+			    ? IsParametric(resolved)
+			    : constant is not InvalidConstant && TypePool.ContainsTypeParameters(constant.Type)))
+			constant = new ParametricConstant(resolved);
+		
+		if (constant is null or InvalidConstant)
 		{
 			if (Diagnostics.ErrorCount == errors)
 				Diagnostics.Add(new(DiagnosticSeverity.Error, attribute.Value.SourceLocation,
@@ -165,7 +192,7 @@ public sealed partial class SignatureCollector
 			return null;
 		}
 		
-		return new(constant.Type, constant, attribute.Value.SourceLocation);
+		return (resolved, new(constant.Type, constant, attribute.Value.SourceLocation));
 	}
 	
 	private static string? DescribeInvalidAttribute(TypeSymbol type) => type switch

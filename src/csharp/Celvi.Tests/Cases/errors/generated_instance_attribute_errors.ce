@@ -1,0 +1,110 @@
+mod test
+
+Tag: rec
+{
+	index: u8
+}
+
+Of[T]: rec
+
+Big: rec
+{
+	a: i32
+	b: i32
+	c: i32
+}
+
+Four: rec
+{
+	a: i32
+	b: i32
+	c: i32
+	d: i32
+}
+
+value: fun -> i32 => 3
+
+Overflow[T]: rec
+{
+	for field, i in typeOf(T).fields
+	{
+		#Tag(u8(i) * 200)
+		"{field.name}Changed": bool
+	}
+}
+
+Twice[T]: rec
+{
+	for field, i in typeOf(T).fields
+	{
+		#Of[field.type]
+		#Of[i32]
+		"{field.name}Changed": bool
+	}
+}
+
+Wrong[T]: rec
+{
+	for field, i in typeOf(T).fields
+	{
+		#Tag(u8(value()))
+		"{field.name}A": bool
+
+		#Tag("no")
+		"{field.name}B": bool
+
+		#i
+		"{field.name}C": bool
+
+		#Tag(1)
+		#Tag(2)
+		"{field.name}D": bool
+
+		#Missing
+		"{field.name}E": bool
+	}
+}
+
+countTagged[T]: const fun -> i32
+{
+	var count = 0
+	for field in typeOf(T).fields
+		if field is #Tag
+			count += 1
+
+	ret count
+}
+
+Loop[T]: rec
+{
+	for field in typeOf(T).fields
+	{
+		#Tag(u8(countTagged[Loop[T]]()))
+		"{field.name}A": bool
+	}
+}
+
+Blocked[T]: rec
+{
+	value: T
+}
+
+Blocked[T: copy]: impl
+{
+	for field, i in typeOf(T).fields
+	{
+		#Tag(u8(i))
+		"get{field.name}": fun(self) -> i32 => i
+	}
+}
+
+signature: fun(value: imm[Overflow[Four]])
+{
+}
+
+main: fun
+{
+	val a = Overflow[Big]()
+	val b = Twice[Big]()
+	val c = Loop[Big]()
+}

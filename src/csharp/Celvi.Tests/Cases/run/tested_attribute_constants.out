@@ -1,0 +1,13 @@
+Hint at tested_attribute_constants.ce:26:1
+25 │ 
+26 │ inner[const N: i32]: fun -> i32 => N
+     ╘═══╛ 'inner' is never used
+
+Hint at tested_attribute_constants.ce:26:13
+25 │ 
+26 │ inner[const N: i32]: fun -> i32 => N
+                 ^ 'N' doesn't match {camelCase}
+
+11
+10
+[exit code 0]

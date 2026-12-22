@@ -59,6 +59,15 @@ public sealed class StringConstant(TypeSymbol type, object value) : Constant(typ
 		byte[] bytes => Encoding.UTF8.GetString(bytes, 0, bytes.Length - 1),
 		_ => (string)Value
 	};
+	
+	public static StringConstant FromText(TypeSymbol type, string text)
+	{
+		if (type != NativeSymbols.Str && type != NativeSymbols.CStr)
+			return new(type, text);
+		
+		var bytes = Encoding.UTF8.GetBytes(text);
+		return new(type, type == NativeSymbols.CStr ? (byte[])[..bytes, 0] : new StrValue((ulong)bytes.Length, bytes));
+	}
 }
 
 public sealed class RecordConstant(TypeSymbol type, IEnumerable<Constant> fields) : Constant(type)

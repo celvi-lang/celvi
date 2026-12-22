@@ -19,19 +19,22 @@ public sealed partial class TypePool
 		snapshot.SaveValue(() => TypeConstantValue, value => TypeConstantValue = value);
 		snapshot.SaveValue(() => GlobalTypeOf, value => GlobalTypeOf = value);
 		snapshot.SaveValue(() => FoldParametric, value => FoldParametric = value);
-		snapshot.SaveValue(() => InstanceExpander, value => InstanceExpander = value);
-		snapshot.SaveValue(() => TraitExpander, value => TraitExpander = value);
-		snapshot.SaveValue(() => ImplExpander, value => ImplExpander = value);
-		snapshot.SaveValue(() => CaseExpander, value => CaseExpander = value);
-		snapshot.SaveValue(() => RequirementExpander, value => RequirementExpander = value);
+		snapshot.SaveValue(() => ConstantBodies, value => ConstantBodies = value);
 		snapshot.SaveValue(() => ResolveAttributes, value => ResolveAttributes = value);
+		snapshot.SaveValue(() => FoldAttribute, value => FoldAttribute = value);
 		snapshot.SaveValue(() => FunctionInfos, value => FunctionInfos = value);
 		snapshot.SaveValue(() => GlobalInfos, value => GlobalInfos = value);
 		snapshot.SaveValue(() => FindParametricFault, value => FindParametricFault = value);
 		snapshot.SaveValue(() => ConformanceVersion, value => ConformanceVersion = value);
 		snapshot.Save(_conformanceCache);
+		snapshot.Save(_expanders);
 		snapshot.Save(_instanceCopies);
 		snapshot.Save(_caseCopies);
+		snapshot.Save(_requirementCopies);
+		snapshot.Save(_traitCopies);
+		snapshot.Save(_implCopies);
+		snapshot.Save(_functionCopies);
+		snapshot.SaveNested(_instanceErrors);
 		snapshot.Save(_memberBlockCache);
 		
 		snapshot.Save(SizeChecks);
@@ -54,6 +57,8 @@ public sealed partial class TypePool
 		snapshot.Save(_moduleTypes);
 		snapshot.Save(_moduleInfoTypes);
 		snapshot.Save(_attributes);
+		snapshot.Save(_attributeForms);
+		snapshot.Save(_copyAttributes);
 		snapshot.Save(_dynMembers);
 		snapshot.Save(_dynMemberInfos);
 		snapshot.Save(_functionTypes);
