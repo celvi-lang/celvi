@@ -452,6 +452,7 @@ public sealed partial class Resolver
 		AddLocalNames(copy, locals, choices);
 		
 		var position = 0;
+		var cases = new Queue<EnumCaseNode>(copy.Cases);
 		foreach (var trait in copy.Traits)
 		{
 			output.Traits.Add(trait);
@@ -461,6 +462,7 @@ public sealed partial class Resolver
 		for (var j = 0; j < copy.Members.Length; j++)
 		{
 			var member = copy.Members[j];
+			AddCasesBefore(member.SourceLocation.Range.Start);
 			if (member is TemplateNode nested)
 				Expand(nested, (TemplateNode)identity.Members[j], context, names, choices, output);
 			else
@@ -472,10 +474,16 @@ public sealed partial class Resolver
 			}
 		}
 		
-		foreach (var enumCase in copy.Cases)
+		AddCasesBefore(int.MaxValue);
+		return;
+		
+		void AddCasesBefore(int end)
 		{
-			output.Cases.Add(enumCase);
-			Expansion.Add(enumCase, choices, expandingOwner!, position++);
+			while (cases.TryPeek(out var enumCase) && enumCase.Identifier.SourceLocation.Range.Start < end)
+			{
+				output.Cases.Add(cases.Dequeue());
+				Expansion.Add(enumCase, choices, expandingOwner!, position++);
+			}
 		}
 	}
 	
@@ -534,12 +542,14 @@ public sealed partial class Resolver
 				output.Forms.Add(copy.Members[j]);
 				Expansion.Add(copy.Members[j], choices, expandingOwner!, j);
 				Expansion.FormNames[copy.Members[j]] = original;
+				Expansion.FormSlots[copy.Members[j]] = output.Members.Count;
 			}
 			else if (copy.Members[j] is ConstructorNode constructor)
 			{
 				output.Forms.Add(constructor);
 				Expansion.Add(constructor, choices, expandingOwner!, j);
 				Expansion.FormNames[constructor] = constructor.Keyword;
+				Expansion.FormSlots[constructor] = output.Members.Count;
 			}
 			else
 				Diagnostics.Add(new(DiagnosticSeverity.Error, copy.Members[j].SourceLocation,
@@ -616,64 +626,58 @@ public sealed partial class Resolver
 		var instanceBinding = new TemplateBinding(_typePool,
 			TypePool.CreateMap(definition.TypeParameters, instance.TypeArguments)) { Instance = instance };
 		
-		foreach (var form in definition.Node.Forms.Where(form => !Templates.StandInDeclarations.Contains(form)))
+		var forms = definition.Node.Forms.Where(form => !Templates.StandInDeclarations.Contains(form));
+		foreach (var (node, binding) in BindForms(forms, static form => form.SourceLocation, context, instanceBinding))
 		{
-			foreach (var binding in BindForm(Templates.Choices[form], 0, context, instanceBinding))
+			var form = _symbolTable.DeclarationSymbols[node];
+			if (form is FunctionSymbol { Kind: FunctionKind.Constructor } constructor)
 			{
-				if (_symbolTable.DeclarationSymbols[form] is FunctionSymbol
-				    {
-					    Kind: FunctionKind.Constructor
-				    } constructor)
-				{
-					copies.Add(new(CopyFunction(constructor, constructor.Name, binding), null, constructor,
-						binding.Items));
-					
-					continue;
-				}
-				
-				var copyContext = context with { Template = TemplateScope.Of(binding) };
-				if (ComputeName(Templates.FormNames[form], copyContext) is not { } name)
-					continue;
-				
-				if (!names.Add(name))
-				{
-					_typePool.AddInstanceError(instance, Templates.FormNames[form].SourceLocation,
-						$"'{name}' is declared more than once in '{instance.Name}'");
-					
-					continue;
-				}
-				
-				switch (_symbolTable.DeclarationSymbols[form])
-				{
-					case FieldSymbol field:
-						copies.Add(new(new FieldSymbol(name, field.Node, field.IsMutable) { Copy = binding },
-							_typePool.Substitute(_signatures.GetFormType(field), binding.Substitution), field,
-							binding.Items));
-						
-						break;
-					
-					case FunctionSymbol function:
-						copies.Add(new(new MethodSymbol(name, CopyFunction(function, name, binding)), null,
-							function, binding.Items));
-						
-						break;
-					
-					case PropertySymbol property:
-						copies.Add(new(CopyProperty(property, name, binding, instance), null, property,
-							binding.Items));
-						
-						break;
-					
-					case GlobalSymbol global:
-						copies.Add(new(new GlobalSymbol(global.Syntax, global.Visibility, name)
-						{
-							Definition = global,
-							Copy = binding
-						}, null, global, binding.Items));
-						
-						break;
-				}
+				Add(CopyFunction(constructor, constructor.Name, binding), null);
+				continue;
 			}
+			
+			var formName = Templates.FormNames[node];
+			if (ComputeName(formName, context with { Template = TemplateScope.Of(binding) }) is not { } name)
+				continue;
+			
+			if (!names.Add(name))
+			{
+				_typePool.AddInstanceError(instance, formName.SourceLocation,
+					$"'{name}' is declared more than once in '{instance.Name}'");
+				
+				continue;
+			}
+			
+			switch (form)
+			{
+				case FieldSymbol field:
+					Add(new FieldSymbol(name, field.Node, field.IsMutable) { Copy = binding },
+						_typePool.Substitute(_signatures.GetFormType(field), binding.Substitution));
+					
+					break;
+				
+				case FunctionSymbol function:
+					Add(new MethodSymbol(name, CopyFunction(function, name, binding)), null);
+					break;
+				
+				case PropertySymbol property:
+					Add(CopyProperty(property, name, binding, instance), null);
+					break;
+				
+				case GlobalSymbol global:
+					Add(new GlobalSymbol(global.Syntax, global.Visibility, name)
+					{
+						Definition = global,
+						Copy = binding
+					}, null);
+					
+					break;
+			}
+			
+			continue;
+			
+			void Add(Symbol member, TypeSymbol? type) =>
+				copies.Add(new(member, type, form, Templates.FormSlots[node], binding.Items));
 		}
 		
 		ReportSameConstructors(instance, copies.Select(static copy => copy.Member).OfType<FunctionSymbol>());
@@ -753,12 +757,10 @@ public sealed partial class Resolver
 			.ToHashSet();
 		
 		var instance = new TemplateBinding(_typePool, map);
-		foreach (var form in impl.Node.Forms)
-		{
-			foreach (var binding in BindForm(Templates.Choices[form], 0, context, instance))
-				CopyImplForm(form, context with { Template = TemplateScope.Of(binding) }, binding, type, traits, names,
-					copies);
-		}
+		foreach (var (form, binding) in BindForms(impl.Node.Forms, static form => form.SourceLocation, context,
+			         instance))
+			CopyImplForm(form, context with { Template = TemplateScope.Of(binding) }, binding, type, traits, names,
+				copies);
 		
 		ReportSameConstructors(type, copies.Constructors);
 		return copies;
@@ -877,38 +879,37 @@ public sealed partial class Resolver
 			? _typePool.Substitute(_typePool.GetMatchedType(definition), instanceBinding.Substitution)
 			: null;
 		
-		foreach (var form in definition.CaseForms)
+		foreach (var (node, binding) in BindForms(definition.CaseForms.Select(static form => form.Node),
+			         static node => node.Identifier.SourceLocation, context, instanceBinding))
 		{
-			foreach (var binding in BindForm(Templates.Choices[form.Node], 0, context, instanceBinding))
+			var form = definition.CaseForms.First(form => form.Node == node);
+			var copyContext = context with { Template = TemplateScope.Of(binding) };
+			if (ComputeName(Templates.FormNames[form.Node], copyContext) is not { } name)
+				continue;
+			
+			if (!names.Add(name))
 			{
-				var copyContext = context with { Template = TemplateScope.Of(binding) };
-				if (ComputeName(Templates.FormNames[form.Node], copyContext) is not { } name)
-					continue;
+				_typePool.AddInstanceError(instance, Templates.FormNames[form.Node].SourceLocation,
+					$"Case '{name}' is declared more than once in '{instance.Name}'");
 				
-				if (!names.Add(name))
-				{
-					_typePool.AddInstanceError(instance, Templates.FormNames[form.Node].SourceLocation,
-						$"Case '{name}' is declared more than once in '{instance.Name}'");
-					
-					continue;
-				}
-				
-				var copy = new EnumCaseSymbol(form.Node, definition.Cases.Length + copies.Count,
-					form.Fields.Select(static field => new FieldSymbol(field.Name, field.Node, field.IsMutable)), name)
-				{
-					Type = instance,
-					Copy = binding
-				};
-				
-				copies.Add(matchedType is null
-					? new(copy, [
-						..form.Fields.Select(field =>
-							_typePool.Substitute(_typePool.FindTypeOfMember(field) ?? NativeSymbols.Invalid,
-								binding.Substitution))
-					], [], binding.Items)
-					: new(copy, [..form.Fields.Select(_ => matchedType)],
-						EvaluateMatchCopy(instance, form, name, matchedType, binding), binding.Items));
+				continue;
 			}
+			
+			var copy = new EnumCaseSymbol(form.Node, definition.Cases.Length + copies.Count,
+				form.Fields.Select(static field => new FieldSymbol(field.Name, field.Node, field.IsMutable)), name)
+			{
+				Type = instance,
+				Copy = binding
+			};
+			
+			copies.Add(matchedType is null
+				? new(copy, [
+					..form.Fields.Select(field =>
+						_typePool.Substitute(_typePool.FindTypeOfMember(field) ?? NativeSymbols.Invalid,
+							binding.Substitution))
+				], [], binding.Items)
+				: new(copy, [..form.Fields.Select(_ => matchedType)],
+					EvaluateMatchCopy(instance, form, name, matchedType, binding), binding.Items));
 		}
 		
 		if (instance.Cases.IsEmpty && copies.Count == 0)
@@ -942,20 +943,18 @@ public sealed partial class Resolver
 		var context = _signatures.MemberContexts[trait.Trait.Node];
 		var required = new List<TraitType>();
 		var instance = new TemplateBinding(_typePool, TypePool.CreateMap(trait.Trait.TypeParameters, trait.Arguments));
-		foreach (var form in trait.Trait.Node.RequirementForms)
+		foreach (var (form, binding) in BindForms(trait.Trait.Node.RequirementForms,
+			         static form => form.SourceLocation, context, instance))
 		{
-			foreach (var binding in BindForm(Templates.Choices[form], 0, context, instance))
+			var copyContext = context with
 			{
-				var copyContext = context with
-				{
-					Template = TemplateScope.Of(binding),
-					TraitSelf = trait.Trait.Self,
-					TraitPlace = CompletionPlace.Requirement
-				};
-				
-				if (copyContext.ResolveTraitReference(form) is TraitType resolved)
-					required.Add((TraitType)_typePool.Substitute(resolved, binding.Substitution));
-			}
+				Template = TemplateScope.Of(binding),
+				TraitSelf = trait.Trait.Self,
+				TraitPlace = CompletionPlace.Requirement
+			};
+			
+			if (copyContext.ResolveTraitReference(form) is TraitType resolved)
+				required.Add((TraitType)_typePool.Substitute(resolved, binding.Substitution));
 		}
 		
 		return required;
@@ -966,58 +965,69 @@ public sealed partial class Resolver
 		var context = _signatures.MemberContexts[trait.Trait.Node];
 		var copies = new MemberCopies([], [], [], []);
 		var instance = new TemplateBinding(_typePool, TypePool.CreateMap(trait.Trait.TypeParameters, trait.Arguments));
-		foreach (var form in trait.Trait.Node.Forms.Where(form => !Templates.StandInDeclarations.Contains(form)))
+		var forms = trait.Trait.Node.Forms.Where(form => !Templates.StandInDeclarations.Contains(form));
+		foreach (var (form, binding) in BindForms(forms, static form => form.SourceLocation, context, instance))
 		{
-			foreach (var binding in BindForm(Templates.Choices[form], 0, context, instance))
+			if (ComputeName(Templates.FormNames[form], context with { Template = TemplateScope.Of(binding) }) is
+			    not { } name)
+				continue;
+			
+			switch (_symbolTable.DeclarationSymbols[form])
 			{
-				if (ComputeName(Templates.FormNames[form], context with { Template = TemplateScope.Of(binding) }) is
-				    not { } name)
-					continue;
+				case FunctionSymbol function:
+					copies.Functions.Add(new MethodSymbol(name, CopyFunction(function, name, binding)));
+					break;
 				
-				switch (_symbolTable.DeclarationSymbols[form])
-				{
-					case FunctionSymbol function:
-						copies.Functions.Add(new MethodSymbol(name, CopyFunction(function, name, binding)));
-						break;
+				case PropertySymbol property:
+					copies.Properties.Add(CopyProperty(property, name, binding, trait.Trait.Self));
+					break;
+				
+				case GlobalSymbol global:
+					copies.Constants.Add(new GlobalSymbol(global.Syntax, global.Visibility, name)
+					{
+						Definition = global,
+						Copy = binding,
+						Trait = global.Trait
+					});
 					
-					case PropertySymbol property:
-						copies.Properties.Add(CopyProperty(property, name, binding, trait.Trait.Self));
-						break;
-					
-					case GlobalSymbol global:
-						copies.Constants.Add(new GlobalSymbol(global.Syntax, global.Visibility, name)
-						{
-							Definition = global,
-							Copy = binding,
-							Trait = global.Trait
-						});
-						
-						break;
-				}
+					break;
 			}
 		}
 		
 		return copies;
 	}
 	
-	private IEnumerable<TemplateBinding> BindForm(ImmutableArray<TemplateChoice> choices, int index,
-		ResolutionContext context, TemplateBinding binding)
+	private IEnumerable<(TForm Form, TemplateBinding Binding)> BindForms<TForm>(IEnumerable<TForm> forms,
+		Func<TForm, SourceLocation> locate, ResolutionContext context, TemplateBinding instance)
+		where TForm : notnull => forms
+		.SelectMany(form => BindForm(Templates.Choices[form], 0, context, instance, [])
+			.Select(copy => (Form: form, copy.Binding, Place: copy.Place.Add(locate(form).Range.Start))))
+		.OrderBy(static copy => copy.Place, _placeOrder)
+		.Select(static copy => (copy.Form, copy.Binding));
+	
+	private static readonly Comparer<ImmutableArray<int>> _placeOrder =
+		Comparer<ImmutableArray<int>>.Create(static (x, y) => x.AsSpan().SequenceCompareTo(y.AsSpan()));
+	
+	private IEnumerable<(TemplateBinding Binding, ImmutableArray<int> Place)> BindForm(
+		ImmutableArray<TemplateChoice> choices, int index, ResolutionContext context, TemplateBinding binding,
+		ImmutableArray<int> place)
 	{
 		if (index == choices.Length)
 		{
-			yield return binding;
+			yield return (binding, place);
 			yield break;
 		}
 		
 		var (identity, key, _) = choices[index];
+		var start = identity.SourceLocation.Range.Start;
 		if (identity.Binding is not { } name)
 		{
 			if (EvaluateCondition(identity, context, binding) is not { } holds || holds == identity.IsElse)
 				yield break;
 			
 			var held = BindCondition(GetTemplateCondition(identity, context, binding), binding, holds);
-			foreach (var bound in BindForm(choices, index + 1, context, held))
-				yield return bound;
+			foreach (var copy in BindForm(choices, index + 1, context, held, [..place, start, 0]))
+				yield return copy;
 			
 			yield break;
 		}
@@ -1031,7 +1041,7 @@ public sealed partial class Resolver
 			var bound = binding.With(name.Text, GetTemplateName(loop, name), loop, item,
 				GetTemplateIndex(loop, identity, context));
 			
-			foreach (var copy in BindForm(choices, index + 1, context, bound))
+			foreach (var copy in BindForm(choices, index + 1, context, bound, [..place, start, item.Index]))
 				yield return copy;
 		}
 	}

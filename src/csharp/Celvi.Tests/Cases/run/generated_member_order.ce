@@ -1,0 +1,217 @@
+mod test
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Mark: rec
+
+Point: rec
+{
+	#Mark
+	x: i32
+
+	#Mark
+	y: i32
+	z: u8
+}
+
+Direct: rec
+{
+	first: i32
+
+	for field, i in typeOf(Point).fields
+	{
+		"{field.name}A": i32
+
+		if field is #Mark
+			"{field.name}B": i32
+		else
+		{
+			"{field.name}C": i32
+			"{field.name}D": i32
+		}
+
+		"{field.name}Index": const i32 = i
+
+		"{field.name}Get": fun(self) -> i32 => i
+
+		"{field.name}Twice": get(self) -> i32 => i * 2
+
+		for other in typeOf(Point).fields
+			"{field.name}{other.name}": i32
+
+		"{field.name}E": i32
+	}
+
+	middle: i32
+
+	limit: const i32 = 10
+
+	middleGet: fun(self) -> i32 => self.middle
+
+	for field in typeOf(Point).fields
+		"{field.name}Last": i32
+
+	last: i32
+
+	lastLimit: const i32 = 20
+
+	lastTwice: get(self) -> i32 => self.last * 2
+}
+
+Generic[T]: rec
+{
+	first: i32
+
+	for field, i in typeOf(T).fields
+	{
+		"{field.name}A": i32
+
+		if field is #Mark
+			"{field.name}B": i32
+		else
+		{
+			"{field.name}C": i32
+			"{field.name}D": i32
+		}
+
+		"{field.name}Index": const i32 = i
+
+		"{field.name}Get": fun(self) -> i32 => i
+
+		"{field.name}Twice": get(self) -> i32 => i * 2
+
+		for other in typeOf(T).fields
+			"{field.name}{other.name}": i32
+
+		"{field.name}E": i32
+	}
+
+	middle: i32
+
+	limit: const i32 = 10
+
+	middleGet: fun(self) -> i32 => self.middle
+
+	for field in typeOf(T).fields
+		"{field.name}Last": i32
+
+	last: i32
+
+	lastLimit: const i32 = 20
+
+	lastTwice: get(self) -> i32 => self.last * 2
+}
+
+Mixed[T]: rec
+{
+	for field in typeOf(Point).fields
+	{
+		"{field.name}Fixed": i32
+
+		for other in typeOf(T).fields
+			"{field.name}{other.name}": i32
+	}
+
+	last: i32
+}
+
+DirectKind: enum
+{
+	first
+
+	for field in typeOf(Point).fields
+	{
+		"{field.name}A"
+
+		if field is #Mark
+			"{field.name}B"
+
+		"{field.name}C"
+	}
+
+	last
+}
+
+Kind[T]: enum
+{
+	first
+
+	for field in typeOf(T).fields
+	{
+		"{field.name}A"
+
+		if field is #Mark
+			"{field.name}B"
+
+		"{field.name}C"
+	}
+
+	last
+}
+
+Table[T]: rec
+{
+	first: i32
+
+	for field in typeOf(T).fields
+		"{field.name}Count": i32
+
+	last: i32
+}
+
+build[T]: const fun(last: i32) -> Table[T]
+{
+	var table: Table[T]
+	table.first = 1
+	table.last = last
+	ret table
+}
+
+getLast[T]: const fun(table: Table[T]) -> i32 => table.last
+
+folded: const i32 = getLast(build[Point](9))
+listed: const Table[Point] = Table[Point](1, 2, 3, 4, 5)
+
+show[T]: fun
+{
+	for field in typeOf(T).fields
+		printf("%s ", cstr(field.name))
+
+	for method in typeOf(T).methods
+		printf("%s ", cstr(method.name))
+
+	for constant in typeOf(T).constants
+		printf("%s ", cstr(constant.name))
+
+	for property in typeOf(T).properties
+		printf("%s ", cstr(property.name))
+
+	for case in typeOf(T).cases
+		printf("%s ", cstr(case.name))
+
+	printf("\n")
+}
+
+main: fun
+{
+	show[Direct]()
+	show[Generic[Point]]()
+	show[Mixed[Point]]()
+	show[DirectKind]()
+	show[Kind[Point]]()
+	show[Table[Point]]()
+	printf("%d %d\n", i32(DirectKind.zC), i32(Kind[Point].zC))
+	printf("%d %d %d %d\n", folded, listed.xCount, listed.zCount, getLast(listed))
+
+	val table = build[Point](7)
+	printf("%d %d %d\n", table.first, table.zCount, getLast(table))
+
+	var direct: Direct
+	direct.middle = 5
+	var generic: Generic[Point]
+	generic.middle = 6
+	generic.last = 7
+	printf("%d %d %d\n", direct.middleGet(), Direct.limit, Direct.lastLimit)
+	printf("%d %d %d\n", generic.middleGet(), Generic[Point].limit, Generic[Point].lastLimit)
+	printf("%d %d\n", generic.lastTwice, generic.zTwice)
+}

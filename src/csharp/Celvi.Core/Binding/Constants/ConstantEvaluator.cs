@@ -351,7 +351,7 @@ public sealed partial class ConstantEvaluator
 		ResolvedRecordExpressionNode n => FoldAll(n.Fields.Select(static f => f.Value),
 			values => values.Length == 0
 				? new ZeroConstant(SubstituteType(n.Type))
-				: new RecordConstant(SubstituteType(n.Type), values)),
+				: BuildRecord(n, values)),
 		ResolvedArrayExpressionNode { Type: ArrayType } n =>
 			FoldAll(n.Values, values => new ArrayConstant((ArrayType)SubstituteType(n.Type), values)),
 		ResolvedConstructorCallExpressionNode { Arguments.IsEmpty: true } n when
@@ -456,6 +456,20 @@ public sealed partial class ConstantEvaluator
 	private Constant GetPayload(Constant value, EnumCaseSymbol enumCase, int index) => value is EnumConstant constant
 		? constant.Payload[index]
 		: Zero(typePool.GetPayloadTypes((EnumSymbol)value.Type, enumCase)[index]);
+	
+	private RecordConstant BuildRecord(ResolvedRecordExpressionNode node, Constant[] values)
+	{
+		var type = SubstituteType(node.Type);
+		var fields = typePool.GetMembers(type).OfType<TypedMemberSymbol>().ToList();
+		if (fields.Count == values.Length)
+			return new(type, values);
+		
+		var parts = fields.Select(field => Zero(typePool.GetTypeOfMember(field))).ToArray();
+		for (var i = 0; i < values.Length; i++)
+			parts[typePool.GetFieldIndex(type, node.Fields[i].Field)] = values[i];
+		
+		return new(type, parts);
+	}
 	
 	private Constant? GetField(Constant value, FieldSymbol field) => value switch
 	{
@@ -665,7 +679,7 @@ public sealed partial class ConstantEvaluator
 			case FieldSymbol field:
 				return FoldAll([node.Target], values => Dereference(values[0]) switch
 				{
-					RecordConstant record => record.Fields[typePool.GetFieldIndex(ArrayOf(node.Target.Type), field)],
+					RecordConstant record => record.Fields[typePool.GetFieldIndex(record.Type, field)],
 					UnionConstant union => ReadUnion(union, node.Type),
 					ZeroConstant => Zero(node.Type),
 					_ => null

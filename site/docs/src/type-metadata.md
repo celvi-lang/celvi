@@ -1563,7 +1563,7 @@ Pair[i32, bool] takes 8 bytes
 
 ## Generating declarations
 
-A `for` or `if` among the members of a record, enum, trait or `impl` block writes out the members inside it: once for each item of a list, or once if a constant condition holds. A string in a member's name position gives the member its name, `field.type` is the field's type, and `field.of(value)` reaches the field:
+A `for` or `if` among the members of a record, enum, trait or `impl` block writes out the members inside it: once for each item of a list, or once if a constant condition holds. The copies take the place of the template, all of one item's members before the next item's, and generated enum cases come after the written ones. A string in a member's name position gives the member its name, `field.type` is the field's type, and `field.of(value)` reaches the field:
 
 ```celvi
 ~ mod example
@@ -2183,8 +2183,8 @@ main: fun
 
 ```output
 healthChanged 0 health!
-levelChanged 1 level!
 healthHalf 0..50
+levelChanged 1 level!
 ```
 
 Besides fields and functions, a generic record's templates can generate constants, `val`s, properties and constructors for each instance. A generic `impl` block's templates can generate whatever that block can declare: functions and properties, constructors in a block in the type's own module, and constants in an extension block. Constructors have no computed name; each instance gets one per item, and two with the same parameter types are an error for that instance:

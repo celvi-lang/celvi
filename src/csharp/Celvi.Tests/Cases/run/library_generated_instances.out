@@ -8,7 +8,7 @@ Hint at b\b.ce:5:1
 5 │ use lib.touch
     ╘═══════════╛ Unused import
 
-value yBig xSeen ySeen zSeen 
+value xSeen yBig ySeen zSeen 
 1 1
 2 second
 3

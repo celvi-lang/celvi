@@ -67,20 +67,44 @@ public sealed partial class TypePool
 		
 		if (created is RecordSymbol recordInstance && ExpandInstance(recordInstance) is { Count: > 0 } copies)
 		{
-			recordInstance.Members =
-				[..recordInstance.Members, ..copies.Select(static copy => copy.Member).OfType<MemberSymbol>()];
-			
-			var globals = copies.Select(static copy => copy.Member).OfType<GlobalSymbol>().ToList();
-			foreach (var global in globals)
+			foreach (var global in copies.Select(static copy => copy.Member).OfType<GlobalSymbol>())
 				global.ContainingType = recordInstance;
 			
-			recordInstance.StaticFields = [..recordInstance.StaticFields, ..globals];
-			recordInstance.Properties =
-				[..recordInstance.Properties, ..copies.Select(static copy => copy.Member).OfType<PropertySymbol>()];
+			var nodes = recordInstance.Node.Members;
+			recordInstance.Members = PlaceCopies(recordInstance.Members, nodes, copies);
+			recordInstance.StaticFields = PlaceCopies(recordInstance.StaticFields, nodes, copies);
+			recordInstance.Properties = PlaceCopies(recordInstance.Properties, nodes, copies);
 		}
 		
 		return created;
 	}
+	
+	private static ImmutableArray<TMember> PlaceCopies<TMember>(ImmutableArray<TMember> written,
+		ImmutableArray<IDeclarationNode> nodes, IReadOnlyList<InstanceCopy> copies) where TMember : Symbol
+	{
+		var pending = new Queue<InstanceCopy>(copies.Where(static copy => copy.Member is TMember));
+		var placed = ImmutableArray.CreateBuilder<TMember>(written.Length + pending.Count);
+		foreach (var member in written)
+		{
+			var position = GetMemberNode(member) is { } node ? nodes.IndexOf(node) : -1;
+			while (pending.TryPeek(out var copy) && copy.Slot <= position)
+				placed.Add((TMember)pending.Dequeue().Member);
+			
+			placed.Add(member);
+		}
+		
+		placed.AddRange(pending.Select(static copy => (TMember)copy.Member));
+		return placed.ToImmutable();
+	}
+	
+	private static IDeclarationNode? GetMemberNode(Symbol member) => member switch
+	{
+		FieldSymbol field => field.Node,
+		MethodSymbol method => method.Function.Syntax,
+		GlobalSymbol global => global.Syntax,
+		PropertySymbol property => property.Node,
+		_ => null
+	};
 	
 	public Symbol? FindFormCopy(TypeSymbol instance, Symbol form,
 		IReadOnlyDictionary<MetadataLoop, MetadataItem> active) => instance is RecordSymbol record
@@ -130,13 +154,19 @@ public sealed partial class TypePool
 			.FirstOfEach(static field => field.Name)
 			.ToDictionary(static field => field.Name);
 		
-		foreach (var field in GetMembers(definition).OfType<FieldSymbol>())
-			RegisterMember(instance, fields[field.Name], Substitute(GetTypeOfMember(field), map));
+		var types = GetMembers(definition).OfType<FieldSymbol>()
+			.ToDictionary(field => fields[field.Name], field => Substitute(GetTypeOfMember(field), map));
 		
 		foreach (var copy in _instanceCopies.GetValueOrDefault(instance) ?? [])
 		{
 			if (copy.Member is FieldSymbol field)
-				RegisterMember(instance, field, copy.Type!);
+				types.Add(field, copy.Type!);
+		}
+		
+		foreach (var field in instance.Members.OfType<FieldSymbol>())
+		{
+			if (types.TryGetValue(field, out var type))
+				RegisterMember(instance, field, type);
 		}
 		
 		RegisterRecord(instance);

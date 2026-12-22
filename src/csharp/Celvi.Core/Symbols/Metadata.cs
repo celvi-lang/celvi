@@ -256,6 +256,7 @@ public sealed record InstanceCopy
 	Symbol Member,
 	TypeSymbol? Type,
 	Symbol Form,
+	int Slot,
 	IReadOnlyDictionary<MetadataLoop, MetadataItem> Items
 );
 
