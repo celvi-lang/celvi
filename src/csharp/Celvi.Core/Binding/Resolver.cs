@@ -172,12 +172,25 @@ public sealed partial class Resolver : IStatementNodeVisitor<IResolvedStatementN
 		var result = VisitNode(expression, null);
 		Rollback(checkpoint);
 		_resolutionContexts.Pop();
-		return FindValueParameterUse(result, true);
+		return FindProjection(result) is { } projection
+			? new(false, "", projection)
+			: FindValueParameterUse(result, true);
 	}
 	
-	private static ValueParameterUse? FindValueParameterUse(IResolvedExpressionNode node, bool isArithmetic)
+	private TypeParameterSymbol? FindProjection(IResolvedExpressionNode node) => node is ResolvedVarExpressionNode
+	{
+		Symbol: LocalVariableSymbol { ConstantValue: ParametricConstant source }
+	}
+		? FindProjection(source.Value)
+		: _typePool.FindMetadataProjection(node);
+	
+	private ValueParameterUse? FindValueParameterUse(IResolvedExpressionNode node, bool isArithmetic)
 	{
 		var text = node.Syntax.SourceLocation.GetText().ToString();
+		if (_typePool.FindMetadataProjection(node) is { Projection.Subject: var subject })
+			return new(isArithmetic, $"'{text}' depends on '{TypePool.FindTypeParameters(
+				subject is MetadataListType list ? list.Described : subject).First().Name}'");
+		
 		switch (node)
 		{
 			case ResolvedValueParameterExpressionNode:

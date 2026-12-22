@@ -56,7 +56,17 @@ public sealed class MetadataListType(TypeSymbol described, MetadataListKind kind
 	public MetadataLoop? FunctionLoop { get; init; }
 	public ImmutableArray<ParameterSymbol>? SplicedParameters { get; init; }
 	public bool IsPack { get; init; }
+	public string Member { get; init; } = "";
 }
+
+public enum ProjectionKind
+{
+	Size,
+	Alignment,
+	Length
+}
+
+public sealed record MetadataProjection(ProjectionKind Kind, TypeSymbol Subject, FieldView? View);
 
 public sealed class LoopItemType(MetadataLoop loop) : TypeSymbol(loop.ItemName)
 {

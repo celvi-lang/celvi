@@ -1,0 +1,19 @@
+mod test
+
+small[const limit: i8]: fun -> i8 => limit
+
+doubled[T]: fun
+{
+	var bytes: array[u8, sizeOf(T) * 2]
+}
+
+mixed[T]: fun(sized: array[u8, sizeOf(T)])
+{
+	val aligned: array[u8, alignOf(T)] = sized
+}
+
+narrow[T]: fun -> i8 => small[sizeOf(T)]()
+
+main: fun
+{
+}

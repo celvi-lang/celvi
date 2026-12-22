@@ -378,13 +378,18 @@ public sealed partial class ConstantEvaluator
 		_ => value
 	};
 	
-	private IntegerConstant? FoldLayout(TypeSymbol target, bool isAlignment)
+	private IntegerConstant? FoldLayout(TypeSymbol target, bool isAlignment) =>
+		MeasureLayout(typePool.Substitute(target, substitution!), isAlignment) is { } bytes
+			? new IntegerConstant(NativeSymbols.UIntSize, bytes)
+			: null;
+	
+	public BigInteger? MeasureLayout(TypeSymbol type, bool isAlignment)
 	{
-		if (typePool.SizeTable.TryGetSize(typePool.Substitute(target, substitution!)) is not { } size)
+		if (typePool.SizeTable.TryGetSize(type) is not { } size)
 			return null;
 		
 		var bits = isAlignment ? size.CountAlignmentBits(pointerBitSize) : size.CountBits(pointerBitSize);
-		return new IntegerConstant(NativeSymbols.UIntSize, (bits + 7) / 8);
+		return (bits + 7) / 8;
 	}
 	
 	private Constant? FoldIs(ResolvedIsExpressionNode node)

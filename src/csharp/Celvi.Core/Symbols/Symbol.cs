@@ -210,6 +210,7 @@ public sealed class TypeParameterSymbol(string name, IEnumerable<Token> keywords
 	public TypeSymbol? ConstantOwner { get; init; }
 	public TraitType? ConstantTrait { get; init; }
 	public GlobalSymbol? Constant { get; init; }
+	public MetadataProjection? Projection { get; init; }
 	public string? Owner { get; init; }
 	public TypeParameterSymbol? Origin { get; init; }
 	public TypeDerivation? Derivation { get; internal set; }

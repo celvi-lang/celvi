@@ -155,6 +155,7 @@ public sealed partial class SignatureCollector
 			(node, map, copy) => Evaluator.InCopy(copy, () => Evaluator.FindInstanceFault(node, map));
 		
 		typePool.IntegerFits = Evaluator.Fits;
+		typePool.MeasureLayout = Evaluator.MeasureLayout;
 		Modules = new ModuleIndex(assemblyName, symbolTable, dependencyList, indirectList, aliases);
 		typePool.EnterProject(Modules.ProjectFiles);
 	}

@@ -85,7 +85,7 @@ main: fun
 true 16
 ```
 
-In a generic argument, a value parameter must stand alone. `array[i32, length]` works, but `array[i32, length + 1]` does not. A trait constant read through a type parameter, such as `T.bytes`, can be a value argument too, standing alone in the same way, as in `array[u8, T.bytes]`.
+In a generic argument, a value parameter must stand alone. `array[i32, length]` works, but `array[i32, length + 1]` does not. A trait constant read through a type parameter, such as `T.bytes`, can be a value argument too, standing alone in the same way, as in `array[u8, T.bytes]`. So can `sizeOf(T)`, `alignOf(T)` and the length of a list from [type metadata](typeof.md), such as `typeOf(T).fields.length`, directly or through a local constant: each copy of the generic code gets that type's value. Two such arguments are the same only when they're written for the same thing, so `array[u8, sizeOf(T)]` and `array[u8, T.bytes]` are different types even where the values match.
 
 ## Value arguments
 

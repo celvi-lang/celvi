@@ -15,6 +15,7 @@ public sealed partial class TypePool
 		snapshot.SaveValue(() => TraitCompleter, value => TraitCompleter = value);
 		snapshot.SaveValue(() => DefaultResolver, value => DefaultResolver = value);
 		snapshot.SaveValue(() => IntegerFits, value => IntegerFits = value);
+		snapshot.SaveValue(() => MeasureLayout, value => MeasureLayout = value);
 		snapshot.SaveValue(() => TypeConstantValue, value => TypeConstantValue = value);
 		snapshot.SaveValue(() => GlobalTypeOf, value => GlobalTypeOf = value);
 		snapshot.SaveValue(() => FoldParametric, value => FoldParametric = value);
@@ -48,6 +49,7 @@ public sealed partial class TypePool
 		snapshot.Save(_fstrTypes);
 		snapshot.Save(_typeInfoTypes);
 		snapshot.Save(_metadataListTypes);
+		snapshot.Save(_metadataProjections);
 		snapshot.Save(_moduleTypes);
 		snapshot.Save(_moduleInfoTypes);
 		snapshot.Save(_attributes);

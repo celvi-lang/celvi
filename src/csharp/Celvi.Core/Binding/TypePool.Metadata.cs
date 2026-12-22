@@ -105,7 +105,7 @@ public sealed partial class TypePool
 			return existing;
 		
 		var type = new MetadataListType(described, kind,
-			$"{ModuleType.DescribeForm(described)}[{described.Name}].{member}");
+			$"{ModuleType.DescribeForm(described)}[{described.Name}].{member}") { Member = member };
 		
 		_metadataListTypes[(described, kind)] = type;
 		RegisterNativeMember(type, "length", NativeMemberIntrinsic.ListLength, NativeSymbols.UIntSize);

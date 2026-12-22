@@ -10,7 +10,7 @@ using Celvi.Diagnostics;
 namespace Celvi.Core.Binding;
 
 public readonly record struct InlineReturn(FunctionInfo? Caller, SourceLocation Site, TypeSymbol? Operand = null);
-public readonly record struct ValueParameterUse(bool IsArithmetic, string Hint);
+public readonly record struct ValueParameterUse(bool IsArithmetic, string Hint, TypeParameterSymbol? Projection = null);
 
 public sealed class InlineDeclaration(ResolutionContext context)
 {
@@ -1476,6 +1476,7 @@ public readonly struct ResolutionContext
 			ResolvedTypeConstantExpressionNode { Use: { Owner: TypeParameterSymbol, Trait: not null } use } =>
 				TypePool.GetConstantProjection(use),
 			ResolvedVarExpressionNode { Symbol: LocalVariableSymbol source } => FindParametricArgument(source),
+			{ } value => TypePool.FindMetadataProjection(value),
 			_ => null
 		};
 	
@@ -1512,6 +1513,9 @@ public readonly struct ResolutionContext
 		if (constant is null)
 		{
 			var use = FindValueParameterUse?.Invoke(expression, this);
+			if (use is { Projection: { } projection })
+				return projection;
+			
 			if (use is { IsArithmetic: true })
 				Report(expression, "Cannot use arithmetic on value parameters in generic arguments");
 			else if (use is not null || parameter is not null)

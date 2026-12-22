@@ -223,6 +223,9 @@ public sealed partial class TypePool
 	public TypeSymbol SubstituteParameter(TypeParameterSymbol parameter,
 		IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol> map)
 	{
+		if (parameter.Projection is { } projection)
+			return SubstituteProjection(parameter, projection, map);
+		
 		if (parameter is not { ConstantOwner: { } owner, ConstantTrait: var trait, Constant: { } constant })
 			return map.GetValueOrDefault(parameter) ??
 			       (parameter.Origin is { } origin && SubstituteParameter(origin, map) is var found && found != origin

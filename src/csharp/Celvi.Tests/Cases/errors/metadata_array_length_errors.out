@@ -1,0 +1,16 @@
+Error at main.ce:7:23
+6 │ {
+7 │     var bytes: array[u8, sizeOf(T) * 2]
+                             ╘═══════════╛ Cannot use arithmetic on value parameters in generic arguments
+
+Error at main.ce:12:39
+11 │ {
+12 │     val aligned: array[u8, alignOf(T)] = sized
+                                              ╘═══╛ Cannot convert type 'array[u8, sizeOf(T)]' to 'array[u8, alignOf(T)]'
+
+Error at main.ce:15:31
+14 │ 
+15 │ narrow[T]: fun -> i8 => small[sizeOf(T)]()
+                                   ╘═══════╛ Cannot convert type 'usize' to 'i8'
+
+[compilation failed]

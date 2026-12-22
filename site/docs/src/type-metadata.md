@@ -2476,6 +2476,5 @@ skipping name
 
 - Unions have no fields to list, since nothing says which one holds a value.
 - A field can't be moved out of a value unless its type is known to copy.
-- An array's length can't come from a description, just as it can't come from `sizeOf(T)` in generic code.
 - Only fields, records, enums, enum cases, the functions, parameters, properties and constants of records and enums, and the functions, parameters, constants and variables of modules take attributes.
 - A template that lists its own record's fields can't use `field.type` as a field's type.
