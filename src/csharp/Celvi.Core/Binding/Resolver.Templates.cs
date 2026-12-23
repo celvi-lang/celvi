@@ -13,16 +13,13 @@ namespace Celvi.Core.Binding;
 public sealed partial class Resolver
 {
 	private readonly Dictionary<object, TemplateScope> _templateScopes = new(ReferenceEqualityComparer.Instance);
-	private readonly Dictionary<TemplateNode, MetadataLoop?> _templateLoops = new(ReferenceEqualityComparer.Instance);
+	private readonly Dictionary<(TemplateNode, IDeclarationNode?), MetadataLoop?> _templateLoops = [];
 	private readonly Dictionary<MetadataLoop, Symbol> _templateNames = [];
 	
-	private readonly Dictionary<IExpressionNode, IResolvedExpressionNode> _templateConditions =
-		new(ReferenceEqualityComparer.Instance);
-	
+	private readonly Dictionary<(IExpressionNode, IDeclarationNode?), IResolvedExpressionNode> _templateConditions = [];
 	private readonly Dictionary<MetadataLoop, LocalVariableSymbol?> _templateIndexes = [];
 	
 	private IDeclarationNode? expandingOwner;
-	private IDeclarationNode? expandingRoot;
 	
 	public const string DependsOnThemselves = "Generated declarations depend on themselves";
 	
@@ -52,62 +49,76 @@ public sealed partial class Resolver
 	
 	private T InOwner<T>(IDeclarationNode owner, Func<T> run)
 	{
-		var outer = (expandingOwner, expandingRoot);
-		(expandingOwner, expandingRoot) = (owner, null);
+		var outer = expandingOwner;
+		expandingOwner = owner;
 		try
 		{
 			return run();
 		}
 		finally
 		{
-			(expandingOwner, expandingRoot) = outer;
+			expandingOwner = outer;
 		}
 	}
 	
 	private TemplateBinding BindChoices(ResolutionContext context, ImmutableArray<TemplateChoice> choices)
 	{
 		var binding = new TemplateBinding(_typePool);
-		foreach (var (template, key, _) in choices)
-		{
-			if (template.Binding is not { } name)
-			{
-				binding = BindCondition(GetTemplateCondition(template, context, binding), binding, !template.IsElse);
-				continue;
-			}
-			
-			var loop = GetTemplateLoop(template, context, binding);
-			if (loop is not null && key is null)
-			{
-				_formLoops.Add(loop);
-				binding = binding.With(name.Text, GetTemplateName(loop, name),
-					GetTemplateIndex(loop, template, context),
-					loop);
-				
-				continue;
-			}
-			
-			var item = loop is null
-				? null
-				: FindTemplateItems(loop, binding).FirstOrDefault(found =>
-					Equals(GetItemKey(found), key));
-			
-			if (loop is null || item is null)
-				throw new InvalidOperationException(
-					$"No item of '{template.Source!.SourceLocation.GetText()}' matches its copy");
-			
-			binding = binding.With(name.Text, GetTemplateName(loop, name), loop, item,
-				GetTemplateIndex(loop, template, context));
-		}
-		
-		foreach (var (declared, declaration, local) in Templates.Locals)
-		{
-			if (declared.Length <= choices.Length && declared.SequenceEqual(choices.Take(declared.Length)) &&
-			    declaration is IDeclarationNode node &&
-			    _symbolTable.DeclarationSymbols.TryGetValue(node, out var symbol))
-				binding.Locals[local.Text] = symbol;
-		}
+		for (var i = 0; i < choices.Length; i++)
+			binding = WithLocals(BindChoice(context, choices[i], binding), choices[..(i + 1)]);
 		
 		return binding;
+	}
+	
+	private TemplateBinding WithLocals(TemplateBinding binding, ImmutableArray<TemplateChoice> choices)
+	{
+		List<LocalName> locals =
+		[
+			..Templates.Locals.Where(local => local.Choices.SequenceEqual(choices))
+				.Select(local => FindLocalName(local.Declaration, local.Name)).OfType<LocalName>()
+		];
+		
+		return locals.Count == 0 ? binding : binding.With(locals);
+	}
+	
+	private LocalName? FindLocalName(object declaration, Token name)
+	{
+		var owner = Templates.Owners[declaration];
+		var definition = _symbolTable.DeclarationSymbols.GetValueOrDefault(owner) as NamedTypeSymbol;
+		return FindDeclared(definition, declaration) is { } symbol ? new(name.Text, symbol, owner) : null;
+	}
+	
+	private TemplateBinding BindChoice(ResolutionContext context, TemplateChoice choice, TemplateBinding binding)
+	{
+		var (template, key, _) = choice;
+		if (template.Binding is not { } name)
+			return BindCondition(GetTemplateCondition(template, context, binding), binding, !template.IsElse);
+		
+		var loop = GetTemplateLoop(template, context, binding);
+		if (loop is null)
+			return BindInvalid(template, name, binding);
+		
+		if (key is null)
+		{
+			_formLoops.Add(loop);
+			return binding.With(name.Text, GetTemplateName(loop, name), GetTemplateIndex(loop, template, context),
+				loop);
+		}
+		
+		if (FindTemplateItems(loop, binding).FirstOrDefault(found => Equals(GetItemKey(found), key)) is not { } item)
+			throw new InvalidOperationException(
+				$"No item of '{template.Source!.SourceLocation.GetText()}' matches its copy");
+		
+		return binding.With(name.Text, GetTemplateName(loop, name), loop, item,
+			GetTemplateIndex(loop, template, context));
+	}
+	
+	private static TemplateBinding BindInvalid(TemplateNode template, Token name, TemplateBinding binding)
+	{
+		binding = binding.With(name.Text, new LocalVariableSymbol(name, NativeSymbols.Invalid, false));
+		return template.Index is { } index
+			? binding.With(index.Name.Text, new LocalVariableSymbol(index.Name, NativeSymbols.Invalid, false))
+			: binding;
 	}
 	
 	private object GetItemKey(MetadataItem item)
@@ -188,30 +199,20 @@ public sealed partial class Resolver
 	{
 		var previous = Diagnostics.Redirect(Expansion.Diagnostics);
 		Expansion.StandIns[owner] = [];
-		expandingRoot = owner;
 		try
 		{
-			ExpandOwner(owner, owner, context with { Diagnostics = Diagnostics }, new(_typePool), []);
+			context = WithTemplate(context with { Diagnostics = Diagnostics }, owner);
+			var names = context.Template?.Binding ?? new TemplateBinding(_typePool);
+			var outer = Templates.Choices.GetValueOrDefault(owner, []);
+			InOwner(owner, () =>
+			{
+				ExpandMembers(owner, Templates.Identities.GetValueOrDefault(owner, owner), context, names, outer);
+				return true;
+			});
 		}
 		finally
 		{
-			expandingRoot = null;
 			Diagnostics.Redirect(previous);
-		}
-	}
-	
-	private void ExpandOwner(IDeclarationNode owner, IDeclarationNode identity, ResolutionContext context,
-		TemplateBinding names, ImmutableArray<TemplateChoice> outer)
-	{
-		var outerOwner = expandingOwner;
-		expandingOwner = owner;
-		try
-		{
-			ExpandMembers(owner, identity, context, names, outer);
-		}
-		finally
-		{
-			expandingOwner = outerOwner;
 		}
 	}
 	
@@ -257,7 +258,7 @@ public sealed partial class Resolver
 				var requirements = new TemplateOutput([], [], null, false) { InRequirements = true };
 				var identities = ((TraitNode)identity).RequirementTemplates;
 				for (var k = 0; k < trait.RequirementTemplates.Length; k++)
-					Expand(trait.RequirementTemplates[k], identities[k], context, names, outer, requirements);
+					ExpandWritten(trait.RequirementTemplates[k], identities[k], context, names, outer, requirements);
 				
 				trait.Requirements.Traits = [..trait.Requirements.WrittenTraits, ..requirements.Traits];
 				_newForms.Add(() => trait.RequirementForms = [..requirements.RequirementForms]);
@@ -299,7 +300,7 @@ public sealed partial class Resolver
 		for (var k = 0; k < written.Length; k++)
 		{
 			if (written[k] is TemplateNode template)
-				Expand(template, (TemplateNode)identities[k], context, names, outer, output);
+				ExpandWritten(template, (TemplateNode)identities[k], context, names, outer, output);
 			else
 				output.Members.Add(written[k]);
 		}
@@ -334,11 +335,11 @@ public sealed partial class Resolver
 		public List<ITypeNode> RequirementForms { get; } = [];
 	}
 	
-	private void Expand(TemplateNode template, TemplateNode identity, ResolutionContext context,
+	private void ExpandWritten(TemplateNode template, TemplateNode identity, ResolutionContext context,
 		TemplateBinding names, ImmutableArray<TemplateChoice> outer, TemplateOutput output)
 	{
-		if (outer.IsEmpty && _typePool.Reads is { } reads)
-			TemplateReads[identity] =
+		if (_typePool.Reads is { } reads)
+			TemplateReads[template] =
 				reads.Gather(() => ExpandTemplate(template, identity, context, names, outer, output));
 		else
 			ExpandTemplate(template, identity, context, names, outer, output);
@@ -347,7 +348,14 @@ public sealed partial class Resolver
 	private void ExpandTemplate(TemplateNode template, TemplateNode identity, ResolutionContext context,
 		TemplateBinding names, ImmutableArray<TemplateChoice> outer, TemplateOutput output)
 	{
-		if (IsForm(identity, context, names))
+		var isForm = IsForm(identity, context, names);
+		if (identity.Binding is not null)
+			GetTemplateLoop(identity, context, names);
+		else if (identity.Condition is not null)
+			GetTemplateCondition(identity, context, names);
+		
+		ReportHeader(identity);
+		if (isForm)
 		{
 			ExpandForm(template, identity, outer, output);
 			return;
@@ -426,13 +434,13 @@ public sealed partial class Resolver
 			var member = copy.Members[j];
 			AddCasesBefore(member.SourceLocation.Range.Start);
 			if (member is TemplateNode nested)
-				Expand(nested, (TemplateNode)identity.Members[j], context, names, choices, output);
+				ExpandTemplate(nested, (TemplateNode)identity.Members[j], context, names, choices, output);
 			else
 			{
 				output.Members.Add(member);
 				Expansion.Add(member, choices, expandingOwner!, position++);
 				if (output.AtTopLevel && HasTemplates(member))
-					ExpandOwner(member, identity.Members[j], context, names, choices);
+					Expansion.Identities[member] = identity.Members[j];
 			}
 		}
 		
@@ -618,7 +626,11 @@ public sealed partial class Resolver
 			.ToHashSet();
 		
 		var map = TypePool.CreateMap(definition.TypeParameters, instance.TypeArguments);
-		var instanceBinding = new TemplateBinding(_typePool, map) { Instance = instance };
+		var instanceBinding = new TemplateBinding(_typePool, map)
+		{
+			Instance = instance,
+			Siblings = () => _typePool.GetInstanceCopies(instance)
+		};
 		
 		var forms = definition.Node.Forms.Where(form => !Templates.StandInDeclarations.Contains(form));
 		foreach (var (node, binding) in BindForms(forms, static form => form.SourceLocation, context, instanceBinding))
@@ -675,7 +687,7 @@ public sealed partial class Resolver
 			continue;
 			
 			void Add(Symbol member, TypeSymbol? type) =>
-				copies.Add(new(member, type, form, definition.Node.FormSlots[node], binding.Items));
+				copies.Add(new(member, type, definition.Node.FormSlots[node], binding.Items));
 		}
 		
 		var generated = copies.Select(static copy => copy.Member).ToList();
@@ -772,7 +784,11 @@ public sealed partial class Resolver
 			.Concat(impl.Properties.Select(static property => property.Name))
 			.ToHashSet();
 		
-		var instance = new TemplateBinding(_typePool, map);
+		var instance = new TemplateBinding(_typePool, map)
+		{
+			Siblings = () => TypePool.GetCopies(_typePool.ExpandImpl(impl, type))
+		};
+		
 		foreach (var (form, binding) in BindForms(impl.Node.Forms, static form => form.SourceLocation, context,
 			         instance))
 			CopyImplForm(form, context with { Template = TemplateScope.Of(binding) }, binding, type, traits, names,
@@ -982,7 +998,11 @@ public sealed partial class Resolver
 	{
 		var context = _signatures.MemberContexts[trait.Trait.Node];
 		var copies = new MemberCopies([], [], [], []);
-		var instance = new TemplateBinding(_typePool, TypePool.CreateMap(trait.Trait.TypeParameters, trait.Arguments));
+		var instance = new TemplateBinding(_typePool, TypePool.CreateMap(trait.Trait.TypeParameters, trait.Arguments))
+		{
+			Siblings = () => TypePool.GetCopies(_typePool.ExpandTrait(trait))
+		};
+		
 		var forms = trait.Trait.Node.Forms.Where(form => !Templates.StandInDeclarations.Contains(form));
 		foreach (var (form, binding) in BindForms(forms, static form => form.SourceLocation, context, instance))
 		{
@@ -1044,7 +1064,8 @@ public sealed partial class Resolver
 				yield break;
 			
 			var held = BindCondition(GetTemplateCondition(identity, context, binding), binding, holds);
-			foreach (var copy in BindForm(choices, index + 1, context, held, [..place, start, 0]))
+			foreach (var copy in BindForm(choices, index + 1, context, WithLocals(held, choices[..(index + 1)]),
+				         [..place, start, 0]))
 				yield return copy;
 			
 			yield break;
@@ -1059,7 +1080,8 @@ public sealed partial class Resolver
 			var bound = binding.With(name.Text, GetTemplateName(loop, name), loop, item,
 				GetTemplateIndex(loop, identity, context));
 			
-			foreach (var copy in BindForm(choices, index + 1, context, bound, [..place, start, item.Index]))
+			foreach (var copy in BindForm(choices, index + 1, context, WithLocals(bound, choices[..(index + 1)]),
+				         [..place, start, item.Index]))
 				yield return copy;
 		}
 	}
@@ -1092,7 +1114,14 @@ public sealed partial class Resolver
 		IEnumerable<object> declarations =
 			[..copy.Members.Where(static member => member is not TemplateNode), ..copy.Cases];
 		
-		var written = expandingOwner is null ? [] : GetWritten(expandingOwner).Select(GetDeclaredName).OfType<Token>();
+		IEnumerable<object> siblings = expandingOwner switch
+		{
+			null => [],
+			EnumNode enumNode => [..enumNode.WrittenMembers, ..enumNode.WrittenCases],
+			var owner => GetWritten(owner)
+		};
+		
+		var written = siblings.Select(GetDeclaredName).OfType<Token>();
 		var named = new List<Token>();
 		foreach (var declaration in declarations)
 		{
@@ -1112,34 +1141,43 @@ public sealed partial class Resolver
 		}
 	}
 	
-	private FieldSymbol? FindLocalField(TypeSymbol type, string name) =>
-		CurrentResolutionContext.Template?.FindLocal(name) is FieldSymbol field && Owns(type, field.Node, field)
-			? field
-			: null;
+	private Symbol? FindLocal(TypeSymbol type, string name) =>
+		CurrentResolutionContext.Template is { Binding.Locals.IsEmpty: false } ? FindLocalOf(type, name) : null;
 	
-	private GlobalSymbol? FindLocalStatic(TypeSymbol type, string name) =>
-		CurrentResolutionContext.Template?.FindLocal(name) is GlobalSymbol global && Owns(type, global.Syntax, global)
-			? global
-			: null;
-	
-	private MethodSymbol? FindLocalFunction(TypeSymbol type, MethodQuery query) =>
-		query.Name is { } name && CurrentResolutionContext.Template?.FindLocal(name) is FunctionSymbol function &&
-		Owns(type, function.Syntax, function)
-			? new MethodSymbol(name, function)
-			: null;
-	
-	private bool Owns(TypeSymbol type, object? declaration, Symbol member) => type switch
+	private Symbol? FindLocalOf(TypeSymbol type, string name)
 	{
-		NamedTypeSymbol { Definition: RecordSymbol definition } when declaration is IDeclarationNode node &&
-		                                                             IsForm(node) =>
-			definition.Node.Forms.Contains(node),
-		RecordSymbol record when declaration is IDeclarationNode node && IsForm(node) =>
-			record.Node.Forms.Contains(node),
-		RecordSymbol record when member is GlobalSymbol global => record.StaticFields.Contains(global),
-		RecordSymbol record => record.Members.Any(found => found == member ||
-		                                                   found is MethodSymbol method && method.Function == member),
-		_ => false
-	};
+		var context = CurrentResolutionContext;
+		var template = context.Template!;
+		if (type == context.Trait?.Self ||
+		    type is TypeParameterSymbol { Origin: { } origin } && origin == context.Trait?.Self)
+			return template.FindLocal(name, context.Trait!.Node);
+		
+		if (context.ImplBlock is { } impl && context.ContainingType is { } target && IsOwn(target) &&
+		    template.FindLocal(name, impl.Node) is { } found)
+			return found;
+		
+		return type.OriginalDefinition switch
+		{
+			RecordSymbol record when IsOwn(record) => template.FindLocal(name, record.Node),
+			EnumSymbol enumType when IsOwn(enumType) => template.FindLocal(name, enumType.Node),
+			_ => null
+		};
+		
+		bool IsOwn(TypeSymbol own) => type == own || type == context.Narrow(own);
+	}
+	
+	private MethodSymbol? FindLocalFunction(TypeSymbol type, MethodQuery query)
+	{
+		if (query.Name is not { } name || FindLocal(type, name) is not FunctionSymbol function)
+			return null;
+		
+		return function.Trait is { } trait && type is TypeParameterSymbol parameter
+			? new MethodSymbol(name, function)
+			{
+				TraitArguments = GetNarrowedBounds(parameter).First(bound => bound.Trait == trait).Arguments
+			}
+			: new MethodSymbol(name, function);
+	}
 	
 	public bool IsForm(object? declaration) => declaration is not null && Templates.FormNames.ContainsKey(declaration);
 	
@@ -1263,14 +1301,43 @@ public sealed partial class Resolver
 	}
 	
 	private MetadataLoop? GetTemplateLoop(TemplateNode template, ResolutionContext context, TemplateBinding outer) =>
-		_typePool.Track((AnswerKind.Template, template), () => FindTemplateLoop(template, context, outer));
+		_typePool.Track((AnswerKind.Template, (template, FindGeneratedOwner(template))),
+			() => FindTemplateLoop(template, context, outer));
+	
+	private ResolutionContext WithHeader(ResolutionContext context, TemplateBinding outer) =>
+		context with { Template = TemplateScope.Of(outer.Generic), GenericTypes = [], Diagnostics = Diagnostics };
+	
+	private readonly List<(TemplateNode Template, IDeclarationNode? Owner, Diagnostic Error)> _headerErrors = [];
+	
+	private void ReportHeader(TemplateNode template)
+	{
+		var owner = FindGeneratedOwner(template);
+		Diagnostics.AddRange(_headerErrors.Where(IsReported).Select(static entry => entry.Error));
+		_headerErrors.RemoveAll(IsReported);
+		return;
+		
+		bool IsReported((TemplateNode Template, IDeclarationNode? Owner, Diagnostic Error) entry) =>
+			entry.Template == template && entry.Owner == owner;
+	}
+	
+	public IEnumerable<Diagnostic> FindUnreportedHeaders(IReadOnlyCollection<Diagnostic> reported) =>
+		_headerErrors.Select(static entry => entry.Error).Where(error => !reported.Any(error.IsSameAs));
+	
+	private IDeclarationNode? FindGeneratedOwner(TemplateNode template) =>
+		expandingOwner is { } owner && Templates.Choices.TryGetValue(owner, out var choices) &&
+		choices.All(choice => choice.Template != template)
+			? owner
+			: null;
 	
 	private MetadataLoop? FindTemplateLoop(TemplateNode template, ResolutionContext context, TemplateBinding outer)
 	{
-		if (_templateLoops.TryGetValue(template, out var cached))
+		var key = (template, Owner: FindGeneratedOwner(template));
+		if (_templateLoops.TryGetValue(key, out var cached))
 			return cached;
 		
-		_resolutionContexts.Push(context with { Template = TemplateScope.Of(outer.Generic) });
+		var errors = new List<Diagnostic>();
+		var previous = Diagnostics.Redirect(errors);
+		_resolutionContexts.Push(WithHeader(context, outer));
 		try
 		{
 			var source = VisitNode(template.Source!, null);
@@ -1280,40 +1347,48 @@ public sealed partial class Resolver
 					Diagnostics.Add(new(DiagnosticSeverity.Error, template.Source!.SourceLocation,
 						$"Cannot generate {DescribeGenerated(template)} from type '{source.Type.Name}'"));
 				
-				return _templateLoops[template] = null;
+				return _templateLoops[key] = null;
 			}
 			
 			if (DependsOnSelf(template, source))
-				return _templateLoops[template] = null;
+				return _templateLoops[key] = null;
 			
 			var loop = new MetadataLoop(list, template.Binding!.Value.Text) { View = ViewFields(list.Described) };
 			_fieldTypeLoops[loop.ItemType] = loop;
-			return _templateLoops[template] = loop;
+			return _templateLoops[key] = loop;
 		}
 		finally
 		{
 			_resolutionContexts.Pop();
+			Diagnostics.Redirect(previous);
+			_headerErrors.AddRange(errors.Select(error => (template, key.Owner, error)));
 		}
 	}
 	
 	private IResolvedExpressionNode GetTemplateCondition(TemplateNode template, ResolutionContext context,
 		TemplateBinding outer) =>
-		_typePool.Track((AnswerKind.Template, template), () => FindTemplateCondition(template, context, outer));
+		_typePool.Track((AnswerKind.Template, (template, FindGeneratedOwner(template))),
+			() => FindTemplateCondition(template, context, outer));
 	
 	private IResolvedExpressionNode FindTemplateCondition(TemplateNode template, ResolutionContext context,
 		TemplateBinding outer)
 	{
 		var syntax = template.Condition!;
-		if (_templateConditions.TryGetValue(syntax, out var condition))
+		var key = (syntax, Owner: FindGeneratedOwner(template));
+		if (_templateConditions.TryGetValue(key, out var condition))
 			return condition;
 		
-		_resolutionContexts.Push(context with { Template = TemplateScope.Of(outer.Generic) });
+		var errors = new List<Diagnostic>();
+		var previous = Diagnostics.Redirect(errors);
+		_resolutionContexts.Push(WithHeader(context, outer));
 		condition = VisitNode(syntax, NativeSymbols.Bool);
 		if (DependsOnSelf(template, condition))
 			condition = new ResolvedInvalidExpressionNode(syntax, NativeSymbols.Bool);
 		
 		_resolutionContexts.Pop();
-		return _templateConditions[syntax] = condition;
+		Diagnostics.Redirect(previous);
+		_headerErrors.AddRange(errors.Select(error => (template, key.Owner, error)));
+		return _templateConditions[key] = condition;
 	}
 	
 	private bool DependsOnSelf(TemplateNode template, IResolvedExpressionNode header)

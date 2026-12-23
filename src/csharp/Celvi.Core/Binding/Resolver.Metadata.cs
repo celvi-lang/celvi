@@ -264,11 +264,7 @@ public sealed partial class Resolver
 		if (expandingOwner is not { } owner)
 			return view;
 		
-		return view with
-		{
-			Hides = found => Templates.Hides(found, owner),
-			Owners = expandingRoot is { } root ? [owner, root] : [owner]
-		};
+		return view with { Hides = found => Templates.Hides(found, owner), Owners = [owner] };
 	}
 	
 	private static string DescribeList(MetadataListKind kind) => kind switch

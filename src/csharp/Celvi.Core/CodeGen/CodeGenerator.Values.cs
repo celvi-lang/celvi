@@ -74,7 +74,8 @@ public sealed unsafe partial class CodeGenerator
 		: throw new InvalidOperationException($"Value parameter '{v.Parameter.Name}' has no value");
 	
 	private LLVMValueRef EmitTypeConstant(TypeConstantValue v, LLVMBuilderRef builder) =>
-		_typePool.TypeConstantValue?.Invoke(_typePool.Substitute(v.Use, substitution)) is { } constant and
+		_typePool.TypeConstantValue?.Invoke(TypePool.FindConstantCopy(_typePool.Substitute(v.Use, substitution),
+				siblings, _activeItems)) is { } constant and
 			not InvalidConstant
 			? EmitFolded(v.Type, constant, builder)
 			: throw new InvalidOperationException($"Trait constant '{v.Use.Constant.Name}' has no value");

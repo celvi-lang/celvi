@@ -164,14 +164,36 @@ public sealed partial class TypePool
 	
 	public Symbol? FindFormCopy(TypeSymbol instance, Symbol form,
 		IReadOnlyDictionary<MetadataLoop, MetadataItem> active) => instance is RecordSymbol record
-		? ExpandInstance(record).FirstOrDefault(copy => copy.Form == form && copy.Items.All(pair =>
-				active.TryGetValue(pair.Key, out var item) && item.Index == pair.Value.Index)) switch
-			{
-				{ Member: MethodSymbol method } => method.Function,
-				{ Member: var member } => member,
-				null => null
-			}
+		? FindFormCopy(GetInstanceCopies(record), form, active)
 		: null;
+	
+	public static Symbol? FindFormCopy(IEnumerable<Symbol> copies, Symbol form,
+		IReadOnlyDictionary<MetadataLoop, MetadataItem> active) => copies.FirstOrDefault(copy => copy switch
+	{
+		FunctionSymbol function => function.Form == form && function.Copy?.Binding?.Matches(active) == true,
+		GlobalSymbol global => global.Definition == form && global.Copy?.Matches(active) == true,
+		FieldSymbol field => form is FieldSymbol { Copy: null } && field.Node == ((FieldSymbol)form).Node &&
+		                     field.Copy?.Matches(active) == true,
+		_ => false
+	});
+	
+	public IEnumerable<Symbol> GetInstanceCopies(RecordSymbol instance) =>
+		ExpandInstance(instance).SelectMany(static copy => GetCopies(copy.Member));
+	
+	public static IEnumerable<Symbol> GetCopies(MemberCopies copies) =>
+	[
+		..copies.Functions.SelectMany(GetCopies),
+		..copies.Properties.SelectMany(GetCopies),
+		..copies.Constants,
+		..copies.Constructors
+	];
+	
+	private static IEnumerable<Symbol> GetCopies(Symbol member) => member switch
+	{
+		MethodSymbol method => [method.Function],
+		PropertySymbol property => GetAccessorFunctions(property),
+		_ => [member]
+	};
 	
 	private static MemberSymbol CopyMember(MemberSymbol member) =>
 		member is FieldSymbol field ? CopyField(field) : member;

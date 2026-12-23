@@ -1,0 +1,136 @@
+mod test
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Point: rec
+{
+	x: i32
+	y: i32
+}
+
+Tag: rec
+
+#Tag
+A: rec
+{
+	p: i32
+	q: i32
+}
+
+#Tag
+B: rec
+{
+	r: i32
+}
+
+Three: rec
+{
+	a: i32
+	b: i32
+	c: i32
+}
+
+Wrap[V]: rec
+{
+	value: V
+}
+
+for T, n in modOf(test).types
+{
+	if T is #Tag
+	{
+		"{typeOf(T).name}Soa" Soa[U]: rec
+		{
+			for field, i in typeOf(U).fields
+			{
+				"{field.name}s" items: array[i32, 2]
+				"{field.name}At" at: fun(self, index: usize) -> i32 => self.items[index]
+				"{field.name}Twice": fun(self) -> i32 => self.at(1) + self.at(1)
+				"{field.name}Rank" rank: const i32 = i + 5
+				"{field.name}Next": const i32 = Soa[U].rank * 2
+				"{field.name}Bare": fun -> i32 => rank + 100
+			}
+			
+			for field in typeOf(T).fields
+				"own{field.name}": field.type
+			
+			if U: copy
+				"isCopy": const bool = true
+		}
+		"size{typeOf(T).name}"[U]: fun -> usize => sizeOf(Soa[U])
+		"{typeOf(T).name}Change" Change[U]: enum
+		{
+			none
+			
+			for field in typeOf(U).fields
+				"{field.name}"(value: i32)
+			
+			pick: fun(self) -> i32 => 9
+		}
+		"{typeOf(T).name}Loop" Loop[U]: rec
+		{
+			first: i32
+			
+			for field in typeOf(Loop[U]).fields
+				"{field.name}s": i32
+		}
+		"{typeOf(T).name}Visit" Visit[U]: trait
+		{
+			for field in typeOf(U).fields
+				"see{typeOf(T).name}{field.name}": fun(self) -> i32
+		}
+		
+		Wrap[V: copy]: impl Visit[V]
+		{
+			for field, i in typeOf(V).fields
+				"see{typeOf(T).name}{field.name}": fun(self) -> i32 => i + 3
+		}
+	}
+}
+
+if sizeOf(Point) > 2
+	"Listed" Me: rec
+	{
+		first: i32
+		
+		for field in typeOf(Me).fields
+			"{field.name}Copy": i32
+	}
+
+Mirror: rec
+{
+	for field in typeOf(BSoa[Point]).fields
+		"{field.name}Copy": field.type
+}
+
+next: const i32 = BSoa[Three].cNext
+
+main: fun
+{
+	var soa = ASoa[Point]()
+	soa.ys[1] = 21
+	soa.ownq = 3
+	printf("%d %d %d %d\n", soa.yTwice(), soa.ownq, ASoa[Point].yNext, ASoa[Point].yBare())
+	
+	var other = BSoa[Three]()
+	other.cs[1] = 5
+	other.ownr = 7
+	printf("%d %d %d %d\n", other.cTwice(), other.ownr, next, i32(BSoa[Three].isCopy))
+	printf("%d %d\n", i32(sizeA[Point]()), i32(sizeB[Three]()))
+	
+	val change = AChange[Point].y(5)
+	match change
+	{
+		y(val value) => printf("%d %d\n", value, change.pick())
+		else => printf("none\n")
+	}
+	
+	printf("%d %d\n", i32(sizeOf(ALoop[Point])), i32(sizeOf(Listed)))
+	
+	val wrap = Wrap[Point](Point(1, 2))
+	printf("%d %d\n", wrap.seeAx(), wrap.seeBy())
+	
+	var mirror = Mirror()
+	mirror.ownrCopy = 4
+	printf("%d %d\n", mirror.ownrCopy, i32(sizeOf(Mirror)))
+}

@@ -244,8 +244,8 @@ public sealed partial class Resolver
 			                                                   FindRequirement(impl, target, constant.Name) is { } use:
 				return ResolveTypeConstant(node, use);
 			
-			case GlobalSymbol { Impl.IsExtension: true } constant when
-				CurrentResolutionContext.ContainingType is { } target:
+			case GlobalSymbol { Impl: { } impl } constant when (impl.IsExtension || IsForm(constant.Syntax)) &&
+			                                                   CurrentResolutionContext.ContainingType is { } target:
 				return ResolveTypeConstant(node, new(target, null, constant));
 			
 			case GlobalSymbol g:

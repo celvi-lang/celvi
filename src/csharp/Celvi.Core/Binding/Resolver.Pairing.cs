@@ -104,9 +104,9 @@ public sealed partial class Resolver
 		return local;
 	}
 	
-	private Symbol? FindDeclared(NamedTypeSymbol owner, object declaration) => declaration switch
+	private Symbol? FindDeclared(NamedTypeSymbol? owner, object declaration) => declaration switch
 	{
-		EnumCaseNode node => (owner as EnumSymbol)?.Cases.Concat(((EnumSymbol)owner).CaseForms)
+		EnumCaseNode node when owner is EnumSymbol enumType => enumType.Cases.Concat(enumType.CaseForms)
 			.FirstOrDefault(enumCase => enumCase.Node == node),
 		IDeclarationNode node => _symbolTable.DeclarationSymbols.GetValueOrDefault(node),
 		_ => null
@@ -117,8 +117,8 @@ public sealed partial class Resolver
 		List<(IResolvedExpressionNode Test, bool Holds)> facts)
 	{
 		var previous = Diagnostics.Redirect([]);
-		var outerOwners = (expandingOwner, expandingRoot);
-		(expandingOwner, expandingRoot) = (owner, null);
+		var outerOwner = expandingOwner;
+		expandingOwner = owner;
 		try
 		{
 			context = context with { Diagnostics = Diagnostics };
@@ -153,7 +153,7 @@ public sealed partial class Resolver
 		}
 		finally
 		{
-			(expandingOwner, expandingRoot) = outerOwners;
+			expandingOwner = outerOwner;
 			Diagnostics.Redirect(previous);
 		}
 	}

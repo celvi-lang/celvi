@@ -103,10 +103,10 @@ public static class TemplateDiagnostics
 			
 			IEnumerable<IDeclarationNode> nested = declaration switch
 			{
-				RecordNode record => record.Members,
+				RecordNode record => [..record.Members, ..record.Forms],
 				EnumNode enumNode => enumNode.Members,
-				TraitNode trait => trait.Members,
-				ImplNode impl => impl.Members,
+				TraitNode trait => [..trait.Members, ..trait.Forms],
+				ImplNode impl => [..impl.Members, ..impl.Forms],
 				PropertyNode property => property.Accessors,
 				_ => []
 			};

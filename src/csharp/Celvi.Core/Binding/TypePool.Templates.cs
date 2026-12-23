@@ -38,6 +38,21 @@ public sealed partial class TypePool
 	
 	public void AddFunctionCopy(FunctionInfo info) => _functionCopies[info.Symbol] = info;
 	
+	public FunctionInfo FindFunctionCopy(FunctionInfo function, IEnumerable<Symbol>? siblings,
+		IReadOnlyDictionary<MetadataLoop, MetadataItem> active) => siblings is not null &&
+		                                                           FindFormCopy(siblings, function.Symbol,
+			                                                           active) is FunctionSymbol copy &&
+		                                                           FunctionInfos?.Invoke(copy) is { } info
+		? function.TypeArguments.IsDefaultOrEmpty ? info : InstantiateFunction(info, function.TypeArguments)
+		: function;
+	
+	public static TypeConstantUse FindConstantCopy(TypeConstantUse use, IEnumerable<Symbol>? siblings,
+		IReadOnlyDictionary<MetadataLoop, MetadataItem> active) => siblings is not null &&
+		                                                           FindFormCopy(siblings, use.Constant,
+			                                                           active) is GlobalSymbol copy
+		? use with { Constant = copy }
+		: use;
+	
 	public FunctionInfo? FindFunctionCopy(FunctionSymbol function) =>
 		_functionCopies.TryGetValue(function, out var info) ? info : null;
 	

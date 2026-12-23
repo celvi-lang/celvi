@@ -1,0 +1,31 @@
+Error at broken_template_headers.ce:11:32
+10 │ {
+11 │     for field, i in typeOf(Point).nothing
+                                       ╘═════╛ Type 'typeOf[Point]' has no member 'nothing'
+
+Error at broken_template_headers.ce:17:5
+16 │ 
+17 │ if 5
+        ^ Cannot convert type 'integer literal' to 'bool'
+
+Error at broken_template_headers.ce:23:25
+22 │ {
+23 │     for field in typeOf(T).nothing
+                                ╘═════╛ Type 'typeOf[T]' has no member 'nothing'
+
+Error at broken_template_headers.ce:29:29
+28 │ {
+29 │     for inner in typeOf(Point).nothing
+                                    ╘═════╛ Type 'typeOf[Point]' has no member 'nothing'
+
+Error at broken_template_headers.ce:34:26
+33 │ {
+34 │     for field in typeOf(U).nothing
+                                ╘═════╛ Type 'typeOf[U]' has no member 'nothing'
+
+Error at broken_template_headers.ce:38:47
+37 │ for field in typeOf(U).fields
+38 │     "{field.name}Go": fun(self) -> i32 => self.nope
+                                                    ╘══╛ Type '"{outer.name}Node"' has no member 'nope'
+
+[compilation failed]

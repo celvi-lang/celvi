@@ -120,8 +120,11 @@ public sealed partial class ConstantEvaluator
 		_ => false
 	};
 	
-	private FunctionInfo SubstituteFunction(FunctionInfo function) =>
-		substitution is null ? function : typePool.SubstituteFunction(function, substitution);
+	private FunctionInfo SubstituteFunction(FunctionInfo function)
+	{
+		function = typePool.FindFunctionCopy(function, siblings, _activeItems);
+		return substitution is null ? function : typePool.SubstituteFunction(function, substitution);
+	}
 	
 	private TypeSymbol SubstituteType(TypeSymbol type) =>
 		substitution is null ? typePool.SubstituteKnown(type) : typePool.Substitute(type, substitution);

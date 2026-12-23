@@ -390,6 +390,9 @@ public readonly struct ResolutionContext
 		if (ImplBlock?.FreeParameters.FirstOrDefault(p => p.Name == name) is { } freeParameter)
 			return Narrow(freeParameter);
 		
+		if (FindLocal(name, ImplBlock?.Node) is { } blockLocal)
+			return blockLocal;
+		
 		if (ImplBlock is { } impl && ResolveStatic(impl.Functions, impl.Properties, name) is { } blockMember)
 			return blockMember;
 		
@@ -398,6 +401,9 @@ public readonly struct ResolutionContext
 		
 		if (ResolveSiblingMember?.Invoke(name) is { } siblingMember)
 			return siblingMember;
+		
+		if (FindLocal(name, Trait?.Node) is { } traitLocal)
+			return traitLocal;
 		
 		if (Trait is { } owner && ResolveStatic(owner.Functions, owner.Properties, name) is { } traitMember)
 			return traitMember;
@@ -409,6 +415,9 @@ public readonly struct ResolutionContext
 		{
 			if (type.Children.TryGetValue(name, out var member))
 				return member;
+			
+			if (FindLocal(name, GetDeclaration(type)) is { } local)
+				return local;
 			
 			if (type.GetStaticField(name) is { } field)
 				return field;
@@ -423,8 +432,22 @@ public readonly struct ResolutionContext
 				return found;
 		}
 		
-		return null;
+		return FindLocal(name, File.Syntax);
 	}
+	
+	private Symbol? FindLocal(string name, object? owner) =>
+		owner is not null && Template?.FindLocal(name, owner) is { } found && found is GlobalSymbol or TraitSymbol or
+			TypeSymbol or PropertySymbol { IsStatic: true } or
+			FunctionSymbol { Kind: FunctionKind.Free or FunctionKind.External }
+			? found
+			: null;
+	
+	private static object? GetDeclaration(TypeSymbol type) => type.OriginalDefinition switch
+	{
+		RecordSymbol record => record.Node,
+		EnumSymbol enumType => enumType.Node,
+		_ => null
+	};
 	
 	private IEnumerable<Symbol> GetModuleSymbols(string name) =>
 		File.Module.Files.SelectMany(file => file.Symbols.GetValueOrDefault(name, []));
@@ -1285,6 +1308,9 @@ public readonly struct ResolutionContext
 			
 			return NativeSymbols.Invalid;
 		}
+		
+		if (Resolve(node.Parts[0].Text) is LocalVariableSymbol { Type: InvalidType })
+			return NativeSymbols.Invalid;
 		
 		if (node.Parts is [var function, var result] && ContainingFunction is not null &&
 		    Resolve(function.Text) is LocalVariableSymbol { Type: LoopItemType { Loop: var loop } info } &&

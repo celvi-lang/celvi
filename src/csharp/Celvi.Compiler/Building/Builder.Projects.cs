@@ -264,6 +264,7 @@ public sealed partial class Builder
 				table.Failed.Add(template);
 			}
 			
+			table.Diagnostics.AddRange(checker.FindUnreportedHeaders([..table.Diagnostics]));
 			snapshot.Restore();
 			foreach (var restore in restores)
 				restore();
@@ -280,7 +281,7 @@ public sealed partial class Builder
 				RecordNode record => [..record.Members, ..record.Forms],
 				EnumNode enumNode => enumNode.Members,
 				TraitNode trait => [..trait.Members, ..trait.Forms],
-				ImplNode impl => impl.Members,
+				ImplNode impl => [..impl.Members, ..impl.Forms],
 				PropertyNode property => property.Accessors,
 				_ => []
 			};
@@ -400,6 +401,7 @@ public sealed partial class Builder
 			}
 			
 			(resolvedFiles, panicAdapters) = resolver.AddPanicAdapters([..files.Select(file => resolved[file])]);
+			resolver.Diagnostics.AddRange(resolver.FindUnreportedHeaders(templates.Diagnostics));
 			resolver.ReportInfiniteInstantiations();
 			typePool.CheckCopyAttributes();
 			resolver.Diagnostics.AddRange(typePool.TakeInstanceErrors());

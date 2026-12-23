@@ -1,0 +1,160 @@
+mod test
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Point: rec
+{
+	x: i32
+	y: i32
+}
+
+Change: enum
+{
+	none
+	for field, i in typeOf(Point).fields
+	{
+		"{field.name}" changed(value: i32)
+		"{field.name}Reset" reset
+		"make{field.name}": fun(value: i32) -> Change => changed(value)
+		"wipe{field.name}": fun -> Change => Change.reset
+		"has{field.name}": fun(self) -> bool
+		{
+			if self is changed(val v)
+				ret v > 0
+			
+			ret self is reset
+		}
+		"get{field.name}": fun(self) -> i32
+		{
+			match self
+			{
+				changed(val v) => ret v
+				reset => ret -1
+				else => ret i - 10
+			}
+		}
+	}
+}
+
+Shape[T]: trait
+{
+	for field, i in typeOf(T).fields
+	{
+		"{field.name}Rank" rank: const i32 = i + 1
+		"{field.name}Size" size: get(self) -> i32 => 10 * Self.rank
+		"{field.name}Go" go: fun(self) -> i32 => self.size + Self.rank
+		"{field.name}Stat" stat: fun -> i32 => rank * 100
+		"{field.name}All": fun(self) -> i32 => self.go() + stat() + Self.stat()
+	}
+}
+
+Point: impl Shape[Point]
+{
+	xRank: const i32 = 7
+	yGo: fun(self) -> i32 => 1000
+}
+
+ask[T: Shape[Point]]: fun(value: T) -> i32 => value.xAll()
+
+Ranked[T]: trait
+{
+	for field in typeOf(T).fields
+	{
+		"{field.name}Rank": const i32
+		"{field.name}Go": fun(self) -> i32
+		"{field.name}Size": get(self) -> i32
+	}
+}
+
+Hold[T]: rec
+{
+	value: i32
+	
+	for field, i in typeOf(T).fields
+	{
+		"{field.name}Count" count: i32
+		"{field.name}Step" step: fun(self) -> i32 => i + 1
+		"{field.name}Sum": fun(mut self) -> i32
+		{
+			if T: copy
+			{
+				self.count += 2
+				val address = @self
+				ret self.step() + address.count + (*address).step()
+			}
+			
+			ret 0
+		}
+		"{field.name}Next" next: const fun(self) -> i32 => self.count + 1
+		"{field.name}First": const i32 = Hold[T]().next()
+		"{field.name}Fold": const fun -> i32
+		{
+			var hold = Hold[T]()
+			hold.count = 40 + i
+			ret hold.next()
+		}
+	}
+}
+
+Hold[T]: impl Ranked[T]
+{
+	for field, i in typeOf(T).fields
+	{
+		"{field.name}Rank" rank: const i32 = i + 1
+		"{field.name}Go" go: fun(self) -> i32 => self.size + Hold[T].rank
+		"{field.name}Size" size: get(self) -> i32 => self.value * rank
+	}
+}
+
+Hold[T: copy]: impl
+{
+	for field, i in typeOf(T).fields
+	{
+		"{field.name}Extra" extra: fun(self) -> i32 => i + 100
+		"{field.name}More": fun(self) -> i32 => self.extra() * 2
+		"{field.name}Still" still: fun -> i32 => i + 7
+		"{field.name}Both": fun -> i32 => still() + Hold[T].still()
+	}
+}
+
+for field, i in typeOf(Point).fields
+{
+	"{field.name}Go" go: fun -> i32 => i + 1
+	"{field.name}Box" Box: rec
+	{
+		n: i32
+		
+		for inner, j in typeOf(Point).fields
+		{
+			"{inner.name}Go" go: fun(self) -> i32 => 10 * j
+			"{inner.name}Sum": fun(self) -> i32 => self.go() + i
+		}
+	}
+	"{field.name}Make": fun -> Box => Box(go())
+	"{field.name}Lambda": fun -> i32
+	{
+		val add = fun(value: i32) -> i32 => value + go()
+		ret add(3)
+	}
+}
+
+folded: const i32 = Hold[Point].yFold()
+
+main: fun
+{
+	val changed = Change.makey(4)
+	printf("%d %d %d\n", changed.gety(), changed.getx(), Change.wipex().getx())
+	printf("%d %d\n", i32(changed.hasy()), i32(changed.hasx()))
+	
+	val point = Point(1, 2)
+	printf("%d %d %d\n", point.xAll(), point.yAll(), ask(point))
+	
+	var hold = Hold[Point]()
+	hold.value = 5
+	hold.yCount = 5
+	printf("%d %d %d\n", hold.ySum(), folded, Hold[Point].yFirst)
+	printf("%d %d %d %d\n", hold.xGo(), hold.yGo(), hold.yMore(), Hold[Point].yBoth())
+	
+	val box = yMake()
+	printf("%d %d %d\n", box.n, box.ySum(), yLambda())
+}

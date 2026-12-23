@@ -44,7 +44,7 @@ public sealed partial class Resolver
 				DereferenceTo(owner, target, access.Target), dyn,
 				indexer);
 		
-		if (_typePool.ResolveMember(owner, access.Member.Text) is FieldSymbol or PropertySymbol ||
+		if (FindMember(owner, access.Member.Text) is FieldSymbol or PropertySymbol ||
 		    GetPropertyMember(owner, access.Member.Text) is not null)
 			return VisitIndirectCall(node, Index(indexer, ResolveAccess(access, target)));
 		
@@ -137,7 +137,7 @@ public sealed partial class Resolver
 		if (type is InvalidType)
 			return new ResolvedInvalidExpressionNode(node, CurrentTargetType);
 		
-		if (type.GetStaticField(access.Member.Text) is not null ||
+		if (GetStaticField(type, access.Member.Text) is not null ||
 		    GetPropertyMember(type, access.Member.Text) is not null)
 			return VisitIndirectCall(node, Index(indexer, VisitStaticMember(access, type)));
 		
@@ -197,7 +197,8 @@ public sealed partial class Resolver
 	private IResolvedExpressionNode ResolveTypeConstant(IExpressionNode node, TypeConstantUse use)
 	{
 		MarkUsed(use.Constant);
-		if (TypePool.ContainsTypeParameters(use) && FindGenericCaller(CurrentResolutionContext) is { } caller)
+		if (!IsForm(use.Constant.Syntax) && TypePool.ContainsTypeParameters(use) &&
+		    FindGenericCaller(CurrentResolutionContext) is { } caller)
 			AddTypeConstantUse(caller, use);
 		
 		return new ResolvedTypeConstantExpressionNode(use, _typePool.GetTypeConstantType(use), node);
@@ -235,7 +236,7 @@ public sealed partial class Resolver
 		if (type is InvalidType)
 			return new ResolvedInvalidExpressionNode(node, CurrentTargetType);
 		
-		if (FindLocalStatic(type, node.Member.Text) is { } local)
+		if (FindLocal(type, node.Member.Text) is GlobalSymbol local)
 			return ResolveSymbolValue(node, local);
 		
 		if (type.GetStaticField(node.Member.Text) is null &&
@@ -277,8 +278,11 @@ public sealed partial class Resolver
 	}
 	
 	private bool DeclaresNonCaseMember(TypeSymbol type, string name) => FindFunctions(type, name).Length > 0 ||
-	                                                                    type.GetStaticField(name) is not null ||
+	                                                                    GetStaticField(type, name) is not null ||
 	                                                                    GetPropertyMember(type, name) is not null;
+	
+	private GlobalSymbol? GetStaticField(TypeSymbol type, string name) =>
+		FindLocal(type, name) as GlobalSymbol ?? type.GetStaticField(name);
 	
 	private IResolvedExpressionNode ResolvePropertyUse(IExpressionNode node, SourceLocation member,
 		PropertySymbol property, TypeSymbol owner, IResolvedExpressionNode? receiver)
@@ -390,6 +394,9 @@ public sealed partial class Resolver
 	
 	private IReadOnlyList<MethodSymbol> GetMethods(TypeSymbol type, MethodQuery query)
 	{
+		if (FindLocalFunction(type, query) is { } local)
+			return [local];
+		
 		if (methodCacheVersion != _typePool.ConformanceVersion)
 		{
 			_methodCache.Clear();
@@ -401,9 +408,6 @@ public sealed partial class Resolver
 			return cached;
 		
 		var isSettled = _typePool.IsSettled;
-		if (FindLocalFunction(type, query) is { } local)
-			return [local];
-		
 		List<MethodSymbol> found = [..FindMethods(type, query)];
 		
 		if (isSettled && _typePool.IsSettled && methodCacheVersion == _typePool.ConformanceVersion)
@@ -579,7 +583,7 @@ public sealed partial class Resolver
 	
 	private IEnumerable<PropertySymbol> FindPropertyCandidates(TypeSymbol type, string name)
 	{
-		if (type.GetProperty(name) is { } property)
+		if ((FindLocal(type, name) as PropertySymbol ?? type.GetProperty(name)) is { } property)
 			return [property];
 		
 		if (type is DynType dyn)
@@ -712,7 +716,7 @@ public sealed partial class Resolver
 	}
 	
 	private DiagnosticText DescribeMissingMember(TypeSymbol type, string name) =>
-		type.GetStaticField(name) is not null ? "Cannot use static fields through values"
+		GetStaticField(type, name) is not null ? "Cannot use static fields through values"
 		: FindFunctions(type, name).Length > 0 ? "Cannot use static functions through values"
 		: DescribeAbsentMember(type, name);
 	
@@ -784,7 +788,10 @@ public sealed partial class Resolver
 	}
 	
 	private FieldSymbol? FindField(TypeSymbol type, string name) =>
-		_typePool.ResolveMember(GetMemberOwner(type, name), name) as FieldSymbol;
+		FindMember(GetMemberOwner(type, name), name) as FieldSymbol;
+	
+	private Symbol? FindMember(TypeSymbol type, string name) =>
+		FindLocal(type, name) as FieldSymbol ?? (Symbol?)_typePool.ResolveMember(type, name);
 	
 	private TypeSymbol GetMemberOwner(TypeSymbol type, string name)
 	{
@@ -819,12 +826,12 @@ public sealed partial class Resolver
 	}
 	
 	private bool DeclaresMember(TypeSymbol type, string name) =>
-		_typePool.ResolveMember(type, name) is not null || DeclaresNonCaseMember(type, name);
+		FindMember(type, name) is not null || DeclaresNonCaseMember(type, name);
 	
-	private bool DeclaresAccessibleMember(TypeSymbol type, string name) => _typePool.ResolveMember(type, name) switch
+	private bool DeclaresAccessibleMember(TypeSymbol type, string name) => FindMember(type, name) switch
 	{
 		FieldSymbol field => CanAccess(type, field.Visibility),
-		null when type.GetStaticField(name) is { } global => CanAccess(type, global.Visibility),
+		null when GetStaticField(type, name) is { } global => CanAccess(type, global.Visibility),
 		null when GetPropertyMember(type, name) is { } property => CanAccess(type, property),
 		null => FindFunctions(type, name).Any(function => CanAccess(type, function.Function)),
 		_ => true

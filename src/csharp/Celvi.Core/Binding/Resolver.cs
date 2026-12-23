@@ -331,8 +331,13 @@ public sealed partial class Resolver : IStatementNodeVisitor<IResolvedStatementN
 		return Retain(node, Error(node.Syntax, $"'{text}' doesn't return a value", type));
 	}
 	
-	private TypeSymbol GetMemberType(MemberSymbol member) =>
-		_typePool.TryGetTypeOfMember(member, out var type) ? type : NativeSymbols.Invalid;
+	private TypeSymbol GetMemberType(MemberSymbol member)
+	{
+		if (member is FieldSymbol { Copy: null } field && IsForm(field.Node))
+			return _signatures.GetFormType(field);
+		
+		return _typePool.TryGetTypeOfMember(member, out var type) ? type : NativeSymbols.Invalid;
+	}
 	
 	private IEnumerable<string> GetVisibleSymbolNames() =>
 		CurrentResolutionContext.GetAllSymbols().Select(static s => s.Name).ToOrderedSet();

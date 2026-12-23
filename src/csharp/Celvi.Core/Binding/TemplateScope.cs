@@ -27,6 +27,8 @@ public sealed record InstanceCopyKey(object Declaration, ImmutableArray<object> 
 		Items.Aggregate(Declaration.GetHashCode(), static (hash, item) => HashCode.Combine(hash, item));
 }
 
+public sealed record LocalName(string Name, Symbol Symbol, object Owner);
+
 public sealed class TemplateTable
 {
 	public Dictionary<object, ImmutableArray<TemplateChoice>> Choices { get; } =
@@ -34,6 +36,10 @@ public sealed class TemplateTable
 	
 	public Dictionary<object, CopyOrigin> Origins { get; } = new(ReferenceEqualityComparer.Instance);
 	public Dictionary<object, IDeclarationNode> Owners { get; } = new(ReferenceEqualityComparer.Instance);
+	
+	public Dictionary<IDeclarationNode, IDeclarationNode> Identities { get; } =
+		new(ReferenceEqualityComparer.Instance);
+	
 	public Dictionary<object, Token> FormNames { get; } = new(ReferenceEqualityComparer.Instance);
 	public List<(ImmutableArray<TemplateChoice> Choices, object Declaration, Token Name)> Locals { get; } = [];
 	public List<Diagnostic> Diagnostics { get; } = [];
@@ -62,6 +68,9 @@ public sealed class TemplateTable
 		foreach (var (copy, owner) in other.Owners)
 			Owners[copy] = owner;
 		
+		foreach (var (copy, identity) in other.Identities)
+			Identities[copy] = identity;
+		
 		foreach (var (form, name) in other.FormNames)
 			FormNames[form] = name;
 		
@@ -86,13 +95,17 @@ public sealed class TemplateBinding
 	private int version;
 	
 	public Dictionary<string, Symbol> Names { get; } = [];
-	public Dictionary<string, Symbol> Locals { get; } = [];
+	public ImmutableArray<LocalName> Locals { get; private set; } = [];
 	public NamedTypeSymbol? Instance { get; init; }
+	public Func<IEnumerable<Symbol>>? Siblings { get; init; }
 	public bool HasOpenLoops { get; private set; }
 	public bool IsOpenInstance => instance?.Values.Any(TypePool.ContainsTypeParameters) == true;
 	
 	public IReadOnlyDictionary<MetadataLoop, MetadataItem> Items =>
 		_items.ToDictionary(static pair => pair.Loop, static pair => pair.Item);
+	
+	public bool Matches(IReadOnlyDictionary<MetadataLoop, MetadataItem> active) => _items.All(pair =>
+		active.TryGetValue(pair.Loop, out var item) && item.Index == pair.Item.Index);
 	
 	public IEnumerable<MetadataItem> InstanceItems => instance is null ? [] : _items.Select(static pair => pair.Item);
 	public IReadOnlyList<(IResolvedExpressionNode Condition, bool Holds)> Conditions => _conditions;
@@ -159,11 +172,19 @@ public sealed class TemplateBinding
 		return binding;
 	}
 	
+	public TemplateBinding With(IEnumerable<LocalName> locals)
+	{
+		var binding = Copy(true);
+		binding.Locals = [..Locals, ..locals];
+		return binding;
+	}
+	
 	private TemplateBinding Copy(bool keepsItems)
 	{
 		var binding = new TemplateBinding(typePool, keepsItems ? instance : null)
 		{
 			Instance = keepsItems ? Instance : null,
+			Siblings = keepsItems ? Siblings : null,
 			HasOpenLoops = HasOpenLoops
 		};
 		
@@ -182,9 +203,7 @@ public sealed class TemplateBinding
 		foreach (var (name, symbol) in Names)
 			binding.Names[name] = symbol;
 		
-		foreach (var (name, symbol) in Locals)
-			binding.Locals[name] = symbol;
-		
+		binding.Locals = Locals;
 		return binding;
 	}
 	
@@ -233,12 +252,14 @@ public sealed class TemplateScope(Func<TemplateBinding> bind)
 	}
 	
 	public Symbol? Resolve(string name) => Binding is { } binding
-		? binding.Names.GetValueOrDefault(name) ?? binding.Locals.GetValueOrDefault(name) as TypeSymbol
+		? binding.Names.GetValueOrDefault(name) ??
+		  binding.Locals.LastOrDefault(local => local.Name == name)?.Symbol as TypeSymbol
 		: null;
 	
 	public Symbol? FindBound(string name) => binding?.Names.GetValueOrDefault(name);
 	
-	public Symbol? FindLocal(string name) => Binding?.Locals.GetValueOrDefault(name);
+	public Symbol? FindLocal(string name, object owner) =>
+		Binding?.Locals.LastOrDefault(local => local.Name == name && local.Owner == owner)?.Symbol;
 	
 	public static TemplateBinding? FindCopy(FunctionSymbol? function)
 	{

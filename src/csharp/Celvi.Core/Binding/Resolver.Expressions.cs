@@ -79,12 +79,11 @@ public sealed partial class Resolver
 		
 		var memberName = node.Member.Text;
 		var resolutionContext = CurrentResolutionContext;
-		if (FindLocalField(target.Type, memberName) is { } local)
+		if (FindLocal(target.Type, memberName) is FieldSymbol local)
 		{
 			RecordName?.Invoke(node.Member, local);
-			return new ResolvedAccessExpressionNode(target, local, resolutionContext.Narrow(IsForm(local.Node)
-				? _signatures.GetFormType(local)
-				: _typePool.GetTypeOfMember(local)), node);
+			return new ResolvedAccessExpressionNode(target, local, resolutionContext.Narrow(GetMemberType(local)),
+				node);
 		}
 		
 		if (GetPropertyMember(target.Type, memberName) is { } property)
@@ -192,7 +191,7 @@ public sealed partial class Resolver
 		_ => IsCaseNameSyntax(node)
 	};
 	
-	private static TypeSymbol? FindPeer(IExpressionNode node, List<TypeSymbol> peers) => node switch
+	private TypeSymbol? FindPeer(IExpressionNode node, List<TypeSymbol> peers) => node switch
 	{
 		ArrayExpressionNode { Values.Length: var length } => peers.OfType<ArrayType>()
 			.FirstOrDefault(peer => peer.LengthParameter is null && peer.Length == length),
@@ -576,7 +575,7 @@ public sealed partial class Resolver
 				if (type is InvalidType)
 					return false;
 				
-				if (type is not EnumSymbol enumType || enumType.GetStaticField(access.Member.Text) is not null ||
+				if (type is not EnumSymbol enumType || GetStaticField(enumType, access.Member.Text) is not null ||
 				    GetPropertyMember(enumType, access.Member.Text) is not null ||
 				    GetMethods(enumType, access.Member.Text).Any())
 					return HasMember(type, access.Member, named);
@@ -635,7 +634,7 @@ public sealed partial class Resolver
 	
 	private Symbol? FindNamedMember(TypeSymbol type, string name)
 	{
-		if (type is EnumSymbol enumType && enumType.Cases.FirstOrDefault(c => c.Name == name) is { } enumCase)
+		if (FindNamedCase(type, name) is { } enumCase)
 			return enumCase;
 		
 		if (GetPropertyMember(type, name) is { } property)
@@ -646,13 +645,13 @@ public sealed partial class Resolver
 		{
 			[var function] => function,
 			[_, ..] => new AmbiguousSymbol(name, functions),
-			_ => _typePool.ResolveMember(type, name)
+			_ => FindMember(type, name)
 		};
 	}
 	
 	private bool HasMember(TypeSymbol type, Token member, List<Symbol> named)
 	{
-		if (type.GetStaticField(member.Text) is { } global)
+		if (GetStaticField(type, member.Text) is { } global)
 		{
 			MarkUsed(global);
 			named.Add(global);
@@ -676,7 +675,7 @@ public sealed partial class Resolver
 			return false;
 		}
 		
-		var resolved = _typePool.ResolveMember(type, member.Text);
+		var resolved = FindMember(type, member.Text);
 		if (resolved is not null)
 			named.Add(resolved);
 		

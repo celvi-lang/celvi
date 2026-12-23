@@ -57,11 +57,11 @@ public sealed partial class Resolver
 		if (type is not EnumSymbol enumType)
 			return type is not RecordSymbol { HasDestructor: true } && pattern.IsDestructuring &&
 			       pattern.Elements.Any(element => GetFieldName(element) is { } name &&
-			                                       _typePool.ResolveMember(type, name.Text) is FieldSymbol field &&
+			                                       FindMember(type, name.Text) is FieldSymbol field &&
 			                                       MovesSlot(element, GetMemberType(field)));
 		
 		if (pattern.Kind != PatternKind.Case ||
-		    enumType.Cases.FirstOrDefault(c => c.Name == pattern.CaseName.Text) is not { } enumCase)
+		    FindNamedCase(enumType, pattern.CaseName.Text) is not { } enumCase)
 			return false;
 		
 		var payloadTypes = _typePool.GetPayloadTypes(enumType, enumCase);
@@ -250,7 +250,7 @@ public sealed partial class Resolver
 		
 		var context = CurrentResolutionContext;
 		if (syntax.TypePath.IsEmpty)
-			return enumType.Cases.Any(enumCase => enumCase.Name == syntax.CaseName.Text) ||
+			return HasCase(enumType, syntax.CaseName.Text) ||
 			       context.Resolve(syntax.CaseName.Text) is null or TypeSymbol ||
 			       TypeOverloads.FindFamily(context.Resolve(syntax.CaseName.Text)) is [NamedTypeSymbol, ..];
 		
@@ -470,7 +470,7 @@ public sealed partial class Resolver
 			return null;
 		}
 		
-		if (_typePool.ResolveMember(type, name.Text) is not FieldSymbol field)
+		if (FindMember(type, name.Text) is not FieldSymbol field)
 		{
 			Diagnostics.Add(DescribeAbsentMember(type, name.Text).At(name.SourceLocation));
 			return null;

@@ -69,6 +69,8 @@ public sealed class TemplateOrder(List<IDeclarationNode> owners, TemplateTable t
 		_diagnostics[expansion.Owner] = [..expansion.Table.Diagnostics];
 		expansion.Table.Diagnostics.Clear();
 		table.Merge(expansion.Table);
+		if (expansion.Owner is FileNode file)
+			owners.AddRange(file.Declarations.Where(expansion.Table.Identities.ContainsKey));
 	}
 	
 	private List<IDeclarationNode> ReportCycles(List<IDeclarationNode> unfinished)

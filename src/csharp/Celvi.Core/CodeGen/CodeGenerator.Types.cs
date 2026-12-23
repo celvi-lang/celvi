@@ -56,10 +56,7 @@ public sealed partial class CodeGenerator
 	
 	private FunctionInfo SubstituteFunction(FunctionInfo function)
 	{
-		if (copyInstance is { } instance && _typePool.FindFormCopy(instance, function.Symbol, _activeItems) is
-			    FunctionSymbol copy && _typePool.FunctionInfos?.Invoke(copy) is { } copyInfo)
-			function = copyInfo with { TypeArguments = function.TypeArguments };
-		
+		function = _typePool.FindFunctionCopy(function, siblings, _activeItems);
 		if (substitution.Count == 0 || function.Symbol.TypeParameters.IsEmpty)
 			return function;
 		

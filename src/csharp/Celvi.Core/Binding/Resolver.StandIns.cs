@@ -7,6 +7,8 @@ namespace Celvi.Core.Binding;
 
 public sealed partial class Resolver
 {
+	private static readonly object _standIn = new();
+	
 	public static Dictionary<object, TemplateNode> AddStandIns(TemplateTable table)
 	{
 		var added = new Dictionary<object, TemplateNode>(ReferenceEqualityComparer.Instance);
@@ -59,7 +61,7 @@ public sealed partial class Resolver
 		if (ParseStandIn(owner, template, used, out var fixedNames, out var locals) is not var (parsed, copy))
 			return;
 		
-		var choices = outer.Add(new(identity, null, null));
+		var choices = outer.Add(new(identity, identity.IsLoop ? null : _standIn, null));
 		var root = choices[0].Template;
 		for (var j = 0; j < copy?.Members.Length; j++)
 		{

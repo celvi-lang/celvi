@@ -18,6 +18,8 @@ public sealed partial class ConstantEvaluator
 			return evaluate();
 		
 		var outer = substitution;
+		var outerSiblings = siblings;
+		siblings = copy.Siblings?.Invoke() ?? siblings;
 		var added = new List<MetadataLoop>();
 		foreach (var (loop, item) in copy.Items)
 		{
@@ -43,6 +45,7 @@ public sealed partial class ConstantEvaluator
 		finally
 		{
 			substitution = outer;
+			siblings = outerSiblings;
 			foreach (var loop in added.Concat(_pairedLoops.Skip(pairs)))
 				_activeItems.Remove(loop);
 			

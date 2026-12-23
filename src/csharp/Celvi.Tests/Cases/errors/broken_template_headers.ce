@@ -1,0 +1,44 @@
+mod test
+
+Point: rec
+{
+	x: i32
+	y: i32
+}
+
+Tagged: rec
+{
+	for field, i in typeOf(Point).nothing
+	{
+		"{field.name}s" item: field.type
+		"{field.name}Go": fun(self) -> i32 => i + self.item
+	}
+	
+	if 5
+		"flag" flag: bool
+}
+
+Open[T]: rec
+{
+	for field in typeOf(T).nothing
+		"{field.name}s" item: field.type
+}
+
+for outer in typeOf(Point).fields
+{
+	for inner in typeOf(Point).nothing
+		"{outer.name}{inner.name}": fun -> i32 => 1
+	
+	"{outer.name}Node"[U]: rec
+	{
+		for field in typeOf(U).nothing
+			"{field.name}s" item: field.type
+		
+		for field in typeOf(U).fields
+			"{field.name}Go": fun(self) -> i32 => self.nope
+	}
+}
+
+main: fun
+{
+}

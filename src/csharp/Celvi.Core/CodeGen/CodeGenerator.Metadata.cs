@@ -15,13 +15,13 @@ namespace Celvi.Core.CodeGen;
 public sealed partial class CodeGenerator
 {
 	private readonly Dictionary<MetadataLoop, MetadataItem> _activeItems = [];
-	private NamedTypeSymbol? copyInstance;
+	private IEnumerable<Symbol>? siblings;
 	
 	private void InCopy(FunctionSymbol function, Action build)
 	{
 		var outer = substitution;
 		var added = new List<MetadataLoop>();
-		var outerInstance = copyInstance;
+		var outerSiblings = siblings;
 		if (TemplateScope.FindCopy(function) is { IsEmpty: false } copy)
 		{
 			foreach (var (loop, item) in copy.Items)
@@ -35,7 +35,7 @@ public sealed partial class CodeGenerator
 				map[parameter] = type;
 			
 			substitution = map;
-			copyInstance = copy.Instance ?? outerInstance;
+			siblings = copy.Siblings?.Invoke() ?? outerSiblings;
 		}
 		
 		substitution = _typePool.ActivateIndexed(function, _activeItems, substitution, added)!;
@@ -45,7 +45,7 @@ public sealed partial class CodeGenerator
 		}
 		finally
 		{
-			copyInstance = outerInstance;
+			siblings = outerSiblings;
 			substitution = outer;
 			foreach (var loop in added)
 				_activeItems.Remove(loop);

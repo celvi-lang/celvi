@@ -646,7 +646,7 @@ public sealed partial class ConstantEvaluator
 		switch (path[depth])
 		{
 			case FieldStep { Field: var field } when current.Type is RecordSymbol { IsUnion: true }:
-				var member = typePool.GetTypeOfMember(field);
+				var member = typePool.GetTypeOfMember(FindField(current.Type, field));
 				var existing = current is UnionConstant union ? ReadUnion(union, member) ?? Zero(member) : Zero(member);
 				return WriteUnion(current, Replace(existing, path, depth + 1, value));
 			
@@ -661,7 +661,7 @@ public sealed partial class ConstantEvaluator
 				};
 				
 				var fields = record.Fields.ToArray();
-				var fieldIndex = typePool.GetFieldIndex(record.Type, field);
+				var fieldIndex = GetFieldIndex(record.Type, field);
 				fields[fieldIndex] = Replace(fields[fieldIndex], path, depth + 1, value);
 				return new RecordConstant(record.Type, fields);
 			

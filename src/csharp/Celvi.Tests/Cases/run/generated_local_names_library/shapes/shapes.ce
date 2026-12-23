@@ -1,0 +1,34 @@
+mod shapes
+
+Unit: pub rec
+{
+	q: i32
+}
+
+for f in typeOf(Unit).fields
+{
+	"{f.name}Soa" Soa[U]: pub rec
+	{
+		first: i32
+		for field, i in typeOf(U).fields
+		{
+			"{field.name}s" item: field.type
+			"{field.name}Go" go: fun(self) -> i32 => i + 40
+			"{field.name}Run": fun(self) -> i32 => self.go() * 10
+			"{field.name}Size" size: get(self) -> i32 => self.first * i
+			"{field.name}SizeTwice": fun(self) -> i32 => self.size * 2
+			"{field.name}Rank" rank: const i32 = i + 5
+			"{field.name}Next": const i32 = Soa[U].rank * 2
+		}
+	}
+	"{f.name}Make"[U]: pub fun(first: i32) -> i32 => first
+}
+
+Shape[T]: pub trait
+{
+	for field, i in typeOf(T).fields
+	{
+		"{field.name}Go" go: fun(self) -> i32 => i + 1
+		"{field.name}All": fun(self) -> i32 => self.go() * 3
+	}
+}

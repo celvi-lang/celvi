@@ -1781,7 +1781,51 @@ main: fun
 5 true false
 ```
 
-Local names follow the naming rules of what they name, and a local name that names more than one member, written or generated, is an error. Written on its own, a local name reaches only the declarations of its own template. Other code finds the member through a test.
+Any generated declaration can have a local name: a member of a record, enum, trait or `impl` block, an enum case, or a function, variable or type at the top of a module. The local name is written wherever the real name would be, including in patterns:
+
+```celvi
+~ mod example
+~
+~ use std.io.printLine
+~
+Player: rec
+{
+	health: i32
+	speed: i32
+}
+
+Change: enum
+{
+	none
+
+	for field in typeOf(Player).fields
+	{
+		"{field.name}" changed(value: i32)
+
+		"make{field.name}": fun(value: i32) -> Change => changed(value)
+
+		"new{field.name}": fun(self, old: i32) -> i32
+		{
+			if self is changed(val value)
+				ret value
+
+			ret old
+		}
+	}
+}
+
+main: fun
+{
+	val change = Change.makespeed(8)
+	printLine("{change.newhealth(5)} {change.newspeed(3)}")
+}
+```
+
+```output
+5 8
+```
+
+Local names follow the naming rules of what they name, and a local name that names more than one member, written or generated, is an error. A parameter or local variable with the same name hides it. A local name reaches only the declarations of its own template, and only on the type the template belongs to: in a template of `Box[T]`, it isn't a member of `Box[i32]`. Other code finds the member through a test.
 
 ### Finding a generated member
 
@@ -2744,7 +2788,50 @@ a wall
 true
 ```
 
-Imports, modules and `ext` blocks can't be generated. A file's templates don't see what that file's own templates generate, so `modOf(example).types` in them doesn't list `KnightChanges`.
+A generated type can be generic and have templates over its own type parameters. Each type written out is then a generic type of its own:
+
+```celvi
+~ mod example
+~
+~ use std.io.printLine
+~
+Point: rec
+{
+	x: i32
+	y: i32
+}
+
+Weights: rec
+{
+	light: i32
+	heavy: i32
+}
+
+for weight, i in typeOf(Weights).fields
+	"{weight.name}Sum" Sum[T]: rec
+	{
+		for field in typeOf(T).fields
+		{
+			"{field.name}s" total: i32
+			"add{field.name}": fun(mut self, value: i32) => self.total += value * (i + 1)
+		}
+	}
+
+main: fun
+{
+	var light = lightSum[Point]()
+	light.addy(4)
+	var heavy = heavySum[Point]()
+	heavy.addy(4)
+	printLine("{light.ys} {heavy.ys}")
+}
+```
+
+```output
+4 8
+```
+
+Imports, modules and `ext` blocks can't be generated. A file's templates don't see what that file's own templates generate, so `modOf(example).types` in them doesn't list `KnightChanges`. The templates inside a generated type do.
 
 ## Private fields
 

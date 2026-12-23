@@ -26,6 +26,7 @@ public sealed partial class ConstantEvaluator
 	private bool foldsBindings;
 	private bool wrapsChecked;
 	private IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol>? substitution;
+	private IEnumerable<Symbol>? siblings;
 	
 	public Constant? Evaluate(IResolvedExpressionNode node)
 	{
@@ -48,7 +49,10 @@ public sealed partial class ConstantEvaluator
 	
 	private Constant? FoldTypeConstant(ResolvedTypeConstantExpressionNode node)
 	{
-		var use = substitution is null ? node.Use : typePool.Substitute(node.Use, substitution);
+		var use = TypePool.FindConstantCopy(substitution is null
+			? node.Use
+			: typePool.Substitute(node.Use, substitution), siblings, _activeItems);
+		
 		return TypePool.ContainsTypeParameters(use) ? null : typePool.TypeConstantValue?.Invoke(use);
 	}
 	
@@ -464,11 +468,17 @@ public sealed partial class ConstantEvaluator
 		? constant.Payload[index]
 		: Zero(typePool.GetPayloadTypes((EnumSymbol)value.Type, enumCase)[index]);
 	
+	private FieldSymbol FindField(TypeSymbol type, FieldSymbol field) =>
+		typePool.FindFormCopy(type, field, _activeItems) as FieldSymbol ?? field;
+	
+	private int GetFieldIndex(TypeSymbol type, FieldSymbol field) =>
+		typePool.GetFieldIndex(type, FindField(type, field));
+	
 	private Constant? GetField(Constant value, FieldSymbol field) => value switch
 	{
-		RecordConstant record => record.Fields[typePool.GetFieldIndex(value.Type, field)],
-		UnionConstant union => ReadUnion(union, typePool.GetTypeOfMember(field)),
-		ZeroConstant => Zero(typePool.GetTypeOfMember(field)),
+		RecordConstant record => record.Fields[GetFieldIndex(value.Type, field)],
+		UnionConstant union => ReadUnion(union, typePool.GetTypeOfMember(FindField(value.Type, field))),
+		ZeroConstant => Zero(typePool.GetTypeOfMember(FindField(value.Type, field))),
 		_ => null
 	};
 	
@@ -678,7 +688,7 @@ public sealed partial class ConstantEvaluator
 			case FieldSymbol field:
 				return FoldAll([node.Target], values => Dereference(values[0]) switch
 				{
-					RecordConstant record => record.Fields[typePool.GetFieldIndex(record.Type, field)],
+					RecordConstant record => record.Fields[GetFieldIndex(record.Type, field)],
 					UnionConstant union => ReadUnion(union, node.Type),
 					ZeroConstant => Zero(node.Type),
 					_ => null
