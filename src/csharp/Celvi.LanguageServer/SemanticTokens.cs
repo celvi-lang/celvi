@@ -1,7 +1,6 @@
 ﻿using System.Text.Json;
 using System.Text.Json.Nodes;
 using Celvi.Compiler;
-using Celvi.Compiler.Building;
 using Celvi.Core.Binding;
 using Celvi.Core.Symbols;
 using Celvi.Core.Syntax.Nodes;

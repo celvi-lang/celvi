@@ -1,0 +1,22 @@
+mod test
+
+Key: rec
+
+Point: rec
+{
+	#Key
+	x: i32
+	y: f32
+}
+
+Lookup: rec
+{
+	for field in typeOf(Point).fields
+		"{field.name}Loop": fun -> i32
+		{
+			if field is #Key
+				ret Lookup.xLoop()
+			
+			ret 0
+		}
+}

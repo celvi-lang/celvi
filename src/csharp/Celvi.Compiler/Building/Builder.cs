@@ -772,14 +772,14 @@ public sealed partial class Builder(BuildOptions options, IBuildOutput output)
 		public IReadOnlySet<GlobalSymbol> ExportedStatics { get; init; } = ImmutableHashSet<GlobalSymbol>.Empty;
 		public bool HasStaticDrops { get; init; }
 		public IReadOnlySet<Symbol> Exports { get; init; } = ImmutableHashSet<Symbol>.Empty;
-		public ImmutableArray<ExportName> ExportNames { get; init; } = [];
+		public IReadOnlyList<ExportName> ExportNames { get; init; } = [];
 		public ImmutableArray<string> PlainNames { get; init; } = [];
 		public ImmutableArray<string> ContainedLibraries { get; init; } = [];
 		public ImmutableArray<string> LibraryFiles { get; init; } = [];
 		public string? DebugSymbols { get; init; }
 		public string? Bitcode { get; init; }
-		public ImmutableArray<string> ImportedFunctions { get; init; } = [];
-		public ImmutableArray<string> ImportedGlobals { get; init; } = [];
+		public IReadOnlyCollection<string> ImportedFunctions { get; init; } = [];
+		public IReadOnlyCollection<string> ImportedGlobals { get; init; } = [];
 		public string? Directory { get; init; }
 		public string? ProjectPath { get; init; }
 		public ImmutableArray<string> Content { get; init; } = [];

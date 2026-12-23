@@ -7,7 +7,7 @@ namespace Celvi.Tests;
 public sealed class BindingTests : IDisposable
 {
 	private static readonly string _caseDirectory =
-		Path.Combine(GoldenTests.GetSourceDirectory(), "Cases", "run", "generated_bindings");
+		Path.Combine(GoldenTests.FindCaseDirectory("ext"), "generated_bindings");
 	
 	private readonly string _directory = TestDirectory.Create("bindings");
 	

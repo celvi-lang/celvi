@@ -15,6 +15,8 @@ public sealed class GoldenTests
 	private const string OlderReleaseVariable = "CELVI_OLDER_RELEASE";
 	
 	private const string LibraryCategory = "std/";
+	private const string RunKind = "run";
+	private const string ErrorsKind = "errors";
 	
 	private static readonly string? _olderRelease =
 		Environment.GetEnvironmentVariable(OlderReleaseVariable) is { Length: > 0 } older ? older : null;
@@ -54,12 +56,12 @@ public sealed class GoldenTests
 	{
 		var cases = new TheoryData<string, bool, string>();
 		var compilerCases = NameCases(FindCases(), _casesDirectory, "")
-			.Where(static found => _olderRelease is null || found.Name.StartsWith("run/", StringComparison.Ordinal));
+			.Where(static found => _olderRelease is null || IsRun(found.Path));
 		
 		var libraryCases = NameCases(FindCases(_libraryTestsDirectory), _libraryTestsDirectory, LibraryCategory);
 		foreach (var (path, name) in compilerCases.Concat(libraryCases))
 		{
-			var runsInRelease = name.StartsWith("run/") || name.StartsWith(LibraryCategory) || FindOutputs(path)
+			var runsInRelease = IsRun(path) || name.StartsWith(LibraryCategory) || FindOutputs(path)
 				.Any(static output => output.EndsWith("release.out", StringComparison.Ordinal));
 			
 			foreach (var target in _targets.Where(target => RunsOn(path, target)))
@@ -108,8 +110,27 @@ public sealed class GoldenTests
 	}
 	
 	private static IEnumerable<string> FindCases() => Directory.EnumerateDirectories(_casesDirectory)
-		.SelectMany(FindCases)
+		.SelectMany(static feature => FindCases(Path.Combine(feature, RunKind))
+			.Concat(FindCases(Path.Combine(feature, ErrorsKind))))
 		.Order();
+	
+	private static bool IsRun(string sourcePath) => Path.GetFileName(Path.GetDirectoryName(sourcePath)) == RunKind;
+	
+	internal static string FindCaseDirectory(string feature, string kind = RunKind) =>
+		Path.Combine(GetSourceDirectory(), "Cases", feature, kind);
+	
+	[Fact]
+	public void CasesAreGroupedByFeature()
+	{
+		var misplaced = Directory.EnumerateFileSystemEntries(_casesDirectory)
+			.SelectMany(static feature => Directory.Exists(feature)
+				? Directory.EnumerateFileSystemEntries(feature).Where(static kind =>
+					!Directory.Exists(kind) || Path.GetFileName(kind) is not (RunKind or ErrorsKind))
+				: [feature])
+			.Select(static path => Path.GetRelativePath(_casesDirectory, path));
+		
+		Assert.Empty(misplaced);
+	}
 	
 	private static IEnumerable<string> FindCases(string directory) => Directory.Exists(directory)
 		? Directory.EnumerateFiles(directory, "*.ce").Concat(Directory.EnumerateDirectories(directory)).Order()
@@ -132,7 +153,7 @@ public sealed class GoldenTests
 		var caseDirectory = TestDirectory.Create("golden");
 		try
 		{
-			CopySources(Path.Combine(_casesDirectory, "run", "library_dependencies"), caseDirectory);
+			CopySources(Path.Combine(FindCaseDirectory("projects"), "library_dependencies"), caseDirectory);
 			var projectPath = Path.Combine(caseDirectory, "test.celp");
 			var first = await BuildOutputsAsync(projectPath, caseDirectory, release, cancellationToken);
 			foreach (var output in Directory.EnumerateDirectories(caseDirectory, "*", SearchOption.AllDirectories)

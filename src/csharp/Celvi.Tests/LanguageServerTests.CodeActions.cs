@@ -134,8 +134,8 @@ public sealed partial class LanguageServerTests
 	[InlineData("within[T: ‸Eq + Ord]", "within[T: Ord]", "Remove redundant 'Eq'")]
 	public async Task RemovesRedundantMarkers(string marked, string replacement, string title)
 	{
-		var source = (await File.ReadAllTextAsync(Path.Combine(GoldenTests.GetSourceDirectory(), "Cases", "run",
-			"redundant_markers.ce"), Token)).ReplaceLineEndings("\n");
+		var path = Path.Combine(GoldenTests.FindCaseDirectory("diagnostics"), "redundant_markers.ce");
+		var source = (await File.ReadAllTextAsync(path, Token)).ReplaceLineEndings("\n");
 		
 		var original = marked.Replace(Cursor.ToString(), "");
 		Assert.Equal(source.Replace(original, replacement), await FixAsync(source.Replace(original, marked), title));

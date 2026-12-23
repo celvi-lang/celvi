@@ -55,9 +55,11 @@ public sealed class DiagnosticList : IEnumerable<Diagnostic>
 	
 	public int CountErrorsSince(int mark) => ErrorsSince(mark).Count();
 	
+	public IEnumerable<Diagnostic> AddedSince(int mark) =>
+		(redirect ?? _added.Select(static added => added.Diagnostic)).Skip(mark);
+	
 	public IEnumerable<Diagnostic> ErrorsSince(int mark) =>
-		(redirect ?? _added.Select(static added => added.Diagnostic)).Skip(mark)
-		.Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+		AddedSince(mark).Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
 	
 	public void Rollback(int mark)
 	{

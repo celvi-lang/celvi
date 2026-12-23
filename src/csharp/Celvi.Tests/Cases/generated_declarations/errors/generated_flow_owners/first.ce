@@ -1,0 +1,19 @@
+mod test
+
+one: fun -> i32 => 1
+
+two: fun -> i32 => one() + one()
+
+three: fun -> i32 => two() + one()
+
+four: fun -> i32 => three() + one()
+
+five: fun -> i32 => four() + one()
+
+six: fun -> i32 => five() + one()
+
+seven: fun -> i32 => six() + one()
+
+endless: fun -> i32 => endless()
+
+main: fun -> i32 => seven() - 7

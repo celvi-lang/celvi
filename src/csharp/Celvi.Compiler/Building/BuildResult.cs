@@ -2,7 +2,6 @@
 using Celvi.Compiler.Projects;
 using Celvi.Core.Binding;
 using Celvi.Core.Binding.Nodes;
-using Celvi.Core.Syntax.Nodes;
 using Celvi.Core.Text;
 using Celvi.Diagnostics;
 
@@ -18,14 +17,6 @@ public sealed record BuildResult
 	public string? ProgramPath { get; init; }
 	public ImmutableArray<string> RequestedProjects { get; init; } = [];
 }
-
-public sealed record FileModel
-(
-	string Path,
-	SemanticModel Model,
-	FileNode? Syntax = null,
-	Documentation? Documentation = null
-);
 
 public sealed record EditedFile(string Path, Action<FileModel>? Resolved = null);
 

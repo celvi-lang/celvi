@@ -26,7 +26,7 @@ function Test-OlderRelease {
 
 	New-Item -ItemType Directory -Force $folder | Out-Null
 	$archive = "$folder.tar"
-	& git -C $Repository archive -o $archive "v$($Release.Text)" src/csharp/Celvi.Tests/Cases/run src/std
+	& git -C $Repository archive -o $archive "v$($Release.Text)" src/csharp/Celvi.Tests/Cases src/std
 	& (Get-Tar) -xf $archive -C $folder
 	Remove-Item $archive
 

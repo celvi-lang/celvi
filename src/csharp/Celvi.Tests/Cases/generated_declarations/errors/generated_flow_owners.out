@@ -1,0 +1,12 @@
+Warning at first.ce:17:1
+16 │ 
+17 │ endless: fun -> i32 => endless()
+     ╘═════╛ 'endless' recurses forever
+
+Warning at lookup.ce:15:3
+14 │ for field in typeOf(Point).fields
+15 │     "{field.name}Loop": fun -> i32
+         ╘════════════════╛ 'Lookup.xLoop' recurses forever
+                          | In the copy for 'x'
+
+[exit code 0]
