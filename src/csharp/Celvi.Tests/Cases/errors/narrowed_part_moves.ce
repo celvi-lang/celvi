@@ -1,0 +1,79 @@
+mod test
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Text: own rec
+{
+	id: i32
+
+	drop: op
+	{
+		printf("drop %d\n", self.id)
+	}
+}
+
+Letter: own rec
+{
+	title: Text
+	body: Text
+}
+
+Handle[V]: trait
+
+i32: impl Handle[bool]
+
+Tag[V]: rec
+{
+	value: V
+}
+
+Plain: rec
+{
+	#Tag(true)
+	a: i32
+	#Tag(false)
+	b: i32
+}
+
+consume: fun(text: Text) => printf("%d\n", text.id)
+
+part[T]: fun(value: T)
+{
+	if T == Letter
+		consume(value.title)
+}
+
+constrained[T]: fun(text: Text)
+{
+	for field in typeOf(Plain).fields
+	{
+		if field.type: Handle[T]
+			consume(text)
+	}
+}
+
+attributed[T]: fun(text: Text)
+{
+	for field in typeOf(Plain).fields
+	{
+		if field is #Tag[T]
+			consume(text)
+	}
+}
+
+implemented[T]: fun(text: Text, plain: Plain)
+{
+	for field in typeOf(Plain).fields
+	{
+		if field.of(plain) is Handle[T]
+			consume(text)
+	}
+}
+
+main: fun
+{
+	part(Letter(Text(1), Text(2)))
+	constrained[bool](Text(6))
+	attributed[bool](Text(7))
+	implemented[bool](Text(8), Plain(1, 2))
+}

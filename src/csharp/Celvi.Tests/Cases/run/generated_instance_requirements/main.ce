@@ -1,0 +1,48 @@
+mod test
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Player: rec
+{
+	health: i32
+	level: u8
+}
+
+Handle[V]: trait
+{
+	handle: fun(self, value: V) -> i32
+}
+
+Handles[T]: trait req
+	for field in typeOf(T).fields
+		Handle[field.type]
+{
+}
+
+Logger: rec
+
+Logger: impl Handle[i32]
+{
+	handle: fun(self, value: i32) -> i32 => value
+}
+
+Logger: impl Handle[u8]
+{
+	handle: fun(self, value: u8) -> i32 => i32(value) * 10
+}
+
+Logger: impl Handles[Player]
+{
+}
+
+run[H: Handles[Player]]: fun(handler: H) -> i32 => handler.handle(3) + handler.handle(u8(2))
+
+main: fun
+{
+	printf("%d\n", run(Logger()))
+	val logger = Logger()
+	val viewed: dyn[Handles[Player]] = @logger
+	printf("%d %d\n", viewed.handle(4), viewed.handle(u8(5)))
+	val narrowed: dyn[Handle[u8]] = viewed
+	printf("%d\n", narrowed.handle(u8(6)))
+}

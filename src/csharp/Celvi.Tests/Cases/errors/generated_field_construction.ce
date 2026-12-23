@@ -1,0 +1,261 @@
+mod test
+
+Loud: own rec
+{
+	id: i32
+
+	drop: op
+	{
+	}
+}
+
+Point: rec
+{
+	x: i32
+	y: i32
+}
+
+Table[T]: own rec
+{
+	first: i32
+
+	for field in typeOf(T).fields
+		"{field.name}Loud" loud: Loud
+
+	last: i32
+}
+
+Counts[T]: rec
+{
+	value: T
+
+	for field in typeOf(T).fields
+		"{field.name}Count": i32
+}
+
+Required[T]: rec
+{
+	for field in typeOf(T).fields
+		"{field.name}Count": req i32
+}
+
+Only[T]: own rec
+{
+	for field in typeOf(T).fields
+		"{field.name}Loud" loud: Loud
+}
+
+Skipped[T]: own rec
+{
+	first: i32
+
+	for field in typeOf(T).fields
+		"{field.name}Loud" loud: Loud
+
+	new: op(id: i32)
+	{
+		self.first = id
+	}
+}
+
+Broken[T]: own rec
+{
+	first: i32
+
+	for field in typeOf(T).fields
+		"{field.name}Loud" loud: Loud
+
+	new: op(id: i32)
+	{
+		self.first = id
+		for field, i in typeOf(T).fields
+		{
+			if i == 1
+				break
+
+			if field is typeOf(Broken[T]).loud loud
+				loud.of(self) = Loud(id)
+		}
+	}
+}
+
+Continued[T]: own rec
+{
+	first: i32
+
+	for field in typeOf(T).fields
+		"{field.name}Loud" loud: Loud
+
+	new: op(id: i32)
+	{
+		self.first = id
+		for field, i in typeOf(T).fields
+		{
+			if i == 1
+				cont
+
+			if field is typeOf(Continued[T]).loud loud
+				loud.of(self) = Loud(id)
+		}
+	}
+}
+
+Returned[T]: own rec
+{
+	first: i32
+
+	for field in typeOf(T).fields
+		"{field.name}Loud" loud: Loud
+
+	new: op(id: i32)
+	{
+		self.first = id
+		for field, i in typeOf(T).fields
+		{
+			if i == 1
+				ret
+
+			if field is typeOf(Returned[T]).loud loud
+				loud.of(self) = Loud(id)
+		}
+	}
+}
+
+Conditional[T]: own rec
+{
+	first: i32
+
+	for field in typeOf(T).fields
+		"{field.name}Loud" loud: Loud
+
+	new: op(id: i32)
+	{
+		self.first = id
+		for field, i in typeOf(T).fields
+		{
+			if field is typeOf(Conditional[T]).loud loud && id > 0
+				loud.of(self) = Loud(id)
+		}
+	}
+}
+
+Elsewhere[T]: own rec
+{
+	first: i32
+
+	for field in typeOf(T).fields
+		"{field.name}Loud" loud: Loud
+
+	new: op(id: i32)
+	{
+		self.first = id
+		for field, i in typeOf(Point).fields
+		{
+			if field is typeOf(Elsewhere[T]).loud loud
+				loud.of(self) = Loud(id)
+		}
+	}
+}
+
+Read[T]: own rec
+{
+	first: i32
+
+	for field in typeOf(T).fields
+		"{field.name}Loud" loud: Loud
+
+	new: op(id: i32)
+	{
+		self.first = id
+		for field, i in typeOf(T).fields
+		{
+			if field is typeOf(Read[T]).loud loud
+			{
+				val before = loud.of(self).id
+				loud.of(self) = Loud(before)
+			}
+		}
+	}
+}
+
+Early[T]: own rec
+{
+	first: i32
+
+	for field in typeOf(T).fields
+		"{field.name}Loud" loud: Loud
+
+	show: fun(self)
+	{
+	}
+
+	new: op(id: i32)
+	{
+		self.first = id
+		for field, i in typeOf(T).fields
+		{
+			if field is typeOf(Early[T]).loud loud
+				loud.of(self) = Loud(id)
+
+			self.show()
+		}
+	}
+}
+
+Partial[T]: own rec
+{
+	for field in typeOf(T).fields
+	{
+		"{field.name}Loud" loud: Loud
+		"{field.name}Rest" rest: Loud
+		"{field.name}Count" count: i32
+	}
+
+	new: op(id: i32)
+	{
+		for field, i in typeOf(T).fields
+		{
+			if field is typeOf(Partial[T]).loud loud
+				loud.of(self) = Loud(id)
+		}
+	}
+}
+
+Repeated: own rec
+{
+	for field in typeOf(Point).fields
+		"{field.name}Loud" loud: Loud
+
+	new: op(id: i32)
+	{
+		var passes = 0
+		while passes < 2
+		{
+			passes += 1
+			for field in typeOf(Point).fields
+			{
+				if field is typeOf(Repeated).loud loud
+					loud.of(self) = Loud(id)
+			}
+		}
+	}
+}
+
+create[R: new(i32)]: fun -> R => R(1)
+
+owned[T]: fun -> Table[T] => Table[T](1, 2)
+
+copied[T: copy]: fun(value: T) -> Counts[T] => Counts[T](value)
+
+inferred[T: copy]: fun(value: T) -> Counts[T] => Counts(value)
+
+required[T]: fun -> Required[T] => Required[T]()
+
+only[T]: fun -> Only[T] => Only[T]()
+
+bounded[T: copy]: fun -> Counts[T] => create[Counts[T]]()
+
+main: fun
+{
+	val point = Table[Point](1, Loud(2), Loud(3), 4)
+}

@@ -1,0 +1,29 @@
+Hint at test_declared_names.ce:84:2
+83 │ 
+84 │ plain: fun(self)
+     ╘═══╛ 'plain' is never used
+
+adds 3
+adds 7
+squares 1
+squares 16
+squares 81
+wrong: 1 not run
+boxes 7
+boxes 8
+boxes 7
+boxes 8
+3
+hi
+plain: none
+3
+hi
+1 0
+a
+Holder: no table
+total 6
+value 10
+written a
+grid 4
+last 4
+[exit code 0]

@@ -655,6 +655,8 @@ public sealed class TypeChecker
 		VisitLoopBody(node.Body, node.Label);
 	}
 	
+	public void Visit(ResolvedMetadataLoopStatementNode node) => VisitLoopBody(node.Body, node.Label);
+	
 	public void Visit(ResolvedCursorForStatementNode node)
 	{
 		VisitNode(node.Cursor.Value);
@@ -1095,7 +1097,7 @@ public sealed class TypeChecker
 			Diagnostics.Add(new(DiagnosticSeverity.Error, location, $"Cannot move {DescribeUnstored(place)}"));
 		else if (FindGlobal(place) is { } global)
 			Diagnostics.Add(new(DiagnosticSeverity.Error, location, $"Cannot move {DescribeGlobals(global)}"));
-		else if (!typePool.IsCopy(node.Value.Type) && FindPlaceOwner(place) is { } owner)
+		else if (!typePool.IsCopy(node.Value.Type) && (FindLoopFieldOwner(place) ?? FindPlaceOwner(place)) is { } owner)
 			Diagnostics.Add(new(DiagnosticSeverity.Error, location, $"Cannot move values out of '{owner.Name}'"));
 		else if (!typePool.IsCopy(node.Value.Type) && IsThroughReadOnlyPointer(place))
 			Diagnostics.Add(new(DiagnosticSeverity.Error, location, "Cannot move through read-only pointers"));
@@ -1118,7 +1120,7 @@ public sealed class TypeChecker
 		if (FindGlobal(place) is { } global)
 			Diagnostics.Add(new(DiagnosticSeverity.Error, value.Syntax.SourceLocation,
 				$"Cannot move {DescribeGlobals(global)}"));
-		else if (FindPlaceOwner(place) is { } owner)
+		else if ((FindLoopFieldOwner(place) ?? FindPlaceOwner(place)) is { } owner)
 			Diagnostics.Add(new(DiagnosticSeverity.Error, value.Syntax.SourceLocation,
 				$"Cannot move values out of '{owner.Name}'"));
 		else if (IsThroughPointer(place))
@@ -1130,6 +1132,13 @@ public sealed class TypeChecker
 	
 	private Diagnostic? ReportUnwritable(IResolvedExpressionNode place) => place switch
 	{
+		ResolvedAccessExpressionNode { Member: LoopFieldSymbol { IsWritable: false } } or
+			ResolvedUnaryOpExpressionNode
+			{
+				Operand: ResolvedMetadataExpressionNode { Type: PointerType { IsReadOnly: true } }
+			} =>
+			new Diagnostic(DiagnosticSeverity.Error, place.Syntax.SourceLocation,
+				$"Cannot change '{place.Syntax.SourceLocation.GetText().ToString()}'"),
 		ResolvedAccessExpressionNode { Member: FieldSymbol field } node =>
 			ReportUnwritable(node.Target.Type, field, GetMemberLocation(node.Syntax)) ?? ReportUnwritable(node.Target),
 		ResolvedIndexerExpressionNode { Target.Type: ArrayType } node => ReportUnwritable(node.Target),
@@ -1181,6 +1190,12 @@ public sealed class TypeChecker
 		},
 		_ => false
 	};
+	
+	private static TypeSymbol? FindLoopFieldOwner(IResolvedExpressionNode place) =>
+		place is ResolvedAccessExpressionNode { Member: LoopFieldSymbol, Target: var target } &&
+		!IsThroughPointer(target)
+			? target.Type
+			: null;
 	
 	private static TypeSymbol? FindPlaceOwner(IResolvedExpressionNode place) => place switch
 	{
@@ -1275,6 +1290,10 @@ public sealed class TypeChecker
 					: null,
 			ResolvedTemporaryExpressionNode => null,
 			_ when !IsLValue(place) => $"Cannot modify {DescribeUnstored(place)}",
+			ResolvedUnaryOpExpressionNode
+				{
+					Operand: ResolvedMetadataExpressionNode { Type: PointerType { IsReadOnly: true } }
+				} => $"Cannot change '{place.Syntax.SourceLocation.GetText().ToString()}'",
 			_ when IsThroughReadOnlyPointer(place) => "Cannot write through read-only pointers",
 			_ when FindIndexedString(place) is { } text => $"Cannot modify through '{text.Name}'",
 			_ when FindImmutableBinding(place) is { } binding => $"Cannot modify {DescribeImmutable(binding)}",
@@ -1366,6 +1385,17 @@ public sealed class TypeChecker
 	{
 	}
 	
+	public void Visit(ResolvedMetadataExpressionNode node)
+	{
+		if (node.Subject is { } subject)
+			VisitNode(subject);
+	}
+	
+	public void Visit(ResolvedTypeOfExpressionNode node) => ReportRunTimeMetadata(node);
+	
+	private void ReportRunTimeMetadata(IResolvedExpressionNode node) => Diagnostics.Add(
+		new(DiagnosticSeverity.Error, node.Syntax.SourceLocation, $"Cannot use '{node.Type.Name}' at run time"));
+	
 	public void Visit(ResolvedValueParameterExpressionNode node)
 	{
 	}
@@ -1424,6 +1454,8 @@ public sealed class TypeChecker
 	
 	public void Visit(ResolvedVarExpressionNode node)
 	{
+		if (TypePool.IsMetadataType(node.Type))
+			ReportRunTimeMetadata(node);
 	}
 	
 	public void Visit(ResolvedGlobalExpressionNode node)

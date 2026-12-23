@@ -1,0 +1,26 @@
+Error at generated_member_rules.ce:5:2
+4 │ {
+5 │     for field in typeOf(Pong).fields
+        ╘═╛ Generated declarations depend on themselves
+
+Error at generated_member_rules.ce:13:2
+12 │ 
+13 │ for field in typeOf(Ping).fields
+     ╘═╛ Generated declarations depend on themselves
+
+Error at generated_member_rules.ce:24:15
+23 │ {
+24 │     for field in typeOf(Self).fields
+                      ╘═════════════════╛ Cannot generate declarations from 'Self'
+
+Error at generated_member_rules.ce:27:5
+26 │ 
+27 │ if Self: Shown
+        ╘═════════╛ Cannot generate declarations from 'Self'
+
+Error at generated_member_rules.ce:44:53
+43 │ if field.type: default
+44 │     "clear{field.name}": fun(player: ptr[Player]) => field.of(player) = field.type()
+                                                          ╘══════════════╛ Cannot change 'field.of(player)'
+
+[compilation failed]

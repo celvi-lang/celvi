@@ -1,0 +1,66 @@
+mod test
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Show: trait
+{
+	show: fun(self) -> i32
+}
+
+Hero: rec
+{
+	power: i32
+}
+
+Hero: impl Show
+{
+	show: fun(self) -> i32 => self.power
+}
+
+take[K: trait]: fun(value: dyn[K]) -> i32 => 1
+
+view[K: trait]: fun(value: imm[Hero]) -> i32
+{
+	if Hero: K
+	{
+		ret take[K](value)
+	}
+	
+	ret 0
+}
+
+viewParam[T, K: trait]: fun(value: imm[T]) -> i32
+{
+	if T: K
+	{
+		ret take[K](value)
+	}
+	
+	ret 0
+}
+
+Other: trait
+{
+	other: fun(self) -> i32
+}
+
+countTraits: fun(hero: imm[Hero]) -> i32
+{
+	var count = 0
+	for K in modOf(test).traits
+	{
+		if Hero: K
+		{
+			count += take[K](hero)
+		}
+	}
+	
+	ret count
+}
+
+main: fun
+{
+	printf("%d %d\n", view[Other](@Hero(1)), countTraits(@Hero(2)))
+	val hero = Hero(3)
+	printf("%d %d\n", view[Show](@hero), viewParam[Hero, Show](@hero))
+}

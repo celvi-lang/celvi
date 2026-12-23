@@ -261,7 +261,7 @@ public sealed partial class CodeGenerator
 		var value = CreateFunction(current.Module, function, name).FunctionValue;
 		var module = function.File!.Module;
 		var owner = FindOwner(module, name);
-		var hasBody = _genericBodies.ContainsKey(function.Symbol);
+		var hasBody = _genericBodies.ContainsKey(function.Symbol.Body);
 		if (owner != current || !hasBody)
 			value.Visibility = LLVMVisibility.LLVMHiddenVisibility;
 		else if (_moduleStates.ContainsKey(module) && IsObjectLocal(function.Symbol))

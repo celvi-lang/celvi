@@ -133,9 +133,11 @@ public sealed partial class FileParser
 		var constructors = new List<ConstructorConstraintNode>();
 		var enumTags = new List<ITypeNode>();
 		var constantTraits = new List<ITypeNode>();
+		var templates = new List<TemplateNode>();
 		if (IsOnSameLine(index) && Match(ref index, _traitListKeywords, TokenType.KeywordReq))
 		{
-			if (!ParseConstraints(ref index, keywords, traits, constructors, enumTags, true, null, constantTraits) &&
+			if (!ParseConstraints(ref index, keywords, traits, constructors, enumTags, true, null, constantTraits,
+				    templates) &&
 			    !Peek(index, TokenType.OpOpenBrace))
 				return null;
 			
@@ -172,7 +174,8 @@ public sealed partial class FileParser
 			{
 				EnumTag = enumTags.FirstOrDefault(),
 				ConstantTraits = [..constantTraits]
-			}
+			},
+			RequirementTemplates = [..templates]
 		};
 	}
 	
@@ -232,6 +235,17 @@ public sealed partial class FileParser
 				continue;
 			
 			RecordSite(index, CompletionSite.TopLevel);
+			if (StartsTemplate(index))
+			{
+				var templateStart = index;
+				if (ParseMemberTemplate(ref index, block, null, false) is { } template)
+					members.Add(template);
+				else if (ResyncMember(ref index, templateStart))
+					return false;
+				
+				continue;
+			}
+			
 			if (Match(ref index, TokenType.KeywordWhen))
 			{
 				if (!ParseWhen(ref index, (ref i, open, isActive) =>
@@ -426,6 +440,29 @@ public sealed partial class FileParser
 				continue;
 			
 			RecordSite(index, CompletionSite.TopLevel);
+			var caseAttributes = ParseAttributes(ref index);
+			var probe = index;
+			var memberAttributes = caseAttributes.Count > 0 && !StartsEnumCase(index) && StartsEnumMember(index) &&
+			                       !LookAhead(() => MatchOperatorName(ref probe, out _))
+				? caseAttributes
+				: [];
+			
+			if (caseAttributes.Count > 0 && !StartsEnumCase(index) && memberAttributes.Count == 0)
+				_misplacedAttributes[caseAttributes[0].Hash.SourceLocation] = StartsEnumMember(index)
+					? "Cannot give attributes to members of enums"
+					: "Cannot give attributes to these declarations";
+			
+			if (StartsTemplate(index))
+			{
+				var templateStart = index;
+				if (ParseMemberTemplate(ref index, block, matchedType, true) is { } template)
+					members.Add(template);
+				else if (ResyncMember(ref index, templateStart))
+					return false;
+				
+				continue;
+			}
+			
 			if (Match(ref index, TokenType.KeywordWhen))
 			{
 				if (!ParseWhen(ref index, (ref i, open, isActive) => isActive
@@ -489,6 +526,9 @@ public sealed partial class FileParser
 			if (StartsEnumMember(index))
 			{
 				var member = ParseEnumMember(ref index, block);
+				if (memberAttributes.Count > 0)
+					AttachAttributes(member, memberAttributes);
+				
 				RecordSyntaxErrors(member, window, index);
 				if (member is not null)
 					members.Add(member);
@@ -523,19 +563,36 @@ public sealed partial class FileParser
 			if (block is { } caseBlock)
 				Report(enumCase.Identifier, $"Cannot declare '{caseBlock.Text}' cases");
 			
+			enumCase.Attributes = [..caseAttributes];
 			cases.Add(enumCase);
 		}
 		
 		return true;
 	}
 	
-	private bool StartsEnumMember(int index) => Peek(index, TokenType.Identifier) &&
-	                                            (Peek(index + 1, TokenType.OpColon) ||
-	                                             Peek(index + 1, TokenType.OpOpenBracket) && IsOnSameLine(index + 1));
+	private bool StartsEnumCase(int index) => IsMemberName(index) && !StartsEnumMember(index) &&
+	                                          !Peek(index, TokenType.KeywordWhen);
+	
+	private bool StartsEnumMember(int index) => IsMemberName(index) &&
+	                                            (Peek(SkipName(index), TokenType.OpColon) ||
+	                                             Peek(SkipName(index), TokenType.OpOpenBracket) &&
+	                                             IsOnSameLine(SkipName(index)));
+	
+	private bool MatchCaseName(ref int index, out Token name)
+	{
+		name = Tokens[index];
+		if (!IsComputedName(index))
+			return false;
+		
+		index = SkipName(index);
+		return true;
+	}
 	
 	private IDeclarationNode? ParseEnumMember(ref int index, Token? block)
 	{
-		var identifier = Tokens[index++];
+		RecordComputedName(index);
+		var identifier = Tokens[index];
+		index = SkipName(index);
 		if (ParseTypeParameters(ref index) is not { } typeParameters || !Match(ref index, TokenType.OpColon))
 			return null;
 		
@@ -564,8 +621,9 @@ public sealed partial class FileParser
 	
 	private EnumCaseNode? ParseEnumCase(ref int index, ITypeNode? matchedType)
 	{
+		RecordComputedName(index);
 		if (Tokens[index].IsDiscard ||
-		    !Match(ref index, out var name, TokenType.Identifier))
+		    !Match(ref index, out var name, TokenType.Identifier) && !MatchCaseName(ref index, out name))
 		{
 			ReportExpected(index, "a case name");
 			return null;

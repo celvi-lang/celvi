@@ -1,0 +1,13 @@
+first xA xB xx xy xz xE yA yB yx yy yz yE zA zC zD zx zy zz zE middle xLast yLast zLast last xGet yGet zGet middleGet xIndex yIndex zIndex limit lastLimit xTwice yTwice zTwice lastTwice 
+first xA xB xx xy xz xE yA yB yx yy yz yE zA zC zD zx zy zz zE middle xLast yLast zLast last xGet yGet zGet middleGet xIndex yIndex zIndex limit lastLimit xTwice yTwice zTwice lastTwice 
+xFixed xx xy xz yFixed yx yy yz zFixed zx zy zz last 
+first last xA xB xC yA yB yC zA zC 
+first last xA xB xC yA yB yC zA zC 
+first xCount yCount zCount last 
+9 9
+9 2 4 5
+1 0 7
+5 10 20
+6 10 20
+14 4
+[exit code 0]

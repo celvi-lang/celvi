@@ -18,6 +18,7 @@ public sealed class Conformance
 {
 	private readonly OrderedDictionary<FunctionSymbol, Witness> _witnesses = [];
 	private readonly OrderedDictionary<GlobalSymbol, GlobalSymbol> _constantWitnesses = [];
+	private readonly HashSet<Symbol> _deferred = [];
 	
 	public TraitSymbol Trait { get; } = trait;
 	public ImmutableArray<TypeSymbol> Arguments { get; } = arguments;
@@ -35,6 +36,7 @@ public sealed class Conformance
 	public OrderedDictionary<GlobalSymbol, GlobalSymbol> ConstantWitnesses =>
 		Template?._constantWitnesses ?? _constantWitnesses;
 	
+	public HashSet<Symbol> Deferred => Template?._deferred ?? _deferred;
 	public ErrorContainment.Owner Owner { get; set; }
 }
 

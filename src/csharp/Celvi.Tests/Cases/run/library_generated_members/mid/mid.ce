@@ -1,0 +1,24 @@
+mod mid
+
+use lib.Table
+use lib.Walker
+
+Pair: pub rec
+{
+	left: i32
+	right: i32
+}
+
+makePair: pub fun -> Table[Pair]
+{
+	var table = Table[Pair]()
+	table.value.left = 5
+	table.markleft()
+	ret table
+}
+
+Walker[T]: impl
+{
+	for field, i in typeOf(T).fields
+		"twice{field.name}": fun(self) -> i32 => (self.base + i) * 2
+}

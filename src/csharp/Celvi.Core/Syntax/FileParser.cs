@@ -16,6 +16,12 @@ public sealed partial class FileParser
 	IReadOnlyDictionary<string, bool> flags
 ) : BaseParser<FileNode>(tokens)
 {
+	private readonly List<SpliceGroup> _spliceGroups = [];
+	private int templateDepth;
+	
+	public Func<IExpressionNode, SpliceExpansion>? ExpandSplice { get; init; }
+	public Func<IExpressionNode, SpliceExpansion>? ExpandTypeSplice { get; init; }
+	
 	private static readonly Dictionary<string, TokenType> _topLevelContextualKeywords =
 		BuildContextualKeywords(TokenType.KeywordMod, TokenType.KeywordPub, TokenType.KeywordPvt, TokenType.KeywordExt,
 			TokenType.KeywordRec, TokenType.KeywordEnum, TokenType.KeywordUnion, TokenType.KeywordTrait,
@@ -108,6 +114,7 @@ public sealed partial class FileParser
 	private int attributedErrors;
 	private int droppedMembers;
 	private readonly List<Token> _droppedNames = [];
+	private readonly OrderedDictionary<SourceLocation, string> _misplacedAttributes = [];
 	private readonly List<IncompleteHeaderNode> _incompleteHeaders = [];
 	private readonly List<TextRange> _inactiveRanges = [];
 	
@@ -194,6 +201,9 @@ public sealed partial class FileParser
 	{
 		var file = ParseFile(ref index);
 		ReportLexicalErrors(0, Tokens.Length);
+		foreach (var (location, message) in _misplacedAttributes)
+			Diagnostics.Add(new(DiagnosticSeverity.Error, location, message));
+		
 		return file;
 	}
 	
@@ -360,6 +370,20 @@ public sealed partial class FileParser
 			    StartsTopLevelDeclaration(index))
 				Report(Tokens[index], "Expected a new line before the next declaration");
 			
+			if (StartsTemplate(index))
+			{
+				if (ParseTopLevelTemplate(ref index) is { } template)
+					declarations.Add(template);
+				else
+					ResyncTopLevel(ref index);
+				
+				errorsAfterDeclaration = Diagnostics.ErrorCount;
+				moduleNameAllowed = false;
+				importsAllowed = false;
+				conditionAllowed = false;
+				continue;
+			}
+			
 			if (ParseTopLevelWithCuts(ref index, declarations, null))
 			{
 				errorsAfterDeclaration = Diagnostics.ErrorCount;
@@ -391,7 +415,7 @@ public sealed partial class FileParser
 			ModuleName = moduleName,
 			Imports = imports.ToImmutableArray(),
 			ImportCondition = importCondition,
-			Declarations = declarations.ToImmutableArray(),
+			WrittenDeclarations = declarations.ToImmutableArray(),
 			BrokenStatements = _brokenStatements,
 			BrokenDeclarations = _brokenDeclarations,
 			DeclarationsWithSyntaxErrors = _declarationsWithErrors,
@@ -418,6 +442,34 @@ public sealed partial class FileParser
 	
 	private bool ParseTopLevelDeclaration(ref int index, List<IDeclarationNode> declarations, Token? block,
 		bool insideBraces = false)
+	{
+		var attributes = ParseAttributes(ref index);
+		var count = declarations.Count;
+		var parsed = ParseTopLevelDeclarationBody(ref index, declarations, block, insideBraces);
+		if (attributes.Count == 0)
+			return parsed;
+		
+		var target = declarations.Count == count + 1 ? declarations[count] : null;
+		if (target is RecordNode record)
+			record.Attributes = [..attributes];
+		else if (target is EnumNode enumNode)
+			enumNode.Attributes = [..attributes];
+		else if (target is TraitNode traitNode)
+			traitNode.Attributes = [..attributes];
+		else if (target is FunctionNode function && IsName(function.Identifier))
+			function.Attributes = [..attributes];
+		else if (target is GlobalNode { IsExternal: false } global)
+			global.Attributes = [..attributes];
+		else
+			_misplacedAttributes[attributes[0].Hash.SourceLocation] = declarations.Count > count
+				? $"Cannot give attributes to {DescribeAttributeTarget(declarations[count])}"
+				: "Cannot give attributes to these declarations";
+		
+		return parsed;
+	}
+	
+	private bool ParseTopLevelDeclarationBody(ref int index, List<IDeclarationNode> declarations, Token? block,
+		bool insideBraces)
 	{
 		var window = OpenErrorWindow(index);
 		var first = declarations.Count;

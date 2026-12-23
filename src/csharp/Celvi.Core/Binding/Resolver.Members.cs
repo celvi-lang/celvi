@@ -44,7 +44,7 @@ public sealed partial class Resolver
 				DereferenceTo(owner, target, access.Target), dyn,
 				indexer);
 		
-		if (_typePool.ResolveMember(owner, access.Member.Text) is FieldSymbol or PropertySymbol ||
+		if (FindMember(owner, access.Member.Text) is FieldSymbol or PropertySymbol ||
 		    GetPropertyMember(owner, access.Member.Text) is not null)
 			return VisitIndirectCall(node, Index(indexer, ResolveAccess(access, target)));
 		
@@ -137,7 +137,7 @@ public sealed partial class Resolver
 		if (type is InvalidType)
 			return new ResolvedInvalidExpressionNode(node, CurrentTargetType);
 		
-		if (type.GetStaticField(access.Member.Text) is not null ||
+		if (GetStaticField(type, access.Member.Text) is not null ||
 		    GetPropertyMember(type, access.Member.Text) is not null)
 			return VisitIndirectCall(node, Index(indexer, VisitStaticMember(access, type)));
 		
@@ -197,11 +197,17 @@ public sealed partial class Resolver
 	private IResolvedExpressionNode ResolveTypeConstant(IExpressionNode node, TypeConstantUse use)
 	{
 		MarkUsed(use.Constant);
-		if (TypePool.ContainsTypeParameters(use) && FindGenericCaller(CurrentResolutionContext) is { } caller)
+		if (!IsForm(use.Constant.Syntax) && TypePool.ContainsTypeParameters(use) &&
+		    FindGenericCaller(CurrentResolutionContext) is { } caller)
 			AddTypeConstantUse(caller, use);
 		
 		return new ResolvedTypeConstantExpressionNode(use, _typePool.GetTypeConstantType(use), node);
 	}
+	
+	private IEnumerable<TraitType> GetNarrowedBounds(TypeParameterSymbol parameter) =>
+		CurrentResolutionContext.TypeNarrowings is { } narrowings
+			? _typePool.GetBounds(parameter).Select(trait => _typePool.SubstituteTrait(trait, narrowings))
+			: _typePool.GetBounds(parameter);
 	
 	private TypeConstantUse[] FindTypeConstants(TypeSymbol type, string name) =>
 		[..GetTypeConstants(type).Where(use => use.Constant.Name == name)];
@@ -209,11 +215,12 @@ public sealed partial class Resolver
 	private IEnumerable<TypeConstantUse> GetTypeConstants(TypeSymbol type)
 	{
 		var traits = type is TypeParameterSymbol parameter
-			? _typePool.GetBounds(parameter)
+			? GetNarrowedBounds(parameter)
 			: GetVisibleConformances(type).Select(conformance => _typePool.GetConformanceTrait(conformance, type));
 		
 		return traits
-			.SelectMany(trait => trait.Trait.Constants.Select(constant => new TypeConstantUse(type, trait, constant)))
+			.SelectMany(trait => trait.Trait.Constants.Concat(_typePool.ExpandTrait(trait).Constants)
+				.Select(constant => new TypeConstantUse(type, trait, constant)))
 			.ToOrderedSet()
 			.Concat(GetExtensionConstants(type)
 				.Where(constant => IsVisibleExtensionMember(constant.Impl!, constant.Visibility))
@@ -222,12 +229,15 @@ public sealed partial class Resolver
 	
 	private IEnumerable<GlobalSymbol> GetExtensionConstants(TypeSymbol type) => GetActiveMemberBlocks(type)
 		.Where(static impl => impl.IsExtension)
-		.SelectMany(static impl => impl.Constants);
+		.SelectMany(impl => impl.Constants.Concat(_typePool.ExpandImpl(impl, type).Constants));
 	
 	private IResolvedExpressionNode VisitStaticMember(AccessExpressionNode node, TypeSymbol type)
 	{
 		if (type is InvalidType)
 			return new ResolvedInvalidExpressionNode(node, CurrentTargetType);
+		
+		if (FindLocal(type, node.Member.Text) is GlobalSymbol local)
+			return ResolveSymbolValue(node, local);
 		
 		if (type.GetStaticField(node.Member.Text) is null &&
 		    FindTypeConstants(type, node.Member.Text) is [_, ..] constants)
@@ -268,8 +278,11 @@ public sealed partial class Resolver
 	}
 	
 	private bool DeclaresNonCaseMember(TypeSymbol type, string name) => FindFunctions(type, name).Length > 0 ||
-	                                                                    type.GetStaticField(name) is not null ||
+	                                                                    GetStaticField(type, name) is not null ||
 	                                                                    GetPropertyMember(type, name) is not null;
+	
+	private GlobalSymbol? GetStaticField(TypeSymbol type, string name) =>
+		FindLocal(type, name) as GlobalSymbol ?? type.GetStaticField(name);
 	
 	private IResolvedExpressionNode ResolvePropertyUse(IExpressionNode node, SourceLocation member,
 		PropertySymbol property, TypeSymbol owner, IResolvedExpressionNode? receiver)
@@ -381,6 +394,9 @@ public sealed partial class Resolver
 	
 	private IReadOnlyList<MethodSymbol> GetMethods(TypeSymbol type, MethodQuery query)
 	{
+		if (FindLocalFunction(type, query) is { } local)
+			return [local];
+		
 		if (methodCacheVersion != _typePool.ConformanceVersion)
 		{
 			_methodCache.Clear();
@@ -393,6 +409,7 @@ public sealed partial class Resolver
 		
 		var isSettled = _typePool.IsSettled;
 		List<MethodSymbol> found = [..FindMethods(type, query)];
+		
 		if (isSettled && _typePool.IsSettled && methodCacheVersion == _typePool.ConformanceVersion)
 			_methodCache[key] = found;
 		
@@ -456,26 +473,29 @@ public sealed partial class Resolver
 				.Where(method => IsDynMember(method.Function));
 		
 		if (type is TypeParameterSymbol parameter)
-			return _typePool.GetBounds(parameter).SelectMany(trait => GetInstanceMethods(trait, query))
+			return GetNarrowedBounds(parameter).SelectMany(trait => GetInstanceMethods(trait, query))
 				.Concat(GetActiveMemberBlocks(parameter).SelectMany(impl => impl.Functions.Where(method =>
 					query.Finds(method) && IsVisibleExtensionMember(impl, method.Function.Visibility))));
 		
 		var conformances = GetVisibleConformances(type).ToList();
 		return GetImpls(conformances, type)
-			.SelectMany(impl => impl.Functions.Where(method =>
+			.SelectMany(impl => impl.Functions.Concat(_typePool.ExpandImpl(impl, type).Functions).Where(method =>
 				query.Finds(method) && IsVisibleExtensionMember(impl, method.Function.Visibility)))
 			.Concat(conformances.SelectMany(conformance =>
 				GetInstanceMethods(_typePool.GetConformanceTrait(conformance, type), query)
 					.Where(method => method.Function.Visibility == Visibility.Private ||
-					                 IsDefaultWitness(conformance, method.Function))));
+					                 IsDefaultWitness(conformance, method.Function) &&
+					                 _typePool.FindCopyWitness(type, method.Function, conformance) is null)));
 	}
 	
-	private static IEnumerable<MethodSymbol> GetInstanceMethods(TraitType trait, string writtenName) =>
+	private IEnumerable<MethodSymbol> GetInstanceMethods(TraitType trait, string writtenName) =>
 		GetInstanceMethods(trait, new MethodQuery(writtenName, null));
 	
-	private static IEnumerable<MethodSymbol> GetInstanceMethods(TraitType trait, MethodQuery query)
+	private IEnumerable<MethodSymbol> GetInstanceMethods(TraitType trait, MethodQuery query)
 	{
-		var methods = trait.Trait.Functions.Where(method => query.Finds(method) && method.Function.Refines is null);
+		var methods = trait.Trait.Functions.Concat(_typePool.ExpandTrait(trait).Functions)
+			.Where(method => query.Finds(method) && method.Function.Refines is null);
+		
 		return trait.Arguments.IsEmpty
 			? methods
 			: methods.Select(method => new MethodSymbol(method.Name, method.Function)
@@ -501,21 +521,27 @@ public sealed partial class Resolver
 		}
 	}
 	
-	private static PropertySymbol? GetInstanceProperty(TraitType trait, string name) =>
-		trait.Trait.GetProperty(name) is { } property && !trait.Arguments.IsEmpty
-			? new PropertySymbol(property.Name)
-			{
-				BackingField = property.BackingField,
-				Getter = property.Getter,
-				Setter = property.Setter,
-				Node = property.Node,
-				Visibility = property.Visibility,
-				ContainingType = property.ContainingType,
-				Trait = property.Trait,
-				Impl = property.Impl,
-				TraitArguments = trait.Arguments
-			}
-			: trait.Trait.GetProperty(name);
+	private PropertySymbol? GetInstanceProperty(TraitType trait, string name)
+	{
+		var property = trait.Trait.GetProperty(name) ??
+		               _typePool.ExpandTrait(trait).Properties.FirstOrDefault(copy => copy.Name == name);
+		
+		if (property is null || trait.Arguments.IsEmpty)
+			return property;
+		
+		return new PropertySymbol(property.Name)
+		{
+			BackingField = property.BackingField,
+			Getter = property.Getter,
+			Setter = property.Setter,
+			Node = property.Node,
+			Visibility = property.Visibility,
+			ContainingType = property.ContainingType,
+			Trait = property.Trait,
+			Impl = property.Impl,
+			TraitArguments = trait.Arguments
+		};
+	}
 	
 	private PropertySymbol WithDefaultAccessor(PropertySymbol property, TypeSymbol owner, bool isSetter)
 	{
@@ -535,8 +561,10 @@ public sealed partial class Resolver
 	}
 	
 	private static bool IsDefaultWitness(Conformance conformance, FunctionSymbol requirement) =>
-		conformance.Witnesses.GetValueOrDefault(requirement) is FunctionWitness { Function: var witness } &&
-		(witness == requirement || witness.Refines == requirement);
+		conformance.Witnesses.TryGetValue(requirement, out var found)
+			? found is FunctionWitness { Function: var witness } &&
+			  (witness == requirement || witness.Refines == requirement)
+			: requirement.Copy is not null && TypePool.IsTraitDefault(requirement);
 	
 	private IEnumerable<Conformance> GetVisibleConformances(TypeSymbol type) => _typePool.FindConformances(type)
 		.Where(conformance => CurrentResolutionContext.IsVisible(conformance.Trait));
@@ -555,7 +583,7 @@ public sealed partial class Resolver
 	
 	private IEnumerable<PropertySymbol> FindPropertyCandidates(TypeSymbol type, string name)
 	{
-		if (type.GetProperty(name) is { } property)
+		if ((FindLocal(type, name) as PropertySymbol ?? type.GetProperty(name)) is { } property)
 			return [property];
 		
 		if (type is DynType dyn)
@@ -564,7 +592,7 @@ public sealed partial class Resolver
 				.OfType<PropertySymbol>();
 		
 		if (type is TypeParameterSymbol parameter)
-			return _typePool.GetBounds(parameter)
+			return GetNarrowedBounds(parameter)
 				.Select(trait => GetInstanceProperty(trait, name))
 				.OfType<PropertySymbol>()
 				.Concat(GetActiveMemberBlocks(parameter).Select(impl => impl.Properties.FirstOrDefault(p =>
@@ -572,21 +600,20 @@ public sealed partial class Resolver
 		
 		var conformances = GetVisibleConformances(type).ToList();
 		return GetImpls(conformances, type)
-			.Select(impl =>
-				impl.Properties.FirstOrDefault(p => p.Name == name && IsVisibleExtensionMember(impl, p.Visibility)))
+			.Select(impl => impl.Properties.Concat(_typePool.ExpandImpl(impl, type).Properties)
+				.FirstOrDefault(p => p.Name == name && IsVisibleExtensionMember(impl, p.Visibility)))
 			.OfType<PropertySymbol>()
 			.Concat(conformances
-				.Select(conformance => conformance.Trait.GetProperty(name) is { } traitProperty &&
-				                       (traitProperty.Visibility == Visibility.Private ||
-				                        GetAccessors(traitProperty).Any(accessor =>
-					                        IsDefaultWitness(conformance, accessor)))
-					? GetInstanceProperty(_typePool.GetConformanceTrait(conformance, type), name)
-					: null)
+				.Select(conformance =>
+					GetInstanceProperty(_typePool.GetConformanceTrait(conformance, type), name) is { } traitProperty &&
+					(traitProperty.Visibility == Visibility.Private || TypePool.GetAccessorFunctions(traitProperty)
+						.Any(accessor =>
+							IsDefaultWitness(conformance, accessor) &&
+							_typePool.FindCopyWitness(type, accessor, conformance) is null))
+						? traitProperty
+						: null)
 				.OfType<PropertySymbol>());
 	}
-	
-	private static IEnumerable<FunctionSymbol> GetAccessors(PropertySymbol property) =>
-		new[] { property.Getter, property.Setter }.OfType<FunctionAccessor>().Select(static a => a.Function);
 	
 	private (TraitType? Trait, IExpressionNode Argument)? FindTraitView(IExpressionNode node)
 	{
@@ -689,7 +716,7 @@ public sealed partial class Resolver
 	}
 	
 	private DiagnosticText DescribeMissingMember(TypeSymbol type, string name) =>
-		type.GetStaticField(name) is not null ? "Cannot use static fields through values"
+		GetStaticField(type, name) is not null ? "Cannot use static fields through values"
 		: FindFunctions(type, name).Length > 0 ? "Cannot use static functions through values"
 		: DescribeAbsentMember(type, name);
 	
@@ -761,7 +788,10 @@ public sealed partial class Resolver
 	}
 	
 	private FieldSymbol? FindField(TypeSymbol type, string name) =>
-		_typePool.ResolveMember(GetMemberOwner(type, name), name) as FieldSymbol;
+		FindMember(GetMemberOwner(type, name), name) as FieldSymbol;
+	
+	private Symbol? FindMember(TypeSymbol type, string name) =>
+		FindLocal(type, name) as FieldSymbol ?? (Symbol?)_typePool.ResolveMember(type, name);
 	
 	private TypeSymbol GetMemberOwner(TypeSymbol type, string name)
 	{
@@ -796,12 +826,12 @@ public sealed partial class Resolver
 	}
 	
 	private bool DeclaresMember(TypeSymbol type, string name) =>
-		_typePool.ResolveMember(type, name) is not null || DeclaresNonCaseMember(type, name);
+		FindMember(type, name) is not null || DeclaresNonCaseMember(type, name);
 	
-	private bool DeclaresAccessibleMember(TypeSymbol type, string name) => _typePool.ResolveMember(type, name) switch
+	private bool DeclaresAccessibleMember(TypeSymbol type, string name) => FindMember(type, name) switch
 	{
 		FieldSymbol field => CanAccess(type, field.Visibility),
-		null when type.GetStaticField(name) is { } global => CanAccess(type, global.Visibility),
+		null when GetStaticField(type, name) is { } global => CanAccess(type, global.Visibility),
 		null when GetPropertyMember(type, name) is { } property => CanAccess(type, property),
 		null => FindFunctions(type, name).Any(function => CanAccess(type, function.Function)),
 		_ => true

@@ -1,0 +1,18 @@
+Box 1 1
+  T 0
+Box 4 7
+Pair 2 0
+  A 0
+  B 0
+Pair[i32, bool] 8
+Grid 2 0
+  T 0
+  n 1
+Grid[u8, 4] 4
+Holds 1 1
+Maps 2 0
+3 2 3
+Hero meets Holds[i32]
+Box[i32] is a Box of i32
+Pair[u8, bool] is a Pair of two
+[exit code 0]

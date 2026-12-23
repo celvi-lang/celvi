@@ -14,7 +14,10 @@ public sealed class ErrorContainment : IDiagnosticGate
 	}
 	
 	public readonly record struct Owner
-		(IDeclarationNode? Declaration, bool IsSilenced, IStatementNode? Statement = null);
+		(IDeclarationNode? Declaration, bool IsSilenced, IStatementNode? Statement = null)
+	{
+		public object? Part { get; init; }
+	}
 	
 	public readonly struct Scope(ErrorContainment? containment) : IDisposable
 	{
@@ -51,6 +54,12 @@ public sealed class ErrorContainment : IDiagnosticGate
 	}
 	
 	public bool IsResolving { get; set; }
+	
+	public IDeclarationNode? FindOwner(Diagnostic diagnostic) =>
+		_owners.TryGetValue(diagnostic, out var entry) ? entry.Owner.Declaration : null;
+	
+	public object? FindPart(Diagnostic diagnostic) =>
+		_owners.TryGetValue(diagnostic, out var entry) ? entry.Owner.Part : null;
 	
 	public Owner Current
 	{
@@ -176,6 +185,10 @@ public sealed class ErrorContainment : IDiagnosticGate
 	}
 	
 	public bool IsBroken(IResolvedDeclarationNode node) => _groups.TryGetValue(node, out var group) && group.IsBroken;
+	
+	public bool IsBrokenAt(SourceLocation location) => _groups.Any(pair =>
+		pair.Value.IsBroken && pair.Key.Syntax.SourceLocation.Source == location.Source &&
+		GetExtent(pair.Key) is var extent && extent.Start <= location.Range.Start && location.Range.End <= extent.End);
 	
 	public bool IsSkipped(IResolvedDeclarationNode node) => _groups.TryGetValue(node, out var group) && group.IsSkipped;
 	

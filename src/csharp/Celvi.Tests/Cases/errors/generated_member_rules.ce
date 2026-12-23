@@ -1,0 +1,49 @@
+mod test
+
+Ping: rec
+{
+	for field in typeOf(Pong).fields
+		"{field.name}Ping": i32
+}
+
+Pong: rec
+{
+	seed: i32
+	
+	for field in typeOf(Ping).fields
+		"{field.name}Pong": i32
+}
+
+Shown: trait
+{
+	show: fun(self) -> i32
+}
+
+Labels: trait
+{
+	for field in typeOf(Self).fields
+		"{field.name}Label": fun(self) -> i32
+	
+	if Self: Shown
+		shown: fun(self) -> i32
+	
+	for field in typeOf(Player).fields
+		"with{field.name}": fun(self, value: field.type) -> Self
+}
+
+Player: rec
+{
+	health: i32
+	level: pvt set u8
+}
+
+Resets: rec
+{
+	for field in typeOf(Player).fields
+		if field.type: default
+			"clear{field.name}": fun(player: ptr[Player]) => field.of(player) = field.type()
+}
+
+main: fun
+{
+}

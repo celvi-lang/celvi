@@ -9,6 +9,16 @@ public static class ConstantText
 {
 	private const int MaxLength = 200;
 	
+	public static string? Print(Constant? value) => value switch
+	{
+		StringConstant text => text.Text,
+		IntegerConstant { Type: CharType } character => char.ConvertFromUtf32((int)character.Value),
+		IntegerConstant integer => integer.Value.ToString(CultureInfo.InvariantCulture),
+		BoolConstant flag => flag.Value ? "true" : "false",
+		FloatConstant number => Describe(number),
+		_ => null
+	};
+	
 	public static string? Describe(Constant constant) =>
 		Write(constant) is { Length: <= MaxLength } text ? text : null;
 	

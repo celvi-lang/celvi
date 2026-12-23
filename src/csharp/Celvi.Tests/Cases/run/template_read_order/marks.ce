@@ -1,0 +1,21 @@
+mod test.marks
+
+Named: pub trait
+{
+	title: fun(self) -> str
+}
+
+Mark: pub rec
+
+#Mark
+Foo: pub rec
+{
+	a: i32
+}
+
+for T in modOf(test.marks).types
+	if T is #Mark
+		T: impl Named
+		{
+			title: fun(self) -> str => typeOf(T).name
+		}

@@ -31,6 +31,19 @@ public sealed class ExpressionParser(ImmutableArray<Token> tokens, List<Token>? 
 	private static readonly Dictionary<string, TokenType> _orderingKeywords =
 		_orderingTypes.ToDictionary(static type => type.Representation);
 	
+	private static readonly HashSet<TokenType> _constraintStarts =
+	[
+		TokenType.Identifier,
+		TokenType.KeywordConst,
+		TokenType.KeywordNew,
+		TokenType.KeywordNull,
+		TokenType.KeywordAtomic,
+		TokenType.KeywordDefault,
+		TokenType.KeywordDrop,
+		TokenType.KeywordFun,
+		TokenType.KeywordDyn
+	];
+	
 	private static readonly HashSet<TokenType> _jumpKeywords =
 	[
 		TokenType.KeywordRet,
@@ -48,6 +61,8 @@ public sealed class ExpressionParser(ImmutableArray<Token> tokens, List<Token>? 
 		TokenType.KeywordSizeOf,
 		TokenType.KeywordAlignOf,
 		TokenType.KeywordNameOf,
+		TokenType.KeywordTypeOf,
+		TokenType.KeywordModOf,
 		TokenType.KeywordMatch,
 		TokenType.KeywordOwn,
 		TokenType.KeywordSelf,
@@ -181,7 +196,12 @@ public sealed class ExpressionParser(ImmutableArray<Token> tokens, List<Token>? 
 		return bracketDepth > 0 ? StartsMemberDeclaration(next) : Tokens[next - 1].Line != Tokens[next].Line;
 	}
 	
+	public delegate TypeParameterNode ConstraintListParser(ref int index, Token colon);
+	
 	public BlockParser? ParseBlock { get; init; }
+	public ConstraintListParser? ParseConstraintList { get; init; }
+	public TypeParser.DeclaredParameterParser? ParseDeclaredParameter { get; init; }
+	public bool NamesDeclare { get; init; }
 	public Action<Diagnostic>? ReportRecovered { get; init; }
 	
 	private int speculations;
@@ -312,9 +332,30 @@ public sealed class ExpressionParser(ImmutableArray<Token> tokens, List<Token>? 
 	private IExpressionNode ParseIs(ref int index)
 	{
 		var node = ParseComparison(ref index);
-		return IsNextNewline(index) || !Match(ref index, TokenType.KeywordIs)
-			? node
-			: ParsePatternTest(ref index, node);
+		if (IsNextNewline(index))
+			return node;
+		
+		if (Match(ref index, TokenType.KeywordIs))
+			return ParsePatternTest(ref index, node);
+		
+		if (ParseConstraintList is null || speculations > 0 || !Peek(index, TokenType.OpColon) ||
+		    NamesDeclare && node is VarExpressionNode)
+			return node;
+		
+		if (IsNextNewline(index + 1) || AtEnd(index + 1) || !_constraintStarts.Contains(Tokens[index + 1].Type))
+		{
+			if (node is VarExpressionNode)
+				return node;
+			
+			var (source, range) = Tokens[index].SourceLocation;
+			throw new ParseException(new Diagnostic(DiagnosticSeverity.Error,
+				new(source, new TextRange(range.End, range.End)), "Expected a constraint"));
+		}
+		
+		var colon = Tokens[index++];
+		var constraints = ParseConstraintList(ref index, colon);
+		return new ConstraintTestExpressionNode(node, constraints,
+			Span(Extent(node), Tokens[index - 1].SourceLocation));
 	}
 	
 	private IsExpressionNode ParsePatternTest(ref int index, IExpressionNode value)
@@ -348,6 +389,12 @@ public sealed class ExpressionParser(ImmutableArray<Token> tokens, List<Token>? 
 	
 	private PatternNode ParseUnboundPattern(ref int index)
 	{
+		if (Match(ref index, out var hash, TokenType.OpHash))
+			return ParseUnboundPattern(ref index).WithHash(hash);
+		
+		if (Match(ref index, out var constant, TokenType.KeywordConst))
+			return ParseUnboundPattern(ref index).WithConstant(constant);
+		
 		if (Match(ref index, out var relation, _relationalPatternOps))
 			return PatternNode.CreateRelational(relation, ParseBitwiseOr(ref index));
 		
@@ -447,12 +494,18 @@ public sealed class ExpressionParser(ImmutableArray<Token> tokens, List<Token>? 
 		if (!IsNextNewline(index) && Peek(index, TokenType.OpOpenBracket))
 		{
 			index = start;
-			var type = ParseType(ref index);
+			var declared = new List<TypeParameterNode>();
+			var type = new TypeParser(Tokens, ContextualKeywords)
+			{
+				ParseDeclaredParameter = ParseDeclaredParameter,
+				Declared = declared
+			}.Parse(ref index);
+			
 			if (!IsNextNewline(index) && Peek(index, TokenType.OpDot))
 				throw new ParseException(new Diagnostic(DiagnosticSeverity.Error, type.SourceLocation,
 					"Cannot pass type arguments to cases"));
 			
-			return PatternNode.CreateType(typePath, caseName, type, type.SourceLocation);
+			return PatternNode.CreateType(typePath, caseName, type, type.SourceLocation, declared);
 		}
 		
 		if (IsNextNewline(index) || !Match(ref index, out var openParen, TokenType.OpOpenParen))
@@ -794,6 +847,10 @@ public sealed class ExpressionParser(ImmutableArray<Token> tokens, List<Token>? 
 			node = ParseAlignOf(ref index, alignOf);
 		else if (Match(ref index, out var nameOf, TokenType.KeywordNameOf))
 			node = ParseNameOf(ref index, nameOf);
+		else if (Match(ref index, out var typeOf, TokenType.KeywordTypeOf))
+			node = ParseTypeOf(ref index, typeOf);
+		else if (Match(ref index, out var modOf, TokenType.KeywordModOf))
+			node = ParseModOf(ref index, modOf);
 		else if (Match(ref index, out var match, TokenType.KeywordMatch))
 			node = ParseMatch(ref index, match);
 		else if (Match(ref index, out var jump, _jumpKeywords))
@@ -1123,6 +1180,47 @@ public sealed class ExpressionParser(ImmutableArray<Token> tokens, List<Token>? 
 		return value;
 	}
 	
+	private TypeOfExpressionNode ParseTypeOf(ref int index, Token token)
+	{
+		if (!Match(ref index, out var openParen, TokenType.OpOpenParen))
+			throw Expected(index, "'('");
+		
+		if (Peek(index, TokenType.OpCloseParen))
+			throw Expected(index, "a type");
+		
+		var target = ParseType(ref index);
+		if (!Match(ref index, out var closeParen, TokenType.OpCloseParen))
+			throw Expected(index, "')'", openParen);
+		
+		var (source, range) = token.SourceLocation;
+		return new TypeOfExpressionNode(target, new(source, range.Join(closeParen.SourceLocation.Range)));
+	}
+	
+	private ModOfExpressionNode ParseModOf(ref int index, Token token)
+	{
+		if (!Match(ref index, out var openParen, TokenType.OpOpenParen))
+			throw Expected(index, "'('");
+		
+		if (!Match(ref index, out var first, TokenType.Identifier) &&
+		    !Match(ref index, out first, TokenType.KeywordMod))
+			throw Expected(index, "a module");
+		
+		var path = new List<Token> { first };
+		while (Match(ref index, TokenType.OpDot))
+		{
+			if (!Match(ref index, out var part, TokenType.Identifier))
+				throw Expected(index, "a module");
+			
+			path.Add(part);
+		}
+		
+		if (!Match(ref index, out var closeParen, TokenType.OpCloseParen))
+			throw Expected(index, "')'", openParen);
+		
+		var (source, range) = token.SourceLocation;
+		return new ModOfExpressionNode([..path], new(source, range.Join(closeParen.SourceLocation.Range)));
+	}
+	
 	private NameOfExpressionNode ParseNameOf(ref int index, Token token)
 	{
 		if (!Match(ref index, out var openParen, TokenType.OpOpenParen))
@@ -1290,10 +1388,18 @@ public sealed class ExpressionParser(ImmutableArray<Token> tokens, List<Token>? 
 	
 	private IExpressionNode ParseArgument(ref int index)
 	{
-		return Match(ref index, out var ellipsis, TokenType.OpDotDotDot)
-			? Spread(ellipsis, ParseExpression(ref index))
+		if (Match(ref index, out var ellipsis, TokenType.OpDotDotDot))
+			return Spread(ellipsis, ParseExpression(ref index));
+		
+		return Peek(index, TokenType.Identifier) && Peek(index + 1, TokenType.OpColon)
+			? ParseUnary(ref index)
 			: ParseExpression(ref index);
 	}
+	
+	private IExpressionNode ParseIndexItem(ref int index) =>
+		Match(ref index, out var ellipsis, TokenType.OpDotDotDot)
+			? Spread(ellipsis, ParseExpression(ref index))
+			: ParseExpression(ref index);
 	
 	private IndexerExpressionNode ParseIndexerExpression(ref int index, IExpressionNode target, Token openBracket)
 	{
@@ -1325,7 +1431,7 @@ public sealed class ExpressionParser(ImmutableArray<Token> tokens, List<Token>? 
 					continue;
 			}
 			
-			arguments.Add(ParseListItem(ref index, ParseExpression));
+			arguments.Add(ParseListItem(ref index, ParseIndexItem));
 		}
 		
 		range = range.Join(closeBracket.SourceLocation.Range);

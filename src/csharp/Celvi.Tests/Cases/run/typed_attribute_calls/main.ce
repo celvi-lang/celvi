@@ -1,0 +1,45 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+Typed[A]: rec
+
+Suite: rec
+{
+	#Typed[i64]
+	width[N]: fun(self) => printf("method %d\n", i32(sizeOf(N)))
+	
+	#Typed[u16]
+	narrow[N]: fun(self) => printf("method %d\n", i32(sizeOf(N)))
+}
+
+runMethods[S: default]: fun
+{
+	var suite = S()
+	for method in typeOf(S).methods
+	{
+		if method is #Typed[A] && method.isGeneric && method.type[A]: fun[]
+			method.of(suite)[A]()
+	}
+}
+
+main: fun
+{
+	for function in modOf(cases).functions
+	{
+		if function is #Typed[A] && function.isGeneric && function.type[A]: fun[]
+			function.value[A]()
+	}
+	
+	runMethods[Suite]()
+	
+	var suite = Suite()
+	for method in typeOf(Suite).methods
+	{
+		if method is #Typed[A] && method.isGeneric && method.type[A]: fun[]
+			method.of(suite)[A]()
+	}
+}

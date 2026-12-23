@@ -1,0 +1,34 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+State: enum
+{
+	idle
+	moving(speed: i32, steps: i32)
+}
+
+Outer: rec
+{
+	state: State
+	other: State
+}
+
+main: fun
+{
+	val outer = Outer(State.moving(3, 4), State.idle)
+	var total = 0
+	for field in typeOf(Outer).fields
+		for case in typeOf(field.type).cases
+			if field.of(outer) is case
+				for payload in case.fields
+				{
+					if payload.type == i32
+						total += payload.of(field.of(outer))
+				}
+	
+	printf("%d\n", total)
+}

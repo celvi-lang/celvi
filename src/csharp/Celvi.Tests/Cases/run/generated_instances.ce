@@ -1,0 +1,93 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+Range: rec
+{
+	low: i32
+	high: i32
+}
+
+Vec3: rec
+{
+	x: i32
+	#Range(0, 9)
+	y: i32
+	z: i32
+}
+
+Big: rec
+{
+	a: i64
+	b: i64
+	c: i64
+}
+
+Soa[T]: rec
+{
+	count: usize
+	
+	for field in typeOf(T).fields
+	{
+		"{field.name}s" column: array[field.type, 4]
+		
+		if field.type: copy
+		{
+			"read{field.name}": fun(self, value: T) -> field.type => field.of(value)
+			"put{field.name}": fun(mut self, index: usize, value: field.type) => self.column[index] = value
+		}
+	}
+	
+	for field in typeOf(T).fields
+		if field is #Range range
+			"{field.name}High": fun -> i32 => range.high
+}
+
+measure[U]: fun -> usize => sizeOf(Soa[U])
+
+Visitor[T]: trait
+{
+	for field in typeOf(T).fields
+		"visit{field.name}": fun(mut self, value: field.type)
+}
+
+Summer: rec impl Visitor[Vec3]
+{
+	total: i32
+	
+	visitx: fun(mut self, value: i32) => self.total += value
+	visity: fun(mut self, value: i32) => self.total += value * 10
+	visitz: fun(mut self, value: i32) => self.total += value * 100
+}
+
+Counter[T]: rec impl Visitor[T]
+{
+	count: i32
+	
+	for field in typeOf(T).fields
+		"visit{field.name}": fun(mut self, value: field.type) => self.count += 1
+}
+
+walk[V: Visitor[Vec3]]: fun(visitor: ptr[V], point: Vec3)
+{
+	visitor.visitx(point.x)
+	visitor.visity(point.y)
+	visitor.visitz(point.z)
+}
+
+main: fun
+{
+	var points = Soa[Vec3]()
+	points.puty(2, 5)
+	printf("%d %d %d\n", points.ys[2], points.ready(Vec3(1, 2, 3)), Soa[Vec3].yHigh())
+	printf("%zu %zu %zu\n", sizeOf(Soa[Vec3]), measure[Big](), typeOf(Soa[Big]).fields.length)
+	
+	var summer = Summer()
+	walk(@summer, Vec3(1, 2, 3))
+	var counter = Counter[Vec3]()
+	walk(@counter, Vec3(1, 2, 3))
+	printf("%d %d\n", summer.total, counter.count)
+}

@@ -1,4 +1,5 @@
 ﻿using System.Collections.Immutable;
+using System.Numerics;
 using Celvi.Core.Text;
 
 namespace Celvi.Core.Analysis;
@@ -10,7 +11,26 @@ public enum PathState : byte
 	Initialized = 1,
 	Unassigned = 2,
 	Undef = 4,
-	Moved = 8
+	Moved = 8,
+	Mixed = 16
+}
+
+public readonly record struct PathSummary(PathState State, ImmutableHashSet<MoveSite> Moves)
+{
+	public static PathSummary None { get; } = new(PathState.None, []);
+	
+	public PathSummary Mix() => BitOperations.IsPow2((byte)State) || State == PathState.None
+		? this
+		: this with { State = State | PathState.Mixed };
+	
+	public static PathSummary Merge(IEnumerable<PathSummary> parts)
+	{
+		var known = parts.Where(static part => part.State != PathState.None).ToList();
+		return known is [var only]
+			? only
+			: known.Aggregate(None, static (left, right) =>
+				new(left.State | right.State, left.Moves.Union(right.Moves))).Mix();
+	}
 }
 
 public readonly record struct MoveSite(MovePath Path, SourceLocation Location, int Depth = 0, int CrossedLoop = 0)
@@ -148,6 +168,21 @@ public sealed class InitState
 	public void Move(MovePath path, SourceLocation location, SourceLocation? copyWrite) =>
 		Fill(path.Index, path.End, PathState.Moved, [new(path, location) { CopyWrite = copyWrite }], null);
 	
+	public PathSummary Summarize(MovePath path)
+	{
+		if (GetState(path.Index) == PathState.None)
+			return PathSummary.None;
+		
+		var initialized = IsUninitialized(path) ? PathState.None : PathState.Initialized;
+		var summary = new PathSummary(GetUninitialized(path) | initialized, [..GetMoves(path)]);
+		return path.Children.Count == 0 ? summary : summary.Mix();
+	}
+	
+	public void Assign(MovePath path, PathSummary summary) => Fill(path.Index, path.End, summary.State,
+		[..summary.Moves.Select(move => move with { Path = path })], null);
+	
+	public bool IsMixed(MovePath path) => GetState(path.Index).HasFlag(PathState.Mixed | PathState.Initialized);
+	
 	public InitState Cross(LoopEdge edge)
 	{
 		if (edge.IsEmpty)
@@ -199,7 +234,8 @@ public sealed class InitState
 		path.Children.Any(HasInitializedPart);
 	
 	public bool IsWhollyInitialized(MovePath path) =>
-		(path.IsComplete || GetState(path.Index) == PathState.Initialized) && path.Children.All(IsWhollyInitialized);
+		(path.IsComplete || GetState(path.Index) is PathState.Initialized or PathState.None) &&
+		path.Children.All(IsWhollyInitialized);
 	
 	public bool IsUninitialized(MovePath path) =>
 		(path.IsComplete || !GetState(path.Index).HasFlag(PathState.Initialized)) &&
@@ -282,7 +318,7 @@ public sealed class InitState
 		foreach (var (index, shape) in shapes.Where(entry => entry.Key >= start && entry.Key < end).ToList())
 		{
 			var applied = Shape.MapLeaves(shape, static leaf => leaf.State.HasFlag(PathState.Unassigned)
-				? new LeafShape(leaf.State & ~PathState.Unassigned | PathState.Initialized, leaf.Moves)
+				? new LeafShape(ApplyDefault(leaf.State), leaf.Moves)
 				: leaf);
 			
 			shapes = applied is LeafShape ? shapes.Remove(index) : shapes.SetItem(index, applied);
@@ -294,8 +330,14 @@ public sealed class InitState
 				continue;
 			
 			var states = Own(index / ChunkSize).States;
-			states[index % ChunkSize] = states[index % ChunkSize] & ~PathState.Unassigned | PathState.Initialized;
+			states[index % ChunkSize] = ApplyDefault(states[index % ChunkSize]);
 		}
+	}
+	
+	private static PathState ApplyDefault(PathState state)
+	{
+		var applied = state & ~PathState.Unassigned | PathState.Initialized;
+		return applied == (PathState.Initialized | PathState.Mixed) ? PathState.Initialized : applied;
 	}
 	
 	private static ImmutableHashSet<T> Union<T>(ImmutableHashSet<T> first, ImmutableHashSet<T> second) =>

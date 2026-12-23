@@ -222,6 +222,7 @@ main: fun -> i32
 | `UnusedLocal` | local variables that are never used | hint |
 | `UnusedDeclaration` | functions and globals that nothing uses | hint |
 | `UnusedImport` | imports that the file never uses | hint |
+| `UnusedTestName` | names declared in a test's brackets that are never used | warning |
 | `Naming` | names that do not follow the [`[Naming]`](#naming) rules | hint |
 | `UnreachableCode` | code that can never run | warning |
 | `FloatPattern` | patterns that compare floats | warning |
@@ -231,7 +232,7 @@ main: fun -> i32
 | `Documentation` | mistakes in [documentation comments](documentation-comments.md) | warning |
 | `MissingDocumentation` | `pub` declarations and their public members without a documentation comment | off |
 
-`UnusedDeclaration` leaves out `pub` declarations, `main`, operators, properties, `ext` functions, and the members that implement a trait. Hints are shown only in builds given `--hints`, as [Hints](../projects.md#hints) describes.
+`UnusedDeclaration` leaves out `pub` declarations, `main`, operators, properties, `ext` functions, declarations with [attributes](attributes.md), and the members that implement a trait. Hints are shown only in builds given `--hints`, as [Hints](../projects.md#hints) describes.
 
 `[When."condition".Lints]` tables change single lints in some builds. `[When.release.Lints]` with `UnusedLocal = "Warning"` keeps release builds going.
 

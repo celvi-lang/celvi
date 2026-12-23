@@ -103,7 +103,7 @@ public sealed unsafe partial class CodeGenerator
 			global.DLLStorageClass = LLVMDLLStorageClass.LLVMDLLImportStorageClass;
 		else if (!_assemblySymbol.SignatureTable.Globals.ContainsKey(info.Symbol))
 			Import(global, info.Symbol);
-		else if (info.Symbol.Visibility != Visibility.Public)
+		else if (info.Symbol.Visibility != Visibility.Public && !IsExported(info.Symbol))
 			global.Visibility = LLVMVisibility.LLVMHiddenVisibility;
 		
 		return global;
@@ -122,14 +122,16 @@ public sealed unsafe partial class CodeGenerator
 		if (owner == current)
 		{
 			var outer = substitution;
-			substitution = TypePool.CreateMap(instance.Definition.TypeParameters, instance.TypeArguments);
+			substitution = info.Symbol.Copy?.Substitution.ToDictionary() ??
+			               TypePool.CreateMap(instance.Definition.TypeParameters, instance.TypeArguments);
+			
 			var defined = CreateGlobal(info);
 			var type = Substitute(info.Type);
 			substitution = outer;
 			if (_typePool.NeedsDrop(type))
 				current.DroppedStatics.Add((defined, type));
 			
-			var isReachable = IsReachableStatic(info, instance);
+			var isReachable = IsReachableStatic(info);
 			if (!isReachable && _moduleStates.ContainsKey(info.File.Module) &&
 			    info.Symbol.Visibility is Visibility.Private or Visibility.Module)
 			{
@@ -161,7 +163,10 @@ public sealed unsafe partial class CodeGenerator
 			return info;
 		
 		var instance = (NamedTypeSymbol)Substitute(owner);
-		return _typePool.InstantiateGlobal(instance.GetStaticField(info.Symbol.Name)!, _modules);
+		var global = _typePool.FindFormCopy(instance, info.Symbol, _activeItems) as GlobalSymbol ??
+		             instance.StaticFields.First(field => field.Definition == info.Symbol);
+		
+		return _typePool.InstantiateGlobal(global, _modules);
 	}
 	
 	private LLVMValueRef EmitGlobalLoad(GlobalInfo info, LLVMBuilderRef builder)
@@ -204,12 +209,12 @@ public sealed unsafe partial class CodeGenerator
 	private string? FindRegistryOwner(GlobalInfo info) =>
 		info.Symbol.ContainingType is NamedTypeSymbol { IsGenericInstance: true } instance &&
 		_modules.FindAssembly(instance.Definition) is { } assembly &&
-		(assembly != _assemblySymbol.Name || IsReachableStatic(info, instance))
+		(assembly != _assemblySymbol.Name || IsReachableStatic(info))
 			? assembly
 			: null;
 	
-	private bool IsReachableStatic(GlobalInfo info, NamedTypeSymbol instance) =>
-		instance.Definition.GetStaticField(info.Symbol.Name) is { } definition && _inputs.Exports.Contains(definition);
+	private bool IsReachableStatic(GlobalInfo info) =>
+		info.Symbol.Definition is { } definition && _inputs.Exports.Contains(definition);
 	
 	private LLVMValueRef GetStaticAccessor(GlobalInfo info, string assembly)
 	{

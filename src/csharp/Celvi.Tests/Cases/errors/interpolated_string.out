@@ -1,22 +1,7 @@
-Error at interpolated_string.ce:15:15
-14 │ var name = "world"
-15 │ puts("count {1}")
-                  ^ 'integer literal' is not a string
-
 Error at interpolated_string.ce:17:15
 16 │ puts("literal \{ brace")
 17 │ puts("hello {name}")
                   ╘══╛ 'name' isn't a constant
-
-Error at interpolated_string.ce:18:9
-17 │ puts("hello {name}")
-18 │ puts("{count} {'c'} {missing} {nameOf(missing)}")
-            ╘═══╛ 'i32' is not a string
-
-Error at interpolated_string.ce:18:17
-17 │ puts("hello {name}")
-18 │ puts("{count} {'c'} {missing} {nameOf(missing)}")
-                    ╘═╛ 'char' is not a string
 
 Error at interpolated_string.ce:18:23
 17 │ puts("hello {name}")

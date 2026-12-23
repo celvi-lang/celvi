@@ -65,6 +65,13 @@ public sealed partial class Resolver
 		if (IsInvalid(target))
 			return new ResolvedInvalidExpressionNode(node, CurrentTargetType);
 		
+		if (TypePool.IsMetadataType(target.Type))
+		{
+			var metadataType = target.Type;
+			ProbeMember(node, () => GetValueMemberCandidates(metadataType));
+			return ResolveMetadataMember(node, target);
+		}
+		
 		target = AsPlace(target);
 		var valueType = target.Type;
 		ProbeMember(node, () => GetValueMemberCandidates(valueType));
@@ -72,6 +79,13 @@ public sealed partial class Resolver
 		
 		var memberName = node.Member.Text;
 		var resolutionContext = CurrentResolutionContext;
+		if (FindLocal(target.Type, memberName) is FieldSymbol local)
+		{
+			RecordName?.Invoke(node.Member, local);
+			return new ResolvedAccessExpressionNode(target, local, resolutionContext.Narrow(GetMemberType(local)),
+				node);
+		}
+		
 		if (GetPropertyMember(target.Type, memberName) is { } property)
 			return IsAmbiguousProperty(target.Type, memberName)
 				? Error(node, $"Reference to '{memberName}' is ambiguous", CurrentTargetType,
@@ -177,7 +191,7 @@ public sealed partial class Resolver
 		_ => IsCaseNameSyntax(node)
 	};
 	
-	private static TypeSymbol? FindPeer(IExpressionNode node, List<TypeSymbol> peers) => node switch
+	private TypeSymbol? FindPeer(IExpressionNode node, List<TypeSymbol> peers) => node switch
 	{
 		ArrayExpressionNode { Values.Length: var length } => peers.OfType<ArrayType>()
 			.FirstOrDefault(peer => peer.LengthParameter is null && peer.Length == length),
@@ -242,10 +256,18 @@ public sealed partial class Resolver
 		
 		var syntax = node.Interpolation;
 		var texts = new List<string> { syntax.Segments[0] };
+		var segments = new List<string>();
+		var parts = new List<IResolvedExpressionNode>();
 		var isValid = true;
 		for (var i = 0; i < node.Values.Length; i++)
 		{
-			if (FoldString(node.Values[i]) is { } value)
+			if (FindTextPart(node.Values[i]) is { } part)
+			{
+				segments.Add(string.Concat(texts));
+				texts.Clear();
+				parts.Add(part);
+			}
+			else if (FoldString(node.Values[i]) is { } value)
 				texts.Add(value);
 			else
 				isValid = false;
@@ -261,15 +283,25 @@ public sealed partial class Resolver
 			texts.Add(syntax.Segments[i + 1]);
 		}
 		
-		folded = isValid && JoinStrings(syntax, texts) is { } text
-			? new ResolvedLiteralExpressionNode(NativeSymbols.UntypedString, text, syntax)
-			{
-				Parts = node.Values
-			}
+		return _foldedStrings[node] = isValid
+			? JoinParts(node, segments, texts, parts)
 			: new ResolvedInvalidExpressionNode(syntax);
+	}
+	
+	private IResolvedExpressionNode JoinParts(ResolvedInterpolatedStringExpressionNode node, List<string> segments,
+		List<string> texts, List<IResolvedExpressionNode> parts)
+	{
+		var syntax = node.Interpolation;
+		if (parts.Count > 0)
+			return new ResolvedMetadataExpressionNode(MetadataKind.Text, NativeSymbols.UntypedString, syntax)
+			{
+				Texts = [..segments, string.Concat(texts)],
+				Parts = [..parts]
+			};
 		
-		_foldedStrings[node] = folded;
-		return folded;
+		return JoinStrings(syntax, texts) is { } text
+			? new ResolvedLiteralExpressionNode(NativeSymbols.UntypedString, text, syntax) { Parts = node.Values }
+			: new ResolvedInvalidExpressionNode(syntax);
 	}
 	
 	private bool HolesConform(ResolvedInterpolatedStringExpressionNode node, FStrType type)
@@ -320,6 +352,20 @@ public sealed partial class Resolver
 			? new ResolvedFStrExpressionNode(type, [constant.Text], [], null, text.Syntax)
 			: new ResolvedFStrExpressionNode(type, [], [], text, text.Syntax);
 	
+	private IResolvedExpressionNode? FindTextPart(IResolvedExpressionNode value) => value switch
+	{
+		ResolvedMetadataExpressionNode
+		{
+			Kind: MetadataKind.TypeName or MetadataKind.ModulePath or MetadataKind.ItemName or MetadataKind.ItemIndex
+			or MetadataKind.ListLength or MetadataKind.ArgumentValue or MetadataKind.Text
+		} when ConstantText.Print(_evaluator.Evaluate(value)) is null => value,
+		ResolvedVarExpressionNode { Symbol: LocalVariableSymbol { ConstantValue: ParametricConstant parametric } } =>
+			FindTextPart(parametric.Value),
+		ResolvedInterpolatedStringExpressionNode interpolation when FoldInterpolation(interpolation) is
+			ResolvedMetadataExpressionNode { Kind: MetadataKind.Text } text => text,
+		_ => null
+	};
+	
 	private string? FoldString(IResolvedExpressionNode value)
 	{
 		if (value is ResolvedInterpolatedStringExpressionNode interpolation)
@@ -328,7 +374,8 @@ public sealed partial class Resolver
 		if (IsInvalid(value))
 			return null;
 		
-		if (!IsString(value.Type))
+		if (!IsString(value.Type) && value.Type is not (IntegerStorageType or UntypedIntegerType) &&
+		    value.Type != NativeSymbols.Bool)
 		{
 			Diagnostics.Add(new(DiagnosticSeverity.Error, value.Syntax.SourceLocation,
 				$"'{value.Type.Name}' is not a string"));
@@ -338,11 +385,11 @@ public sealed partial class Resolver
 		
 		switch (_evaluator.Evaluate(value))
 		{
-			case StringConstant constant:
-				return constant.Text;
-			
 			case InvalidConstant:
 				return null;
+			
+			case var constant when ConstantText.Print(constant) is { } text:
+				return text;
 			
 			default:
 				Diagnostics.Add(new(DiagnosticSeverity.Error, value.Syntax.SourceLocation,
@@ -417,6 +464,9 @@ public sealed partial class Resolver
 				return new ResolvedConversionExpressionNode(address,
 					new DynLayoutConversion(address.Type, isAlignment), node);
 			}
+			
+			if (TypePool.IsMetadataType(value.Type))
+				return Error(node, $"Cannot use '{value.Type.Name}' at run time", CurrentTargetType, targetNode);
 			
 			target = value.Type;
 		}
@@ -525,7 +575,7 @@ public sealed partial class Resolver
 				if (type is InvalidType)
 					return false;
 				
-				if (type is not EnumSymbol enumType || enumType.GetStaticField(access.Member.Text) is not null ||
+				if (type is not EnumSymbol enumType || GetStaticField(enumType, access.Member.Text) is not null ||
 				    GetPropertyMember(enumType, access.Member.Text) is not null ||
 				    GetMethods(enumType, access.Member.Text).Any())
 					return HasMember(type, access.Member, named);
@@ -584,7 +634,7 @@ public sealed partial class Resolver
 	
 	private Symbol? FindNamedMember(TypeSymbol type, string name)
 	{
-		if (type is EnumSymbol enumType && enumType.Cases.FirstOrDefault(c => c.Name == name) is { } enumCase)
+		if (FindNamedCase(type, name) is { } enumCase)
 			return enumCase;
 		
 		if (GetPropertyMember(type, name) is { } property)
@@ -595,13 +645,13 @@ public sealed partial class Resolver
 		{
 			[var function] => function,
 			[_, ..] => new AmbiguousSymbol(name, functions),
-			_ => _typePool.ResolveMember(type, name)
+			_ => FindMember(type, name)
 		};
 	}
 	
 	private bool HasMember(TypeSymbol type, Token member, List<Symbol> named)
 	{
-		if (type.GetStaticField(member.Text) is { } global)
+		if (GetStaticField(type, member.Text) is { } global)
 		{
 			MarkUsed(global);
 			named.Add(global);
@@ -625,7 +675,7 @@ public sealed partial class Resolver
 			return false;
 		}
 		
-		var resolved = _typePool.ResolveMember(type, member.Text);
+		var resolved = FindMember(type, member.Text);
 		if (resolved is not null)
 			named.Add(resolved);
 		

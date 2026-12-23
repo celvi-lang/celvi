@@ -1,0 +1,62 @@
+mod test
+
+use lib.*
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Loud: own rec
+{
+	id: i32
+
+	drop: op
+	{
+		printf("drop %d\n", self.id)
+	}
+}
+
+Point: rec
+{
+	x: i32
+	y: i32
+}
+
+Pair: own rec
+{
+	a: Loud
+	b: Loud
+}
+
+
+show[T]: fun(value: imm[T])
+{
+	for field in typeOf(T).fields
+	{
+		if field.type: copy && field is typeOf(Table[T]).name
+		{
+			val got = field.of(*value)
+			val again = got
+			printf("%s %s\n", got.name(), again.name())
+		}
+	}
+	for field in typeOf(T).fields
+	{
+		if !(field is typeOf(Table[T]).name)
+			cont
+		printf("%s\n", field.of(*value).name())
+	}
+}
+
+Mix: own rec
+{
+	number: i32
+	text: Loud
+}
+
+main: fun
+{
+	val mix = Mix(5, Loud(6))
+	show(@mix)
+	val copied = Copied[Mix](@mix)
+	printf("copied %d\n", copied.numberCopy)
+	printf("done\n")
+}

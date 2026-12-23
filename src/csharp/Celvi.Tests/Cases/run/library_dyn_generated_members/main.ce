@@ -1,0 +1,42 @@
+mod test
+
+use lib.*
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Point: rec
+{
+	x: i32
+	y: i32
+}
+
+Circle: rec
+{
+	radius: i32
+}
+
+Circle: impl Shape[Point]
+{
+	first: fun(self) -> i32 => 1
+	last: fun(self) -> i32 => 9
+
+	for field, i in typeOf(Point).fields
+	{
+		"get{field.name}": fun(self) -> i32 => self.radius + i32(i)
+		"{field.name}Value": prop i32
+		{
+			get(self) => self.radius * 10 + i32(i)
+			set(mut self, value) => self.radius = value + i32(i)
+		}
+	}
+}
+
+main: fun
+{
+	var circle = Circle(5)
+	val shape: dyn[mut Shape[Point]] = @circle
+	printf("%d %d %d\n", shape.getx(), shape.gety(), shape.twicey())
+	printf("%d %d\n", shape.xValue, shape.yValue)
+	shape.yValue = 40
+	printf("%d %d\n", shape.getx(), read(shape))
+}

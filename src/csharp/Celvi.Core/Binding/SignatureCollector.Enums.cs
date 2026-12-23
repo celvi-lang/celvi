@@ -1,6 +1,7 @@
 ﻿using System.Collections.Immutable;
 using System.Numerics;
 using Celvi.Core.Binding.Constants;
+using Celvi.Core.Binding.Nodes;
 using Celvi.Core.Symbols;
 using Celvi.Core.Syntax.Nodes;
 using Celvi.Core.Text;
@@ -10,7 +11,9 @@ namespace Celvi.Core.Binding;
 
 public sealed partial class SignatureCollector
 {
-	private void CompleteEnum(EnumSymbol enumType)
+	private void CompleteEnum(EnumSymbol enumType) => TrackCompletion(enumType, () => CollectEnum(enumType));
+	
+	private void CollectEnum(EnumSymbol enumType)
 	{
 		if (_completedTypes.Contains(enumType) || !_declarations.TryGetValue(enumType, out var declaration) ||
 		    !Enter(enumType, false))
@@ -18,13 +21,31 @@ public sealed partial class SignatureCollector
 		
 		var node = enumType.Node;
 		var context = declaration.Context;
+		if (!node.Attributes.IsEmpty)
+			AddAttributeOwner(node, node, node.Attributes, context);
+		
 		var memberContext = context with { ContainingType = enumType };
-		if (node.Cases.IsEmpty)
+		foreach (var enumCase in node.Cases.Concat(node.CaseForms)
+			         .Where(static enumCase => !enumCase.Attributes.IsEmpty))
+		{
+			using var part = OwnPart(enumCase);
+			AddAttributeOwner(enumCase, node, enumCase.Attributes, WithTemplate(memberContext, enumCase));
+		}
+		
+		if (node.Cases.IsEmpty && node.CaseForms.IsEmpty)
 			Diagnostics.Add(new(DiagnosticSeverity.Error, node.Identifier.SourceLocation,
 				$"'{enumType.Name}' needs at least one case"));
 		
-		Diagnostics.AddRange(DiagnosticReporter.ReportDuplicates(node.Cases.Select(static c => c.Identifier),
-			name => $"Case '{name}' is declared more than once in '{enumType.Name}'"));
+		foreach (var sameName in node.Cases.Where(static c => !c.Identifier.IsDiscard)
+			         .GroupBy(static c => c.Identifier.Text).Where(static sameName => sameName.Count() > 1))
+		{
+			foreach (var enumCase in sameName)
+			{
+				using var part = OwnPart(enumCase);
+				Diagnostics.Add(new(DiagnosticSeverity.Error, enumCase.Identifier.SourceLocation,
+					$"Case '{sameName.Key}' is declared more than once in '{enumType.Name}'"));
+			}
+		}
 		
 		ReportTypeParameters(node.TypeParameters, node.Members);
 		
@@ -35,6 +56,7 @@ public sealed partial class SignatureCollector
 		var payloads = new Dictionary<EnumCaseSymbol, ImmutableArray<TypeSymbol>>();
 		foreach (var enumCase in enumType.Cases)
 		{
+			using var part = OwnPart(enumCase.Node);
 			Diagnostics.AddRange(DiagnosticReporter.ReportDuplicates(
 				enumCase.Node.Payload.Select(static f => f.Identifier),
 				name => $"Payload '{name}' is declared more than once in '{enumCase.Name}'"));
@@ -49,7 +71,8 @@ public sealed partial class SignatureCollector
 			
 			ImmutableArray<TypeSymbol> types =
 			[
-				..enumCase.Fields.Select(f => RejectValueDyn(f.Node!.Type, memberContext.ResolveType(f.Node!.Type)))
+				..enumCase.Fields.Select(f => RejectValueDyn(f.Node!.Type,
+					WithTemplate(memberContext, enumCase.Node).ResolveType(f.Node!.Type)))
 			];
 			
 			for (var i = 0; i < types.Length; i++)
@@ -64,6 +87,26 @@ public sealed partial class SignatureCollector
 			payloads[enumCase] = types;
 		}
 		
+		foreach (var form in enumType.CaseForms)
+		{
+			using var part = OwnPart(form.Node);
+			var formContext = WithTemplate(memberContext, form.Node);
+			foreach (var field in form.Fields)
+				_typePool.RegisterPayloadField(field,
+					matchedType ?? RejectValueDyn(field.Node!.Type, formContext.ResolveType(field.Node!.Type)));
+			
+			if (matchedType is not null && form.Node.Values.IsEmpty)
+				Diagnostics.Add(new(DiagnosticSeverity.Error, form.Node.Identifier.SourceLocation,
+					$"Case '{form.Name}' needs a value"));
+			
+			if (matchedType is not null)
+				_matchFormValues[form] =
+				[
+					..form.Node.Values.Select(expression =>
+						InCopy(formContext, () => constants!.ResolveInitializer(expression, matchedType, formContext)))
+				];
+		}
+		
 		if (matchedType is null)
 			CompletePlainEnum(enumType, context, payloads);
 		else
@@ -75,6 +118,7 @@ public sealed partial class SignatureCollector
 		foreach (var member in node.Members)
 			Complete(_symbolTable.DeclarationSymbols[member]);
 		
+		AddMemberAttributes(node.Members);
 		var parsed = ParsedMembers(node.Members);
 		var functions = parsed.OfType<FunctionNode>().ToLookup(IsModeOperator);
 		ReportMemberConflicts(enumType.Name, [
@@ -162,6 +206,7 @@ public sealed partial class SignatureCollector
 		foreach (var enumCase in enumType.Cases)
 		{
 			var node = enumCase.Node;
+			using var part = OwnPart(node);
 			if (node.Else is { } elseKeyword && enumCase.Fields.IsEmpty)
 				Diagnostics.Add(new(DiagnosticSeverity.Error, elseKeyword.SourceLocation,
 					"'else' cases need a payload"));
@@ -172,7 +217,8 @@ public sealed partial class SignatureCollector
 			var caseValues = new List<BigInteger>();
 			foreach (var expression in node.Values)
 			{
-				if (EvaluateMatchValue(enumCase, expression, matchedType, context) is not { } value)
+				if (EvaluateMatchValue(enumCase, expression, matchedType, WithTemplate(context, node)) is not
+				    { } value)
 					continue;
 				
 				caseValues.Add(value);
@@ -185,6 +231,8 @@ public sealed partial class SignatureCollector
 		ReportMatchListings(enumType, matchedType, listings);
 		_typePool.RegisterMatchEnum(enumType, matchedType, values);
 	}
+	
+	private readonly Dictionary<EnumCaseSymbol, ImmutableArray<IResolvedExpressionNode>> _matchFormValues = [];
 	
 	private BigInteger? EvaluateMatchValue(EnumCaseSymbol enumCase, IExpressionNode expression,
 		TypeSymbol matchedType, ResolutionContext context)
@@ -211,14 +259,17 @@ public sealed partial class SignatureCollector
 			return null;
 		}
 		
-		var value = constants!.ResolveInitializer(expression, matchedType, context);
-		switch (EvaluateChecked(value))
+		var resolved = InCopy(context, () => constants!.ResolveInitializer(expression, matchedType, context));
+		switch (InCopy(context, () => EvaluateChecked(resolved)))
 		{
 			case IntegerConstant constant:
 				return constant.Value;
 			
 			case BoolConstant flag:
 				return flag.Value ? BigInteger.One : BigInteger.Zero;
+			
+			case null when IsParametric(resolved):
+				return null;
 			
 			case null:
 				Diagnostics.Add(new(DiagnosticSeverity.Error, expression.SourceLocation,
@@ -245,10 +296,64 @@ public sealed partial class SignatureCollector
 		if (elseKeywords.Count > 1)
 			Diagnostics.AddRange(elseKeywords.Select(keyword => new Diagnostic(DiagnosticSeverity.Error,
 				keyword.SourceLocation, $"'{enumType.Name}' can have only one 'else' case")));
-		else if (elseKeywords.Count == 0 && matchedType is not InvalidType &&
+		else if (elseKeywords.Count == 0 && matchedType is not InvalidType && enumType.CaseForms.IsEmpty &&
 		         !CoversEveryValue(matchedType, listings.Select(static listing => listing.Value).ToHashSet()))
 			Diagnostics.Add(new(DiagnosticSeverity.Error, enumType.Node.Identifier.SourceLocation,
 				$"'{enumType.Name}' needs an 'else' case"));
+	}
+	
+	public ImmutableArray<BigInteger> EvaluateMatchCopy(EnumCaseSymbol form, string name, TypeSymbol matchedType,
+		TemplateBinding binding, List<string> errors)
+	{
+		var values = ImmutableArray.CreateBuilder<BigInteger>();
+		foreach (var node in _matchFormValues.GetValueOrDefault(form, []))
+		{
+			switch (Evaluator.InCopy(binding, () => Evaluator.EvaluateInstance(node, binding.Substitution)))
+			{
+				case IntegerConstant constant when matchedType is not IntegerStorageType storage ||
+				                                   Evaluator.Fits(constant.Value, storage):
+					values.Add(constant.Value);
+					break;
+				
+				case IntegerConstant constant:
+					errors.Add($"'{name}' is {constant.Value}, which doesn't fit in '{matchedType.Name}'");
+					break;
+				
+				case BoolConstant flag:
+					values.Add(flag.Value ? BigInteger.One : BigInteger.Zero);
+					break;
+				
+				case InvalidConstant:
+					break;
+				
+				case var _ when node.Type is InvalidType:
+					break;
+				
+				case var _ when Evaluator.InCopy(binding,
+					() => Evaluator.FindInstanceFault(node, binding.Substitution)) is not null:
+					errors.Add($"The value of '{name}' overflows");
+					break;
+				
+				default:
+					errors.Add($"The value of '{name}' must be a constant");
+					break;
+			}
+		}
+		
+		return values.ToImmutable();
+	}
+	
+	public IEnumerable<string> CheckMatchInstance(EnumSymbol instance, TypeSymbol matchedType,
+		IReadOnlyList<ImmutableArray<BigInteger>> values)
+	{
+		var listed = values.SelectMany(static caseValues => caseValues).ToList();
+		foreach (var repeated in listed.GroupBy(static value => value).Where(static g => g.Count() > 1))
+			yield return
+				$"{DescribeMatchValue(repeated.Key, matchedType)} is listed more than once in '{instance.Name}'";
+		
+		if (TypePool.GetElseCase(instance) is null && matchedType is not InvalidType &&
+		    !CoversEveryValue(matchedType, listed.ToHashSet()))
+			yield return $"'{instance.Name}' needs an 'else' case";
 	}
 	
 	private static string DescribeMatchValue(BigInteger value, TypeSymbol matchedType) => matchedType switch
@@ -276,7 +381,7 @@ public sealed partial class SignatureCollector
 		{
 			var value = enumCase.Node.Value is { } expression
 				? EvaluateCaseValue(enumCase, expression,
-					context with
+					WithTemplate(context, enumCase.Node) with
 					{
 						LocalScope = scope,
 						ExcludedParameters = enumType.TypeParameters,
@@ -301,8 +406,7 @@ public sealed partial class SignatureCollector
 	private BigInteger? EvaluateCaseValue(EnumCaseSymbol enumCase, IExpressionNode expression,
 		ResolutionContext context, IntegerType? valueType)
 	{
-		var value = constants!.ResolveInitializer(expression, valueType, context);
-		switch (EvaluateChecked(value))
+		switch (InCopy(context, () => EvaluateChecked(constants!.ResolveInitializer(expression, valueType, context))))
 		{
 			case IntegerConstant constant when valueType is null || constant.Type is UntypedType ||
 			                                   constant.Type == valueType ||
@@ -336,7 +440,7 @@ public sealed partial class SignatureCollector
 	private IntegerType GetTagType(EnumSymbol enumType, IntegerType? tagType, IReadOnlyList<BigInteger> values)
 	{
 		if (tagType is null)
-			return SmallestTagType(values);
+			return _typePool.FindSmallestTag(values);
 		
 		for (var i = 0; i < values.Count; i++)
 		{
@@ -363,16 +467,6 @@ public sealed partial class SignatureCollector
 				$"'{type.Name}' isn't an integer type"));
 		
 		return null;
-	}
-	
-	private IntegerType SmallestTagType(IReadOnlyList<BigInteger> values)
-	{
-		IntegerType[] candidates = values.Any(static value => value.Sign < 0)
-			? [NativeSymbols.Int8, NativeSymbols.Int16, NativeSymbols.Int32, NativeSymbols.Int64]
-			: [NativeSymbols.UInt8, NativeSymbols.UInt16, NativeSymbols.UInt32, NativeSymbols.UInt64];
-		
-		return candidates.FirstOrDefault(type => values.All(value => Evaluator.Fits(value, type)))
-		       ?? NativeSymbols.Int128;
 	}
 	
 	private void ReportSharedValues(EnumSymbol enumType, IReadOnlyList<BigInteger> values,

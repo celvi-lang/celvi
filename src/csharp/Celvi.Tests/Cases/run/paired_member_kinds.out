@@ -1,0 +1,6 @@
+5 1.5 1
+health 0 twice 6 make 7 shown 100 then 1 only 5 has old
+speed 10 twice 7 make 8 shown 103 then 2 has old
+alive 20 twice 8 make 9 shown 106 then 3 has old
+count 30 twice 9 make 10 shown 109 then 4 only 4 has old
+[exit code 0]

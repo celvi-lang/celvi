@@ -1,0 +1,79 @@
+mod test
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Tag: rec
+{
+	index: i32
+}
+
+Size: rec
+{
+	bytes: usize
+}
+
+Point: rec
+{
+	#Tag(10)
+	x: i32
+	y: u8
+	#Tag(20)
+	z: i64
+}
+
+Table[T]: rec
+{
+	value: T
+	total: const Size = Size(sizeOf(T))
+
+	for field, i in typeOf(T).fields
+	{
+		if field is #Tag tag
+		{
+			#Tag(tag.index + i)
+			#Size(sizeOf(T))
+			"{field.name}Changed" changed: bool
+		}
+		else
+		{
+			#Tag(100)
+			"{field.name}Plain": bool
+		}
+	}
+
+	if sizeOf(T) > 4
+	{
+		#Size(sizeOf(T))
+		"big": bool
+	}
+}
+
+Mirror[T]: rec
+{
+	for field in typeOf(Table[T]).fields
+	{
+		if field is #Tag tag
+		{
+			#Tag(tag.index * 2)
+			"{field.name}Mirror": i32
+		}
+	}
+}
+
+show[T]: fun
+{
+	for field in typeOf(T).fields
+	{
+		if field is #Tag tag
+			printf("%s tag %d\n", cstr(field.name), tag.index)
+		if field is #Size size
+			printf("%s size %d\n", cstr(field.name), i32(size.bytes))
+	}
+}
+
+main: fun
+{
+	show[Table[Point]]()
+	show[Mirror[Point]]()
+	printf("%d\n", i32(Table[Point].total.bytes))
+}

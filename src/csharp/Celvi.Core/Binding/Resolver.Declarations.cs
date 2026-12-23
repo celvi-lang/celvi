@@ -17,8 +17,9 @@ public sealed partial class Resolver
 		_resolutionContexts.Push(CreateFileContext(file));
 		
 		var resolvedDeclarations = new List<IResolvedDeclarationNode>(node.Declarations.Length);
+		ResolveTemplateHeaders(node.WrittenDeclarations);
 		foreach (var declaration in node.Declarations)
-			resolvedDeclarations.Add(VisitNode(declaration));
+			resolvedDeclarations.AddRange(InTemplate(declaration, written => [VisitNode(written)]));
 		
 		RecordPanicTarget(file, node);
 		resolvedDeclarations.AddRange(_lambdas.Where(lambda => lambda.FunctionInfo.File == file));
@@ -44,6 +45,10 @@ public sealed partial class Resolver
 		EvaluateConstant = EvaluateConstant,
 		FindValueParameterUse = FindValueParameterUse,
 		MarkUsed = MarkUsed,
+		UsedTestNames = _signatures.UsedTestNames,
+		ResolveListedInstance = ResolveListedInstance,
+		ResolveIndexedType = ResolveIndexedType,
+		FindIndexedItem = FindItemVariable,
 		GenericTypes = [],
 		RecordUndo = Journal,
 		TrackInstance = TrackTypeInstance,
@@ -112,7 +117,7 @@ public sealed partial class Resolver
 		var result = new ResolvedFunctionNode(info, resolvedBody, node);
 		if (function.IsConstant)
 			RegisterConstantBody(result, mark);
-		else if (IsTraitDefault(function))
+		else if (TypePool.IsTraitDefault(function))
 			RegisterDefaultBody(result, function.Trait!, mark);
 		
 		Containment?.Exit();
@@ -140,6 +145,8 @@ public sealed partial class Resolver
 	
 	public IResolvedDeclarationNode Visit(ParameterNode node) => throw new InvalidOperationException();
 	
+	public IResolvedDeclarationNode Visit(TemplateNode node) => throw new InvalidOperationException();
+	
 	public IResolvedDeclarationNode Visit(LambdaDeclarationNode node) => throw new InvalidOperationException();
 	
 	public IResolvedDeclarationNode Visit(NativeConstructorNode node) => throw new InvalidOperationException();
@@ -149,6 +156,15 @@ public sealed partial class Resolver
 	public IResolvedDeclarationNode Visit(ConstructorConstraintNode node) => throw new InvalidOperationException();
 	
 	public IResolvedDeclarationNode Visit(PropertyNode node) => throw new InvalidOperationException();
+	
+	private List<IResolvedDeclarationNode> InTemplate(IDeclarationNode member,
+		Func<IDeclarationNode, IEnumerable<IResolvedDeclarationNode>> visit)
+	{
+		if (!Templates.Choices.ContainsKey(member))
+			return [..visit(member)];
+		
+		return InCopy(WithTemplate(CurrentResolutionContext, member), () => visit(member).ToList());
+	}
 	
 	private IEnumerable<IResolvedDeclarationNode> VisitMember(IDeclarationNode member) => member switch
 	{
@@ -163,8 +179,9 @@ public sealed partial class Resolver
 		var members = new List<IResolvedDeclarationNode>();
 		
 		_resolutionContexts.Push(CurrentResolutionContext with { ContainingType = record });
-		foreach (var member in node.Members)
-			members.AddRange(VisitMember(member));
+		ResolveTemplateHeaders(node.WrittenMembers);
+		foreach (var member in node.Members.Concat(node.Forms.Where(static form => form is not FieldNode)))
+			members.AddRange(InTemplate(member, VisitMember));
 		
 		_resolutionContexts.Pop();
 		return new ResolvedRecordNode(record, members, node);
@@ -176,8 +193,9 @@ public sealed partial class Resolver
 		var members = new List<IResolvedDeclarationNode>();
 		
 		_resolutionContexts.Push(CurrentResolutionContext with { ContainingType = enumType });
+		ResolveTemplateHeaders(node.WrittenMembers);
 		foreach (var member in node.Members)
-			members.AddRange(VisitMember(member));
+			members.AddRange(InTemplate(member, VisitMember));
 		
 		_resolutionContexts.Pop();
 		return new ResolvedEnumNode(enumType, members, node);
@@ -186,9 +204,13 @@ public sealed partial class Resolver
 	public IResolvedDeclarationNode Visit(TraitNode node)
 	{
 		var trait = (TraitSymbol)_symbolTable.DeclarationSymbols[node];
-		GetDynMembers(trait);
+		RegisterDynMembers(trait);
 		_resolutionContexts.Push(CurrentResolutionContext with { ContainingType = trait.Self, Trait = trait });
-		var members = node.Members.SelectMany(VisitTraitMember).ToList();
+		ResolveTemplateHeaders([..node.WrittenMembers, ..node.RequirementTemplates]);
+		var members = node.Members.Concat(node.Forms)
+			.SelectMany(member => InTemplate(member, VisitTraitMember))
+			.ToList();
+		
 		_resolutionContexts.Pop();
 		return new ResolvedTraitNode(trait, members, node);
 	}
@@ -198,7 +220,10 @@ public sealed partial class Resolver
 		var impl = (ImplSymbol)_symbolTable.DeclarationSymbols[node];
 		var target = _signatures.GetImplTarget(impl);
 		_resolutionContexts.Push(WithImplBlock(CurrentResolutionContext, impl, target));
-		var members = node.Members.SelectMany(VisitImplMember).ToList();
+		ResolveTemplateHeaders(node.WrittenMembers);
+		var members = node.Members.Concat(node.Forms).SelectMany(member => InTemplate(member, VisitImplMember))
+			.ToList();
+		
 		_resolutionContexts.Pop();
 		return new ResolvedImplNode(impl, target, members, node);
 	}

@@ -1,0 +1,47 @@
+mod test.attributes
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Max: rec
+{
+	value: usize
+}
+
+Vec: rec
+{
+	#Max(typeOf(Extra).fields.length)
+	x: i32
+	y: i32
+}
+
+Extra: rec
+{
+	for field in typeOf(Vec).fields
+		"{field.name}E": i32
+}
+
+Limits: rec
+{
+	for field in typeOf(Vec).fields
+	{
+		if field is #Max max
+			"{field.name}Max": const usize = max.value
+	}
+}
+
+size: const fun(count: usize) -> usize => count * sizeOf(Extra)
+
+ByCall: rec
+{
+	if size(2) == 16
+		"sixteen": i32
+	else
+		"other": i32
+}
+
+run: pub fun
+{
+	printf("%zu\n", Limits.xMax)
+	for f in typeOf(ByCall).fields
+		printf("%s\n", cstr(f.name))
+}

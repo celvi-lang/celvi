@@ -1,0 +1,84 @@
+mod test
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Player: rec
+{
+	health: i32
+	level: i32
+}
+
+Shown: trait
+{
+	health: fun(self) -> i32
+	limit: const i32
+	label: get(self) -> cstr
+	bonus: fun(self) -> i32 => 1
+}
+
+Stat: rec
+{
+	health: i32
+	name: cstr
+}
+
+Box[T]: rec
+
+Box[T]: impl Shown
+{
+	for field, i in typeOf(T).fields
+	{
+		if field.type == i32
+		{
+			"{field.name}": fun(self) -> i32 => 9
+			"limit": const i32 = 40 + i
+			"label": get(self) -> cstr => field.name
+			"bonus": fun(self) -> i32 => 5
+		}
+	}
+}
+
+Shows[T]: trait
+{
+	for field in typeOf(T).fields
+	{
+		"{field.name}Label": get(self) -> cstr
+		"{field.name}Count": const i32
+	}
+}
+
+Plain: rec
+
+Plain: impl Shows[Player]
+{
+	healthLabel: get(self) -> cstr => "H"
+	levelLabel: get(self) -> cstr => "L"
+	healthCount: const i32 = 3
+	levelCount: const i32 = 4
+}
+
+Echo[T]: rec
+
+Echo[T]: impl Shows[T]
+{
+	for field, i in typeOf(T).fields
+	{
+		"{field.name}Label": get(self) -> cstr => field.name
+		"{field.name}Count": const i32 = i * 10
+	}
+}
+
+show[S: Shown]: fun(s: S) -> i32 => s.health() + S.limit + s.bonus()
+
+shows[S: Shows[Player]]: fun(s: S)
+{
+	printf("%s %s %d %d\n", s.healthLabel, s.levelLabel, S.healthCount, S.levelCount)
+}
+
+main: fun
+{
+	val box = Box[Stat]()
+	printf("%d %d %s %d %d\n", box.health(), Box[Stat].limit, box.label, box.bonus(), show(box))
+	shows(Plain())
+	shows(Echo[Player]())
+}

@@ -31,14 +31,15 @@ public sealed partial class TypePool
 	private readonly Dictionary<TypeParameterSymbol, DynType> _parameterDynTypes = [];
 	private readonly Dictionary<TraitSymbol, List<TraitType>> _traitTypes = [];
 	private readonly Dictionary<DynType, FStrType> _fstrTypes = [];
-	private readonly Dictionary<TraitSymbol, ImmutableArray<FunctionSymbol>> _dynMembers = [];
-	private readonly Dictionary<TraitSymbol, ImmutableArray<FunctionInfo>> _dynMemberInfos = [];
+	private readonly Dictionary<TraitSymbol, ImmutableArray<FunctionInfo>> _dynMembers = [];
 	private readonly List<FunctionType> _functionTypes = [];
 	private readonly List<ClosureType> _closureTypes = [];
 	private readonly Dictionary<(FunctionType Shared, FunctionInfo Lambda), FunctionType> _lambdaTypes = [];
 	private readonly Dictionary<FunctionType, DynType> _functionDynTypes = [];
 	private readonly Dictionary<TypeParameterSymbol, ImmutableArray<FunctionType>> _functionBounds = [];
 	private readonly Dictionary<TypedMemberSymbol, TypeSymbol> _memberTypes = [];
+	private readonly HashSet<RecordSymbol> _fieldsInProgress = [];
+	private readonly Dictionary<TypeParameterSymbol, TypeParameterSymbol> _packInstances = [];
 	private readonly Dictionary<TypeSymbol, TypeFacts> _facts = [];
 	private readonly Dictionary<TypeSymbol, List<FunctionInfo>> _constructors = [];
 	private readonly List<(ImplSymbol Impl, FunctionInfo Info)> _blockConstructors = [];
@@ -88,8 +89,14 @@ public sealed partial class TypePool
 		ConversionTable = conversionTable;
 		OperatorRegistry = operatorRegistry;
 		SizeTable = sizeTable;
-		SizeTable.Completer = Complete;
+		SizeTable.Completer = type =>
+		{
+			Complete(type);
+			AskExpanding(type);
+		};
+		
 		ConversionTable.Completer = CompleteGenericInstance;
+		ConversionTable.RemoveNarrowing = RemoveNarrowing;
 		
 		CreateNativeMembers();
 	}
@@ -106,6 +113,9 @@ public sealed partial class TypePool
 	
 	public void CreateNativeMembers()
 	{
+		RegisterEnum(NativeSymbols.VisibilityType, NativeSymbols.UInt8,
+			[..NativeSymbols.VisibilityType.Cases.Select(static enumCase => new BigInteger(enumCase.Index))]);
+		
 		foreach (var ptr in new[] { NativeSymbols.VoidPtr, NativeSymbols.ReadOnlyVoidPtr })
 		{
 			ConversionTable.Add(new NativeConversion(ptr, NativeSymbols.UIntSize, ConversionKind.Explicit, 0));

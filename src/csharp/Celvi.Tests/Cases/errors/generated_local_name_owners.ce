@@ -1,0 +1,44 @@
+mod test
+
+Pair: rec
+{
+	first: i32
+	second: i32
+}
+
+Hold[T]: rec
+{
+	for field in typeOf(Pair).fields
+	{
+		"{field.name}Go" go: fun(self) -> i32 => 1
+		"{field.name}Own": fun -> i32 => Hold[T]().go()
+		"{field.name}Other"[Q]: fun -> i32 => Hold[Q]().go()
+	}
+	
+	outside: fun(self) -> i32 => self.go()
+}
+
+Change: enum
+{
+	none
+	kept
+	
+	for field in typeOf(Pair).fields
+	{
+		"{field.name}" changed
+		"{field.name}Kept" kept
+		"{field.name}Go" none: fun -> i32 => 1
+	}
+	
+	make: fun -> Change => changed
+}
+
+for field in typeOf(Pair).fields
+	"{field.name}Go" main: fun -> i32 => 1
+
+main: fun
+{
+	val hold = Hold[i32]()
+	hold.go()
+	val change = Change.changed
+}

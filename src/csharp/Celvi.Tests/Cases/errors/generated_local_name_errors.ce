@@ -1,0 +1,24 @@
+mod test
+
+Pair: rec
+{
+	first: i32
+	second: i32
+}
+
+Clashes: rec
+{
+	count: i32
+	
+	for field in typeOf(Pair).fields
+	{
+		"{field.name}Count" count: i32
+		"{field.name}Total" Total: i32
+		"{field.name}Sum" total: i32
+		"{field.name}Size" total: i32
+	}
+}
+
+main: fun
+{
+}

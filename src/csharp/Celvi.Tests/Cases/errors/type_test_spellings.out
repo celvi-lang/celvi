@@ -1,0 +1,46 @@
+Error at type_test_spellings.ce:7:5
+6 │ {
+7 │     if typeOf(T): copy
+           ╘═══════╛ Cannot test 'typeOf(T)'
+
+Error at type_test_spellings.ce:10:5
+ 9 │ 
+10 │ if typeOf(T) is Suite
+        ╘═══════╛ Cannot test 'typeOf(T)'
+
+Error at type_test_spellings.ce:13:5
+12 │ 
+13 │ if typeOf(T) == typeOf(i32)
+        ╘═══════╛ Cannot test 'typeOf(T)'
+
+Error at type_test_spellings.ce:16:12
+15 │ 
+16 │ ret match typeOf(T)
+               ╘═══════╛ Cannot test 'typeOf(T)'
+
+Error at type_test_spellings.ce:31:18
+30 │ for field in typeOf(Holder).fields
+31 │     ret field.type.fields.length
+                        ╘════╛ Type 'field.type' has no member 'fields'
+
+Error at type_test_spellings.ce:39:14
+38 │ val value = 3
+39 │ if Suite is Suite || value is #Suite
+                 ╘═══╛ Expected '#'
+
+Error at type_test_spellings.ce:39:32
+38 │ val value = 3
+39 │ if Suite is Suite || value is #Suite
+                                   ^ 'value' has no attributes
+
+Error at type_test_spellings.ce:44:15
+43 │ {
+44 │     if field is Suite
+                     ╘═══╛ Expected '#'
+
+Error at type_test_spellings.ce:50:3
+49 │ {
+50 │     #Suite => 3
+         ^ 'value' has no attributes
+
+[compilation failed]

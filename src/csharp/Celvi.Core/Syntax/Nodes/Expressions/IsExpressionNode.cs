@@ -47,6 +47,9 @@ public sealed class PatternNode
 	public Token? Operator { get; private init; }
 	public Token? Field { get; private init; }
 	public PatternNode? Binding { get; private init; }
+	public Token? Constant { get; private init; }
+	public Token? Hash { get; private init; }
+	public ImmutableArray<TypeParameterNode> Declared { get; private init; } = [];
 	
 	public bool IsInclusive => Operator?.Type == TokenType.OpDotDotEqual;
 	
@@ -66,12 +69,14 @@ public sealed class PatternNode
 	};
 	
 	public static PatternNode CreateType(IEnumerable<Token> typePath, Token caseName, ITypeNode type,
-		SourceLocation sourceLocation) => new(PatternKind.Type, sourceLocation)
-	{
-		TypePath = [..typePath],
-		CaseName = caseName,
-		Type = type
-	};
+		SourceLocation sourceLocation, IEnumerable<TypeParameterNode>? declared = null) =>
+		new(PatternKind.Type, sourceLocation)
+		{
+			TypePath = [..typePath],
+			CaseName = caseName,
+			Type = type,
+			Declared = [..declared ?? []]
+		};
 	
 	public static PatternNode CreateBinding(Token? mode, Token name)
 	{
@@ -112,11 +117,14 @@ public sealed class PatternNode
 	                                                              element.Kind == PatternKind.Binding ||
 	                                                              element.Binding is not null);
 	
-	public PatternNode WithValue(IExpressionNode value) => Copy(value, Field, Binding);
-	public PatternNode WithField(Token field) => Copy(Value, field, Binding);
-	public PatternNode WithBinding(PatternNode binding) => Copy(Value, Field, binding);
+	public PatternNode WithValue(IExpressionNode value) => Copy(value, Field, Binding, Constant, Hash);
+	public PatternNode WithField(Token field) => Copy(Value, field, Binding, Constant, Hash);
+	public PatternNode WithBinding(PatternNode binding) => Copy(Value, Field, binding, Constant, Hash);
+	public PatternNode WithConstant(Token constant) => Copy(Value, Field, Binding, constant, Hash);
+	public PatternNode WithHash(Token hash) => Copy(Value, Field, Binding, Constant, hash);
 	
-	private PatternNode Copy(IExpressionNode? value, Token? field, PatternNode? binding) =>
+	private PatternNode Copy(IExpressionNode? value, Token? field, PatternNode? binding, Token? constant,
+		Token? hash) =>
 		new(Kind, SourceLocation)
 		{
 			TypePath = TypePath,
@@ -124,11 +132,14 @@ public sealed class PatternNode
 			Elements = Elements,
 			HasParentheses = HasParentheses,
 			Type = Type,
+			Declared = Declared,
 			Mode = Mode,
 			Value = value,
 			Upper = Upper,
 			Operator = Operator,
 			Field = field,
-			Binding = binding
+			Binding = binding,
+			Constant = constant,
+			Hash = hash
 		};
 }

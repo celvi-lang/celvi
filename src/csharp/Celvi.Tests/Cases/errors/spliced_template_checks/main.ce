@@ -1,0 +1,47 @@
+mod test
+
+Export: rec
+Tracked: rec
+
+record: fun(x: i32, y: bool) {}
+
+other: fun(x: i32, y: bool) {}
+
+Player: rec
+{
+	health: i32
+}
+
+for f in modOf(test).functions
+{
+	if f is #Export
+	{
+		"typo{f.name}": fun(...f.parameters args) => f.value(...args) + missing
+		"elsewhere{f.name}": fun(...f.parameters args) => record(...args)
+		"first{f.name}": fun(...f.parameters args) -> f.result => args[0].value
+		"badfit{f.name}": fun(...f.parameters args) -> bool => args.fit(3)
+		"otherfit{f.name}": fun(...f.parameters args)
+		{
+			if args.fit(record)
+				other(...args)
+		}
+	}
+}
+
+for m in typeOf(Player).methods
+	if m is #Export
+		"wrap{m.name}": fun(player: Player, ...m.parameters args) => m.of(player)(...args) + nothing
+
+for box in modOf(test).genericTypes
+	if box is #Tracked
+		"{box.name}Ref"[...box.typeParameters ps]: rec
+		{
+			target: ptr[box.type[...ps]]
+			count: Missing
+		}
+
+main: fun
+{
+	record(1, true)
+	other(1, true)
+}

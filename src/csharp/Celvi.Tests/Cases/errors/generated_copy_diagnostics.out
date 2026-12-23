@@ -1,0 +1,49 @@
+Hint at generated_copy_diagnostics.ce:27:8
+26 │ {
+27 │     val unused = 3
+             ╘════╛ 'unused' is never used
+
+Warning at generated_copy_diagnostics.ce:32:3
+31 │ for field in typeOf(Point).fields
+32 │     "{field.name}Loop": fun -> i32
+         ╘════════════════╛ 'Lookup.xLoop' recurses forever
+                          | In the copy for 'x'
+
+Error at generated_copy_diagnostics.ce:40:2
+39 │ 
+40 │ yClash: fun -> i32 => 0
+     ╘════╛ 'Lookup.yClash' is declared more than once with the same signature
+
+Error at generated_copy_diagnostics.ce:43:3
+42 │ for field in typeOf(Point).fields
+43 │     "{field.name}Clash": fun -> i32 => 1
+         ╘═════════════════╛ 'Lookup.yClash' is declared more than once with the same signature
+                           | In the copy for 'y'
+
+Error at generated_copy_diagnostics.ce:47:52
+46 │ if field is #Key
+47 │     "{field.name}Half": fun(point: Point) -> f32 => field.of(point)
+                                                         ╘═════════════╛ Cannot convert type 'field.type' to 'f32'
+
+Error at generated_copy_diagnostics.ce:50:52
+49 │ for field in typeOf(Point).fields
+50 │     "{field.name}Whole": fun(point: Point) -> f32 => field.of(point)
+                                                          ╘═════════════╛ Cannot convert type 'field.type' to 'f32'
+
+Error at generated_copy_diagnostics.ce:55:2
+54 │ {
+55 │     y
+         ^ Case 'y' is declared more than once in 'Shape'
+
+Error at generated_copy_diagnostics.ce:58:3
+57 │ for field in typeOf(Point).fields
+58 │     "{field.name}"
+         ╘════════════╛ Case 'y' is declared more than once in 'Shape'
+                      | In the copy for 'y'
+
+Hint at generated_copy_diagnostics.ce:63:6
+62 │ {
+63 │     val ranks = Lookup.xRank() + Lookup.yRank() + Lookup.zRank()
+             ╘═══╛ 'ranks' is never used
+
+[compilation failed]

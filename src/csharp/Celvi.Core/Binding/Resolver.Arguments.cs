@@ -577,7 +577,10 @@ public sealed partial class Resolver
 		try
 		{
 			var result = ((IExpressionNodeVisitor<IResolvedExpressionNode>)this).Visit(node);
-			return result.Type == NativeSymbols.Void ? ReportVoidValue(result, null) : result;
+			if (result.Type == NativeSymbols.Void)
+				return ReportVoidValue(result, null);
+			
+			return FindUnknownResult(node) is { } unknown ? Retain(result, Error(node, unknown, null)) : result;
 		}
 		finally
 		{

@@ -12,6 +12,8 @@ public sealed class ParameterNode(Token identifier, ITypeNode type, IExpressionN
 	public IExpressionNode? DefaultValue { get; } = defaultValue;
 	public Token? Ellipsis { get; init; }
 	public bool IsVariadic => Ellipsis is not null;
+	public ImmutableArray<AttributeNode> Attributes { get; internal set; } = [];
+	public SpliceGroup? Splice { get; init; }
 }
 
 public sealed class ReceiverNode(Token? mode, Token self)
@@ -32,7 +34,14 @@ public sealed class TypeParameterNode
 	public SourceLocation SourceLocation => Identifier.SourceLocation;
 	public Token Identifier { get; } = identifier;
 	public ImmutableArray<Token> Keywords { get; } = keywords.ToImmutableArray();
-	public ImmutableArray<ITypeNode> Traits { get; } = traits.ToImmutableArray();
+	public ImmutableArray<ITypeNode> WrittenTraits { get; } = traits.ToImmutableArray();
+	
+	public ImmutableArray<ITypeNode> Traits
+	{
+		get => field.IsDefault ? field = WrittenTraits : field;
+		set;
+	}
+	
 	public ImmutableArray<ConstructorConstraintNode> Constructors { get; } = constructors.ToImmutableArray();
 	public ITypeNode? ValueType { get; init; }
 	public ITypeNode? DefaultType { get; init; }
@@ -41,6 +50,8 @@ public sealed class TypeParameterNode
 	public ImmutableArray<TypeParameterNode> Declared { get; init; } = [];
 	public ImmutableArray<ITypeNode> ConstantTraits { get; init; } = [];
 	public ITypeNode? EnumTag { get; init; }
+	public SpliceGroup? Splice { get; init; }
+	public int SpliceIndex { get; init; }
 	
 	public static IEnumerable<TypeParameterNode> CollectNestedLeaves(IEnumerable<TypeParameterNode> nodes) => nodes
 		.SelectMany(static node => node.Nested.IsEmpty
@@ -59,7 +70,7 @@ public sealed class TypeParameterNode
 			.Concat(CollectBareNames(node.Declared))
 			.Concat(CollectBareNames(node.Nested)));
 	
-	private static IEnumerable<Token> CollectBareNames(ITypeNode type) => type is GenericTypeNode generic
+	public static IEnumerable<Token> CollectBareNames(ITypeNode type) => type is GenericTypeNode generic
 		? generic.Arguments.SelectMany(static argument => argument switch
 		{
 			IdentifierArgumentNode identifier => [identifier.Identifier],

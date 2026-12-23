@@ -159,6 +159,9 @@ public sealed class FunctionSymbol
 	public ImmutableArray<NamePart> QualifiedName { get; internal set; } = [];
 	public ImmutableArray<LocalVariableSymbol> Captures { get; internal set; } = [];
 	public ImmutableArray<ParameterSymbol> KeptParameters { get; internal set; } = [];
+	public TemplateScope? Copy { get; internal set; }
+	public FunctionSymbol? Form { get; init; }
+	public FunctionSymbol Body => Form ?? this;
 }
 
 public abstract class TypeSymbol(string name, TypeSymbol? containingType = null, params IEnumerable<Symbol> children)
@@ -181,8 +184,7 @@ public abstract class TypeSymbol(string name, TypeSymbol? containingType = null,
 
 public sealed class TypeParameterSymbol(string name, IEnumerable<Token> keywords) : TypeSymbol(name)
 {
-	private readonly ImmutableArray<Token> _keywords = keywords.ToImmutableArray();
-	
+	public ImmutableArray<Token> Keywords { get; } = keywords.ToImmutableArray();
 	public bool HasNull => Has(TokenType.KeywordNull);
 	public bool IsCopy => Has(TokenType.KeywordCopy) || IsAtomic || IsExt || IsEnum;
 	public bool IsAtomic => Has(TokenType.KeywordAtomic);
@@ -196,19 +198,29 @@ public sealed class TypeParameterSymbol(string name, IEnumerable<Token> keywords
 	public bool IsSelf { get; init; }
 	public bool IsDerived { get; init; }
 	public bool IsImplicit { get; init; }
+	
+	public bool IsModule { get; init; }
+	
 	public bool DeclaresDefault { get; init; }
 	public TypeSymbol? DefaultArgument { get; internal set; }
 	public Token? Definition { get; init; }
+	public SpliceGroup? Splice { get; init; }
+	public int SpliceIndex { get; init; }
+	public TypeParameterSymbol? SplicedFrom { get; internal set; }
 	public TypeSymbol? ConstantOwner { get; init; }
 	public TraitType? ConstantTrait { get; init; }
 	public GlobalSymbol? Constant { get; init; }
+	public MetadataProjection? Projection { get; init; }
 	public string? Owner { get; init; }
+	public TypeParameterSymbol? Origin { get; init; }
+	public TypeDerivation? Derivation { get; internal set; }
+	public ImmutableArray<TypeSymbol> Shapes { get; internal set; } = [];
 	public TypeSymbol? ValueType { get; internal set; }
 	public ImmutableArray<TokenType> InheritedConstraints { get; internal set; } = [];
 	
-	public IEnumerable<TokenType> DeclaredConstraints => _keywords.Select(static token => token.Type);
+	public IEnumerable<TokenType> DeclaredConstraints => Keywords.Select(static token => token.Type);
 	
-	public bool Declares(TokenType keyword) => _keywords.Any(token => token.Type == keyword);
+	public bool Declares(TokenType keyword) => Keywords.Any(token => token.Type == keyword);
 	
 	private bool Has(TokenType keyword) => Declares(keyword) || InheritedConstraints.Contains(keyword);
 }
@@ -563,6 +575,18 @@ public sealed class ClosureType
 	public string DefinitionName { get; } = definitionName;
 }
 
+public sealed class GeneratedFieldsType
+(
+	RecordSymbol owner,
+	GeneratedFieldsSymbol fields,
+	ImmutableArray<TypeSymbol> fieldTypes
+) : TypeSymbol(fields.Name)
+{
+	public RecordSymbol Owner { get; } = owner;
+	public GeneratedFieldsSymbol Fields { get; } = fields;
+	public ImmutableArray<TypeSymbol> FieldTypes { get; } = fieldTypes;
+}
+
 public sealed class PointerType : TypeSymbol, IPrimitiveType
 {
 	public static PointerType VoidPtr { get; } = new("ptr", NativeSymbols.Void, false);
@@ -664,6 +688,7 @@ public sealed class LocalVariableSymbol(Token identifier, TypeSymbol type, bool 
 	public bool IsSynthesized { get; init; }
 	public bool IsPatternBinding { get; init; }
 	public bool IsAlias { get; init; }
+	public bool IsAttributeBinding { get; init; }
 	public bool IsPointerBinding { get; init; }
 	public bool IsMutBinding { get; init; }
 	public SourceLocation? FirstWrite { get; set; }
@@ -676,10 +701,12 @@ public sealed class LocalVariableSymbol(Token identifier, TypeSymbol type, bool 
 	public Constant? ConstantValue { get; init; }
 }
 
-public sealed class GlobalSymbol(GlobalNode syntax, Visibility visibility)
-	: VariableSymbol(syntax.Identifier.Text), IExportable
+public sealed class GlobalSymbol(GlobalNode syntax, Visibility visibility, string? name = null)
+	: VariableSymbol(name ?? syntax.Identifier.Text), IExportable
 {
 	public GlobalNode Syntax { get; } = syntax;
+	public GlobalSymbol? Definition { get; init; }
+	public TemplateBinding? Copy { get; init; }
 	public bool IsMutable => Syntax.IsMutable;
 	public bool IsConstant => Syntax.IsConstant;
 	public Visibility Visibility { get; internal set; } = visibility;
@@ -762,8 +789,20 @@ public abstract class NamedTypeSymbol : TypeSymbol, IExportable
 	public override TypeSymbol OriginalDefinition => Definition;
 	public bool IsGenericDefinition => !TypeParameters.IsEmpty;
 	public bool IsGenericInstance => Definition != this;
-	public ImmutableArray<GlobalSymbol> StaticFields { get; init; } = [];
-	public ImmutableArray<PropertySymbol> Properties { get; init; } = [];
+	internal Func<NamedTypeSymbol, InstanceMembers?>? Expand { get; init; }
+	
+	public ImmutableArray<GlobalSymbol> StaticFields
+	{
+		get => Expand?.Invoke(this)?.StaticFields ?? field;
+		internal set;
+	} = [];
+	
+	public ImmutableArray<PropertySymbol> Properties
+	{
+		get => Expand?.Invoke(this)?.Properties ?? field;
+		internal set;
+	} = [];
+	
 	public Visibility Visibility { get; }
 	public abstract bool IsOwn { get; }
 	
@@ -804,11 +843,23 @@ public abstract class NamedTypeSymbol : TypeSymbol, IExportable
 			: $"{name}[{string.Join(", ", arguments.Take(shownArguments).Select(static a => a.Name))}]";
 }
 
+public sealed record InstanceMembers
+(
+	ImmutableArray<MemberSymbol> Members,
+	ImmutableArray<EnumCaseSymbol> Cases,
+	ImmutableArray<GlobalSymbol> StaticFields,
+	ImmutableArray<PropertySymbol> Properties
+);
+
 public sealed class RecordSymbol : NamedTypeSymbol
 {
 	public RecordNode Node { get; }
-	public ImmutableArray<MemberSymbol> Members { get; }
-	public bool HasDestructor => Members.Any(static m => m is MethodSymbol { Function.Kind: FunctionKind.Destructor });
+	public ImmutableArray<MemberSymbol> Members => Expand?.Invoke(this)?.Members ?? field;
+	public ImmutableArray<FieldSymbol> FieldForms { get; init; } = [];
+	
+	public bool HasDestructor => ((RecordSymbol)Definition).Members
+		.Any(static m => m is MethodSymbol { Function.Kind: FunctionKind.Destructor });
+	
 	public bool IsUnion => Node.IsUnion;
 	public override bool IsOwn => Node.IsOwn;
 	
@@ -830,13 +881,15 @@ public sealed class RecordSymbol : NamedTypeSymbol
 	{
 		Node = definition.Node;
 		Members = members.ToImmutableArray();
+		FieldForms = definition.FieldForms;
 	}
 }
 
 public sealed class EnumSymbol : NamedTypeSymbol
 {
 	public EnumNode Node { get; }
-	public ImmutableArray<EnumCaseSymbol> Cases { get; }
+	public ImmutableArray<EnumCaseSymbol> Cases => Expand?.Invoke(this)?.Cases ?? field;
+	public ImmutableArray<EnumCaseSymbol> CaseForms { get; init; } = [];
 	public ImmutableArray<MethodSymbol> Functions { get; }
 	public bool HasPayload => Cases.Any(static c => c.Fields.Length > 0);
 	public bool IsExternal => Node.IsExternal;
@@ -860,16 +913,18 @@ public sealed class EnumSymbol : NamedTypeSymbol
 	{
 		Node = definition.Node;
 		Cases = cases.ToImmutableArray();
+		CaseForms = definition.CaseForms;
 		Functions = definition.Functions;
 	}
 	
 	public override IEnumerable<MethodSymbol> Methods => Functions;
 }
 
-public sealed class EnumCaseSymbol(EnumCaseNode node, int index, IEnumerable<FieldSymbol> fields)
-	: Symbol(node.Identifier.Text)
+public sealed class EnumCaseSymbol(EnumCaseNode node, int index, IEnumerable<FieldSymbol> fields, string? name = null)
+	: Symbol(name ?? node.Identifier.Text)
 {
 	public EnumCaseNode Node { get; } = node;
+	public TemplateBinding? Copy { get; init; }
 	public EnumSymbol? Type { get; internal set; }
 	public int Index { get; } = index;
 	public ImmutableArray<FieldSymbol> Fields { get; } = fields.ToImmutableArray();
@@ -878,13 +933,28 @@ public sealed class EnumCaseSymbol(EnumCaseNode node, int index, IEnumerable<Fie
 public abstract class MemberSymbol(string name) : Symbol(name);
 public abstract class TypedMemberSymbol(string name) : MemberSymbol(name);
 
-public sealed class FieldSymbol(string name, FieldNode? node, bool isMutable) : TypedMemberSymbol(name)
+public class FieldSymbol(string name, FieldNode? node, bool isMutable) : TypedMemberSymbol(name)
 {
 	public FieldNode? Node { get; } = node;
+	public TemplateBinding? Copy { get; init; }
 	public bool IsMutable { get; } = isMutable;
-	public bool IsRequired { get; } = node?.Modifiers.Any(static m => m.Type == TokenType.KeywordReq) ?? false;
+	public virtual bool IsRequired { get; } = node?.Modifiers.Any(static m => m.Type == TokenType.KeywordReq) ?? false;
 	public Visibility Visibility { get; } = Visibility.FromKeyword(node?.Visibility);
 	public Visibility WriteVisibility { get; } = Visibility.FromKeyword(node?.WriteVisibility ?? node?.Visibility);
+}
+
+public sealed class GeneratedFieldsSymbol(ImmutableArray<FieldSymbol> forms, FieldSymbol? after)
+	: FieldSymbol("...", null, false)
+{
+	public ImmutableArray<FieldSymbol> Forms { get; } = forms;
+	public FieldSymbol? After { get; } = after;
+	public FieldSymbol? From { get; init; }
+	public FieldSymbol? To { get; init; }
+	public FieldSymbol? Only { get; init; }
+	public ImmutableArray<FieldSymbol> Selected => Only is null ? Forms : [Only];
+	public override bool IsRequired => Selected.Any(static form => form.IsRequired);
+	
+	public bool Selects(FieldSymbol copy) => Only is null || copy.Node == Only.Node;
 }
 
 public sealed class PropertySymbol(string name) : TypedMemberSymbol(name)
@@ -893,6 +963,7 @@ public sealed class PropertySymbol(string name) : TypedMemberSymbol(name)
 	public AccessorImpl? Getter { get; init; }
 	public AccessorImpl? Setter { get; init; }
 	public PropertyNode? Node { get; init; }
+	public TemplateBinding? Copy { get; init; }
 	public Visibility Visibility { get; internal set; } = Visibility.Public;
 	public TypeSymbol? ContainingType { get; internal set; }
 	public TraitSymbol? Trait { get; internal set; }
@@ -987,8 +1058,50 @@ public sealed class AmbiguousSymbol(string name, IEnumerable<Symbol> candidates)
 public enum NativeMemberIntrinsic
 {
 	ArrayLength,
+	TypeName,
+	TypeVisibility,
+	TypeFields,
+	TypeCases,
+	TypeArguments,
+	TypeFunctions,
+	TypeMethods,
+	TypeConstants,
+	TypeProperties,
+	ListLength,
+	ItemName,
+	ItemVisibility,
+	FieldOf,
+	FieldType,
+	FieldIsWritable,
+	FunctionValue,
+	MethodOf,
+	MethodIsMut,
+	ConstantValue,
+	PropertyOf,
+	FunctionParameters,
+	ArgumentIsValue,
+	ArgumentValue,
+	ArgumentType,
+	FunctionIsGeneric,
+	FunctionResult,
+	FunctionHasResult,
+	FunctionTypeParameters,
+	CaseValue,
+	CaseFields,
+	CaseHasDefault,
+	ModuleFunctions,
+	ModuleConstants,
+	ModuleVariables,
+	ModuleTypes,
+	ModuleTraits,
+	ModuleGenericTypes,
+	ModuleGenericTraits,
+	ModuleModules,
+	ModulePath,
+	VariableValue,
 	StrByteLength,
 	StrData,
 	StrNew,
-	FStrHoles
+	FStrHoles,
+	ListFit
 }

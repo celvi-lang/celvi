@@ -1,0 +1,49 @@
+mod test
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Player: rec
+{
+	health: i32
+	level: u8
+	name: cstr
+}
+
+Mode: enum
+{
+	idle
+	run
+}
+
+inner[const count: usize]: fun -> usize => count
+
+names[T]: fun -> usize
+{
+	var bytes: array[u8, sizeOf(T)]
+	var labels: array[cstr, typeOf(T).fields.length]
+	const size = sizeOf(T)
+	var again: array[u8, size]
+	again = bytes
+	ret bytes.length * 100 + labels.length * 10 + inner[size]() / 8
+}
+
+outer[U]: fun -> usize => names[U]()
+
+Buffer[T]: rec
+{
+	bytes: array[u8, sizeOf(T)]
+	aligned: array[u8, alignOf(T)]
+}
+
+cases[E]: fun -> usize
+{
+	var each: array[i32, typeOf(E).cases.length]
+	ret each.length
+}
+
+main: fun
+{
+	printf("%d %d\n", i32(names[Player]()), i32(outer[i64]()))
+	val buffer = Buffer[Player]()
+	printf("%d %d %d\n", i32(buffer.bytes.length), i32(buffer.aligned.length), i32(cases[Mode]()))
+}

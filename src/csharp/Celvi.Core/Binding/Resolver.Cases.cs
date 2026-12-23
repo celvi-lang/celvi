@@ -48,7 +48,7 @@ public sealed partial class Resolver
 	private IResolvedExpressionNode VisitInferredEnumCase(Token member, string name, SourceLocation location,
 		EnumSymbol definition, CallExpressionNode? call, IExpressionNode node)
 	{
-		var named = definition.Cases.FirstOrDefault(c => c.Name == member.Text);
+		var named = FindNamedCase(definition, member.Text);
 		var shape = CreateShape(named is null ? [] : _typePool.GetPayloadTypes(definition, named), definition);
 		var args = ResolveArguments(call?.Arguments ?? [], [shape], out _, values => AcceptsInferred(shape, values),
 			(_, values) => AcceptsInferred(shape, values));
@@ -73,9 +73,14 @@ public sealed partial class Resolver
 		return new ResolvedEnumCaseExpressionNode(instance, instanceCase, payload, node);
 	}
 	
+	private EnumCaseSymbol? FindNamedCase(TypeSymbol? type, string name) => type is EnumSymbol enumType
+		? FindLocal(enumType, name) as EnumCaseSymbol ??
+		  enumType.Cases.FirstOrDefault(enumCase => enumCase.Name == name)
+		: null;
+	
 	private EnumCaseSymbol? FindCase(EnumSymbol enumType, Token name)
 	{
-		if (enumType.Cases.FirstOrDefault(c => c.Name == name.Text) is { } enumCase)
+		if (FindNamedCase(enumType, name.Text) is { } enumCase)
 			return enumCase;
 		
 		Diagnostics.Add(DiagnosticReporter.ReportUndefinedCase(name.SourceLocation, enumType.Name, name.Text,
@@ -127,8 +132,7 @@ public sealed partial class Resolver
 		.Where(candidate => index < candidate.ParameterTypes.Length)
 		.Select(candidate => candidate.ParameterTypes[index]);
 	
-	private static bool HasCase(TypeSymbol? type, string name) =>
-		type is EnumSymbol enumType && enumType.Cases.Any(enumCase => enumCase.Name == name);
+	private bool HasCase(TypeSymbol? type, string name) => FindNamedCase(type, name) is not null;
 	
 	private IResolvedExpressionNode? ResolveTargetCase(Token name, IExpressionNode node)
 	{
@@ -171,8 +175,8 @@ public sealed partial class Resolver
 			: CaseChoice.Case;
 	}
 	
-	private static bool IsViableCase(EnumSymbol enumType, ResolvedCaseNameExpressionNode caseName) =>
-		enumType.Cases.FirstOrDefault(enumCase => enumCase.Name == caseName.Name.Text) is { } enumCase &&
+	private bool IsViableCase(EnumSymbol enumType, ResolvedCaseNameExpressionNode caseName) =>
+		FindNamedCase(enumType, caseName.Name.Text) is { } enumCase &&
 		(caseName.Syntax is CallExpressionNode call
 			? !enumCase.Fields.IsEmpty && call.Arguments.Length == enumCase.Fields.Length
 			: enumCase.Fields.IsEmpty);

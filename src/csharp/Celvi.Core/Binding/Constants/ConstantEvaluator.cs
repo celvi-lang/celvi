@@ -26,6 +26,7 @@ public sealed partial class ConstantEvaluator
 	private bool foldsBindings;
 	private bool wrapsChecked;
 	private IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol>? substitution;
+	private IEnumerable<Symbol>? siblings;
 	
 	public Constant? Evaluate(IResolvedExpressionNode node)
 	{
@@ -36,16 +37,22 @@ public sealed partial class ConstantEvaluator
 			return Fold(node);
 		
 		if (_cache.TryGetValue(node, out var cached))
+		{
+			typePool.Reads?.Recall(node);
 			return cached;
+		}
 		
-		var result = Fold(node);
+		var result = typePool.Reads is { } reads ? reads.Track(node, () => Fold(node)) : Fold(node);
 		_cache[node] = result;
 		return result;
 	}
 	
 	private Constant? FoldTypeConstant(ResolvedTypeConstantExpressionNode node)
 	{
-		var use = substitution is null ? node.Use : typePool.Substitute(node.Use, substitution);
+		var use = TypePool.FindConstantCopy(substitution is null
+			? node.Use
+			: typePool.Substitute(node.Use, substitution), siblings, _activeItems);
+		
 		return TypePool.ContainsTypeParameters(use) ? null : typePool.TypeConstantValue?.Invoke(use);
 	}
 	
@@ -206,6 +213,10 @@ public sealed partial class ConstantEvaluator
 	
 	private Diagnostic? FindError(IResolvedExpressionNode node)
 	{
+		if (node is ResolvedBinaryOpExpressionNode binary && StopsEarly(binary) &&
+		    Decides(Evaluate(binary.Left), binary))
+			return FindError(binary.Left);
+		
 		foreach (var operand in GetOperands(node))
 		{
 			if (FindError(operand) is { } error)
@@ -315,6 +326,7 @@ public sealed partial class ConstantEvaluator
 		ResolvedTrapExpressionNode => throw Fault(node),
 		ResolvedBinaryOpExpressionNode n when IsShortCircuit(n) => FoldShortCircuit(n),
 		ResolvedMatchExpressionNode n => FoldMatchInFrame(n),
+		ResolvedIsExpressionNode n when IsMetadataPattern(n.Pattern) => FoldMetadataTest(n),
 		ResolvedIsExpressionNode { IsMut: true } n => FoldMutIs(n),
 		ResolvedQuestionExpressionNode n => FoldQuestion(n),
 		ResolvedChainedExpressionNode n => FoldDeclaredChain(n),
@@ -325,6 +337,7 @@ public sealed partial class ConstantEvaluator
 	{
 		ResolvedInvalidExpressionNode => InvalidConstant.Instance,
 		ResolvedLiteralExpressionNode n => FoldLiteral(n),
+		ResolvedUnaryOpExpressionNode { Operation.Op: TokenType.OpAt } n => StaticReference(n),
 		ResolvedUnaryOpExpressionNode n => FoldUnary(n),
 		ResolvedBinaryOpExpressionNode n => FoldBinary(n),
 		ResolvedChainedExpressionNode n when foldsCalls && n.Links.Any(static link => link.Function is not null) =>
@@ -362,6 +375,8 @@ public sealed partial class ConstantEvaluator
 		ResolvedFunctionReferenceExpressionNode n => ReferenceFunction(n),
 		ResolvedEnumCaseExpressionNode n =>
 			FoldAll(n.Payload, values => new EnumConstant(SubstituteType(n.Type), n.Case, values)),
+		ResolvedMetadataExpressionNode n => FoldMetadata(n),
+		ResolvedIsExpressionNode n when IsMetadataPattern(n.Pattern) => FoldMetadataTest(n),
 		ResolvedIsExpressionNode n when foldsBindings || !n.Pattern.HasBindings => FoldIs(n),
 		ResolvedMatchExpressionNode n => FoldMatch(n),
 		_ => null
@@ -374,13 +389,18 @@ public sealed partial class ConstantEvaluator
 		_ => value
 	};
 	
-	private IntegerConstant? FoldLayout(TypeSymbol target, bool isAlignment)
+	private IntegerConstant? FoldLayout(TypeSymbol target, bool isAlignment) =>
+		MeasureLayout(typePool.Substitute(target, substitution!), isAlignment) is { } bytes
+			? new IntegerConstant(NativeSymbols.UIntSize, bytes)
+			: null;
+	
+	public BigInteger? MeasureLayout(TypeSymbol type, bool isAlignment)
 	{
-		if (typePool.SizeTable.TryGetSize(typePool.Substitute(target, substitution!)) is not { } size)
+		if (typePool.SizeTable.TryGetSize(type) is not { } size)
 			return null;
 		
 		var bits = isAlignment ? size.CountAlignmentBits(pointerBitSize) : size.CountBits(pointerBitSize);
-		return new IntegerConstant(NativeSymbols.UIntSize, (bits + 7) / 8);
+		return (bits + 7) / 8;
 	}
 	
 	private Constant? FoldIs(ResolvedIsExpressionNode node)
@@ -448,11 +468,17 @@ public sealed partial class ConstantEvaluator
 		? constant.Payload[index]
 		: Zero(typePool.GetPayloadTypes((EnumSymbol)value.Type, enumCase)[index]);
 	
+	private FieldSymbol FindField(TypeSymbol type, FieldSymbol field) =>
+		typePool.FindFormCopy(type, field, _activeItems) as FieldSymbol ?? field;
+	
+	private int GetFieldIndex(TypeSymbol type, FieldSymbol field) =>
+		typePool.GetFieldIndex(type, FindField(type, field));
+	
 	private Constant? GetField(Constant value, FieldSymbol field) => value switch
 	{
-		RecordConstant record => record.Fields[typePool.GetFieldIndex(value.Type, field)],
-		UnionConstant union => ReadUnion(union, typePool.GetTypeOfMember(field)),
-		ZeroConstant => Zero(typePool.GetTypeOfMember(field)),
+		RecordConstant record => record.Fields[GetFieldIndex(value.Type, field)],
+		UnionConstant union => ReadUnion(union, typePool.GetTypeOfMember(FindField(value.Type, field))),
+		ZeroConstant => Zero(typePool.GetTypeOfMember(FindField(value.Type, field))),
 		_ => null
 	};
 	
@@ -587,7 +613,11 @@ public sealed partial class ConstantEvaluator
 			return null;
 		
 		var operation = OperationMapping.ToUnaryOperation(native.Op);
-		if (operation is UnaryOperation.AddressOf or UnaryOperation.Dereference)
+		if (operation == UnaryOperation.Dereference)
+			return FoldAll([node.Operand],
+				values => values[0] is ReferenceConstant pointer ? TryRead(pointer.Place) : null);
+		
+		if (operation == UnaryOperation.AddressOf)
 			return null;
 		
 		return FoldAll([node.Operand], values => (operation, values[0]) switch
@@ -606,14 +636,20 @@ public sealed partial class ConstantEvaluator
 		if (node.Operation is not { } operation)
 			return null;
 		
-		if (foldsBindings && operation is NativeImpl native &&
-		    OperationMapping.ToBinaryOperation(native.Op) is BinaryOperation.LogicalAnd or BinaryOperation.LogicalOr &&
-		    Evaluate(node.Left) is BoolConstant left &&
-		    left.Value == (OperationMapping.ToBinaryOperation(native.Op) == BinaryOperation.LogicalOr))
-			return left;
+		if (!StopsEarly(node))
+			return FoldAll([node.Left, node.Right], values => Apply(operation, values[0], values[1], node.Type));
 		
-		return FoldAll([node.Left, node.Right], values => Apply(operation, values[0], values[1], node.Type));
+		var left = Evaluate(node.Left);
+		return Decides(left, node) || left is InvalidConstant
+			? left
+			: FoldAll([node.Right], values => left is null ? null : Apply(operation, left, values[0], node.Type));
 	}
+	
+	private bool StopsEarly(ResolvedBinaryOpExpressionNode node) =>
+		(foldsBindings || substitution is not null) && IsShortCircuit(node);
+	
+	private static bool Decides(Constant? left, ResolvedBinaryOpExpressionNode node) =>
+		left is BoolConstant { Value: var value } && value == node.Operation is NativeImpl { Op: TokenType.OpBarBar };
 	
 	private Constant? FoldChain(ResolvedChainedExpressionNode node) => FoldAll(node.Operands, values =>
 	{
@@ -650,9 +686,9 @@ public sealed partial class ConstantEvaluator
 						: null);
 			
 			case FieldSymbol field:
-				return FoldAll([node.Target], values => values[0] switch
+				return FoldAll([node.Target], values => Dereference(values[0]) switch
 				{
-					RecordConstant record => record.Fields[typePool.GetFieldIndex(node.Target.Type, field)],
+					RecordConstant record => record.Fields[GetFieldIndex(record.Type, field)],
 					UnionConstant union => ReadUnion(union, node.Type),
 					ZeroConstant => Zero(node.Type),
 					_ => null
@@ -663,8 +699,16 @@ public sealed partial class ConstantEvaluator
 		}
 	}
 	
-	private static Constant? Index(Constant target, Constant index)
+	private Constant? Index(Constant target, Constant index)
 	{
+		if (target is ReferenceConstant { Type: PointerType { BaseType: not ArrayType } } pointer)
+			return index is IntegerConstant { Value: var offset } && Offset(pointer.Place, offset) is { } element
+				? TryRead(element)
+				: null;
+		
+		if (target is ReferenceConstant reference && TryRead(reference.Place) is { } pointee)
+			target = pointee;
+		
 		if (index is not IntegerConstant { Value: var position } || position.Sign < 0)
 			return null;
 		
@@ -678,7 +722,7 @@ public sealed partial class ConstantEvaluator
 	
 	private static Constant? GetElement(Constant target, BigInteger index) => target switch
 	{
-		ArrayConstant array => array[index],
+		ArrayConstant array when index.Sign >= 0 && index < array.ArrayType.Length => array[index],
 		ZeroConstant { Type: ArrayType array } => Zero(array.ElementType),
 		_ => null
 	};
@@ -691,9 +735,43 @@ public sealed partial class ConstantEvaluator
 	};
 	
 	private Constant? Apply(OperationImpl implementation, Constant left, Constant right, TypeSymbol resultType) =>
-		implementation is NativeImpl native
-			? Apply(OperationMapping.ToBinaryOperation(native.Op), left, right, resultType)
+		implementation switch
+		{
+			NativeImpl native => Apply(OperationMapping.ToBinaryOperation(native.Op), left, right, resultType),
+			PointerOffsetImpl offset => offset.IsReversed
+				? MovePointer(right, left, offset.Op)
+				: MovePointer(left, right, offset.Op),
+			PointerDifferenceImpl => left is ReferenceConstant first && right is ReferenceConstant second &&
+			                         SameObject(first, second) &&
+			                         Position(first.Place) is { } end && Position(second.Place) is { } start &&
+			                         first.Place.Path[..^1].SequenceEqual(second.Place.Path[..^1])
+				? new IntegerConstant(resultType, end - start)
+				: null,
+			_ => null
+		};
+	
+	private ReferenceConstant? MovePointer(Constant pointer, Constant offset, TokenType op) =>
+		pointer is ReferenceConstant reference && offset is IntegerConstant { Value: var distance } &&
+		Offset(reference.Place, op == TokenType.OpMinus ? -distance : distance) is { } moved
+			? new ReferenceConstant(reference.Type, moved)
 			: null;
+	
+	private static bool SameObject(ReferenceConstant first, ReferenceConstant second) =>
+		first.Place.Root == second.Place.Root || first.Place.Root.IsStatic && second.Place.Root.IsStatic &&
+		ReferenceEquals(first.Place.Root.Value, second.Place.Root.Value);
+	
+	private static BoolConstant? ComparePointers(BinaryOperation operation, ReferenceConstant first,
+		ReferenceConstant second) => operation switch
+	{
+		BinaryOperation.Equal => BoolConstant.From(SameObject(first, second) &&
+		                                           first.Place.Path.SequenceEqual(second.Place.Path)),
+		BinaryOperation.NotEqual => BoolConstant.From(!SameObject(first, second) ||
+		                                              !first.Place.Path.SequenceEqual(second.Place.Path)),
+		_ => null
+	};
+	
+	private static BigInteger? Position(Place place) =>
+		place.Path is [.., ElementStep { Position: var position }] ? position : null;
 	
 	public Constant? Apply(BinaryOperation operation, Constant left, Constant right, TypeSymbol resultType) =>
 		(left, right) switch
@@ -701,6 +779,13 @@ public sealed partial class ConstantEvaluator
 			(IntegerConstant l, IntegerConstant r) => ApplyInteger(operation, l, r, resultType),
 			(FloatConstant l, FloatConstant r) => ApplyFloat(operation, l.Value, r.Value, resultType),
 			(BoolConstant l, BoolConstant r) => ApplyBool(operation, l.Value, r.Value),
+			(ReferenceConstant first, ReferenceConstant second) => ComparePointers(operation, first, second),
+			(ReferenceConstant, NullConstant) or (NullConstant, ReferenceConstant) => operation switch
+			{
+				BinaryOperation.Equal => BoolConstant.False,
+				BinaryOperation.NotEqual => BoolConstant.True,
+				_ => null
+			},
 			(NullConstant, NullConstant) => operation switch
 			{
 				BinaryOperation.Equal => BoolConstant.True,
@@ -831,6 +916,15 @@ public sealed partial class ConstantEvaluator
 		(NativeConversion { To: IntegerType } c, BoolConstant flag) =>
 			new IntegerConstant(c.To, flag.Value ? BigInteger.One : BigInteger.Zero),
 		(FreeConversion c, NullConstant) => new NullConstant(c.To),
+		({ To: PointerType { BaseType: var to } } c, ReferenceConstant
+			{
+				Type: PointerType { BaseType: var from }
+			} reference)
+			when SubstituteType(from) == SubstituteType(to) => new ReferenceConstant(c.To, reference.Place),
+		({ To: PointerType { BaseType: var to } } c,
+			ReferenceConstant { Type: PointerType { BaseType: ArrayType { ElementType: var element } } } reference)
+			when SubstituteType(element) == SubstituteType(to) =>
+			new ReferenceConstant(c.To, reference.Place.Then(new ElementStep(BigInteger.Zero))),
 		(FreeConversion { From: FunctionType } c, FunctionConstant function) =>
 			new FunctionConstant(function.Function, c.To),
 		(EnumConversion { To: IntegerType to }, var constant) when GetTag(constant) is { } tag => Checked(to, tag),

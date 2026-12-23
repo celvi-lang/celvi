@@ -1,0 +1,54 @@
+mod test
+
+Twin: rec
+{
+	a: i32
+	b: i32
+}
+
+Plain: trait
+
+Twin: impl Plain
+
+Slot[T]: rec
+
+Slot[T: Plain]: impl
+{
+	for field in typeOf(T).fields
+		new: op(value: i32) {}
+}
+
+Box[T]: rec
+
+Box[T: Plain]: impl
+{
+	aReady: get -> bool => true
+	
+	for field in typeOf(T).fields
+	{
+		"{field.name}Count": const i32 = 1
+		"{field.name}Value": i32
+		"{field.name}Ready": get -> bool => false
+	}
+}
+
+Shown: trait
+{
+	show: fun(self)
+}
+
+Shape[T]: rec
+
+Shape[T]: impl Shown
+{
+	show: fun(self) {}
+	
+	for field in typeOf(T).fields
+		new: op(value: field.type) {}
+}
+
+main: fun
+{
+	val slot = Slot[Twin](1)
+	val ready = Box[Twin].bReady
+}

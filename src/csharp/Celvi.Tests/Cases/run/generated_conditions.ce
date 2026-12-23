@@ -1,0 +1,75 @@
+mod test
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Tag: rec
+{
+	index: i32
+}
+
+Vec: rec
+{
+	#Tag(1)
+	x: i32
+	y: i32
+	#Tag(9)
+	z: i32
+}
+
+Marks[T]: rec
+{
+	for field, k in typeOf(T).fields
+	{
+		if field is #Tag tag && tag.index > 3
+			"{field.name}High{k}": i32
+		else
+			"{field.name}Low{k}": i32
+
+		if k > 0 && 100 / k > 60
+			"{field.name}Early": i32
+	}
+
+	if sizeOf(T) != 100 && sizeOf(T) != 101 && sizeOf(T) != 102 && sizeOf(T) != 103 && sizeOf(T) != 104 && sizeOf(T) != 105 && sizeOf(T) != 106 && sizeOf(T) != 107 && sizeOf(T) != 108 && sizeOf(T) != 109 && sizeOf(T) != 110 && sizeOf(T) != 111 && sizeOf(T) != 112 && sizeOf(T) != 113 && sizeOf(T) != 114 && sizeOf(T) != 115 && sizeOf(T) != 116 && sizeOf(T) != 117 && sizeOf(T) != 118 && sizeOf(T) != 119 && sizeOf(T) != 120 && sizeOf(T) != 121 && sizeOf(T) != 122 && sizeOf(T) != 123 && sizeOf(T) != 124 && sizeOf(T) != 125 && sizeOf(T) != 126 && sizeOf(T) != 127 && sizeOf(T) != 128 && sizeOf(T) != 129
+		"isChecked": const cstr = "checked"
+
+	if sizeOf(T) > 8
+		"kind": const cstr = "big"
+	else
+		"kind": const cstr = "small"
+}
+
+Plain: rec
+{
+	for field, k in typeOf(Vec).fields
+	{
+		if field is #Tag tag && tag.index > 3
+			"{field.name}High{k}": i32
+		else
+			"{field.name}Low{k}": i32
+
+		if k > 0 && 100 / k > 60
+			"{field.name}Early": i32
+	}
+
+	if sizeOf(Vec) > 8
+		"kind": const cstr = "big"
+	else
+		"kind": const cstr = "small"
+}
+
+show[T]: fun
+{
+	for field in typeOf(T).fields
+		printf("%s ", cstr(field.name))
+
+	printf("\n")
+}
+
+main: fun
+{
+	show[Marks[Vec]]()
+	show[Plain]()
+	show[Marks[Tag]]()
+	printf("%s\n", Marks[Vec].isChecked)
+	printf("%s %s %s\n", Marks[Vec].kind, Plain.kind, Marks[Tag].kind)
+}

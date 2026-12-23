@@ -19,6 +19,29 @@ public sealed class TypeParser(ImmutableArray<Token> tokens, List<Token>? contex
 	
 	public override ITypeNode Parse(ref int index) => ParseType(ref index);
 	
+	private DescribedTypeNode ParseDescribedType(ref int index, Token typeOf)
+	{
+		if (!Match(ref index, TokenType.OpOpenParen))
+			throw Expected(index, "'('");
+		
+		var target = ParseType(ref index);
+		if (!Match(ref index, TokenType.OpCloseParen))
+			throw Expected(index, "')'");
+		
+		if (!Match(ref index, TokenType.OpDot) || !Match(ref index, out var member, TokenType.Identifier))
+			throw Expected(index, "'.' and a member");
+		
+		var (source, range) = typeOf.SourceLocation;
+		if (!Match(ref index, TokenType.OpOpenBracket))
+			return new(new(source, range.Join(member.SourceLocation.Range)), target, member);
+		
+		var position = ParseExpression(ref index);
+		if (!Match(ref index, out var close, TokenType.OpCloseBracket))
+			throw Expected(index, "']'");
+		
+		return new(new(source, range.Join(close.SourceLocation.Range)), target, member) { Index = position };
+	}
+	
 	private ITypeNode ParseType(ref int index)
 	{
 		EnsureStack(index);
@@ -27,6 +50,14 @@ public sealed class TypeParser(ImmutableArray<Token> tokens, List<Token>? contex
 		
 		if (TryParseFunctionType(ref index) is { } functionType)
 			return functionType;
+		
+		if (Match(ref index, out var typeOf, TokenType.KeywordTypeOf))
+			return ParseDescribedType(ref index, typeOf);
+		
+		if (Peek(index, TokenType.KeywordModOf))
+			return ParseExpression(ref index) is IndexerExpressionNode item
+				? new IndexedTypeNode(item)
+				: throw Expected(index, "an item of a list");
 		
 		if (!Match(ref index, out var identifier, TokenType.Identifier) &&
 		    !(Peek(index + 1, TokenType.OpDot) && Match(ref index, out identifier, TokenType.KeywordMod)))
@@ -210,6 +241,14 @@ public sealed class TypeParser(ImmutableArray<Token> tokens, List<Token>? contex
 	
 	private IGenericArgumentNode ParseGenericArgument(ref int index)
 	{
+		if (Match(ref index, out var ellipsis, TokenType.OpDotDotDot))
+		{
+			var spread = ParseExpression(ref index);
+			var (source, range) = ellipsis.SourceLocation;
+			return new ExpressionArgumentNode(new SpreadExpressionNode(spread,
+				new(source, range.Join(spread.SourceLocation.Range))));
+		}
+		
 		if (ParseDeclaredParameter is { } parseDeclared && Declared is { } declared &&
 		    Peek(index, TokenType.Identifier) && Peek(index + 1, TokenType.OpColon) &&
 		    Tokens[index + 1].Line == Tokens[index].Line)

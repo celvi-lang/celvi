@@ -93,7 +93,7 @@ public sealed partial class Resolver
 			return null;
 		
 		var fields = _typePool.GetMembers(record).OfType<FieldSymbol>().ToArray();
-		ICallable[] memberwise = fields is [var field] && !record.IsUnion
+		ICallable[] memberwise = fields is [var field] && !record.IsUnion && !_typePool.HasUnknownFields(record)
 			? [new FieldsCallable([GetMemberType(field)], record)]
 			: [];
 		
@@ -166,19 +166,21 @@ public sealed partial class Resolver
 			};
 		}
 		
-		if (node.Arguments.Length != fields.Length && (node.Arguments.Length > 0 || !hasDefault))
+		var isUnknown = _typePool.HasUnknownFields(record);
+		if ((isUnknown || node.Arguments.Length != fields.Length) && (node.Arguments.Length > 0 || !hasDefault))
 		{
 			var args = resolvedArgs ?? node.Arguments.Select(a => VisitNode(a, null)).ToArray();
 			if (AnyInvalid(args))
 				return new ResolvedInvalidExpressionNode(node, record);
 			
-			var names = string.Join(", ", fields.Select(static f => f.Name));
+			var written = _typePool.GetWrittenFields(record);
+			var names = string.Join(", ", written.Select(static f => f.Name));
 			var diagnostic = new Diagnostic(DiagnosticSeverity.Error, node.SourceLocation,
 				$"No constructor for '{record.Name}' accepts these arguments")
 			{
 				Hints =
 				[
-					(fields.Length, hasDefault) switch
+					(written.Count, hasDefault) switch
 					{
 						(0, _) => $"'{record.Name}' has no fields",
 						(_, true) => $"'{record.Name}' takes no arguments, or one for each field: {names}",

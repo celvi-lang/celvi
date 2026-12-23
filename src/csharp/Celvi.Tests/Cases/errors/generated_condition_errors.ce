@@ -1,0 +1,72 @@
+mod test
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Vec: rec
+{
+	x: i32
+	y: i32
+}
+
+limit: var i32 = 3
+
+Choice: rec
+{
+	if limit > 2
+		"first": i32
+	else
+		"second": i32
+}
+
+Open[T]: rec
+{
+	if limit > i32(sizeOf(T))
+		"first": i32
+}
+
+Dashed[T]: rec
+{
+	for field, k in typeOf(T).fields
+		"{field.name}-{k}": bool
+}
+
+Full[T]: enum(u8)
+{
+	zero = 0
+	last = 255
+
+	for field in typeOf(T).fields
+		"{field.name}"
+}
+
+Writer[T]: rec
+{
+	for field in typeOf(T).fields
+		"write": fun(self, value: field.type) -> cstr => field.name
+}
+
+Sink[T]: rec
+{
+	value: T
+}
+
+Sink[T: copy]: impl
+{
+	for field in typeOf(T).fields
+		"put": fun(self, value: field.type) => printf("%s\n", cstr(field.name))
+}
+
+count[T]: fun -> usize => typeOf(T).fields.length
+
+main: fun
+{
+	printf("%d %d\n", i32(count[Choice]()), i32(count[Open[Vec]]()))
+	printf("%d\n", i32(count[Dashed[Vec]]()))
+	printf("%d\n", i32(Full[Vec].x))
+	val writer = Writer[Vec]()
+	Sink(Vec(1, 2)).put(1)
+	for field in typeOf(Vec).fields
+		printf("%d\n", i32(sizeOf(field)))
+
+	printf("%d\n", i32(sizeOf(typeOf(Vec))))
+}

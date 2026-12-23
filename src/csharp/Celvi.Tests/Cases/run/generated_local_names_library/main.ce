@@ -1,0 +1,23 @@
+mod app
+
+use shapes.*
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Point: rec
+{
+	x: i32
+	y: i32
+}
+
+Point: impl Shape[Point]
+{
+}
+
+main: fun
+{
+	var s = qSoa[Point]()
+	s.first = 3
+	s.ys = 8
+	printf("%d %d %d %d %d\n", s.yRun(), s.ySizeTwice(), qSoa[Point].yNext, s.ys, Point(1, 2).yAll())
+}

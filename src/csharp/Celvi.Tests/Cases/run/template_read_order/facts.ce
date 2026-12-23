@@ -1,0 +1,62 @@
+mod test.facts
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Loud: own rec
+{
+	n: i32
+	drop: op => printf("drop\n")
+}
+
+Held: rec
+{
+	if Other: copy
+		"plain": i32
+	else
+		"owning": i32
+}
+
+Other: own rec
+{
+	for field in typeOf(Loud).fields
+		"{field.name}Loud": Loud
+}
+
+Bytes: rec
+{
+	raw: array[u8, sizeOf(Wide)]
+}
+
+Wide: rec
+{
+	for field in typeOf(Loud).fields
+		"{field.name}Wide": i64
+}
+
+After: rec
+{
+	if sizeOf(Bytes) == 8
+		"eight": i32
+	else
+		"wrong": i32
+}
+
+count: const usize = typeOf(Wide).fields.length
+
+ByConst: rec
+{
+	if count == 1
+		"one": i32
+	else
+		"none": i32
+}
+
+run: pub fun
+{
+	for f in typeOf(Held).fields
+		printf("%s\n", cstr(f.name))
+	for f in typeOf(After).fields
+		printf("%s\n", cstr(f.name))
+	for f in typeOf(ByConst).fields
+		printf("%s\n", cstr(f.name))
+}

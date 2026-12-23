@@ -1,0 +1,12 @@
+mod extras
+
+use shapes.Box
+
+Box[T]: impl
+{
+	for field, i in typeOf(T).fields
+	{
+		"{field.name}Index": const i32 = i
+		"{field.name}Size": const usize = sizeOf(field.type)
+	}
+}

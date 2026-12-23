@@ -1,0 +1,38 @@
+mod test
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Player: rec
+{
+	health: i32
+	speed: i32
+}
+
+Change: enum
+{
+	none
+
+	for field in typeOf(Player).fields
+		"{field.name}" change(value: field.type)
+}
+
+Known[T]: enum
+{
+	none
+
+	for field in typeOf(T).fields
+		"{field.name}Known" known
+}
+
+main: fun
+{
+	val now = Change.speed(4)
+	for field in typeOf(Player).fields
+	{
+		if field is typeOf(Change).change case && now is case
+			printf("%s changed\n", cstr(case.name))
+
+		if field is typeOf(Known[Player]).known known
+			printf("%s\n", cstr(known.name))
+	}
+}

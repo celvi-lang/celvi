@@ -1,0 +1,24 @@
+Error at narrowed_part_moves.ce:43:11
+42 │ if T == Letter
+43 │     consume(value.title)
+                 ╘═════════╛ Cannot move parts out of values of type 'T'
+
+Error at narrowed_part_moves.ce:51:12
+50 │ if field.type: Handle[T]
+51 │     consume(text)
+                 ╘══╛ Cannot use moved values
+                    | Moved here in an earlier iteration
+
+Error at narrowed_part_moves.ce:60:12
+59 │ if field is #Tag[T]
+60 │     consume(text)
+                 ╘══╛ Cannot use moved values
+                    | Moved here in an earlier iteration
+
+Error at narrowed_part_moves.ce:69:12
+68 │ if field.of(plain) is Handle[T]
+69 │     consume(text)
+                 ╘══╛ Cannot use moved values
+                    | Moved here in an earlier iteration
+
+[compilation failed]

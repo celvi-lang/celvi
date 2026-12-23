@@ -1,0 +1,18 @@
+consume 1
+drop 1
+drop 2
+end
+end
+drop 3
+consume 4
+drop 4
+end
+end
+drop 5
+consume 6
+drop 6
+drop 7
+end
+end
+drop 8
+[exit code 0]

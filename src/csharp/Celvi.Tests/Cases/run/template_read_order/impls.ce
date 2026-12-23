@@ -1,0 +1,81 @@
+mod test.impls
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Named: trait
+{
+	label: fun(self) -> i32
+}
+
+Foo: rec
+{
+	x: i32
+	y: i32
+}
+
+Bar: rec
+{
+	z: i32
+}
+
+Bar: impl Named
+{
+	label: fun(self) -> i32 => 9
+}
+
+for type in modOf(test.impls).types
+{
+	if type: Named
+		"{typeOf(type).name}Had": const bool = true
+	else
+		type: impl Named
+		{
+			label: fun(self) -> i32 => 1
+		}
+}
+
+Report: rec
+{
+	if Foo: Named
+		"named": i32
+	else
+		"unnamed": i32
+}
+
+Wrap[T]: rec
+{
+	value: T
+	for field in typeOf(T).fields
+	{
+		if field.type: drop
+			"{field.name}Drops": bool
+		else
+			"{field.name}Size": array[u8, sizeOf(field.type)]
+	}
+}
+
+Nest: rec
+{
+	inner: Wrap[Foo]
+}
+
+Outer: rec
+{
+	for field in typeOf(Nest).fields
+	{
+		for part in typeOf(field.type).fields
+			"{field.name}_{part.name}": part.type
+	}
+	
+	if sizeOf(Wrap[Nest]) > 8
+		"large": bool
+}
+
+run: pub fun
+{
+	for f in typeOf(Report).fields
+		printf("%s\n", cstr(f.name))
+	for f in typeOf(Outer).fields
+		printf("%s: %s\n", cstr(f.name), cstr(typeOf(f.type).name))
+	printf("%d %d %d\n", Foo().label(), Bar().label(), i32(BarHad))
+}

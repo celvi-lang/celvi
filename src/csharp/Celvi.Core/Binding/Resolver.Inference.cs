@@ -434,8 +434,7 @@ public sealed partial class Resolver
 		type is TypeParameterSymbol parameter
 			? _typePool.GetBounds(parameter).Where(bound => bound.Trait == trait)
 				.Select(static bound => bound.Arguments)
-			: _typePool.FindConformances(type)
-				.Where(conformance => conformance.Trait == trait)
+			: _typePool.FindConformances(type, trait)
 				.Select(conformance => _typePool.GetConformanceArguments(conformance, type));
 	
 	private IEnumerable<TypeSymbol> FindOutwardResults(TypeSymbol parameter, TypeSymbol type, bool isMut,

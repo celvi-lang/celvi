@@ -1,0 +1,67 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+Shown: trait
+{
+	show: fun(self) -> i32
+}
+
+i64: impl Shown
+{
+	show: fun(self) -> i32 => i32(self) * 10
+}
+
+Tag: rec
+
+#Tag
+Marked: rec
+
+describe[T: copy]: fun(value: T) -> i32 => match T
+{
+	i32 => value + 1
+	bool => 0
+	#Tag => 3
+	Shown => value.show()
+	else => -1
+}
+
+kind[T]: fun -> i32
+{
+	match T
+	{
+		i8, i16 => ret 1
+		Shown => ret 2
+		else => ret 3
+	}
+}
+
+Stats: rec
+{
+	health: i32
+	ready: bool
+	speed: f32
+}
+
+main: fun
+{
+	printf("%d %d %d %d %d\n", describe(4), describe(true), describe(Marked()), describe(i64(7)), describe(1.5))
+	printf("%d %d %d\n", kind[i16](), kind[i64](), kind[u8]())
+	
+	val stats = Stats(5, true, 1.5)
+	var total = 0
+	for field in typeOf(Stats).fields
+	{
+		match field.type
+		{
+			i32 => total += field.of(stats) * 2
+			bool => total += 100
+			else => total += 1000
+		}
+	}
+	
+	printf("%d\n", total)
+}

@@ -1,0 +1,39 @@
+mod test
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Export: rec
+
+record: fun(x: i32, y: bool) => printf("record %d %d\n", x, y)
+
+other: fun(x: i32, y: bool) => printf("other %d\n", x)
+
+Logger: rec
+{
+	log: fun(x: i32, y: bool) => printf("log %d\n", x)
+}
+
+#Export
+pair: fun(a: i32, b: bool) -> i32 => a
+
+for f in modOf(test).functions
+{
+	if f is #Export
+	{
+		"same{f.name}": fun(...f.parameters args)
+		{
+			if args.fit(record)
+				test.record(...args)
+			
+			if args.fit(test.Logger.log)
+				Logger.log(...args)
+		}
+
+	}
+}
+
+main: fun
+{
+	samepair(1, true)
+	other(2, false)
+}

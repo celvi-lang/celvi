@@ -21,6 +21,10 @@ public sealed class DropElaborator(TypePool typePool, Action<InitState, MemoryEv
 	private readonly Dictionary<MovePath, int> _flagOrder = [];
 	private readonly OrderedDictionary<MovePath, LocalVariableSymbol> _zeroFlags = [];
 	private readonly OrderedDictionary<MovePath, LocalVariableSymbol> _elementFlags = [];
+	private readonly Dictionary<MovePath, SourceLocation> _flagReaders = [];
+	private readonly HashSet<SourceLocation> _mixedDrops = [];
+	
+	public IEnumerable<SourceLocation> MixedDrops => _mixedDrops;
 	
 	public void Elaborate(LoweredFunction function, InitState initialState,
 		OrderedDictionary<BasicBlock, InitState> entryStates,
@@ -89,6 +93,7 @@ public sealed class DropElaborator(TypePool typePool, Action<InitState, MemoryEv
 	private void Elaborate(Value value, MovePath path, InitState state, DropInstruction origin, Value? guard,
 		List<IInstruction> drops)
 	{
+		_flagReaders.TryAdd(path, origin.SourceLocation);
 		if (!typePool.NeedsDrop(path.Type) || state.IsUninitialized(path))
 			return;
 		
@@ -174,7 +179,7 @@ public sealed class DropElaborator(TypePool typePool, Action<InitState, MemoryEv
 				break;
 			
 			case (FieldsShape fields, RecordSymbol record):
-				var members = typePool.GetMembers(record).OfType<FieldSymbol>().ToList();
+				var members = typePool.GetStoredFields(record);
 				for (var i = members.Count - 1; i >= 0; i--)
 					ElaborateShape(new AccessValue(typePool.GetTypeOfMember(members[i]), value, members[i],
 							value.SourceLocation), typePool.GetTypeOfMember(members[i]), fields.Parts[i], origin, guard,
@@ -399,12 +404,51 @@ public sealed class DropElaborator(TypePool typePool, Action<InitState, MemoryEv
 	
 	private IEnumerable<(Value Part, MovePath? Child)> GetParts(Value value, MovePath path) => path.Type switch
 	{
-		RecordSymbol record => typePool.GetMembers(record)
-			.OfType<FieldSymbol>()
-			.Select(field => ((Value)new AccessValue(typePool.GetTypeOfMember(field), value, field,
-				value.SourceLocation), path.GetChild(new FieldProjection(field)))),
+		RecordSymbol record => typePool.GetStoredFields(record).SelectMany(field =>
+			field is GeneratedFieldsSymbol generated
+				? GetGeneratedParts(value, path, generated)
+				: [(Access(value, field), path.GetChild(new FieldProjection(field)))]),
+		GeneratedFieldsType generated => path.Children.Select(child =>
+			(GetFormPart((AccessValue)value, generated.Owner, ((FormProjection)child.Projection!).Form),
+				(MovePath?)child)),
 		_ => []
 	};
+	
+	private Value GetFormPart(AccessValue value, RecordSymbol owner, FieldSymbol form)
+	{
+		var run = (GeneratedFieldsSymbol)value.Member;
+		var part = new GeneratedFieldsSymbol(run.Forms, run.After) { From = run.From, To = run.To, Only = form };
+		return new AccessValue(typePool.GetGeneratedFieldsType(owner, part), value.Target, part, value.SourceLocation);
+	}
+	
+	private IEnumerable<(Value Part, MovePath? Child)> GetGeneratedParts(Value value, MovePath path,
+		GeneratedFieldsSymbol generated)
+	{
+		FieldSymbol? previous = null;
+		var rest = path.GetChild(new FieldProjection(generated));
+		foreach (var form in generated.Forms)
+		{
+			if (path.GetChild(new FieldProjection(form)) is not { } child)
+				continue;
+			
+			yield return (CreateRest(form), rest);
+			yield return (Access(value, form), child);
+			previous = form;
+		}
+		
+		yield return (CreateRest(null), rest);
+		yield break;
+		
+		AccessValue CreateRest(FieldSymbol? next)
+		{
+			var fields = new GeneratedFieldsSymbol(generated.Forms, generated.After) { From = previous, To = next };
+			return new(typePool.GetGeneratedFieldsType((RecordSymbol)path.Type, fields), value, fields,
+				value.SourceLocation);
+		}
+	}
+	
+	private AccessValue Access(Value value, FieldSymbol field) =>
+		new(typePool.GetTypeOfMember(field), value, field, value.SourceLocation);
 	
 	private void Replay(BasicBlock block, InitState state, EventLinearizer linearizer)
 	{
@@ -436,11 +480,16 @@ public sealed class DropElaborator(TypePool typePool, Action<InitState, MemoryEv
 			if (current == previous)
 				continue;
 			
+			if (state.IsMixed(path) && _flagReaders.TryGetValue(path, out var reader))
+				_mixedDrops.Add(reader);
+			
 			if (MayChange(previous, current, PathState.Initialized))
 				updates.Add(Assign(_flags[path], current switch
 				{
 					PathState.Initialized => ConstantValue.True,
 					_ when !current.HasFlag(PathState.Initialized) => ConstantValue.False,
+					_ when events is [MetadataLoopEvent { Instruction.Step: MetadataLoopStep.BeginItem }] &&
+					       paths.Paired.FindFlagSource(path) is { } source => ReadFlag(source),
 					_ => new BinOpValue(NativeSymbols.Bool, ReadFlag(path), Read(GetZeroFlag(path)),
 						BinaryOperation.LogicalOr, SourceLocation.None)
 				}));

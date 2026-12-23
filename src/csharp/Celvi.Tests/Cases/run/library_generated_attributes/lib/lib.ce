@@ -1,0 +1,21 @@
+mod lib
+
+ChangeOf: pub rec
+{
+	index: u8
+	name: str
+}
+
+Table[T]: pub rec
+{
+	value: T
+
+	for field, i in typeOf(T).fields
+	{
+		#ChangeOf(u8(i) * 100, "{field.name}!")
+		"{field.name}Changed" changed: bool
+
+		#ChangeOf(u8(i), field.name)
+		"get{field.name}": fun(self) -> i32 => i
+	}
+}

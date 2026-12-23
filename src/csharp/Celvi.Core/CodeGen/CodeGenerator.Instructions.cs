@@ -24,6 +24,9 @@ public sealed partial class CodeGenerator
 	
 	private void EmitInstructionBody(LLVMBuilderRef builder, IInstruction instruction)
 	{
+		if (instruction is MetadataLoopInstruction)
+			return;
+		
 		SetLocation(builder, instruction.SourceLocation);
 		switch (instruction)
 		{
@@ -150,6 +153,10 @@ public sealed partial class CodeGenerator
 				builder.BuildBr(blockMap[term.Target]);
 				break;
 			
+			case ConditionalBranchTerminator term when FoldMetadata(term.Condition) is { } folded:
+				builder.BuildBr(blockMap[folded ? term.TrueTarget : term.FalseTarget]);
+				break;
+			
 			case ConditionalBranchTerminator term:
 				var condition = EmitValue(term.Condition, builder);
 				builder.BuildCondBr(condition, blockMap[term.TrueTarget], blockMap[term.FalseTarget]);
@@ -238,6 +245,7 @@ public sealed partial class CodeGenerator
 		AlignOfValue v => EmitAlignOf(v),
 		ValueParameterValue v => EmitValueParameter(v),
 		TypeConstantValue v => EmitTypeConstant(v, builder),
+		MetadataValue v => EmitMetadata(v, builder),
 		FoldedValue v => EmitFolded(v.Type, v.Constant, builder),
 		NewValue v => EmitNew(v, builder),
 		FStrValue v => EmitFStr(v, builder),

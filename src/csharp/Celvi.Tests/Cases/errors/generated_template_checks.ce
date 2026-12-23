@@ -1,0 +1,81 @@
+mod test
+
+Saved: rec
+
+Empty: rec
+
+Stats: rec
+{
+	health: i32
+	alive: bool
+}
+
+Twice: trait
+{
+	twice: fun(self) -> Self
+	label: fun(self) -> i32
+}
+
+Mirror: rec
+{
+	for field in typeOf(Empty).fields
+		"{field.name}": NoSuchType
+}
+
+Doubled: rec
+{
+	for field in typeOf(Stats).fields
+		"{field.name}Twice": fun(stats: Stats) -> field.type => field.of(stats).twice()
+}
+
+Fixed: rec
+{
+	if Stats is #Saved
+		helper: fun -> i32 => 1
+	else
+	{
+		helper: fun -> i32 => 2
+		other: fun -> i32 => Fixed.helper() + missing
+	}
+}
+
+Shape: enum
+{
+	plain
+	
+	for field in typeOf(Empty).fields
+		"{field.name}"(value: Nope)
+}
+
+Indexed: rec
+{
+	for field, i in typeOf(Stats).fields
+		"named{i}": fun -> cstr => typeOf(Empty).fields[i].name
+}
+
+Holder: rec
+{
+	for field in typeOf(Empty).fields
+		"{field.name}Value": fun -> i32
+		{
+			val x: i32
+			ret x
+		}
+}
+
+Visited: trait req
+	for field in typeOf(Empty).fields
+		NotATrait
+{
+}
+
+for T in modOf(test).types
+	if T is #Saved
+		T: impl Twice
+		{
+			twice: fun(self) -> T => self
+		}
+
+main: fun
+{
+}

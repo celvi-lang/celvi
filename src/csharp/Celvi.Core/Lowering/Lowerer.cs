@@ -201,7 +201,7 @@ public sealed partial class Lowerer
 			    function.Info.Signature.GetDeclaredType(0) is not RecordSymbol record)
 				return;
 			
-			var fields = typePool.GetMembers(record).OfType<FieldSymbol>().Reverse().ToList();
+			var fields = typePool.GetStoredFields(record).Reverse().ToList();
 			var selfValue =
 				new VariableValue(new(self, function.Info.Signature.ParameterTypes[0]), SourceLocation.None);
 			
@@ -230,6 +230,9 @@ public sealed partial class Lowerer
 				Declare(GetOrMakeBlock(), new LocalVarInstruction(captures[i],
 					new ClosureFieldValue(i, fields, captures[i].Type), location));
 			
+			if (TemplateScope.FindCopy(node.FunctionInfo.Symbol) is { } copy)
+				DeclareCopyBindings(copy, location);
+			
 			var signature = node.FunctionInfo.Signature;
 			var parameters = node.FunctionInfo.Symbol.Parameters
 				.Select((p, i) => new VariableInfo(p, signature.ParameterTypes[i]))
@@ -247,6 +250,24 @@ public sealed partial class Lowerer
 			VisitNode(body);
 			EndCurrentScope();
 		}
+		
+		private void DeclareCopyBindings(TemplateBinding copy, SourceLocation location)
+		{
+			foreach (var (index, loop) in copy.Indexes)
+				Declare(GetOrMakeBlock(), new LocalVarInstruction(index,
+					new MetadataValue(MetadataKind.ItemIndex, index.Type, location) { Loop = loop }, location));
+			
+			foreach (var (condition, _) in copy.Conditions.Where(static condition => condition.Holds))
+			{
+				foreach (var test in FindBoundTests(condition))
+					PrepareMetadataTest(test).Bind?.Invoke();
+			}
+		}
+		
+		private static IEnumerable<ResolvedIsExpressionNode> FindBoundTests(IResolvedExpressionNode condition) =>
+			condition is ResolvedIsExpressionNode { Pattern.TypeBinding: not null } test
+				? [test]
+				: ConstantEvaluator.GetOperands(condition).SelectMany(FindBoundTests);
 		
 		private void VisitBody(IResolvedStatementNode body)
 		{
@@ -495,8 +516,12 @@ public sealed partial class Lowerer
 		private static bool BindsNames(IResolvedExpressionNode condition) => condition switch
 		{
 			ResolvedIsExpressionNode node => node.Pattern.AllBindings.Any(),
-			ResolvedBinaryOpExpressionNode { Operation: NativeImpl { Op: TokenType.OpAmpersandAmpersand } } node =>
-				BindsNames(node.Left) || BindsNames(node.Right),
+			ResolvedBinaryOpExpressionNode
+			{
+				Operation: NativeImpl { Op: TokenType.OpAmpersandAmpersand or TokenType.OpBarBar }
+			} node => BindsNames(node.Left) || BindsNames(node.Right),
+			ResolvedUnaryOpExpressionNode { Operation: NativeImpl { Op: TokenType.OpBang } } node =>
+				BindsNames(node.Operand),
 			_ => false
 		};
 		

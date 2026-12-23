@@ -1,0 +1,48 @@
+mod runner
+
+ext
+{
+	printf: pub fun(format: cstr, ...) -> i32
+}
+
+Test: pub rec
+Save: pub rec
+
+Halve: pub trait
+{
+	halve: fun(mut self)
+}
+
+i32: impl Halve
+{
+	halve: fun(mut self) => self /= 2
+}
+
+save[T]: pub fun(value: ptr[T])
+{
+	for field in typeOf(T).fields
+	{
+		if field is #Save && field.isWritable && field.of(*value) is Halve @halved
+		{
+			halved.halve()
+			printf("field %s halved\n", field.name)
+		}
+		else
+			printf("field %s skipped\n", field.name)
+	}
+
+	for method in typeOf(T).methods
+	{
+		if method is #Test && method.type: fun[-> i32]
+			printf("method %s gives %d\n", method.name, method.of(*value)())
+	}
+}
+
+#Test
+internalCheck: fun
+{
+	printf("  runner internal\n")
+}
+
+#Save
+limit: const i32 = 4

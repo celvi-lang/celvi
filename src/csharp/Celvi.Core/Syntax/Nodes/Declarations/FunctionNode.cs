@@ -35,8 +35,10 @@ public sealed class FunctionNode
 	public bool IsExternal { get; } = isExternal;
 	public Token? ExternalName { get; init; }
 	public Token? Weak { get; init; }
+	public ImmutableArray<SpliceGroup> SpliceGroups { get; init; } = [];
 	public ImmutableArray<TypeParameterNode> TypeParameters { get; init; } = [];
 	public WhenClause? When { get; init; }
+	public ImmutableArray<AttributeNode> Attributes { get; internal set; } = [];
 }
 
 public sealed record WhenClause(Token Keyword, bool IsActive);

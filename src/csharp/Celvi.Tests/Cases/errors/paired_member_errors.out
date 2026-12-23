@@ -1,0 +1,96 @@
+Error at main.ce:32:30
+31 │ for field in typeOf(Player).fields
+32 │     if field is typeOf(Player).flag flag
+                                    ╘══╛ Generated declarations depend on themselves
+
+Error at main.ce:42:25
+41 │ {
+42 │     if field is typeOf(T).flag flag
+                               ╘══╛ 'T' generates no members named 'flag'
+
+Error at main.ce:52:28
+51 │ {
+52 │     if field is typeOf(Hero).changed changed
+                                  ╘═════╛ 'changed' is private to its type
+
+Error at main.ce:55:4
+54 │ if field is typeOf(Hero).seen seen
+55 │     seen.of(hero) = true
+         ╘═══════════╛ Cannot change 'seen.of(hero)'
+
+Error at main.ce:56:28
+55 │     seen.of(hero) = true
+56 │ if field is typeOf(Hero).hidden hidden
+                              ╘════╛ 'hidden' is private to its type
+
+Error at main.ce:63:30
+62 │ {
+63 │     if field is typeOf(Player).changed changed
+                                    ╘═════╛ 'changed' names more than one member of 'Player'
+
+Error at main.ce:65:30
+64 │     changed.of(player) = true
+65 │ if field is typeOf(Player).missing missing
+                                ╘═════╛ 'Player' generates no members named 'missing'
+
+Error at main.ce:67:30
+66 │     missing.of(player) = true
+67 │ if field is typeOf(Player).fields fields
+                                ╘════╛ 'Player' generates no members named 'fields'
+
+Error at main.ce:69:30
+68 │     fields.of(player) = true
+69 │ if field is typeOf(Player).label label
+                                ╘═══╛ Cannot pair with 'label': 'typeOf' doesn't list it
+
+Error at main.ce:71:30
+70 │     label.of(player)
+71 │ if field is typeOf(Player).total total
+                                ╘═══╛ Cannot pair with 'total': 'typeOf' doesn't list it
+
+Error at main.ce:73:30
+72 │     total.of(player)
+73 │ if field is typeOf(Player).both both
+                                ╘══╛ Cannot pair with 'both': its template has more than one loop
+
+Error at main.ce:75:30
+74 │     both.of(player) = true
+75 │ if field is typeOf(Player).extra extra
+                                ╘═══╛ Cannot pair with 'extra': its template has no loop
+
+Error at main.ce:77:35
+76 │     extra.of(player) = true
+77 │ if field is typeOf(Player).flag @flag
+                                     ^ Cannot use '@' in this pattern
+
+Error at main.ce:79:22
+78 │     flag.of(player) = true
+79 │ if field is typeOf(Nothing).flag flag
+                        ╘═════╛ Type 'Nothing' not found in this scope
+
+Error at main.ce:82:22
+81 │ if field is typeOf(Player).flag flag
+82 │     flag.of(player) = 3
+                           ^ Cannot convert type 'integer literal' to 'bool'
+
+Error at main.ce:84:12
+83 │ if field is typeOf(Player).flag flag
+84 │     flag.of(hero) = true
+                 ╘══╛ Cannot convert type 'Hero' to 'Player'
+
+Error at main.ce:87:15
+86 │ {
+87 │     run(fun => flag.of(player) = true)
+                    ╘══╛ Cannot use 'flag' in lambdas
+
+Error at main.ce:90:4
+89 │ if field is typeOf(Player).flag flag || field.type == i32
+90 │     flag.of(player) = true
+         ╘══╛ Symbol 'flag' not found in this scope
+
+Error at main.ce:93:35
+92 │ 
+93 │ if player is typeOf(Player).flag flag
+                                      ╘══╛ Expected a type test before 'flag'
+
+[compilation failed]

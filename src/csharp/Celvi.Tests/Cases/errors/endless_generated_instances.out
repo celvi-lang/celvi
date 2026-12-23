@@ -1,0 +1,6 @@
+Error at endless_generated_instances.ce:19:20
+18 │ for field in typeOf(T).fields
+19 │     "{field.name}n": ptr[Pair[Wrap[T]]]
+                          ╘════════════════╛ Instantiating 'Pair' never ends
+
+[compilation failed]

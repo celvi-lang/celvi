@@ -1,0 +1,130 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+Range: rec
+{
+	low: i32
+	high: i32
+}
+
+Stats: rec
+{
+	armor: i64
+	speed: f32
+}
+
+Player: rec
+{
+	for f in typeOf(Stats).fields
+		"base{f.name}": f.type
+	
+	#Range(1, 9)
+	health: i32
+	level: pvt set u8
+	
+	for field in typeOf(Player).fields
+		"{field.name}Dirty": bool
+	
+	for field in typeOf(Player).fields
+		if field.isWritable && field.type: default
+			"reset{field.name}": fun(mut self) => field.of(self) = field.type()
+	
+	shout: fun(self) => printf("shout\n")
+}
+
+Mirror: rec
+{
+	for field in typeOf(Player).fields
+		"{field.name}Copy": field.type
+}
+
+Color: enum
+{
+	red
+	green
+	
+	for case in typeOf(Color).cases
+		"is{case.name}": fun(self) -> bool => self is case
+}
+
+Limits: rec
+{
+	for field in typeOf(Player).fields
+		if field is #Range range
+		{
+			"{field.name}High": const i32 = range.high
+			"{field.name}Low": fun -> i32 => range.low
+		}
+}
+
+Logged: rec
+{
+	for method in typeOf(Player).methods
+		"{method.name}Logged": const bool = true
+}
+
+Grid[T, const n: usize]: rec
+{
+	cells: array[T, n]
+}
+
+Slots: rec
+{
+	for A in typeOf(Grid[u8, 4]).typeArguments
+		if !typeOf(A).isValue
+			"{typeOf(A).name}Slot": A
+		else
+			"size{typeOf(A).name}": const usize = typeOf(A).value
+	
+	for field, i in typeOf(Stats).fields
+	{
+		"rank{field.name}": const i32 = i * 10
+		"slot{i}": const i32 = i + 100
+	}
+}
+
+Data: rec
+{
+	values: array[u8, 100]
+}
+
+Sizes: rec
+{
+	if sizeOf(Data) > 1000
+		tier: const i32 = 3
+	else if sizeOf(Data) > 50
+		tier: const i32 = 2
+	else
+		tier: const i32 = 1
+}
+
+label: const cstr = "{sizeOf(Stats)} {true} {'x'} {-3}"
+
+flag: fun(value: bool) -> i32
+{
+	if value
+		ret 1
+	
+	ret 0
+}
+
+main: fun
+{
+	printf("%zu %zu\n", typeOf(Player).fields.length, typeOf(Mirror).fields.length)
+	
+	var player = Player()
+	player.health = 7
+	player.resethealth()
+	player.shout()
+	printf("%d %d\n", player.health, flag(Logged.resetlevelLogged))
+	
+	printf("%d %d\n", flag(Color.green.isgreen()), flag(Color.red.isgreen()))
+	printf("%d %d\n", Limits.healthHigh, Limits.healthLow())
+	printf("%zu %zu %d %d\n", sizeOf(Slots), Slots.size4, Slots.rankarmor, Slots.rankspeed)
+	printf("%d\n", Sizes.tier)
+	printf("%d %d %s\n", Slots.slot0, Slots.slot1, label)
+}

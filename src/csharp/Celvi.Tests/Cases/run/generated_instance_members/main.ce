@@ -1,0 +1,96 @@
+mod test
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Player: rec
+{
+	health: i32
+	level: i32
+}
+
+Mixed: rec
+{
+	health: i32
+	name: cstr
+}
+
+Pair: rec
+{
+	first: bool
+	second: i64
+}
+
+Table[T]: rec
+{
+	value: T
+	
+	for field, i in typeOf(T).fields
+	{
+		"{field.name}Index" index: const i32 = i
+		"{field.name}Size": const usize = sizeOf(field.type)
+		"{field.name}Count": var i32 = 10 + i
+		"{field.name}Twice": fun -> i32 => Table[T].index * 2
+		"{field.name}Label": get -> cstr => field.name
+		
+		if field.type == i32 && field.isWritable
+		{
+			"{field.name}Doubled": prop i32
+			{
+				get(self) => field.of(self.value) * 2
+				set(mut self, amount) => field.of(self.value) = amount / 2
+			}
+		}
+	}
+}
+
+Slot[T]: rec
+{
+	which: cstr
+	
+	for field in typeOf(T).fields
+	{
+		new: op(value: field.type)
+		{
+			self.which = field.name
+		}
+	}
+}
+
+Visitor[T]: trait
+{
+	for field in typeOf(T).fields
+		"visit{field.name}": fun(self) -> i32
+}
+
+Box[T]: rec
+{
+	value: T
+}
+
+Box[T]: impl Visitor[T]
+{
+	for field, i in typeOf(T).fields
+		"visit{field.name}": fun(self) -> i32 => i + 1
+}
+
+count[V: Visitor[Player]]: fun(visitor: V) -> i32 => visitor.visithealth() * 10 + visitor.visitlevel()
+
+main: fun
+{
+	printf("%d %d %d\n", Table[Player].healthIndex, Table[Player].levelIndex, i32(Table[Player].levelSize))
+	printf("%d %d\n", Table[Pair].secondIndex, i32(Table[Pair].secondSize))
+	Table[Player].levelCount += 5
+	printf("%d %d %d\n", Table[Player].healthCount, Table[Player].levelCount, Table[Pair].secondTwice())
+	
+	var table = Table(Player(4, 2))
+	printf("%d %s %s\n", table.healthDoubled, Table[Player].healthLabel, Table[Pair].firstLabel)
+	table.levelDoubled = 20
+	printf("%d\n", table.value.level)
+	
+	val number = Slot[Mixed](3)
+	val text = Slot[Mixed]("hi")
+	printf("%s %s\n", number.which, text.which)
+	
+	val box = Box(Player(3, 4))
+	printf("%d %d\n", count(box), box.visitlevel())
+}

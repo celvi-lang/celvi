@@ -1,0 +1,57 @@
+mod shapes
+
+Player: rec
+{
+	health: i32
+	level: i32
+}
+
+Mixed: rec
+{
+	health: i32
+	name: cstr
+}
+
+Plain: trait
+
+Player: impl Plain
+
+Mixed: impl Plain
+
+Box[T]: rec
+{
+	value: T
+}
+
+Box[T: Plain]: impl
+{
+	for field in typeOf(T).fields
+	{
+		"{field.name}Label": get -> cstr => field.name
+		
+		if field.type == i32 && field.isWritable
+		{
+			"{field.name}Doubled": prop i32
+			{
+				get(self) => field.of(self.value) * 2
+				set(mut self, amount) => field.of(self.value) = amount / 2
+			}
+		}
+	}
+}
+
+Slot[T]: rec
+{
+	which: cstr
+}
+
+Slot[T: Plain]: impl
+{
+	for field in typeOf(T).fields
+	{
+		new: op(value: field.type)
+		{
+			self.which = field.name
+		}
+	}
+}

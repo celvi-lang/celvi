@@ -8,6 +8,418 @@ public sealed partial class FileParser
 {
 	private IDeclarationNode? ParseMember(ref int index, Token? block)
 	{
+		var attributes = ParseAttributes(ref index);
+		var member = ParseMemberBody(ref index, block);
+		if (attributes.Count == 0)
+			return member;
+		
+		if (member is FieldNode field)
+			return new FieldNode(field.Identifier, field.Type, field.Modifiers)
+			{
+				Visibility = field.Visibility,
+				WriteVisibility = field.WriteVisibility,
+				Attributes = [..attributes]
+			};
+		
+		AttachAttributes(member, attributes);
+		return member;
+	}
+	
+	private void AttachAttributes(IDeclarationNode? member, List<AttributeNode> attributes)
+	{
+		if (member is FunctionNode function && IsName(function.Identifier))
+			function.Attributes = [..attributes];
+		else if (member is PropertyNode property)
+			property.Attributes = [..attributes];
+		else if (member is GlobalNode { IsConstant: true } constant)
+			constant.Attributes = [..attributes];
+		else if (member is not null)
+			_misplacedAttributes[attributes[0].Hash.SourceLocation] =
+				$"Cannot give attributes to {DescribeAttributeTarget(member)}";
+	}
+	
+	private List<int>? templateNames;
+	private List<int>? templateLocals;
+	
+	private bool StartsTemplate(int index) => (Peek(index, TokenType.KeywordFor) || Peek(index, TokenType.KeywordIf)) &&
+	                                          !Peek(index + 1, TokenType.OpColon);
+	
+	private bool IsComputedName(int index) =>
+		templateNames is not null && index < Tokens.Length && IsText(Tokens[index]);
+	
+	private static bool IsText(Token token) =>
+		token.Type is TokenType.StringLiteral or TokenType.InterpolatedStringLiteral;
+	
+	private static bool IsName(Token token) => token.Type == TokenType.Identifier || IsText(token);
+	
+	private bool IsMemberName(int index) => Peek(index, TokenType.Identifier) || IsComputedName(index);
+	
+	private bool HasLocalName(int index) =>
+		IsComputedName(index) && Peek(index + 1, TokenType.Identifier) && IsOnSameLine(index + 1);
+	
+	private int SkipName(int index) => HasLocalName(index) ? index + 2 : index + 1;
+	
+	private void RecordComputedName(int index)
+	{
+		if (!IsComputedName(index) || templateNames!.Contains(index))
+			return;
+		
+		templateNames.Add(index);
+		if (HasLocalName(index))
+			templateLocals!.Add(index);
+	}
+	
+	private bool MatchComputedName(ref int index, out Token name)
+	{
+		name = Tokens[index];
+		if (!IsComputedName(index) || !Peek(SkipName(index), TokenType.OpColon) &&
+		    !Peek(SkipName(index), TokenType.OpOpenBracket))
+			return false;
+		
+		RecordComputedName(index);
+		index = SkipName(index);
+		return true;
+	}
+	
+	public TemplateNode? ParseTemplateAt(int start, ITypeNode? matchedType, bool inEnum)
+	{
+		var index = start;
+		return ParseMemberTemplate(ref index, null, matchedType, inEnum);
+	}
+	
+	private bool ParseTemplateBody(ref int index, Token? block, ITypeNode? matchedType, bool inEnum,
+		List<EnumCaseNode> cases, List<IDeclarationNode> members)
+	{
+		if (Match(ref index, out var openBrace, TokenType.OpOpenBrace))
+			return inEnum
+				? ParseEnumBody(ref index, openBrace, block, matchedType, cases, members)
+				: ParseMembers(ref index, openBrace, block, members);
+		
+		if (IsOnSameLine(index))
+		{
+			ReportExpected(index, "'{' or a new line");
+			return false;
+		}
+		
+		if (StartsTemplate(index))
+		{
+			if (ParseMemberTemplate(ref index, block, matchedType, inEnum) is not { } nested)
+				return false;
+			
+			members.Add(nested);
+			return true;
+		}
+		
+		if (inEnum && !StartsEnumMember(index))
+		{
+			if (ParseEnumCase(ref index, matchedType) is not { } enumCase)
+				return false;
+			
+			cases.Add(enumCase);
+			return true;
+		}
+		
+		var member = inEnum ? ParseEnumMember(ref index, block) : ParseMember(ref index, block);
+		if (member is null)
+			return false;
+		
+		members.Add(member);
+		return true;
+	}
+	
+	private delegate bool TemplateBodyParser(ref int index, List<IDeclarationNode> members,
+		List<EnumCaseNode> cases, List<ITypeNode> traits);
+	
+	private TemplateNode? ParseMemberTemplate(ref int index, Token? block, ITypeNode? matchedType, bool inEnum) =>
+		ParseTemplate(ref index, (ref i, members, cases, _) =>
+			ParseTemplateBody(ref i, block, matchedType, inEnum, cases, members), false);
+	
+	public TemplateNode? ParseTopLevelTemplateAt(int start)
+	{
+		var index = start;
+		return ParseTopLevelTemplate(ref index);
+	}
+	
+	private TemplateNode? ParseTopLevelTemplate(ref int index) =>
+		ParseTemplate(ref index, (ref i, members, _, _) => ParseTopLevelTemplateBody(ref i, members), false);
+	
+	private bool ParseTopLevelTemplateBody(ref int index, List<IDeclarationNode> declarations)
+	{
+		if (Match(ref index, out var openBrace, TokenType.OpOpenBrace))
+		{
+			while (!Match(ref index, TokenType.OpCloseBrace))
+			{
+				if (AtEnd(index))
+				{
+					ReportUnclosed(openBrace);
+					return false;
+				}
+				
+				if (!ParseTopLevelTemplateItem(ref index, declarations, true))
+					RecoverTopLevel(ref index, true);
+			}
+			
+			return true;
+		}
+		
+		if (!IsOnSameLine(index))
+			return ParseTopLevelTemplateItem(ref index, declarations, false);
+		
+		ReportExpected(index, "'{' or a new line");
+		return false;
+	}
+	
+	private bool ParseTopLevelTemplateItem(ref int index, List<IDeclarationNode> declarations, bool insideBraces)
+	{
+		var useIndex = index;
+		if (MatchUse(ref useIndex, out var useToken))
+		{
+			Report(useToken, "Cannot generate imports");
+			ParseImportExpression(ref useIndex);
+			index = useIndex;
+			return true;
+		}
+		
+		var extIndex = index;
+		if (StartsVisibleExternals(index) || Match(ref extIndex, _topLevelContextualKeywords, TokenType.KeywordExt))
+		{
+			Report(Tokens[index], "Cannot generate 'ext' blocks");
+			var count = declarations.Count;
+			var parsed = ParseTopLevelWithCuts(ref index, declarations, null, insideBraces);
+			declarations.RemoveRange(count, declarations.Count - count);
+			return parsed;
+		}
+		
+		if (!StartsTemplate(index))
+			return ParseTopLevelWithCuts(ref index, declarations, null, insideBraces);
+		
+		if (ParseTopLevelTemplate(ref index) is not { } nested)
+			return false;
+		
+		declarations.Add(nested);
+		return true;
+	}
+	
+	public TemplateNode? ParseRequirementTemplateAt(int start)
+	{
+		var index = start;
+		return ParseRequirementTemplate(ref index);
+	}
+	
+	private TemplateNode? ParseRequirementTemplate(ref int index) =>
+		ParseTemplate(ref index, (ref i, members, _, traits) => ParseRequirementBody(ref i, members, traits), true);
+	
+	private bool ParseRequirementBody(ref int index, List<IDeclarationNode> members, List<ITypeNode> traits)
+	{
+		if (Match(ref index, out var openBrace, TokenType.OpOpenBrace))
+		{
+			do
+			{
+				if (!ParseRequirementItem(ref index, members, traits))
+					return false;
+			} while (Match(ref index, TokenType.OpPlus));
+			
+			if (Match(ref index, TokenType.OpCloseBrace))
+				return true;
+			
+			ReportUnclosed(openBrace);
+			return false;
+		}
+		
+		if (!IsOnSameLine(index))
+			return ParseRequirementItem(ref index, members, traits);
+		
+		ReportExpected(index, "'{' or a new line");
+		return false;
+	}
+	
+	private bool ParseRequirementItem(ref int index, List<IDeclarationNode> members, List<ITypeNode> traits)
+	{
+		if (StartsTemplate(index))
+		{
+			if (ParseRequirementTemplate(ref index) is not { } nested)
+				return false;
+			
+			members.Add(nested);
+			return true;
+		}
+		
+		if (!Peek(index, TokenType.Identifier) || _constraintKeywords.ContainsKey(Tokens[index].Text))
+		{
+			ReportExpected(index, "a trait");
+			return false;
+		}
+		
+		if (ParseConstraintType(ref index) is not { } trait)
+			return false;
+		
+		traits.Add(trait);
+		return true;
+	}
+	
+	private TemplateNode? ParseTemplate(ref int index, TemplateBodyParser parseBody, bool isRequirement)
+	{
+		templateDepth++;
+		try
+		{
+			return ParseTemplateBody(ref index, parseBody, isRequirement);
+		}
+		finally
+		{
+			templateDepth--;
+		}
+	}
+	
+	private TemplateNode? ParseTemplateBody(ref int index, TemplateBodyParser parseBody, bool isRequirement)
+	{
+		var start = index;
+		var keyword = Tokens[index++];
+		Token? binding = null;
+		ForIndexNode? loopIndex = null;
+		IExpressionNode? source = null;
+		IExpressionNode? condition = null;
+		try
+		{
+			if (keyword.Type == TokenType.KeywordFor)
+			{
+				if (!Match(ref index, out var name, TokenType.Identifier))
+				{
+					ReportExpected(index, "a name");
+					return null;
+				}
+				
+				binding = name;
+				if (Match(ref index, TokenType.OpComma))
+				{
+					if (!Match(ref index, out var indexName, TokenType.Identifier))
+					{
+						ReportExpected(index, "a name");
+						return null;
+					}
+					
+					loopIndex = new(indexName);
+				}
+				
+				if (!Match(ref index, TokenType.KeywordIn))
+				{
+					ReportExpected(index, "'in'");
+					return null;
+				}
+				
+				source = ParseExpression(ref index);
+			}
+			else
+				condition = ParseExpression(ref index);
+		}
+		catch (ParseException e)
+		{
+			AddParseError(e);
+			return null;
+		}
+		
+		if (ParseTemplateBranch(ref index, parseBody) is not var (members, cases, traits, names, locals))
+			return null;
+		
+		TemplateNode? elseBranch = null;
+		if (condition is not null && Match(ref index, out var elseKeyword, TokenType.KeywordElse))
+		{
+			var elseHeader = new TemplateHeader(null, null, null, condition, null);
+			if (Peek(index, TokenType.KeywordIf) && IsOnSameLine(index))
+				elseBranch = ParseTemplate(ref index, parseBody, isRequirement) is { } nested
+					? CreateTemplate(elseKeyword, start, isRequirement, ([nested], [], [], [], []), elseHeader, true)
+					: null;
+			else if (ParseTemplateBranch(ref index, parseBody) is { } branch)
+				elseBranch = CreateTemplate(elseKeyword, start, isRequirement, branch, elseHeader, true);
+			
+			if (elseBranch is null)
+				return null;
+		}
+		
+		return CreateTemplate(keyword, start, isRequirement, (members, cases, traits, names, locals),
+			new(binding, loopIndex, source, condition, elseBranch), false);
+	}
+	
+	private sealed record TemplateHeader
+	(
+		Token? Binding,
+		ForIndexNode? Index,
+		IExpressionNode? Source,
+		IExpressionNode? Condition,
+		TemplateNode? Else
+	);
+	
+	private TemplateNode CreateTemplate(Token keyword, int start, bool isRequirement,
+		(List<IDeclarationNode> Members, List<EnumCaseNode> Cases, List<ITypeNode> Traits, List<int> Names,
+			List<int> Locals) body,
+		TemplateHeader header, bool isElse) =>
+		new(keyword, [..body.Members])
+		{
+			Cases = [..body.Cases],
+			Traits = [..body.Traits],
+			IsRequirement = isRequirement,
+			NameIndexes = [..body.Names],
+			LocalNames = [..body.Locals],
+			Binding = header.Binding,
+			Index = header.Index,
+			Source = header.Source,
+			Condition = header.Condition,
+			Else = header.Else,
+			IsElse = isElse,
+			SourceTokens = Tokens,
+			Start = start,
+			FileName = fileName,
+			FullPath = fullPath,
+			Flags = flags
+		};
+	
+	private (List<IDeclarationNode>, List<EnumCaseNode>, List<ITypeNode>, List<int>, List<int>)? ParseTemplateBranch(
+		ref int index, TemplateBodyParser parseBody)
+	{
+		var members = new List<IDeclarationNode>();
+		var cases = new List<EnumCaseNode>();
+		var traits = new List<ITypeNode>();
+		var outerNames = templateNames;
+		var outerLocals = templateLocals;
+		var names = new List<int>();
+		var locals = new List<int>();
+		templateNames = names;
+		templateLocals = locals;
+		try
+		{
+			return parseBody(ref index, members, cases, traits) ? (members, cases, traits, names, locals) : null;
+		}
+		finally
+		{
+			templateNames = outerNames;
+			templateLocals = outerLocals;
+		}
+	}
+	
+	private List<AttributeNode> ParseAttributes(ref int index)
+	{
+		var attributes = new List<AttributeNode>();
+		while (Match(ref index, out var hash, TokenType.OpHash))
+			attributes.Add(new(hash, ParseExpression(ref index)));
+		
+		return attributes;
+	}
+	
+	private static string DescribeAttributeTarget(IDeclarationNode member) => member switch
+	{
+		FunctionNode { Identifier: var name } when !IsName(name) => "operators",
+		FunctionNode => "functions",
+		PropertyNode => "properties",
+		ConstructorNode => "constructors",
+		DestructorNode => "destructors",
+		GlobalNode { IsConstant: true } => "constants",
+		GlobalNode => "variables",
+		TraitNode => "traits",
+		ImplNode => "'impl' blocks",
+		_ => "these declarations"
+	};
+	
+	private IDeclarationNode? ParseMemberBody(ref int index, Token? block)
+	{
 		if (Match(ref index, out var lifecycleKeyword, _lifecycleKeywords))
 			return ParseLifecycleMember(ref index, lifecycleKeyword, block);
 		
@@ -26,7 +438,8 @@ public sealed partial class FileParser
 			return null;
 		}
 		
-		if (!Match(ref index, out var identifier, TokenType.Identifier))
+		if (!Match(ref index, out var identifier, TokenType.Identifier) &&
+		    !MatchComputedName(ref index, out identifier))
 		{
 			ReportUnexpected(Tokens[index]);
 			return null;

@@ -1,0 +1,39 @@
+mod test
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Player: rec
+{
+	health: i32
+	level: u8
+}
+
+Changed[T]: enum
+{
+	none
+	
+	for field in typeOf(T).fields
+		"{field.name}"(value: field.type)
+}
+
+Flag[T]: enum
+{
+	for field in typeOf(T).fields
+		"{field.name}"
+}
+
+describe: fun(change: Changed[Player]) -> i32 => match change
+{
+	none => 0
+	health(val amount) => amount
+	level(val amount) => i32(amount) * 10
+}
+
+main: fun
+{
+	printf("%d %d %d\n", describe(Changed[Player].none), describe(Changed[Player].health(5)), describe(Changed[Player].level(2)))
+	for item in typeOf(Changed[Player]).cases
+		printf("%s\n", item.name)
+	val flag = Flag[Player].level
+	printf("%d %d\n", i32(sizeOf(Changed[Player])), flag == Flag[Player].level)
+}

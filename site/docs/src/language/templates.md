@@ -53,7 +53,7 @@ A template with holes cannot outlive the function that made it, and a constructo
 
 ## Constant strings
 
-Where no template is expected, a string with holes is a constant string. Each hole must hold a constant string: a literal, a `str` or `cstr` constant, `nameOf`, `+` of constant strings, or another string with holes. The compiler joins the pieces into a literal usable as a `str` or a `cstr`.
+Where no template is expected, a string with holes is a constant string. Each hole must hold a constant string (a literal, a `str` or `cstr` constant, `nameOf`, `+` of constant strings, or another string with holes) or a constant integer, `bool` or `char`, written as it prints. The compiler joins the pieces into a literal usable as a `str` or a `cstr`.
 
 A string with holes cannot take a suffix.
 
@@ -120,7 +120,7 @@ main: fun
 | Cannot convert type 'cstr' to 'fstr[Display]' | A value other than a string literal or a `str` is used as a template. |
 | Cannot return templates with holes | A function returns a template with holes. |
 | Cannot keep templates with holes | A constructor keeps a template with holes in `self`. |
-| 'i32' is not a string | A constant string's hole holds a value that is not a string. |
+| 'f64' is not a string | A constant string's hole holds a value other than a string, an integer, a `bool` or a `char`. |
 | 'name' isn't a constant | A constant string's hole holds a value that is not a constant. |
 | Cannot use format specs in constant strings | A constant string's hole has a spec. |
 | Cannot use 'u8' on interpolated strings | A string with holes has a suffix. |

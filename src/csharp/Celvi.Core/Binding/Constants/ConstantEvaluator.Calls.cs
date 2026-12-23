@@ -59,16 +59,20 @@ public sealed partial class ConstantEvaluator
 	public Constant? FoldFunction(FunctionSymbol function)
 	{
 		if (typePool.TryGetFoldedFunction(function, out var folded))
+		{
+			typePool.Reads?.Recall((AnswerKind.FoldedFunction, function));
 			return folded;
+		}
 		
 		if (!_foldingFunctions.Add(function))
 			return null;
 		
 		try
 		{
-			var value = ResolveBody?.Invoke(function) is { } body
-				? Settle(InvokeBody(body.Node.FunctionInfo, [], function.Definition, true), function.Definition)
-				: null;
+			var value = typePool.Track((AnswerKind.FoldedFunction, function), () =>
+				ResolveBody?.Invoke(function) is { } body
+					? Settle(InvokeBody(body.Node.FunctionInfo, [], function.Definition, true), function.Definition)
+					: null);
 			
 			typePool.RegisterFoldedFunction(function, value);
 			return value;
@@ -109,18 +113,21 @@ public sealed partial class ConstantEvaluator
 	
 	private static bool HoldsReference(Constant value) => value switch
 	{
-		ReferenceConstant => true,
+		ReferenceConstant reference => !reference.IsStatic,
 		RecordConstant record => record.Fields.Any(HoldsReference),
 		ArrayConstant array => array.Parts.Any(static part => HoldsReference(part.Value)),
 		EnumConstant enumValue => enumValue.Payload.Any(HoldsReference),
 		_ => false
 	};
 	
-	private FunctionInfo SubstituteFunction(FunctionInfo function) =>
-		substitution is null ? function : typePool.SubstituteFunction(function, substitution);
+	private FunctionInfo SubstituteFunction(FunctionInfo function)
+	{
+		function = typePool.FindFunctionCopy(function, siblings, _activeItems);
+		return substitution is null ? function : typePool.SubstituteFunction(function, substitution);
+	}
 	
 	private TypeSymbol SubstituteType(TypeSymbol type) =>
-		substitution is null ? type : typePool.Substitute(type, substitution);
+		substitution is null ? typePool.SubstituteKnown(type) : typePool.Substitute(type, substitution);
 	
 	private static bool IsConcrete(FunctionInfo function) =>
 		function.TypeArguments.IsDefaultOrEmpty || !function.TypeArguments.Any(TypePool.ContainsTypeParameters);
@@ -183,7 +190,7 @@ public sealed partial class ConstantEvaluator
 				ResolvedFStrExpressionNode { Text: { } text } => DescribeMessage(text),
 				ResolvedFStrExpressionNode template => DescribeTemplate(template),
 				ResolvedConversionExpressionNode conversion => DescribeMessage(conversion.Source),
-				_ => DescribePart(Evaluate(message))
+				_ => ConstantText.Print(Evaluate(message))
 			};
 		}
 		catch (Exception exception) when (exception is EvaluationFault or AbortedEvaluation or JumpSignal)
@@ -204,7 +211,7 @@ public sealed partial class ConstantEvaluator
 				? dyn.Source
 				: template.Values[i];
 			
-			if (DescribePart(Evaluate(value)) is not { } part)
+			if (ConstantText.Print(Evaluate(value)) is not { } part)
 				return null;
 			
 			text.Append(part).Append(template.Texts[2 * i + 2]);
@@ -212,16 +219,6 @@ public sealed partial class ConstantEvaluator
 		
 		return text.ToString();
 	}
-	
-	private static string? DescribePart(Constant? value) => value switch
-	{
-		StringConstant text => text.Text,
-		IntegerConstant { Type: CharType } character => char.ConvertFromUtf32((int)character.Value),
-		IntegerConstant integer => integer.Value.ToString(),
-		BoolConstant flag => flag.Value ? "true" : "false",
-		FloatConstant number => ConstantText.Describe(number),
-		_ => null
-	};
 	
 	private Constant[]? EvaluateArguments(ImmutableArray<IResolvedExpressionNode> arguments, FunctionInfo function,
 		int firstParameter)
@@ -288,7 +285,9 @@ public sealed partial class ConstantEvaluator
 			var saved = Enter(frame, isOutermost);
 			try
 			{
-				var flow = Execute(statement);
+				var flow = InCopy(TemplateScope.FindCopy(function.Symbol),
+					() => WithIndexed(function.Symbol, () => Execute(statement)));
+				
 				return flow.Kind == FlowKind.Return ? flow.Value ?? _void : _void;
 			}
 			finally
@@ -536,13 +535,38 @@ public sealed partial class ConstantEvaluator
 			Step((int)BigInteger.Min(size / BytesPerStep, StepLimit));
 	}
 	
+	public void Isolate(Action evaluate) => Isolate(() =>
+	{
+		evaluate();
+		return true;
+	});
+	
+	public T Isolate<T>(Func<T> evaluate)
+	{
+		var frames = _frames.ToArray();
+		var saved = Suspend(false);
+		var outerCalls = foldsCalls;
+		_frames.Clear();
+		substitution = null;
+		foldsBindings = false;
+		foldsCalls = false;
+		try
+		{
+			return evaluate();
+		}
+		finally
+		{
+			foreach (var frame in frames.Reverse())
+				_frames.Push(frame);
+			
+			foldsCalls = outerCalls;
+			Restore(saved);
+		}
+	}
+	
 	private SavedState Enter(CallFrame frame, bool resetsSteps)
 	{
-		var saved = new SavedState(substitution, foldsBindings, steps, resetsSteps,
-			new Dictionary<LocalVariableSymbol, Constant>(_bindings), [.._patternBindings]);
-		
-		_bindings.Clear();
-		_patternBindings.Clear();
+		var saved = Suspend(resetsSteps);
 		_frames.Push(frame);
 		substitution = frame.Substitution;
 		foldsBindings = true;
@@ -555,6 +579,23 @@ public sealed partial class ConstantEvaluator
 	private void Leave(SavedState saved)
 	{
 		_frames.Pop();
+		Restore(saved);
+	}
+	
+	private SavedState Suspend(bool resetsSteps)
+	{
+		var saved = new SavedState(substitution, foldsBindings, steps, resetsSteps, [.._bindings],
+			[.._patternBindings], [.._activeItems], [.._pairedLoops]);
+		
+		_bindings.Clear();
+		_patternBindings.Clear();
+		_activeItems.Clear();
+		_pairedLoops.Clear();
+		return saved;
+	}
+	
+	private void Restore(SavedState saved)
+	{
 		substitution = saved.Substitution;
 		foldsBindings = saved.FoldsBindings;
 		if (saved.ResetsSteps)
@@ -566,6 +607,12 @@ public sealed partial class ConstantEvaluator
 		
 		_patternBindings.Clear();
 		_patternBindings.AddRange(saved.PatternBindings);
+		_activeItems.Clear();
+		foreach (var (loop, item) in saved.ActiveItems)
+			_activeItems[loop] = item;
+		
+		_pairedLoops.Clear();
+		_pairedLoops.AddRange(saved.PairedLoops);
 	}
 	
 	private sealed record SavedState
@@ -574,8 +621,10 @@ public sealed partial class ConstantEvaluator
 		bool FoldsBindings,
 		int Steps,
 		bool ResetsSteps,
-		Dictionary<LocalVariableSymbol, Constant> Bindings,
-		List<LocalVariableSymbol> PatternBindings
+		List<KeyValuePair<LocalVariableSymbol, Constant>> Bindings,
+		List<LocalVariableSymbol> PatternBindings,
+		List<KeyValuePair<MetadataLoop, MetadataItem>> ActiveItems,
+		List<MetadataLoop> PairedLoops
 	);
 	
 	private sealed class CallFrame(FunctionInfo function, IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol>? map)
@@ -583,29 +632,6 @@ public sealed partial class ConstantEvaluator
 		public FunctionInfo Function { get; } = function;
 		public IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol>? Substitution { get; } = map;
 		public Dictionary<VariableSymbol, Cell> Locals { get; } = [];
-	}
-	
-	private sealed class Cell(Constant? value)
-	{
-		public Constant? Value { get; set; } = value;
-	}
-	
-	private sealed record Place(Cell Root, ImmutableArray<PlaceStep> Path)
-	{
-		public Place Then(PlaceStep step) => this with { Path = Path.Add(step) };
-	}
-	
-	private abstract record PlaceStep;
-	
-	private sealed record FieldStep(FieldSymbol Field) : PlaceStep;
-	
-	private sealed record ElementStep(BigInteger Position) : PlaceStep;
-	
-	private sealed record PayloadStep(EnumCaseSymbol Case, int Position) : PlaceStep;
-	
-	private sealed class ReferenceConstant(TypeSymbol type, Place place) : Constant(type)
-	{
-		public Place Place { get; } = place;
 	}
 	
 	private enum FaultKind

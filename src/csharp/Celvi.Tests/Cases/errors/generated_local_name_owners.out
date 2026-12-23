@@ -1,0 +1,57 @@
+Error at generated_local_name_owners.ce:15:51
+14 │ "{field.name}Own": fun -> i32 => Hold[T]().go()
+15 │ "{field.name}Other"[Q]: fun -> i32 => Hold[Q]().go()
+                                                     ╘╛ Type 'Hold[Q]' has no member 'go'
+
+Error at generated_local_name_owners.ce:18:36
+17 │ 
+18 │ outside: fun(self) -> i32 => self.go()
+                                       ╘╛ Type 'Hold' has no member 'go'
+
+Error at generated_local_name_owners.ce:23:2
+22 │ {
+23 │     none
+         ╘══╛ 'none' names more than one member
+
+Error at generated_local_name_owners.ce:24:2
+23 │ none
+24 │ kept
+     ╘══╛ 'kept' names more than one member
+
+Error at generated_local_name_owners.ce:29:22
+28 │ "{field.name}" changed
+29 │ "{field.name}Kept" kept
+                        ╘══╛ 'kept' names more than one member
+
+Error at generated_local_name_owners.ce:30:20
+29 │ "{field.name}Kept" kept
+30 │ "{field.name}Go" none: fun -> i32 => 1
+                      ╘══╛ 'none' names more than one member
+
+Error at generated_local_name_owners.ce:33:25
+32 │ 
+33 │ make: fun -> Change => changed
+                            ╘═════╛ Symbol 'changed' not found in this scope
+                                  | Did you mean 'Change'?
+
+Error at generated_local_name_owners.ce:37:19
+36 │ for field in typeOf(Pair).fields
+37 │     "{field.name}Go" main: fun -> i32 => 1
+                          ╘══╛ 'main' names more than one member
+
+Error at generated_local_name_owners.ce:39:1
+38 │ 
+39 │ main: fun
+     ╘══╛ 'main' names more than one member
+
+Error at generated_local_name_owners.ce:42:7
+41 │ val hold = Hold[i32]()
+42 │ hold.go()
+          ╘╛ Type 'Hold[i32]' has no member 'go'
+
+Error at generated_local_name_owners.ce:43:22
+42 │ hold.go()
+43 │ val change = Change.changed
+                         ╘═════╛ 'Change' has no case 'changed'
+
+[compilation failed]

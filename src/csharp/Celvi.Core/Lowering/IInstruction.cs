@@ -21,6 +21,23 @@ public sealed class EndScopeInstruction(int scopeId, SourceLocation sourceLocati
 	public SourceLocation SourceLocation { get; } = sourceLocation;
 }
 
+public enum MetadataLoopStep
+{
+	Settle,
+	BeginItem,
+	SkipItem,
+	EndItem,
+	Finish
+}
+
+public sealed class MetadataLoopInstruction(MetadataLoop loop, MetadataLoopStep step, SourceLocation sourceLocation)
+	: IInstruction
+{
+	public MetadataLoop Loop { get; } = loop;
+	public MetadataLoopStep Step { get; } = step;
+	public SourceLocation SourceLocation { get; } = sourceLocation;
+}
+
 public sealed class LocalVarInstruction
 (
 	LocalVariableSymbol symbol,

@@ -1,0 +1,21 @@
+mod test
+
+use lib.*
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Point: rec
+{
+	x: i32
+	y: i32
+}
+
+main: fun
+{
+	for field in typeOf(Table[Point]).fields
+		if field is #ChangeOf change
+			printf("%s %d %d\n", cstr(field.name), i32(change.index), i32(change.name.byteLength))
+	for method in typeOf(Table[Point]).methods
+		if method is #ChangeOf change
+			printf("%s %d\n", cstr(method.name), i32(change.index))
+}

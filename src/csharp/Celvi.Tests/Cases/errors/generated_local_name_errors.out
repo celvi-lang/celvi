@@ -1,0 +1,26 @@
+Error at generated_local_name_errors.ce:11:2
+10 │ {
+11 │     count: i32
+         ╘═══╛ 'count' names more than one member
+
+Error at generated_local_name_errors.ce:15:23
+14 │ {
+15 │     "{field.name}Count" count: i32
+                             ╘═══╛ 'count' names more than one member
+
+Hint at generated_local_name_errors.ce:16:23
+15 │ "{field.name}Count" count: i32
+16 │ "{field.name}Total" Total: i32
+                         ╘═══╛ 'Total' doesn't match {camelCase}
+
+Error at generated_local_name_errors.ce:17:21
+16 │ "{field.name}Total" Total: i32
+17 │ "{field.name}Sum" total: i32
+                       ╘═══╛ 'total' names more than one member
+
+Error at generated_local_name_errors.ce:18:22
+17 │ "{field.name}Sum" total: i32
+18 │ "{field.name}Size" total: i32
+                        ╘═══╛ 'total' names more than one member
+
+[compilation failed]

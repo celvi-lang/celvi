@@ -84,6 +84,21 @@ public sealed class FoldedValue(Constant constant, SourceLocation sourceLocation
 	public Constant Constant { get; } = constant;
 }
 
+public sealed class MetadataValue(MetadataKind kind, TypeSymbol type, SourceLocation sourceLocation)
+	: Value(type, false, sourceLocation)
+{
+	public MetadataKind Kind { get; } = kind;
+	public TypeSymbol? Described { get; init; }
+	public MetadataLoop? Loop { get; init; }
+	public TypeSymbol? Tested { get; init; }
+	public MetadataListKind ListKind { get; init; }
+	public FieldView? View { get; init; }
+	public Value? Subject { get; init; }
+	public bool IsConstantTest { get; init; }
+	public ImmutableArray<string> Texts { get; init; } = [];
+	public ImmutableArray<Value> Parts { get; init; } = [];
+}
+
 public sealed class TypeConstantValue(TypeConstantUse use, TypeSymbol type, SourceLocation sourceLocation)
 	: Value(type, false, sourceLocation)
 {
@@ -409,5 +424,6 @@ public sealed class ConditionalBranchTerminator
 	public Value Condition { get; } = condition;
 	public BasicBlock TrueTarget { get; } = trueTarget;
 	public BasicBlock FalseTarget { get; } = falseTarget;
+	public bool? DecidedCondition { get; set; }
 	public SourceLocation SourceLocation { get; } = sourceLocation;
 }

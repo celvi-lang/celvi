@@ -1,0 +1,36 @@
+Hint at type_metadata_generic_errors.ce:5:2
+4 │ {
+5 │     label[T]: fun -> i32 => 0
+        ╘═══╛ 'label' is never used
+
+Error at type_metadata_generic_errors.ce:12:15
+11 │ {
+12 │     val value = typeOf(A).value
+                     ╘═════════════╛ Cannot use 'typeOf(A).value' outside a test of 'isValue'
+
+Error at type_metadata_generic_errors.ce:13:14
+12 │ val value = typeOf(A).value
+13 │ val kind = typeOf(A).type
+                ╘════════════╛ Cannot use 'typeOf(A).type' outside a test of 'isValue'
+
+Error at type_metadata_generic_errors.ce:14:22
+13 │ val kind = typeOf(A).type
+14 │ val named = typeOf(typeOf(A).type).name
+                        ╘════════════╛ Cannot use 'typeOf(A).type' outside a test of 'isValue'
+
+Error at type_metadata_generic_errors.ce:15:13
+14 │ val named = typeOf(typeOf(A).type).name
+15 │ var made: A
+               ^ Cannot use 'A' as a type outside a test of 'isValue'
+
+Error at type_metadata_generic_errors.ce:20:3
+19 │ {
+20 │     function.value[i32]()
+         ╘═════════════════╛ Cannot call a value of type 'function.type[i32]'
+
+Error at type_metadata_generic_errors.ce:21:28
+20 │ function.value[i32]()
+21 │ val kind = function.type[Missing]
+                              ╘═════╛ 'Missing' is not a type
+
+[compilation failed]

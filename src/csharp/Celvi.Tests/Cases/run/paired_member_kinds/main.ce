@@ -1,0 +1,75 @@
+mod test
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Player: rec
+{
+	health: i32
+	speed: f32
+	alive: bool
+
+	for field, i in typeOf(Player).fields
+	{
+		"{field.name}Old" old: field.type
+		"{field.name}Index" index: const i32 = i * 10
+		"{field.name}Twice" twice: fun(self, by: i32) -> i32 => by * 2 + i
+		"bump{field.name}" bump: fun(mut self, by: i32) => self.count += by + i
+		"make{field.name}" make: fun(seed: i32) -> i32 => seed + i
+		"{field.name}Shown" shown: prop i32
+		{
+			get(self) => self.count + i
+			set(mut self, value) => self.count = value * (i + 1)
+		}
+
+		if field.type == i32
+			"{field.name}Only" only: fun(self) -> field.type => field.of(self)
+	}
+
+	count: i32
+}
+
+save: fun(player: ptr[Player])
+{
+	for field in typeOf(Player).fields
+	{
+		if field is typeOf(Player).old old && field.type: copy && field.isWritable
+			old.of(*player) = field.of(*player)
+	}
+}
+
+main: fun
+{
+	var player = Player()
+	player.health = 5
+	player.speed = 1.5
+	player.alive = true
+	save(@player)
+	printf("%d %.1f %d\n", player.healthOld, f64(player.speedOld), i32(player.aliveOld))
+	for field in typeOf(Player).fields
+	{
+		if !(field is typeOf(Player).index index)
+			cont
+
+		printf("%s %d", cstr(field.name), index.value)
+		if field is typeOf(Player).twice twice
+			printf(" twice %d", twice.of(player)(3))
+		if field is typeOf(Player).bump bump
+			bump.of(player)(100)
+		if field is typeOf(Player).make make
+			printf(" make %d", make.value(7))
+		if field is typeOf(Player).shown shown
+		{
+			printf(" shown %d", shown.of(player))
+			shown.of(player) = 1
+			printf(" then %d", player.count)
+		}
+
+		if field is typeOf(Player).only only
+			printf(" only %d", only.of(player)())
+
+		if field is typeOf(Player).old
+			printf(" has old")
+
+		printf("\n")
+	}
+}

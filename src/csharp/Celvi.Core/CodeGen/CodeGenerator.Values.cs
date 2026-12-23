@@ -74,7 +74,8 @@ public sealed unsafe partial class CodeGenerator
 		: throw new InvalidOperationException($"Value parameter '{v.Parameter.Name}' has no value");
 	
 	private LLVMValueRef EmitTypeConstant(TypeConstantValue v, LLVMBuilderRef builder) =>
-		_typePool.TypeConstantValue?.Invoke(_typePool.Substitute(v.Use, substitution)) is { } constant and
+		_typePool.TypeConstantValue?.Invoke(TypePool.FindConstantCopy(_typePool.Substitute(v.Use, substitution),
+				siblings, _activeItems)) is { } constant and
 			not InvalidConstant
 			? EmitFolded(v.Type, constant, builder)
 			: throw new InvalidOperationException($"Trait constant '{v.Use.Constant.Name}' has no value");
@@ -300,8 +301,11 @@ public sealed unsafe partial class CodeGenerator
 	
 	private LLVMValueRef EmitAccessAddress(AccessValue v, LLVMBuilderRef builder)
 	{
+		if (ExpandPayload(v) is { } payload)
+			return EmitEnumPayloadAddress(payload, builder);
+		
 		var targetPtr = EmitAddress(v.Target, builder);
-		if (Substitute(v.Target.Type) is RecordSymbol { IsUnion: true })
+		if (v.Member is GeneratedFieldsSymbol || Substitute(v.Target.Type) is RecordSymbol { IsUnion: true })
 			return targetPtr;
 		
 		var targetType = MapTypeSymbol(v.Target.Type);
@@ -316,7 +320,11 @@ public sealed unsafe partial class CodeGenerator
 			NativeMemberIntrinsic.FStrHoles => FStrHolesSlot,
 			_ => throw new InvalidOperationException()
 		}
-		: (uint)_typePool.GetFieldIndex(Substitute(v.Target.Type), v.Member);
+		: (uint)_typePool.GetFieldIndex(Substitute(v.Target.Type), v.Member switch
+		{
+			LoopFieldSymbol loopField => _activeItems[loopField.Loop].Field!,
+			_ => _typePool.FindFormCopy(Substitute(v.Target.Type), v.Member, _activeItems) as FieldSymbol ?? v.Member
+		});
 	
 	private bool ReadsThroughUnion(Value value) => value switch
 	{
@@ -440,6 +448,12 @@ public sealed unsafe partial class CodeGenerator
 	
 	private LLVMValueRef EmitAccessValue(AccessValue v, LLVMBuilderRef builder)
 	{
+		if (ExpandPayload(v) is { } payload)
+			return EmitEnumPayload(payload, builder);
+		
+		if (v.Member is GeneratedFieldsSymbol)
+			return EmitValue(v.Target, builder);
+		
 		// Intrinsic properties
 		switch (v.Member)
 		{

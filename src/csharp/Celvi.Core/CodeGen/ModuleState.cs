@@ -7,7 +7,14 @@ using LLVMSharp.Interop;
 
 namespace Celvi.Core.CodeGen;
 
-internal sealed class ModuleState(LoweredModule lowered, LLVMModuleRef module, LLVMDIBuilderRef diBuilder)
+internal sealed class ModuleState
+(
+	LoweredModule lowered,
+	LLVMModuleRef module,
+	LLVMDIBuilderRef diBuilder,
+	TypePool typePool,
+	Func<IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol>> substitution
+)
 {
 	public LoweredModule Lowered { get; } = lowered;
 	public LLVMModuleRef Module { get; } = module;
@@ -16,7 +23,10 @@ internal sealed class ModuleState(LoweredModule lowered, LLVMModuleRef module, L
 	public Dictionary<string, LLVMMetadataRef> DebugNamespaces { get; } = [];
 	public Dictionary<FunctionInfo, LLVMFunctionInfo> Functions { get; } = [];
 	public Dictionary<TypeSymbol, LLVMValueRef> DropGlue { get; } = [];
-	public Dictionary<VariableInfo, LLVMValueRef> Variables { get; } = [];
+	
+	public Dictionary<VariableInfo, LLVMValueRef> Variables { get; } =
+		new(new VariableComparer(typePool, substitution));
+	
 	public Dictionary<GlobalSymbol, LLVMValueRef> Globals { get; } = [];
 	public Dictionary<GlobalSymbol, LLVMValueRef> StaticAccessors { get; } = [];
 	public List<(LLVMValueRef Global, TypeSymbol Type)> DroppedStatics { get; } = [];

@@ -1,0 +1,119 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+Shown: trait
+{
+	show: fun(self)
+}
+
+i32: impl Shown
+{
+	show: fun(self) => printf("%d", self)
+}
+
+u8: impl Shown
+{
+	show: fun(self) => printf("%d", i32(self))
+}
+
+Export: rec
+
+#Export
+add: fun(a: i32, b: i32 = 10) -> i32 => a + b
+
+#Export
+ping: fun -> i32 => 42
+
+Player: rec
+{
+	health: i32
+	name: cstr
+
+	heal: fun(mut self, amount: i32) => self.health += amount
+}
+
+Pair[A, B]: rec
+{
+	first: A
+	second: B
+}
+
+Names: rec
+{
+	left: cstr
+	right: cstr
+}
+
+for f in modOf(test).functions
+{
+	if f is #Export
+	{
+		"first{f.name}": fun(...f.parameters args)
+		{
+			if args.length == 0
+				ret
+
+			if args[0].type: Shown
+			{
+				printf("%s first %s = ", f.name, args[0].name)
+				args[0].value.show()
+				printf("\n")
+			}
+		}
+	}
+}
+
+show[T]: fun(value: imm[T])
+{
+	if typeOf(T).fields.length > 0 && typeOf(T).fields[0].type: Shown
+	{
+		printf("%s = ", typeOf(T).fields[0].name)
+		typeOf(T).fields[0].of(*value).show()
+		printf("\n")
+	}
+
+	if typeOf(T).typeArguments.length < 2
+		ret
+
+	printf("%s %d\n", typeOf(typeOf(T).typeArguments[1]).name, i32(sizeOf(typeOf(T).typeArguments[1])))
+	if typeOf(T).typeArguments[1] == i64
+		printf("second is i64\n")
+}
+
+pairUp[T, U]: fun
+{
+	for a, i in typeOf(T).fields
+	{
+		if i >= typeOf(U).fields.length
+			cont
+
+		printf("%s -> %s %s\n", a.name, typeOf(U).fields[i].name, typeOf(T).fields[i].name)
+	}
+}
+
+for a, i in typeOf(Pair[u8, u8]).fields
+	if i < typeOf(Names).fields.length
+		"named{i}": fun -> cstr => typeOf(Names).fields[i].name
+
+main: fun
+{
+	firstadd(1, 2)
+	firstping()
+	var player = Player(5, "hero")
+	player.heal(1)
+	show(@player)
+	show(@Pair[u8, i64](1, 2))
+	show(@3)
+	printf("%s\n", typeOf(Player).fields[1].name)
+	if typeOf(Player).methods[0].type: fun[i32]
+		typeOf(Player).methods[0].of(player)(3)
+
+	printf("%d %s\n", player.health, typeOf(modOf(test).types[1]).name)
+	pairUp[Pair[u8, u8], Names]()
+	pairUp[Player, Names]()
+	printf("%s %s\n", named0(), named1())
+}

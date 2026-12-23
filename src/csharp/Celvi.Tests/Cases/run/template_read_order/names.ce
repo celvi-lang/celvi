@@ -1,0 +1,40 @@
+mod test.names
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Player: rec
+{
+	hp: i32
+	
+	for field in typeOf(Player).fields
+		"{field.name}Max": const i32 = 7
+}
+
+Limits: rec
+{
+	if Player.hpMax > 5
+		"big": i32
+	else
+		"small": i32
+}
+
+for field in typeOf(Player).fields
+	"{field.name}Box": rec
+	{
+		a: i32
+		b: i32
+	}
+
+Uses: rec
+{
+	for field in typeOf(hpBox).fields
+		"{field.name}Used": i32
+}
+
+run: pub fun
+{
+	for f in typeOf(Limits).fields
+		printf("%s\n", cstr(f.name))
+	for f in typeOf(Uses).fields
+		printf("%s\n", cstr(f.name))
+}

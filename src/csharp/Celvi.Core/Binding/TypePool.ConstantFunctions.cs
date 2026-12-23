@@ -15,6 +15,8 @@ public sealed partial class TypePool
 	private readonly Dictionary<FunctionSymbol, ConstantBody> _constantBodies = [];
 	private readonly Dictionary<FunctionSymbol, Constant?> _foldedFunctions = [];
 	
+	public Func<FunctionSymbol, ConstantBody?>? ConstantBodies { get; set; }
+	
 	public ConstantBody? GetConstantBody(FunctionSymbol function) => _constantBodies.GetValueOrDefault(function);
 	
 	public void RegisterConstantBody(ConstantBody body) => _constantBodies[body.Node.FunctionInfo.Symbol] = body;

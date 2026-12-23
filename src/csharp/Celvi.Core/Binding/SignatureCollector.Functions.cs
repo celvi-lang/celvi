@@ -11,7 +11,8 @@ namespace Celvi.Core.Binding;
 
 public sealed partial class SignatureCollector
 {
-	private void CollectConstructor(FunctionSymbol function, ConstructorNode node, ResolutionContext context)
+	private void CollectConstructor(FunctionSymbol function, ConstructorNode node, ResolutionContext context,
+		bool registers = true)
 	{
 		var containingType = context.ContainingType!;
 		var visibility = GetEffectiveVisibility(function, context);
@@ -56,6 +57,9 @@ public sealed partial class SignatureCollector
 		};
 		
 		_builder.Functions[function] = info;
+		if (!registers)
+			return;
+		
 		if (context.Trait is { } trait)
 			_typePool.AddTraitConstructor(trait, info);
 		else if (context.ImplBlock is { } block)
@@ -315,6 +319,13 @@ public sealed partial class SignatureCollector
 		for (var i = 0; i < parameters.Length; i++)
 		{
 			var parameter = parameters[i];
+			if (parameter is { Splice: { } group, Type: SplicedTypeNode spliced } &&
+			    FindSplicedDefault(context, group, spliced.Index) is { } inherited)
+			{
+				defaults.Add(inherited);
+				continue;
+			}
+			
 			if (parameter.DefaultValue is not { } value)
 			{
 				if (defaults.Count > 0 && !parameter.IsVariadic)
@@ -345,10 +356,14 @@ public sealed partial class SignatureCollector
 			}
 			
 			var type = types[i];
-			var resolved = type is InvalidType ? null : constants!.ResolveInitializer(value, type, context);
-			var constant = resolved is null
+			var constant = type is InvalidType
 				? InvalidConstant.Instance
-				: EvaluateChecked(resolved) ?? (IsParametric(resolved) ? new ParametricConstant(resolved) : null);
+				: InCopy(context, () =>
+				{
+					var resolved = constants!.ResolveInitializer(value, type, context);
+					return EvaluateChecked(resolved) ??
+					       (IsParametric(resolved) ? new ParametricConstant(resolved) : null);
+				});
 			
 			if (constant is null)
 				Diagnostics.Add(new(DiagnosticSeverity.Error, value.SourceLocation,
@@ -360,10 +375,51 @@ public sealed partial class SignatureCollector
 		return defaults;
 	}
 	
+	private static Constant? FindSplicedDefault(ResolutionContext context, SpliceGroup group, int index)
+	{
+		if (context.FindSplicedFunction(group.Source) is not var (function, offset))
+			return null;
+		
+		var signature = function.Signature;
+		var position = offset + index - (signature.ParameterTypes.Length - signature.Defaults.Length);
+		return position >= 0 ? signature.Defaults[position] : null;
+	}
+	
+	public void RegisterCopy(FunctionSymbol copy, IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol> map)
+	{
+		var form = GetFunctionInfo(copy.Form!);
+		var signature = _typePool.SubstituteSignature(form.Signature, map);
+		var (mangledName, mangledBase) = _declarations[copy.Form!].Context.Mangle(copy, signature);
+		_typePool.AddFunctionCopy(form with
+		{
+			Symbol = copy,
+			Signature = signature,
+			Declared = form.Declared is { } declared ? _typePool.SubstituteSignature(declared, map) : null,
+			MangledName = mangledName,
+			MangledBase = mangledBase
+		});
+	}
+	
 	public bool IsParametric(IResolvedExpressionNode node) => node switch
 	{
-		ResolvedVarExpressionNode { Symbol: LocalVariableSymbol { ConstantValue: ParametricConstant } } => true,
+		ResolvedVarExpressionNode
+		{
+			Symbol: LocalVariableSymbol { ConstantValue: ParametricConstant } or LocalVariableSymbol
+			{
+				IsAttributeBinding: true
+			}
+		} => true,
+		ResolvedAccessExpressionNode n => IsParametric(n.Target),
 		ResolvedSizeOfExpressionNode or ResolvedAlignOfExpressionNode or ResolvedValueParameterExpressionNode => true,
+		ResolvedMetadataExpressionNode
+		{
+			Kind: MetadataKind.TypeName or MetadataKind.ModulePath or MetadataKind.ListLength or MetadataKind.ItemName
+			or MetadataKind.Text or MetadataKind.Visibility
+			or MetadataKind.ItemIndex or
+			MetadataKind.CaseValue or MetadataKind.FieldIsWritable or MetadataKind.CaseHasDefault
+		} => true,
+		ResolvedRecordExpressionNode or ResolvedEnumCaseExpressionNode or ResolvedArrayExpressionNode =>
+			ConstantEvaluator.GetOperands(node).All(IsParametricOperand),
 		ResolvedTypeConstantExpressionNode n => TypePool.ContainsTypeParameters(n.Owner),
 		ResolvedUnaryOpExpressionNode { Operation: NativeImpl } n => IsParametric(n.Operand),
 		ResolvedBinaryOpExpressionNode { Operation: NativeImpl } n => IsParametricOperand(n.Left) &&

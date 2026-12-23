@@ -24,6 +24,16 @@ public sealed partial class TypePool
 		_ => null
 	};
 	
+	private IEnumerable<TypeSymbol> GetConstraintTypes(TypeParameterSymbol parameter) =>
+	[
+		..GetBounds(parameter),
+		..GetParameterBounds(parameter),
+		..GetFunctionBounds(parameter),
+		..GetConstructorBounds(parameter).SelectMany(static constructor => constructor.Signature.ParameterTypes),
+		..GetEnumTag(parameter) is { } tag ? [tag] : Array.Empty<TypeSymbol>(),
+		..parameter.Shapes
+	];
+	
 	private (string Requirement, string Hint)? FindUnmetRequirement(TypeParameterSymbol parameter,
 		TypeSymbol argument, IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol>? map)
 	{
@@ -31,6 +41,10 @@ public sealed partial class TypePool
 			return unmet;
 		
 		var name = argument.Name;
+		if (parameter.Shapes.FirstOrDefault(shape => (map is null ? shape : Substitute(shape, map)) != argument) is
+		    { } unmetShape)
+			return (unmetShape.Name, $"'{name}' isn't '{unmetShape.Name}'");
+		
 		if (FindUnmetTrait(parameter, argument, map) is { } trait)
 			return (trait.Name, $"'{name}' doesn't implement '{trait.Name}'");
 		
@@ -148,7 +162,7 @@ public sealed partial class TypePool
 		substitution[parameter] = argument;
 		return GetDeclaredBounds(parameter)
 			.Select(bound => SubstituteTrait(bound, substitution))
-			.FirstOrDefault(bound => !Conforms(argument, bound));
+			.FirstOrDefault(bound => !Conforms(argument, bound) || !HasCopyWitnesses(argument, bound));
 	}
 	
 	private (string Parameters, string? Hint)? FindMissingConstructor(TypeParameterSymbol parameter,

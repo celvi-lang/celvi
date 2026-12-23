@@ -63,6 +63,8 @@ trait
 | `fun[i32 -> i32]` | functions, `ext` functions, and closures that can be called that way | call a `T` |
 | `trait` | traits, so the parameter takes a trait instead of a type | write `dyn[K]`, and bound other parameters with `T: K` |
 
+A [constraint test](typeof.md#testing-constraints) also takes a record or enum, such as `Box[V]`, which holds for that type.
+
 ```celvi
 ~ mod example
 ~
@@ -193,3 +195,4 @@ An `impl` block with stronger constraints than its type adds members only for th
 - [`trait`](trait.md), [`impl`](impl.md), [`ext`](ext.md), [`atomic`](atomic.md)
 - [Using traits in generic code](../traits.md#using-traits-in-generic-code), [Constraints on Self](../traits.md#constraints-on-self), [Constant traits](../constant-functions.md#constant-traits)
 - [The `T: ext` constraint](../calling-c.md#the-t-ext-constraint), [Generic code and `T: atomic`](../atomics.md#generic-code-and-t-atomic), [A function type as a constraint](../closures.md#a-function-type-as-a-constraint), [Trait parameters](../trait-objects.md#trait-parameters)
+- [Testing constraints](typeof.md#testing-constraints) on a type description

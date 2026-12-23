@@ -8,20 +8,24 @@ namespace Celvi.Core.Analysis;
 public sealed class MovePath(Projection? projection, TypeSymbol type, int partCount)
 {
 	private readonly List<MovePath> _children = [];
+	private int trackedParts;
 	
 	public Projection? Projection { get; } = projection;
 	public TypeSymbol Type { get; } = type;
 	public IReadOnlyList<MovePath> Children => _children;
-	public bool IsComplete => partCount > 0 && _children.Count == partCount;
+	public bool IsComplete => partCount > 0 && trackedParts == partCount;
 	public int Index { get; private set; }
 	public int End { get; private set; }
 	
 	public MovePath? GetChild(Projection projection) => _children.Find(child => child.Projection == projection);
 	
-	internal MovePath AddChild(Projection projection, TypeSymbol type, int childPartCount)
+	internal MovePath AddChild(Projection projection, TypeSymbol type, int childPartCount, bool isPart = true)
 	{
 		var child = new MovePath(projection, type, childPartCount);
 		_children.Add(child);
+		if (isPart)
+			trackedParts++;
+		
 		return child;
 	}
 	
@@ -29,6 +33,7 @@ public sealed class MovePath(Projection? projection, TypeSymbol type, int partCo
 	{
 		var removed = _children.SelectMany(static child => child.WithDescendants()).ToList();
 		_children.Clear();
+		trackedParts = 0;
 		return removed;
 	}
 	
@@ -52,8 +57,10 @@ public sealed class MovePaths
 	private readonly OrderedDictionary<VariableSymbol, MovePath> _roots = [];
 	private readonly List<MovePath> _paths = [];
 	private readonly OrderedSet<MovePath> _elementArrays = [];
+	private readonly List<(Place Owner, PairProjection Projection)> _pairs = [];
 	
 	public int Count => _paths.Count;
+	public PairedMembers Paired { get; private set; } = PairedMembers.Empty;
 	
 	private MovePaths(TypePool typePool)
 	{
@@ -83,6 +90,7 @@ public sealed class MovePaths
 				AccessEvent { Kind: AccessKind.Move } e => e.Place,
 				AccessEvent { Kind: AccessKind.Address } e => e.Place.AddressedStorage,
 				DropEvent e => e.Place,
+				AccessEvent e => e.Place.PairedStorage,
 				_ => null
 			};
 			
@@ -92,6 +100,9 @@ public sealed class MovePaths
 		
 		foreach (var place in places)
 			paths.Track(place);
+		
+		paths.Paired = new([..paths._pairs.Select(paths.PairUp)],
+			[..function.MetadataLoops.Select(static region => region.Loop)], typePool);
 		
 		foreach (var root in paths._roots.Values)
 			root.Number(paths._paths);
@@ -192,6 +203,43 @@ public sealed class MovePaths
 		SplitMixedParts(root);
 	}
 	
+	private PairedMember PairUp((Place Owner, PairProjection Projection) pair)
+	{
+		var (owner, projection) = pair;
+		var parent = Find(owner)!;
+		var current = parent.GetChild(projection)!;
+		var visited = projection with { IsVisited = true };
+		var (fields, isCovered) =
+			_typePool.GetPairedCopies((RecordSymbol)parent.Type, projection.Local, projection.Source);
+		
+		var copies = new List<MovePath>();
+		foreach (var (field, form) in fields)
+		{
+			var place = owner.Project(new FieldProjection(field));
+			if (field is GeneratedFieldsSymbol { Forms.Length: > 1 })
+				place = place.Project(new FormProjection(form!));
+			
+			copies.Add(Track(place)!);
+			if (form is not null && parent.GetChild(new FieldProjection(form)) is { } own)
+				copies.Add(own);
+		}
+		
+		return new(projection.Local, projection.Source, current, AddChild(parent, visited, current.Type), copies,
+			isCovered);
+	}
+	
+	private MovePath AddChild(MovePath path, Projection projection, TypeSymbol type)
+	{
+		var child = path.AddChild(projection, type, CountParts(type), IsPart(path.Type, projection));
+		if (type is GeneratedFieldsType { Fields: { Only: null, Forms.Length: > 1 } fields })
+		{
+			foreach (var part in fields.Forms.Select(static form => new FormProjection(form)))
+				AddChild(child, part, GetPartType(type, part)!);
+		}
+		
+		return child;
+	}
+	
 	private void SplitMixedParts(MovePath path)
 	{
 		if (!HasMixedParts(path.Type))
@@ -203,12 +251,11 @@ public sealed class MovePaths
 			return;
 		}
 		
-		foreach (var field in _typePool.GetMembers(record).OfType<FieldSymbol>())
+		foreach (var field in _typePool.GetStoredFields(record))
 		{
 			var projection = new FieldProjection(field);
 			if (path.GetChild(projection) is null)
-				SplitMixedParts(path.AddChild(projection, _typePool.GetTypeOfMember(field),
-					CountParts(_typePool.GetTypeOfMember(field))));
+				SplitMixedParts(AddChild(path, projection, _typePool.GetTypeOfMember(field)));
 		}
 	}
 	
@@ -217,8 +264,9 @@ public sealed class MovePaths
 		if (!_roots.TryGetValue(place.Root, out var path))
 			return null;
 		
-		foreach (var projection in place.Path)
+		for (var depth = 0; depth < place.Path.Length; depth++)
 		{
+			var projection = place.Path[depth];
 			if (_elementArrays.Contains(path))
 				return null;
 			
@@ -231,7 +279,10 @@ public sealed class MovePaths
 			if (GetPartType(path.Type, projection) is not { } type)
 				return null;
 			
-			path = path.AddChild(projection, type, CountParts(type));
+			path = AddChild(path, projection, type);
+			if (projection is PairProjection pair)
+				_pairs.Add((place with { Path = place.Path[..depth] }, pair));
+			
 			SplitMixedParts(path);
 		}
 		
@@ -246,7 +297,7 @@ public sealed class MovePaths
 		if (type is not RecordSymbol { IsUnion: false } record)
 			return false;
 		
-		var fields = _typePool.GetMembers(record).OfType<FieldSymbol>().ToList();
+		var fields = _typePool.GetStoredFields(record);
 		return fields.Any(field => !field.IsRequired && _typePool.HasDefaultPart(_typePool.GetTypeOfMember(field))) &&
 		       !fields.All(_typePool.HasDefault);
 	}
@@ -254,6 +305,9 @@ public sealed class MovePaths
 	private TypeSymbol? GetPartType(TypeSymbol type, Projection projection) => (type, projection) switch
 	{
 		(RecordSymbol { IsUnion: false }, FieldProjection p) => _typePool.GetTypeOfMember(p.Field),
+		(RecordSymbol { IsUnion: false }, PairProjection p) => _typePool.GetTypeOfMember(p.Field),
+		(GeneratedFieldsType g, FormProjection p) => _typePool.GetGeneratedFieldsType(g.Owner,
+			new(g.Fields.Forms, g.Fields.After) { Only = p.Form }),
 		(PointerType p, DerefProjection) => p.BaseType,
 		(ArrayType a, IndexProjection { Index: { } index }) when index >= 0 &&
 		                                                         (index < a.Length || a.LengthParameter is not null) =>
@@ -261,9 +315,18 @@ public sealed class MovePaths
 		_ => null
 	};
 	
+	private bool IsPart(TypeSymbol type, Projection projection) => (type, projection) switch
+	{
+		(_, PairProjection) => false,
+		(RecordSymbol { IsUnion: false } record, FieldProjection field) =>
+			_typePool.GetStoredFields(record).Contains(field.Field),
+		_ => true
+	};
+	
 	private int CountParts(TypeSymbol type) => type switch
 	{
-		RecordSymbol { IsUnion: false } r => _typePool.GetMembers(r).OfType<FieldSymbol>().Count(),
+		RecordSymbol { IsUnion: false } r => _typePool.GetStoredFields(r).Count,
+		GeneratedFieldsType { Fields: { Only: null, Forms.Length: > 1 } fields } => fields.Forms.Length,
 		ArrayType a when a.Length.Sign >= 0 && a.Length <= int.MaxValue => (int)a.Length,
 		_ => 0
 	};

@@ -1,0 +1,46 @@
+Error at generated_template_checks.ce:22:19
+21 │ for field in typeOf(Empty).fields
+22 │     "{field.name}": NoSuchType
+                         ╘════════╛ Type 'NoSuchType' not found in this scope
+
+Error at generated_template_checks.ce:28:75
+27 │ for field in typeOf(Stats).fields
+28 │     "{field.name}Twice": fun(stats: Stats) -> field.type => field.of(stats).twice()
+                                                                                 ╘═══╛ Type 'field.type' has no member 'twice'
+
+Error at generated_template_checks.ce:38:41
+37 │ helper: fun -> i32 => 2
+38 │ other: fun -> i32 => Fixed.helper() + missing
+                                           ╘═════╛ Symbol 'missing' not found in this scope
+
+Error at generated_template_checks.ce:47:25
+46 │ for field in typeOf(Empty).fields
+47 │     "{field.name}"(value: Nope)
+                               ╘══╛ Type 'Nope' not found in this scope
+
+Error at generated_template_checks.ce:53:30
+52 │ for field, i in typeOf(Stats).fields
+53 │     "named{i}": fun -> cstr => typeOf(Empty).fields[i].name
+                                    ╘═════════════════════╛ Cannot use 'typeOf(Empty).fields[i]' outside a test of 'typeOf(Empty).fields.length'
+
+Error at generated_template_checks.ce:62:8
+61 │ val x: i32
+62 │ ret x
+         ^ Cannot use uninitialized values
+
+Error at generated_template_checks.ce:68:3
+67 │ for field in typeOf(Empty).fields
+68 │     NotATrait
+         ╘═══════╛ Trait 'NotATrait' not found in this scope
+
+Error at generated_template_checks.ce:74:11
+73 │ if T is #Saved
+74 │     T: impl Twice
+                 ╘═══╛ 'T' needs 'Twice.label'
+
+Error at generated_template_checks.ce:76:29
+75 │ {
+76 │     twice: fun(self) -> T => self
+                                  ╘══╛ Cannot move read-only parameters
+
+[compilation failed]

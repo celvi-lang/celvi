@@ -1,0 +1,21 @@
+mod test.modules
+
+use test.marks.Named
+use test.marks.Foo
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Info: rec
+{
+	if Foo: Named
+		"kind": const cstr = "named"
+	else
+		"kind": const cstr = "plain"
+}
+
+run: pub fun
+{
+	printf("%s\n", Info.kind)
+	if Foo: Named
+		printf("Foo is Named\n")
+}

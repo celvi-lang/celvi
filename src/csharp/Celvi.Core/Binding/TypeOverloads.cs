@@ -19,10 +19,12 @@ public static class TypeOverloads
 		_ => []
 	};
 	
-	public static GenericArgumentKind GetKind(TypeParameterSymbol parameter) =>
-		parameter.IsValue ? GenericArgumentKind.Value
-		: parameter.IsTrait ? GenericArgumentKind.Trait
-		: GenericArgumentKind.Type;
+	public static GenericArgumentKind GetKind(TypeParameterSymbol parameter) => parameter switch
+	{
+		{ IsValue: true } => GenericArgumentKind.Value,
+		{ IsTrait: true } => GenericArgumentKind.Trait,
+		_ => GenericArgumentKind.Type
+	};
 	
 	public static bool CanOverload(Symbol first, Symbol second) =>
 		first is NamedTypeSymbol && second is NamedTypeSymbol ||

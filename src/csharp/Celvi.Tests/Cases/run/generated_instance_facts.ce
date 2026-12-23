@@ -1,0 +1,45 @@
+mod test
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Vec: rec
+{
+	x: i32
+	y: cstr
+}
+
+Wide[T]: enum
+{
+	zero = 0
+	last = 255
+
+	for field in typeOf(T).fields
+		"{field.name}"
+}
+
+Narrow[T]: enum
+{
+	zero
+
+	for field in typeOf(T).fields
+		"{field.name}"
+}
+
+Writer[T]: rec
+{
+	count: i32
+
+	write: fun(self, value: bool) -> cstr => "bool"
+
+	for field in typeOf(T).fields
+		"write": fun(self, value: field.type) -> cstr => field.name
+}
+
+main: fun
+{
+	val wide = Wide[Vec].x
+	printf("%d %d %d\n", i32(sizeOf(Wide[Vec])), i32(sizeOf(Narrow[Vec])), i32(wide))
+	printf("%d %d\n", wide == Wide[Vec].zero, wide == Wide[Vec].x)
+	val writer = Writer[Vec]()
+	printf("%s %s %s\n", writer.write(3), writer.write("a"), writer.write(true))
+}

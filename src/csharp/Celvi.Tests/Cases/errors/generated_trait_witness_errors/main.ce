@@ -1,0 +1,69 @@
+mod test
+
+Stat: rec
+{
+	health: i32
+	name: cstr
+}
+
+Text: rec
+{
+	name: cstr
+}
+
+Shown: trait
+{
+	health: fun(self) -> i32
+	limit: const i32
+	label: get(self) -> cstr
+}
+
+Box[T]: rec
+
+Box[T]: impl Shown
+{
+	for field, i in typeOf(T).fields
+	{
+		if field.type == i32
+		{
+			"{field.name}": fun(self) -> i32 => 9
+			"limit": const i32 = i
+			"label": get(self) -> cstr => field.name
+		}
+	}
+}
+
+Dup[T]: rec
+
+Dup[T]: impl Shown
+{
+	health: fun(self) -> i32 => 1
+	limit: const i32 = 1
+	label: get(self) -> cstr => "dup"
+	
+	for field in typeOf(T).fields
+		"limit": const i32 = 2
+}
+
+Shows[T]: trait
+{
+	for field in typeOf(T).fields
+	{
+		"{field.name}Label": get(self) -> cstr
+		"{field.name}Count": const i32
+		new: op(value: field.type)
+	}
+}
+
+Bare[T]: rec
+
+Bare[T]: impl Shows[T]
+{
+}
+
+main: fun
+{
+	val box = Box[Text]()
+	val dup = Dup[Stat]()
+	val bare = Bare[Text]()
+}

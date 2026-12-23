@@ -14,7 +14,24 @@ public sealed partial class Resolver
 {
 	public IResolvedExpressionNode Visit(IsExpressionNode node)
 	{
+		if (node.Value is TypeOfExpressionNode)
+			return RejectTypeOfTest(node, node.Value);
+		
+		if (TryResolvePairing(node) is { } pairing)
+			return pairing;
+		
+		if ((ResolveTestedType(node.Value) ?? (node.Pattern.Hash is null ? null : ResolveTestedTrait(node.Value))) is
+		    { } tested)
+			return ResolveAttributeTest(node, null, tested);
+		
 		var (value, _) = ResolveMatchedValue(node.Value);
+		if (node.Pattern.Hash is { } hash && !IsDescription(value.Type))
+			return Error(node, $"'{node.Value.SourceLocation.GetText()}' has no attributes", NativeSymbols.Bool,
+				hash.SourceLocation);
+		
+		if ((TryResolveCaseTest(node, value) ?? TryResolveMetadataTest(node, value)) is { } metadataTest)
+			return metadataTest;
+		
 		value = HoldForBindings(value, [node.Pattern]);
 		var isMut = BindsPointers(node.Pattern) && IsWritableSource(value);
 		value = TakeOwnership(value, node.Value, isMut, [node.Pattern]);
@@ -70,6 +87,28 @@ public sealed partial class Resolver
 		return (patterns, bindings);
 	}
 	
+	private (List<ResolvedPattern> Patterns, List<LocalVariableSymbol?> Bindings, IResolvedExpressionNode? Guard)
+		ResolveArm(IExpressionNode subject, TypeSymbol subjectType, ImmutableArray<PatternNode> syntax,
+			IExpressionNode? guardSyntax, bool isMetadata, bool isMut, bool ownsValue)
+	{
+		if (isMetadata)
+		{
+			var (metadataPatterns, metadataGuard) = ResolveMetadataArm(subject, syntax, guardSyntax);
+			return (metadataPatterns, [], metadataGuard);
+		}
+		
+		foreach (var hash in syntax.Select(static pattern => pattern.Hash).OfType<Token>())
+			Diagnostics.Add(new(DiagnosticSeverity.Error, hash.SourceLocation,
+				$"'{subject.SourceLocation.GetText()}' has no attributes"));
+		
+		var (patterns, bindings) = ResolveArmPatterns([..syntax.Where(static pattern => pattern.Hash is null)],
+			subjectType, isMut, ownsValue);
+		
+		return (patterns, bindings, ResolveGuard(guardSyntax, bindings));
+	}
+	
+	private static bool IsDescription(TypeSymbol type) => type is LoopItemType or TypeInfoType or InvalidType;
+	
 	private IResolvedExpressionNode? ResolveGuard(IExpressionNode? guard, List<LocalVariableSymbol?> bindings)
 	{
 		if (guard is null)
@@ -98,20 +137,29 @@ public sealed partial class Resolver
 	public IResolvedStatementNode Visit(MatchStatementNode node)
 	{
 		var (value, enumType) = ResolveMatchedValue(node.Value);
-		value = HoldForBindings(value, node.Arms.SelectMany(static arm => arm.Patterns));
-		var isMut = node.Arms.SelectMany(static arm => arm.Patterns).Any(BindsPointers) && IsWritableSource(value);
-		value = TakeOwnership(value, node.Value, isMut,
-			node.Arms.SelectMany(static arm => arm.Patterns));
+		var isMetadata = IsMetadataSubject(value);
+		var isMut = false;
+		if (isMetadata)
+			value = new ResolvedLiteralExpressionNode(NativeSymbols.Bool, true, node.Value);
+		else
+		{
+			value = HoldForBindings(value, node.Arms.SelectMany(static arm => arm.Patterns));
+			isMut = node.Arms.SelectMany(static arm => arm.Patterns).Any(BindsPointers) && IsWritableSource(value);
+			value = TakeOwnership(value, node.Value, isMut, node.Arms.SelectMany(static arm => arm.Patterns));
+		}
 		
 		var ownsValue = OwnsValue(value);
 		var arms = new List<ResolvedMatchArm>(node.Arms.Length);
 		var summaries = new List<MatchArmSummary>(node.Arms.Length);
 		foreach (var arm in node.Arms)
 		{
-			var (patterns, bindings) = ResolveArmPatterns(arm.Patterns, value.Type, isMut, ownsValue);
-			var guard = ResolveGuard(arm.Guard, bindings);
+			var (patterns, bindings, guard) = ResolveArm(node.Value, value.Type, arm.Patterns, arm.Guard, isMetadata,
+				isMut, ownsValue);
+			
 			ReportWholeBody(arm.Body);
-			arms.Add(new ResolvedMatchArm(patterns, guard, VisitInScope(arm.Body, GetArmScope(bindings, guard))));
+			arms.Add(new ResolvedMatchArm(patterns, guard,
+				WithNarrowings(guard, true, () => VisitInScope(arm.Body, GetArmScope(bindings, guard)))));
+			
 			summaries.AddRange(SummarizeArm(arm.Patterns, patterns, guard, enumType, arm.SourceLocation));
 		}
 		
@@ -129,10 +177,17 @@ public sealed partial class Resolver
 		var target = CurrentTargetType;
 		var hint = target is null ? ExpectedType : null;
 		var (value, enumType) = ResolveMatchedValue(node.Value);
-		value = HoldForBindings(value, node.Arms.SelectMany(static arm => arm.Patterns));
-		var isMut = node.Arms.SelectMany(static arm => arm.Patterns).Any(BindsPointers) && IsWritableSource(value);
-		value = TakeOwnership(value, node.Value, isMut,
-			node.Arms.SelectMany(static arm => arm.Patterns));
+		var isMetadata = IsMetadataSubject(value);
+		var isMut = false;
+		var subjectType = value.Type;
+		if (isMetadata)
+			value = new ResolvedLiteralExpressionNode(NativeSymbols.Bool, true, node.Value);
+		else
+		{
+			value = HoldForBindings(value, node.Arms.SelectMany(static arm => arm.Patterns));
+			isMut = node.Arms.SelectMany(static arm => arm.Patterns).Any(BindsPointers) && IsWritableSource(value);
+			value = TakeOwnership(value, node.Value, isMut, node.Arms.SelectMany(static arm => arm.Patterns));
+		}
 		
 		var ownsValue = OwnsValue(value);
 		var patterns = new List<List<ResolvedPattern>>(node.Arms.Length);
@@ -143,8 +198,9 @@ public sealed partial class Resolver
 		for (var i = 0; i < node.Arms.Length; i++)
 		{
 			var arm = node.Arms[i];
-			var (armPatterns, bindings) = ResolveArmPatterns(arm.Patterns, value.Type, isMut, ownsValue);
-			var guard = ResolveGuard(arm.Guard, bindings);
+			var (armPatterns, bindings, guard) = ResolveArm(node.Value, value.Type, arm.Patterns, arm.Guard, isMetadata,
+				isMut, ownsValue);
+			
 			var scope = GetArmScope(bindings, guard);
 			patterns.Add(armPatterns);
 			guards.Add(guard);
@@ -153,7 +209,7 @@ public sealed partial class Resolver
 			else if (target is null && IsBareArm(arm))
 				bare.Add((i, armValue, scope));
 			else
-				values[i] = VisitInScope(armValue, scope, expectation);
+				values[i] = WithNarrowings(guard, true, () => VisitInScope(armValue, scope, expectation));
 			
 			summaries.AddRange(SummarizeArm(arm.Patterns, armPatterns, guard, enumType, arm.SourceLocation));
 		}
@@ -166,7 +222,8 @@ public sealed partial class Resolver
 		
 		foreach (var (i, armValue, bindings) in bare)
 			values[i] = VisitCaseName(armValue, peers) ??
-			            VisitInScope(armValue, bindings, new(FindPeer(armValue, peers), false));
+			            WithNarrowings(guards[i], true,
+				            () => VisitInScope(armValue, bindings, new(FindPeer(armValue, peers), false)));
 		
 		ReportArmConflicts(summaries);
 		var unguarded = patterns.Where((_, i) => guards[i] is null).SelectMany(static armPatterns => armPatterns)
@@ -174,7 +231,7 @@ public sealed partial class Resolver
 		
 		ReportUnreachableElse(value.Type, summaries, unguarded);
 		if (!summaries.Any(static arm => arm.IsElse || arm.IsFailed) && !IsInvalid(value))
-			ReportUncovered(node, value.Type, unguarded);
+			ReportUncovered(node, subjectType, unguarded);
 		
 		var arms = values
 			.Select(value => hint is not null && TakesHint(value!, hint) ? MaterializeExpression(value!, hint) : value!)

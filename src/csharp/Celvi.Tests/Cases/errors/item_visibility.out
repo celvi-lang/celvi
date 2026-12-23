@@ -1,0 +1,11 @@
+Error at item_visibility.ce:17:11
+16 │ {
+17 │     if kind.visibility == public
+                 ╘════════╛ Type 'typeOf[Kind].case' has no member 'visibility'
+
+Error at item_visibility.ce:20:19
+19 │ }
+20 │ val point: i32 = typeOf(Kind).visibility
+                      ╘═════════════════════╛ Cannot convert type 'visibility' to 'i32'
+
+[compilation failed]

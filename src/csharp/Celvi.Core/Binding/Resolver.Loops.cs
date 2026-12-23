@@ -1,4 +1,5 @@
 ﻿using System.Numerics;
+using Celvi.Core.Binding.Constants;
 using Celvi.Core.Binding.Nodes;
 using Celvi.Core.Binding.Operations;
 using Celvi.Core.Symbols;
@@ -10,11 +11,20 @@ namespace Celvi.Core.Binding;
 
 public sealed partial class Resolver
 {
+	private readonly OrderedDictionary<Token, bool> _loopBindings = [];
+	
+	public IEnumerable<(Token Name, bool IsType)> LoopBindings =>
+		_loopBindings.Select(static binding => (binding.Key, binding.Value));
+	
 	private sealed record ForHeader
 	(
 		LocalVariableSymbol? Binding,
 		Func<IResolvedStatementNode, LabelSymbol?, LocalVariableSymbol?, IResolvedStatementNode> Build
-	);
+	)
+	{
+		public MetadataLoop? Loop { get; init; }
+		public TypeParameterSymbol? ScopedType { get; init; }
+	}
 	
 	private ForHeader ResolveRange(ForStatementNode node, IExpressionNode endNode)
 	{
@@ -60,7 +70,7 @@ public sealed partial class Resolver
 				{ Index = position });
 	}
 	
-	private LocalVariableSymbol? ResolveLoopIndex(ForIndexNode node)
+	private LocalVariableSymbol? ResolveLoopIndex(ForIndexNode node, MetadataLoop? loop)
 	{
 		var name = node.Name;
 		RejectBuiltInName(name);
@@ -76,7 +86,16 @@ public sealed partial class Resolver
 			: null;
 		
 		var type = settledTypes?.GetValueOrDefault(node).Type ?? MaterializeAsDefault(VisitNode(start)).Type;
-		var index = new LocalVariableSymbol(name, type, false) { IsLoopBinding = true };
+		var index = new LocalVariableSymbol(name, type, false)
+		{
+			IsLoopBinding = true,
+			IsConstant = loop is not null,
+			ConstantValue = loop is null
+				? null
+				: new ParametricConstant(new ResolvedMetadataExpressionNode(MetadataKind.ItemIndex, type,
+					new VarExpressionNode(name)) { Loop = loop })
+		};
+		
 		if (open is not null)
 			survey!.Bind(index, open);
 		
@@ -110,6 +129,9 @@ public sealed partial class Resolver
 		
 		var source = VisitNode(node.Source);
 		placeTarget = outerTarget;
+		if (ResolveFieldLoop(node, source) is { } fieldLoop)
+			return fieldLoop;
+		
 		if (!IsInvalid(source) && source.Type is UntypedType)
 			source = MaterializeAsDefault(source);
 		

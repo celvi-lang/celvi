@@ -57,6 +57,9 @@ public sealed partial class Resolver
 	{
 		switch (place)
 		{
+			case ResolvedAccessExpressionNode { Member: LoopFieldSymbol { Loop.CaseLoop: not null } }:
+				return place;
+			
 			case ResolvedAccessExpressionNode { Member: FieldSymbol } node:
 			{
 				var target = MakeWritable(node.Target);
@@ -84,6 +87,7 @@ public sealed partial class Resolver
 				return WriteThrough(place, call, reader);
 			
 			default:
+				EndCaseNarrowing(place);
 				return place;
 		}
 	}
@@ -123,6 +127,9 @@ public sealed partial class Resolver
 	
 	private IResolvedExpressionNode ResolveIndexing(IndexerExpressionNode node, IResolvedExpressionNode target)
 	{
+		if (target is ResolvedTypeOfExpressionNode { Type: MetadataListType list })
+			return ResolveIndexedItem(node, target, list);
+		
 		target = AsPlace(target);
 		if (!IsInvalid(target) && target.Type is UntypedType)
 			target = MaterializeAsDefault(target);

@@ -1,0 +1,97 @@
+mod test
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Loud: own rec
+{
+	id: i32
+
+	drop: op
+	{
+		printf("drop %d\n", self.id)
+	}
+}
+
+Point: rec
+{
+	x: i32
+	y: i32
+}
+
+Pair: own rec
+{
+	a: Loud
+	b: Loud
+}
+
+take: fun(loud: Loud)
+{
+	printf("take %d\n", loud.id)
+}
+
+
+Two: own rec
+{
+	a: Loud
+	b: Loud
+}
+
+Early: own rec
+{
+	a: Loud
+	b: Loud
+
+	new: op(id: i32)
+	{
+		for field, i in typeOf(Early).fields
+		{
+			if i == 1
+				break
+			if field.isWritable && field.type: new(i32)
+				field.of(self) = field.type(id + i32(i))
+		}
+	}
+}
+
+Some: own rec
+{
+	a: Loud
+	n: i32
+
+	new: op
+	{
+		for field in typeOf(Some).fields
+		{
+			if field.isWritable && field.type == Loud
+				field.of(self) = Loud(1)
+		}
+	}
+}
+
+moved: fun
+{
+	var two = Two(Loud(1), Loud(2))
+	take(two.a)
+	for field, i in typeOf(Two).fields
+	{
+		if field.isWritable && field.type: new(i32)
+			field.of(two) = field.type(7 + i32(i))
+	}
+}
+
+fill[T]: fun -> T
+{
+	var made: T
+	for field in typeOf(T).fields
+	{
+		if field.isWritable && field.type: new(i32)
+			field.of(made) = field.type(7)
+	}
+	ret made
+}
+
+main: fun
+{
+	moved()
+	fill[Two]()
+}

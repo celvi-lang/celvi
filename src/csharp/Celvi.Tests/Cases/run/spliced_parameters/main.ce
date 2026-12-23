@@ -1,0 +1,108 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+Shown: trait
+{
+	show: fun(self)
+}
+
+i32: impl Shown
+{
+	show: fun(self) => printf("%d", self)
+}
+
+cstr: impl Shown
+{
+	show: fun(self) => printf("%s", self)
+}
+
+Export: rec
+
+#Export
+add: fun(a: i32, b: i32 = 10) -> i32 => a + b
+
+#Export
+greet: fun(name: cstr) => printf("hi %s\n", name)
+
+#Export
+ping: fun -> i32 => 42
+
+for f in modOf(test).functions
+{
+	if f is #Export
+	{
+		"logged{f.name}": fun(...f.parameters args) -> f.result => f.value(...args)
+
+		"show{f.name}": fun(...f.parameters args)
+		{
+			printf("%s takes %d\n", f.name, i32(args.length))
+			for arg in args
+			{
+				if arg.type: Shown
+				{
+					printf("  %s = ", arg.name)
+					arg.value.show()
+					printf("\n")
+				}
+			}
+		}
+
+		"stub{f.name}": fun(tag: cstr, ...f.parameters) => printf("%s %s\n", tag, f.name)
+
+		"traced{f.name}": fun(...f.parameters args) -> f.result
+		{
+			if f.hasResult
+			{
+				val result: f.result = f.value(...args)
+				if f.result: Shown
+				{
+					printf("%s gave ", f.name)
+					result.show()
+					printf("\n")
+				}
+
+				ret result
+			}
+
+			printf("%s gave nothing\n", f.name)
+			f.value(...args)
+		}
+	}
+}
+
+Logged: rec
+
+Player: rec
+{
+	health: i32
+
+	#Logged
+	hurt: fun(mut self, amount: i32) => self.health -= amount
+
+	#Logged
+	total: fun(self, bonus: i32) -> i32 => self.health + bonus
+}
+
+for m in typeOf(Player).methods
+	if m is #Logged
+		"logged{m.name}": fun(player: ptr[Player], ...m.parameters args) -> m.result => m.of(*player)(...args)
+
+main: fun
+{
+	printf("%d %d %d\n", loggedadd(1, 2), loggedadd(5), loggedping())
+	loggedgreet("there")
+	showadd(3, 4)
+	showadd(6)
+	showgreet("you")
+	showping()
+	stubadd("stub", 1)
+	printf("%d %d\n", tracedadd(2, 3), tracedping())
+	tracedgreet("traced")
+	var player = Player(10)
+	loggedhurt(@player, 3)
+	printf("%d\n", loggedtotal(@player, 1))
+}

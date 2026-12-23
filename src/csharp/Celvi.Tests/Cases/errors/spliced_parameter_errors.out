@@ -1,0 +1,48 @@
+Error at main.ce:19:22
+18 │ if f is #Logged
+19 │     "bad{f.name}": fun(amount: i32, ...f.parameters) => 0
+                            ╘════╛ Parameter 'amount' is declared more than once
+                                 | In the copy for 'scale'
+
+Error at main.ce:19:35
+18 │ if f is #Logged
+19 │     "bad{f.name}": fun(amount: i32, ...f.parameters) => 0
+                                         ╘═════════════╛ Parameter 'amount' is declared more than once
+                                                       | In the copy for 'scale'
+
+Error at main.ce:19:38
+18 │ if f is #Logged
+19 │     "bad{f.name}": fun(amount: i32, ...f.parameters) => 0
+                                            ╘══════════╛ Cannot splice the parameters of variadic functions
+
+Error at main.ce:23:27
+22 │ if f is #Logged
+23 │     "named{f.name}": fun(...f.name) => 0
+                                 ╘════╛ Cannot splice 'f.name'
+
+Error at main.ce:29:31
+28 │ {
+29 │     "unchecked{f.name}": fun(...f.parameters args) -> f.result
+                                     ╘══════════╛ Cannot splice the parameters of variadic functions
+
+Error at main.ce:31:16
+30 │ {
+31 │     val result: f.result = f.value(...args)
+                     ╘══════╛ Cannot use 'f.result' outside a test of 'f.hasResult'
+
+Error at main.ce:31:27
+30 │ {
+31 │     val result: f.result = f.value(...args)
+                                ╘══════════════╛ Cannot use the result of 'f.value' outside a test of 'f.hasResult'
+
+Error at main.ce:42:26
+41 │ for f in typeOf(T).functions
+42 │     "wrap{f.name}": fun(...f.parameters args) => 0
+                                ╘══════════╛ Cannot splice parameters in declarations generated from type parameters
+
+Error at main.ce:45:14
+44 │ 
+45 │ outside: fun(...values.parameters args)
+                  ╘═══════════════════════╛ Cannot splice parameters outside generated declarations
+
+[compilation failed]

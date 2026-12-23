@@ -306,7 +306,7 @@ public sealed partial class Lowerer
 		private void LowerBranch(IResolvedExpressionNode condition, BasicBlock trueBlock, BasicBlock falseBlock)
 		{
 			var location = condition.Syntax.SourceLocation;
-			if (_evaluator.EvaluateWithoutDrops(condition) is null)
+			if (Binds(condition) || _evaluator.EvaluateWithoutDrops(condition) is null)
 			{
 				switch (condition)
 				{
@@ -328,6 +328,10 @@ public sealed partial class Lowerer
 					
 					case ResolvedUnaryOpExpressionNode { Operation: NativeImpl { Op: TokenType.OpBang } } node:
 						LowerBranch(node.Operand, falseBlock, trueBlock);
+						return;
+					
+					case ResolvedIsExpressionNode node when IsMetadataTest(node.Pattern):
+						LowerMetadataBranch(node, trueBlock, falseBlock);
 						return;
 					
 					case ResolvedIsExpressionNode node when !IsSimpleTest(node.Pattern):
@@ -355,6 +359,20 @@ public sealed partial class Lowerer
 			currentBlock?.SetTerminator(new ConditionalBranchTerminator(value, trueBlock, falseBlock, location));
 			currentBlock = null;
 		}
+		
+		private static bool Binds(IResolvedExpressionNode condition) => condition switch
+		{
+			ResolvedBinaryOpExpressionNode
+			{
+				Operation: NativeImpl { Op: TokenType.OpAmpersandAmpersand or TokenType.OpBarBar }
+			} node => Binds(node.Left) || Binds(node.Right),
+			ResolvedUnaryOpExpressionNode
+			{
+				Operation: NativeImpl { Op: TokenType.OpBang }
+			} node => Binds(node.Operand),
+			ResolvedIsExpressionNode node => node.Pattern.AllBindings.Any(),
+			_ => false
+		};
 		
 		private Value LowerScrutinee(IResolvedExpressionNode node)
 		{
@@ -500,7 +518,7 @@ public sealed partial class Lowerer
 		
 		private void ReleaseFields(Value record, ResolvedPattern pattern)
 		{
-			foreach (var field in _typePool.GetMembers(record.Type).OfType<FieldSymbol>())
+			foreach (var field in _typePool.GetStoredFields((RecordSymbol)record.Type))
 			{
 				var index = pattern.Fields.IndexOf(field);
 				var value = new AccessValue(_typePool.GetTypeOfMember(field), record, field, record.SourceLocation);

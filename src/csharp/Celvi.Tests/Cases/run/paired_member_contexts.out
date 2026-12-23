@@ -1,0 +1,14 @@
+radiusOld tag 50
+xOld tag 51
+4 6
+TrackedCount = 4
+CircleCount = 8
+SquareCount = 4
+no healthChanged
+no speedChanged
+healthChanged+healthChanged healthChanged+speedChanged speedChanged+healthChanged speedChanged+speedChanged 
+200
+indexed speedChanged 1
+healthChangedAgain healthChangedAgain speedChangedAgain speedChangedAgain 
+1
+[exit code 0]

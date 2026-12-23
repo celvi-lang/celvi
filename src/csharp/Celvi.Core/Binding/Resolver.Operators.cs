@@ -166,6 +166,7 @@ public sealed partial class Resolver
 		ResolvedGlobalExpressionNode { Symbol: var global } => global.IsMutable &&
 		                                                       (global.ContainingType is not { } owner ||
 		                                                        CanAccess(owner, global.WriteVisibility)),
+		ResolvedAccessExpressionNode { Member: LoopFieldSymbol { IsWritable: false } } => false,
 		ResolvedAccessExpressionNode { Member: FieldSymbol field, Target: var target } =>
 			CanAccess(target.Type is PointerType pointer ? pointer.BaseType : target.Type, field.WriteVisibility) &&
 			(target.Type is PointerType through ? !through.IsReadOnly : IsWritablePlace(target)),
@@ -244,6 +245,9 @@ public sealed partial class Resolver
 		var op = node.Op;
 		if (IsAssignment(op.Type))
 		{
+			if (TryVisitPropertyStore(node) is { } propertyStore)
+				return propertyStore;
+			
 			var isOwnStore = node.Left is OwnExpressionNode;
 			var outerTarget = storeTarget;
 			storeTarget = node.Left is OwnExpressionNode target ? target.Value : node.Left;
@@ -279,8 +283,13 @@ public sealed partial class Resolver
 		}
 		else
 		{
+			if (op.Type is TokenType.OpEqualEqual or TokenType.OpBangEqual &&
+			    ResolveTestedType(node.Left) is { } first && ResolveTestedType(node.Right) is { } second)
+				return CompareTypes(node, op, first, second);
+			
 			var candidates = _operatorRegistry.GetBinaryCandidates(op.Type);
 			var isConjunction = op.Type == TokenType.OpAmpersandAmpersand;
+			var isDisjunction = op.Type == TokenType.OpBarBar;
 			IResolvedExpressionNode left, right;
 			var leftTrial = OpenCheckpoint();
 			left = AsPlace(VisitOperand(node.Left, candidates, 0));
@@ -293,19 +302,56 @@ public sealed partial class Resolver
 			else
 			{
 				Commit(leftTrial);
-				right = isConjunction
-					? AsPlace(VisitInScope(node.Right, GetTrueBindings(left)))
+				right = isConjunction || isDisjunction
+					? AsPlace(WithNarrowings(left, isConjunction,
+						() => VisitInScope(node.Right, GetBindings(left, isConjunction))))
 					: VisitRightOperand(node.Right, op, left);
 			}
 			
 			if (isConjunction)
 				ReportRepeatedBindings(GetTrueBindings(left).Concat(GetTrueBindings(right)));
 			
+			if (isDisjunction)
+				ReportRepeatedBindings(GetBindings(left, false).Concat(GetBindings(right, false)));
+			
 			var result = ResolveBinaryOperation(node, op, left, right);
 			return isConjunction && result is ResolvedInvalidExpressionNode invalid
 				? invalid.With(bindings: [..GetTrueBindings(left), ..GetTrueBindings(right)])
 				: result;
 		}
+	}
+	
+	private IResolvedExpressionNode? CompareDescriptions(IExpressionNode node, Token op,
+		IResolvedExpressionNode left, IResolvedExpressionNode right)
+	{
+		if (op.Type is not (TokenType.OpEqualEqual or TokenType.OpBangEqual) ||
+		    (left.Type, right.Type) is not ((TypeInfoType, TypeInfoType) or (ModuleInfoType, ModuleInfoType)))
+			return null;
+		
+		if (left.Syntax is TypeOfExpressionNode || right.Syntax is TypeOfExpressionNode)
+			return RejectTypeOfTest(node, left.Syntax is TypeOfExpressionNode ? left.Syntax : right.Syntax);
+		
+		return CompareTypes(node, op, Describe(left.Type), Describe(right.Type));
+		
+		static TypeSymbol Describe(TypeSymbol description) => description switch
+		{
+			TypeInfoType info => info.Described,
+			_ => ((ModuleInfoType)description).Described
+		};
+	}
+	
+	private static IResolvedExpressionNode CompareTypes(IExpressionNode node, Token op, TypeSymbol first,
+		TypeSymbol second)
+	{
+		var test = new ResolvedMetadataExpressionNode(MetadataKind.SameType, NativeSymbols.Bool, node)
+		{
+			Described = first,
+			Tested = second
+		};
+		
+		return op.Type == TokenType.OpEqualEqual
+			? test
+			: new ResolvedUnaryOpExpressionNode(test, new NativeImpl(TokenType.OpBang, NativeSymbols.Bool), node);
 	}
 	
 	private IResolvedExpressionNode PreferSymbol(IResolvedExpressionNode operand) =>
@@ -333,6 +379,9 @@ public sealed partial class Resolver
 		var candidates = _operatorRegistry.GetBinaryCandidates(op.Type);
 		if (AnyInvalid(left, right))
 			return new ResolvedInvalidExpressionNode(node, CurrentTargetType);
+		
+		if (CompareDescriptions(node, op, left, right) is { } compared)
+			return compared;
 		
 		if (left.Type is PointerType && right.Type is PointerType && RecordComparison(left, right))
 			return new ResolvedLiteralExpressionNode(NativeSymbols.Bool, false, node);

@@ -1,0 +1,19 @@
+3 15 42
+hi there
+add takes 2
+  a = 3
+  b = 4
+add takes 2
+  a = 6
+  b = 10
+greet takes 1
+  name = you
+ping takes 0
+stub add
+add gave 5
+ping gave 42
+5 42
+greet gave nothing
+hi traced
+8
+[exit code 0]

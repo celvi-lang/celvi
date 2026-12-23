@@ -7,6 +7,17 @@ using Celvi.Core.Text;
 
 namespace Celvi.Core.Binding;
 
+public sealed record MemberCopies
+(
+	List<MethodSymbol> Functions,
+	List<PropertySymbol> Properties,
+	List<GlobalSymbol> Constants,
+	List<FunctionSymbol> Constructors
+)
+{
+	public static MemberCopies Empty { get; } = new([], [], [], []);
+}
+
 public sealed partial class TypePool
 {
 	public int ConformanceVersion { get; private set; }
@@ -26,10 +37,13 @@ public sealed partial class TypePool
 		Func<TypeSymbol, IEnumerable<T>> compute)
 	{
 		if (cache.TryGetValue(type, out var cached))
+		{
+			Reads?.Recall((cache, type));
 			return cached;
+		}
 		
 		var isSettled = IsSettled;
-		IReadOnlyList<T> computed = [..compute(type)];
+		var computed = Track<IReadOnlyList<T>>((cache, type), () => [..compute(type)]);
 		if (isSettled && IsSettled)
 			cache[type] = computed;
 		
@@ -95,7 +109,10 @@ public sealed partial class TypePool
 			return [];
 		
 		if (_conformanceInstances.TryGetValue((template, type), out var cached))
+		{
+			Reads?.Recall((template, type));
 			return cached;
+		}
 		
 		if (!_instancesInProgress.Add((template, type)))
 			return [];
@@ -103,7 +120,7 @@ public sealed partial class TypePool
 		IReadOnlyList<Conformance> instances;
 		try
 		{
-			instances = [..CreateInstances(template, type)];
+			instances = Track<IReadOnlyList<Conformance>>((template, type), () => [..CreateInstances(template, type)]);
 		}
 		finally
 		{
@@ -146,6 +163,12 @@ public sealed partial class TypePool
 	public IEnumerable<Conformance> FindConformances(TypeSymbol type) => type is TypeParameterSymbol
 		? []
 		: Memoize(_conformanceCache, type, ComputeConformances);
+	
+	public IEnumerable<Conformance> FindConformances(TypeSymbol type, TraitSymbol trait)
+	{
+		ReadConformance(type, trait);
+		return FindConformances(type).Where(conformance => conformance.Trait == trait);
+	}
 	
 	private IEnumerable<Conformance> ComputeConformances(TypeSymbol type)
 	{
@@ -212,8 +235,15 @@ public sealed partial class TypePool
 	public TypeSymbol SubstituteParameter(TypeParameterSymbol parameter,
 		IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol> map)
 	{
+		if (parameter.Projection is { } projection)
+			return SubstituteProjection(parameter, projection, map);
+		
 		if (parameter is not { ConstantOwner: { } owner, ConstantTrait: var trait, Constant: { } constant })
-			return map.GetValueOrDefault(parameter, parameter);
+			return map.GetValueOrDefault(parameter) ??
+			       (parameter.Origin is { } origin && SubstituteParameter(origin, map) is var found && found != origin
+				       ? found
+				       : null) ??
+			       Derive(parameter, map) ?? parameter;
 		
 		var use = new TypeConstantUse(owner, trait, constant);
 		var substituted = Substitute(use, map);
@@ -305,6 +335,7 @@ public sealed partial class TypePool
 	{
 		var map = CreateTraitMap(trait, self);
 		return GetRequiredTraits(trait.Trait)
+			.Concat(ExpandRequirements(trait))
 			.Select(required => SubstituteTrait(required, map))
 			.Concat(GetParameterBounds(trait.Trait.Self).Select(bound => map.GetValueOrDefault(bound))
 				.OfType<TraitType>());
@@ -312,7 +343,9 @@ public sealed partial class TypePool
 	
 	private ImmutableArray<TraitType> AddRequiredTraits(ImmutableArray<TraitType> traits, TypeSymbol self)
 	{
-		if (traits.All(trait => GetRequiredTraits(trait.Trait).IsEmpty && GetParameterBounds(trait.Trait.Self).IsEmpty))
+		if (traits.All(trait => GetRequiredTraits(trait.Trait).IsEmpty &&
+		                        GetParameterBounds(trait.Trait.Self).IsEmpty &&
+		                        trait.Trait.Node.RequirementForms.IsEmpty))
 			return traits;
 		
 		var result = new OrderedSet<TraitType>();
@@ -329,18 +362,15 @@ public sealed partial class TypePool
 		return [..result];
 	}
 	
-	public ImmutableArray<TraitType> GetDynRequirements(TraitSymbol trait) =>
-		[..GetRequiredTraits(trait).Where(required => !FindTypeParameters(required).Contains(trait.Self))];
-	
-	public int CountDynRequirements(TraitSymbol trait) =>
-		GetDynRequirements(trait).Length + GetParameterBounds(trait.Self).Length;
-	
 	public ImmutableArray<TraitType?> GetDynRequirements(TraitType trait)
 	{
 		var map = CreateMap(trait.Trait.TypeParameters, trait.Arguments);
 		return
 		[
-			..GetDynRequirements(trait.Trait).Select(required => SubstituteTrait(required, map)),
+			..GetRequiredTraits(trait.Trait)
+				.Concat(ExpandRequirements(trait))
+				.Where(required => !FindTypeParameters(required).Contains(trait.Trait.Self))
+				.Select(required => SubstituteTrait(required, map)),
 			..GetParameterBounds(trait.Trait.Self).Select(bound => map.GetValueOrDefault(bound) as TraitType)
 		];
 	}
@@ -404,6 +434,7 @@ public sealed partial class TypePool
 		if (type is TypeParameterSymbol)
 			return null;
 		
+		ReadConformance(type, trait.Trait);
 		if (GetExplicitCandidates(type).FirstOrDefault(conformance => Provides(conformance, type, trait)) is { } found)
 			return found;
 		
@@ -421,8 +452,10 @@ public sealed partial class TypePool
 		}
 	}
 	
-	public bool HasConformance(TypeSymbol type, TraitType trait, Conformance? except = null) =>
-		type is TypeParameterSymbol parameter
+	public bool HasConformance(TypeSymbol type, TraitType trait, Conformance? except = null)
+	{
+		ReadConformance(type, trait.Trait);
+		return type is TypeParameterSymbol parameter
 			? AddRequiredTraits(GetDeclaredBounds(parameter), parameter).Contains(trait) ||
 			  _blanketConformances.Any(blanket => blanket != except && blanket.Trait == trait.Trait &&
 			                                      Satisfies(blanket.Parameters, [parameter]) &&
@@ -430,6 +463,7 @@ public sealed partial class TypePool
 				                                      .SequenceEqual(trait.Arguments))
 			: GetConformanceCandidates(type).Any(conformance => conformance != except &&
 			                                                    Provides(conformance, type, trait));
+	}
 	
 	private bool Provides(Conformance conformance, TypeSymbol type, TraitType trait) =>
 		conformance.Trait == trait.Trait && Matches(conformance, type) &&
@@ -600,9 +634,7 @@ public sealed partial class TypePool
 	{
 		InvalidType => [],
 		TypeParameterSymbol parameter => GetBounds(parameter).Where(bound => bound.Trait == trait),
-		_ => FindConformances(type)
-			.Where(conformance => conformance.Trait == trait)
-			.Select(conformance => GetConformanceTrait(conformance, type))
+		_ => FindConformances(type, trait).Select(conformance => GetConformanceTrait(conformance, type))
 	};
 	
 	public void AddMemberBlock(ImplSymbol impl, TypeSymbol target)
@@ -661,10 +693,104 @@ public sealed partial class TypePool
 	public IReadOnlyList<Conformance> Conformances => _conformances;
 	
 	public Witness? FindWitness(TypeSymbol self, FunctionSymbol requirement,
-		ImmutableArray<TypeSymbol> traitArguments) =>
-		requirement.Trait is { } trait && FindConformance(self, GetTraitType(trait, traitArguments)) is { } conformance
-			? conformance.Witnesses.GetValueOrDefault(requirement)
-			: null;
+		ImmutableArray<TypeSymbol> traitArguments)
+	{
+		if (requirement.Trait is not { } trait ||
+		    FindConformance(self, GetTraitType(trait, traitArguments)) is not { } conformance)
+			return null;
+		
+		var written = conformance.Witnesses.GetValueOrDefault(requirement);
+		return written is not null && !IsDefaultWitness(written, requirement)
+			? written
+			: FindCopyWitness(self, requirement, conformance) ?? written;
+	}
+	
+	public static bool IsTraitDefault(FunctionSymbol function) =>
+		function is { Trait: not null, Syntax: FunctionNode { Body: not null } };
+	
+	private static bool IsDefaultWitness(Witness witness, FunctionSymbol requirement) =>
+		witness is FunctionWitness { Function: var function } &&
+		(function == requirement || function.Refines == requirement);
+	
+	private MemberCopies ExpandImplOf(Conformance conformance, TypeSymbol self) =>
+		conformance.Impl is { } impl ? ExpandImpl(impl, self) : MemberCopies.Empty;
+	
+	private bool HasCopyWitnesses(TypeSymbol self, TraitType trait) =>
+		FindConformance(self, trait) is not { } conformance || !FindUnmetRequirements(self, conformance).Any();
+	
+	public IEnumerable<(string Name, Symbol Requirement)> FindUnmetRequirements(TypeSymbol self,
+		Conformance conformance)
+	{
+		var generated = ExpandTrait(GetConformanceTrait(conformance, self));
+		var functions = generated.Functions.Select(static method => (method.Name, method.Function))
+			.Concat(GetAccessorRequirements(generated.Properties))
+			.Where(entry => !conformance.Witnesses.ContainsKey(entry.Function) && !IsTraitDefault(entry.Function))
+			.Concat(GetRequirements(conformance.Trait).Where(entry => conformance.Deferred.Contains(entry.Function)))
+			.Where(entry => FindCopyWitness(self, entry.Function, conformance) is null)
+			.Select(static entry => (entry.Name, (Symbol)entry.Function));
+		
+		var constants = generated.Constants
+			.Where(constant => !conformance.ConstantWitnesses.ContainsKey(constant) &&
+			                   constant.Syntax.Initializer is null)
+			.Concat(conformance.Trait.Constants.Where(conformance.Deferred.Contains))
+			.Where(constant => FindCopyConstant(self, constant, conformance) is null)
+			.Select(static constant => (constant.Name, (Symbol)constant));
+		
+		return functions.Concat(constants);
+	}
+	
+	public static IEnumerable<(string Name, FunctionSymbol Function)> GetRequirements(TraitSymbol trait) =>
+	[
+		..trait.Functions
+			.Where(static method => method.Function.Kind != FunctionKind.Destructor &&
+			                        method.Function.Visibility != Visibility.Private &&
+			                        method.Function.Refines is null)
+			.Select(static method => (method.Name, method.Function)),
+		..GetAccessorRequirements(trait.Properties)
+	];
+	
+	public static IEnumerable<(string Name, FunctionSymbol Function)> GetAccessorRequirements(
+		IEnumerable<PropertySymbol> properties) => properties.SelectMany(static property =>
+		GetAccessorFunctions(property)
+			.Where(static accessor => accessor.Visibility != Visibility.Private)
+			.Select(accessor => (property.Name, accessor)));
+	
+	public static IEnumerable<FunctionSymbol> GetAccessorFunctions(PropertySymbol property) =>
+		new[] { property.Getter, property.Setter }.OfType<FunctionAccessor>()
+			.Select(static accessor => accessor.Function);
+	
+	public GlobalSymbol? FindCopyConstant(TypeSymbol self, GlobalSymbol requirement, Conformance conformance) =>
+		ExpandImplOf(conformance, self).Constants
+			.Concat((self as NamedTypeSymbol)?.StaticFields.Where(static field => field.Copy is not null) ?? [])
+			.FirstOrDefault(constant => constant.Name == requirement.Name);
+	
+	public FunctionWitness? FindCopyWitness(TypeSymbol self, FunctionSymbol requirement, Conformance conformance)
+	{
+		if (self is not NamedTypeSymbol named || FunctionInfos?.Invoke(requirement)?.Signature is not { } required)
+			return null;
+		
+		var expected = SubstituteSignature(required, CreateTraitMap(GetConformanceTrait(conformance, self), self));
+		var copies = ExpandImplOf(conformance, self);
+		var candidates = requirement.Property is { } property
+			? named.Properties.Concat(copies.Properties)
+				.Where(candidate => candidate.Name == property.Name)
+				.SelectMany(GetAccessorFunctions)
+				.Where(accessor => accessor.Operator == requirement.Operator)
+			: named.Methods.Concat(copies.Functions)
+				.Where(method => method.Name == requirement.DeclaredName)
+				.Select(static method => method.Function);
+		
+		var map = CreateMap(named.Definition.TypeParameters, named.TypeArguments);
+		return candidates
+			.Select(function => FunctionInfos?.Invoke(function))
+			.OfType<FunctionInfo>()
+			.Where(info => SubstituteSignature(info.Signature, map) is var actual &&
+			               actual.ReturnType == expected.ReturnType &&
+			               actual.ParameterTypes.SequenceEqual(expected.ParameterTypes) &&
+			               actual.ParameterModes.SequenceEqual(expected.ParameterModes))
+			.Select(static info => new FunctionWitness(info.Symbol, info))
+			.FirstOrDefault();
+	}
 	
 	public ImmutableArray<TypeSymbol> GetRefinedArguments(FunctionSymbol function, TypeSymbol self,
 		ImmutableArray<TypeSymbol> traitArguments)
@@ -760,6 +886,9 @@ public sealed partial class TypePool
 	
 	public IReadOnlyList<FunctionInfo> GetConstructors(TypeSymbol type)
 	{
+		if (type is NamedTypeSymbol)
+			ReadLayout(type);
+		
 		return type is TypeParameterSymbol parameter
 			? GetParameterConstructors(parameter)
 			: FindConstructors(type, false);

@@ -6,6 +6,7 @@
 - [Names](names.md)
 - [Comments](comments.md)
 - [Documentation comments](documentation-comments.md)
+- [Attributes](attributes.md)
 - [Keywords](keywords.md)
 
 # Declarations
@@ -68,6 +69,8 @@
 - [Templates](templates.md)
 - [Conversions](conversions.md)
 - [sizeOf, alignOf and nameOf](sizeof.md)
+- [typeOf](typeof.md)
+- [modOf](modof.md)
 - [undef](undef.md)
 - [panic](panic.md)
 - [atomic](atomic.md)

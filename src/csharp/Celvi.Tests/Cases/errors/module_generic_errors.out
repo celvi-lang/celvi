@@ -1,0 +1,16 @@
+Error at main.ce:12:21
+11 │ {
+12 │     val size = sizeOf(box.type[u8])
+                           ╘══════════╛ Cannot use 'box.type[u8]' outside a test of it
+
+Error at main.ce:13:13
+12 │ val size = sizeOf(box.type[u8])
+13 │ var bare: box.type
+               ╘══════╛ 'box.type' needs generic arguments
+
+Error at main.ce:14:21
+13 │ var bare: box.type
+14 │ val name = typeOf(box.type).name
+                       ╘══════╛ 'box.type' needs generic arguments
+
+[compilation failed]

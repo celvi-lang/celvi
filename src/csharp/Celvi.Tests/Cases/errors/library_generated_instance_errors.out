@@ -1,0 +1,36 @@
+Error at main.ce:25:14
+24 │ {
+25 │     var named = Named[Clash]()
+                     ╘══════════╛ 'count' is declared more than once in 'Named[Clash]'
+
+Error at main.ce:26:14
+25 │ var named = Named[Clash]()
+26 │ var typed = Typed[Pair[ptr[i32]]]()
+                 ╘═══════════════════╛ 'ptr[i32]Slot' is not a valid name
+
+Error at main.ce:29:12
+28 │ short.i32Slot = 3
+29 │ val code: Codes[Seven] = a
+               ╘══════════╛ The value of 'g' overflows
+
+Error at main.ce:30:12
+29 │ val code: Codes[Seven] = a
+30 │ val box = Box[Seven]()
+               ╘════════╛ 'Box[Seven]' needs 'Shown[Seven].showg'
+
+Error at main.ce:31:12
+30 │ val box = Box[Seven]()
+31 │ val bad = Bad[Clash]()
+               ╘════════╛ 'showcount' isn't a member of 'Shown[Point2]'
+
+Error at main.ce:31:12
+30 │ val box = Box[Seven]()
+31 │ val bad = Bad[Clash]()
+               ╘════════╛ 'Bad[Clash]' needs 'Shown[Point2].showx'
+
+Error at main.ce:33:36
+32 │ for field in typeOf(Clash).fields
+33 │     if field is typeOf(Named[Clash]).none none
+                                          ╘══╛ 'Named[Clash]' generates no members named 'none'
+
+[compilation failed]

@@ -1,0 +1,6 @@
+Error at paired_template_facts.ce:45:14
+44 │ {
+45 │     val got = field.of(*value)
+                   ╘══════════════╛ Cannot move 'field.type' values implicitly
+
+[compilation failed]

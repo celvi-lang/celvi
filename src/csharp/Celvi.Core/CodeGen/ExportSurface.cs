@@ -45,6 +45,15 @@ public sealed class ExportSurface
 			}
 		}
 		
+		foreach (var symbol in _declared.Where(FieldView.HasAttributes))
+		{
+			if (symbol is PropertySymbol property)
+				foreach (var accessor in GetAccessors([property]))
+					Reach(accessor);
+			else
+				Reach(symbol);
+		}
+		
 		foreach (var conformance in typePool.Conformances.Where(IsOutsideConformance))
 		{
 			foreach (var witness in conformance.Witnesses.Values.OfType<FunctionWitness>())
@@ -239,8 +248,10 @@ public sealed class ExportSurface
 	
 	private void ReachGlobal(GlobalSymbol global)
 	{
-		if (global.ContainingType is NamedTypeSymbol { IsGenericInstance: true } instance &&
-		    instance.Definition.GetStaticField(global.Name) is { } definition)
+		if (global is
+		    {
+			    ContainingType: NamedTypeSymbol { IsGenericInstance: true } instance, Definition: { } definition
+		    })
 		{
 			Reach(definition);
 			ReachType(instance);
@@ -327,6 +338,10 @@ public sealed class ExportSurface
 				foreach (var value in enumConstant.Payload)
 					ReachConstant(value);
 				
+				break;
+			
+			case ReferenceConstant { Place.Root.Value: { } root }:
+				ReachConstant(root);
 				break;
 		}
 	}

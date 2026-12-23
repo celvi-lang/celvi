@@ -282,13 +282,16 @@ public sealed partial class SignatureCollector
 		
 		var trait = DescribeTrait(conformance);
 		var traitMap = CreateTraitMap(conformance, self);
-		foreach (var requirement in conformance.Trait.Constants)
+		var generated = _typePool.ExpandTrait(_typePool.GetConformanceTrait(conformance, self)).Constants;
+		foreach (var requirement in conformance.Trait.Constants.Concat(generated))
 		{
 			var name = requirement.Name;
 			if (FindConstantCandidate(conformance, name) is not { } candidate)
 			{
 				if (requirement.Syntax.Initializer is not null)
 					conformance.ConstantWitnesses[requirement] = requirement;
+				else if (MayGenerate(conformance, static form => form is GlobalNode))
+					conformance.Deferred.Add(requirement);
 				else
 					Diagnostics.Add(new(DiagnosticSeverity.Error, conformance.Location,
 						$"'{DiagnosticReporter.DescribeType(self)}' needs '{trait}.{name}'")
@@ -320,6 +323,15 @@ public sealed partial class SignatureCollector
 		foreach (var requirement in conformance.ConstantWitnesses.Keys)
 			EvaluateTypeConstant(new(self, traitType, requirement));
 	}
+	
+	private static bool IsFunctionForm(IDeclarationNode form) => form is FunctionNode;
+	
+	private static bool IsPropertyForm(IDeclarationNode form) => form is PropertyNode;
+	
+	private static bool MayGenerate(Conformance conformance, Func<IDeclarationNode, bool> isKind) =>
+		(conformance.Impl?.Node.Forms ?? [])
+		.Concat(conformance.Target.OriginalDefinition is RecordSymbol record ? record.Node.Forms : [])
+		.Any(isKind);
 	
 	private static GlobalSymbol? FindConstantCandidate(Conformance conformance, string name) =>
 		conformance.Impl?.Constants.FirstOrDefault(constant => constant.Name == name) ??
@@ -497,7 +509,11 @@ public sealed partial class SignatureCollector
 		
 		var trait = DescribeTrait(conformance);
 		var traitMap = CreateTraitMap(conformance, self);
-		var requirements = GetRequirements(conformance.Trait).Select(entry =>
+		var generated = _typePool.ExpandTrait(_typePool.GetConformanceTrait(conformance, self));
+		var copies = generated.Functions.Select(static method => (method.Name, method.Function))
+			.Concat(TypePool.GetAccessorRequirements(generated.Properties));
+		
+		var requirements = TypePool.GetRequirements(conformance.Trait).Concat(copies).Select(entry =>
 		{
 			var info = GetFunctionInfo(entry.Function);
 			var candidates = FindCandidates(conformance, self, entry.Name, entry.Function).ToList();
@@ -605,6 +621,10 @@ public sealed partial class SignatureCollector
 				
 				case 0 when FindOtherKindMember(conformance, name, requirement) is { } other:
 					ReportConformance(other, $"'{name}' doesn't match '{trait}.{name}'");
+					break;
+				
+				case 0 when MayGenerate(conformance, requirement.Property is null ? IsFunctionForm : IsPropertyForm):
+					conformance.Deferred.Add(requirement);
 					break;
 				
 				default:
@@ -1083,19 +1103,6 @@ public sealed partial class SignatureCollector
 					: conformance.Location, $"'new' doesn't match '{trait}.new'");
 	}
 	
-	private static IEnumerable<(string Name, FunctionSymbol Function)> GetRequirements(TraitSymbol trait) =>
-	[
-		..trait.Functions
-			.Where(static method => method.Function.Kind != FunctionKind.Destructor &&
-			                        method.Function.Visibility != Visibility.Private &&
-			                        method.Function.Refines is null)
-			.Select(static method => (method.Name, method.Function)),
-		..trait.Properties.SelectMany(static property => new[] { property.Getter, property.Setter }
-			.OfType<FunctionAccessor>()
-			.Where(static accessor => accessor.Function.Visibility != Visibility.Private)
-			.Select(accessor => (property.Name, accessor.Function)))
-	];
-	
 	private IEnumerable<(FunctionSymbol Function, FunctionSignature Signature)> FindCandidates(Conformance conformance,
 		TypeSymbol self, string name, FunctionSymbol requirement)
 	{
@@ -1295,7 +1302,8 @@ public sealed partial class SignatureCollector
 		foreach (var (name, function) in members)
 		{
 			if (function.Visibility == Visibility.Private || function.Kind == FunctionKind.Destructor ||
-			    _witnessMembers.Contains(function))
+			    _witnessMembers.Contains(function) ||
+			    constants?.IsStandIn(function.Property?.Node ?? function.Syntax) == true)
 				continue;
 			
 			using var frame = Own(function);
@@ -1303,7 +1311,8 @@ public sealed partial class SignatureCollector
 				$"'{name}' isn't a member of {string.Join(" or ", traits)}"));
 		}
 		
-		foreach (var constant in impl.Constants.Where(constant => !_witnessConstants.Contains(constant)))
+		foreach (var constant in impl.Constants.Where(constant =>
+			         !_witnessConstants.Contains(constant) && constants?.IsStandIn(constant.Syntax) != true))
 		{
 			using var frame = Own(constant);
 			Diagnostics.Add(new(DiagnosticSeverity.Error, constant.Syntax.Identifier.SourceLocation,

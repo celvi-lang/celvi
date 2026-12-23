@@ -1,0 +1,86 @@
+Error at generated_instance_attribute_errors.ce:31:4
+30 │ {
+31 │     #Tag(u8(i) * 200)
+          ╘══════════════╛ The 'Tag' attribute of 'cChanged' overflows
+
+Error at generated_instance_attribute_errors.ce:31:4
+30 │ {
+31 │     #Tag(u8(i) * 200)
+          ╘══════════════╛ The 'Tag' attribute of 'dChanged' overflows
+
+Error at generated_instance_attribute_errors.ce:50:4
+49 │ {
+50 │     #Tag(u8(value()))
+          ╘══════════════╛ Attributes must be constants
+
+Error at generated_instance_attribute_errors.ce:53:4
+52 │ 
+53 │ #Tag("no")
+      ╘═══════╛ Attributes must be constants
+
+Error at generated_instance_attribute_errors.ce:53:8
+52 │ 
+53 │ #Tag("no")
+          ╘══╛ Cannot convert type 'string literal' to 'u8'
+
+Error at generated_instance_attribute_errors.ce:56:4
+55 │ 
+56 │ #i
+      ^ Cannot use 'i32' as an attribute
+
+Error at generated_instance_attribute_errors.ce:59:4
+58 │ 
+59 │ #Tag(1)
+      ╘════╛ 'Tag' is given more than once
+
+Error at generated_instance_attribute_errors.ce:60:4
+59 │ #Tag(1)
+60 │ #Tag(2)
+      ╘════╛ 'Tag' is given more than once
+
+Error at generated_instance_attribute_errors.ce:63:4
+62 │ 
+63 │ #Missing
+      ╘═════╛ Attributes must be constants
+
+Error at generated_instance_attribute_errors.ce:63:4
+62 │ 
+63 │ #Missing
+      ╘═════╛ Symbol 'Missing' not found in this scope
+
+Error at generated_instance_attribute_errors.ce:96:3
+95 │ {
+96 │     #Tag(u8(i))
+         ^ Cannot give attributes to members of traits and 'impl' blocks
+
+Hint at generated_instance_attribute_errors.ce:101:1
+100 │ 
+101 │ signature: fun(value: imm[Overflow[Four]])
+      ╘═══════╛ 'signature' is never used
+
+Error at generated_instance_attribute_errors.ce:107:10
+106 │ {
+107 │     val a = Overflow[Big]()
+                  ╘═══════════╛ The 'Tag' attribute of 'cChanged' overflows
+
+Error at generated_instance_attribute_errors.ce:108:10
+107 │ val a = Overflow[Big]()
+108 │ val b = Twice[Big]()
+              ╘════════╛ 'Of[i32]' is given more than once to 'aChanged'
+
+Error at generated_instance_attribute_errors.ce:108:10
+107 │ val a = Overflow[Big]()
+108 │ val b = Twice[Big]()
+              ╘════════╛ 'Of[i32]' is given more than once to 'bChanged'
+
+Error at generated_instance_attribute_errors.ce:108:10
+107 │ val a = Overflow[Big]()
+108 │ val b = Twice[Big]()
+              ╘════════╛ 'Of[i32]' is given more than once to 'cChanged'
+
+Error at generated_instance_attribute_errors.ce:109:10
+108 │ val b = Twice[Big]()
+109 │ val c = Loop[Big]()
+              ╘═══════╛ Attributes cannot depend on themselves
+
+[compilation failed]

@@ -1,0 +1,13 @@
+mod test.cases
+
+use test.[printf, Typed]
+
+#Typed[i64]
+sized[N]: fun => printf("function %d\n", i32(sizeOf(N)))
+
+#Typed[u8]
+small[N]: fun => printf("function %d\n", i32(sizeOf(N)))
+
+plain: pub fun
+{
+}

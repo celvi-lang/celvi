@@ -17,11 +17,8 @@ public sealed partial class Resolver
 			node.StatementNodes.OfType<VarStatementNode>().Select(static v => v.Identifier),
 			static name => $"'{name}' is declared more than once in this scope"));
 		
-		var statements = new List<IResolvedStatementNode>(node.StatementNodes.Length);
 		_resolutionContexts.Push(CurrentResolutionContext);
-		foreach (var child in node.StatementNodes)
-			statements.Add(VisitNode(child));
-		
+		var statements = VisitStatements(node, 0);
 		_resolutionContexts.Pop();
 		
 		return new ResolvedBlockStatementNode(statements, node);
@@ -50,6 +47,7 @@ public sealed partial class Resolver
 			return new ResolvedReturnExpressionNode(null, node);
 		
 		var returnType = function.Signature.ReturnType;
+		MarkForwarded(function.Symbol, expression);
 		if (returnType != NativeSymbols.Void)
 			return new ResolvedReturnExpressionNode(VisitNode(expression, returnType), node);
 		
@@ -59,6 +57,9 @@ public sealed partial class Resolver
 		
 		if (discarded.Type is NeverType)
 			return new ResolvedReturnExpressionNode(discarded, node);
+		
+		if (node.IsExpressionBody)
+			return discarded;
 		
 		return Error(node, $"Cannot return a value from {DiagnosticReporter.DescribeFunction(function.Symbol)}", null,
 			expression);
@@ -120,6 +121,12 @@ public sealed partial class Resolver
 	
 	public IResolvedExpressionNode Visit(CallExpressionNode node)
 	{
+		if ((ResolveFit(node) ?? ResolvePackCall(node)) is { } packed)
+			return packed;
+		
+		if (ExpandSplicedArguments(node) is { } expanded)
+			return Visit(expanded);
+		
 		ProbeCall(node);
 		_callArguments.Add(null);
 		var result = VisitCall(node);
@@ -150,6 +157,18 @@ public sealed partial class Resolver
 		if (RejectOverloadedType(node) is { } overloaded)
 			return overloaded;
 		
+		if (TryVisitFieldOf(node) is { } fieldOf)
+			return fieldOf;
+		
+		if (TryVisitMethodCall(node) is { } methodCall)
+			return methodCall;
+		
+		if (TryVisitPropertyRead(node) is { } propertyRead)
+			return propertyRead;
+		
+		if (node.Target is IndexerExpressionNode indexer && ResolveInstantiation(indexer) is { } instantiated)
+			return IsInvalid(instantiated) ? instantiated : VisitIndirectCall(node, instantiated);
+		
 		if (node.Target is VarExpressionNode callee && ResolveTargetCase(callee.Identifier, node) is { } targetCase)
 			return targetCase;
 		
@@ -173,16 +192,39 @@ public sealed partial class Resolver
 	public IResolvedStatementNode Visit(IfStatementNode node)
 	{
 		var condition = VisitNode(node.Condition, NativeSymbols.Bool);
+		if (FoldCopyCondition(condition) is { } taken)
+		{
+			var branch = taken ? node.Then : node.Else;
+			return branch is null
+				? new ResolvedBlockStatementNode([], node)
+				: WithNarrowings(condition, taken, () => VisitInScope(branch, GetBindings(condition, taken)));
+		}
 		
 		ReportWholeBody(node.Then);
-		var then = VisitInScope(node.Then, GetTrueBindings(condition));
+		var then = WithNarrowings(condition, true, () => VisitInScope(node.Then, GetBindings(condition, true)));
 		
 		if (node.Else is { } elseNode)
 			ReportWholeBody(elseNode);
 		
-		var @else = node.Else is null ? null : VisitInScope(node.Else, []);
+		var @else = node.Else is null
+			? null
+			: WithNarrowings(condition, false, () => VisitInScope(node.Else, GetBindings(condition, false)));
 		
 		return new ResolvedIfStatementNode(condition, then, @else, node);
+	}
+	
+	private bool? FoldCopyCondition(IResolvedExpressionNode condition)
+	{
+		if (CurrentResolutionContext.Template?.Binding is not { IsEmpty: false } binding || IsInvalid(condition))
+			return null;
+		
+		return _evaluator.InCopy(binding, () => _evaluator.FindConstantError(condition) is null &&
+		                                        _evaluator.EvaluateRequired(condition) is BoolConstant
+		                                        {
+			                                        Value: var value
+		                                        }
+			? value
+			: (bool?)null);
 	}
 	
 	public IResolvedStatementNode Visit(BrokenStatementNode node)
@@ -276,6 +318,9 @@ public sealed partial class Resolver
 		};
 		
 		DeclareLocal(symbol);
+		if (initializer is ResolvedMetadataExpressionNode { Kind: MetadataKind.CaseValue, Loop: { } caseLoop })
+			NarrowCase(symbol, caseLoop);
+		
 		if (open is not null)
 			survey!.Bind(symbol, open);
 		else if (node.Type is null && initializer is not null && FindOpenAddress(initializer) is { } address)
@@ -320,7 +365,7 @@ public sealed partial class Resolver
 		var scope = CurrentScope.With(GetTrueBindings(condition)).With(symbol);
 		_resolutionContexts.Push(CurrentResolutionContext with { LocalScope = scope });
 		ReportWholeBody(node.Body);
-		var body = VisitNode(node.Body);
+		var body = WithNarrowings(condition, true, () => InLoop(() => VisitNode(node.Body)));
 		_resolutionContexts.Pop();
 		
 		return new ResolvedWhileStatementNode(condition, body, symbol, node);
@@ -333,7 +378,7 @@ public sealed partial class Resolver
 		var symbol = CreateLabel(node.Label);
 		_resolutionContexts.Push(CurrentResolutionContext with { LocalScope = CurrentScope.With(symbol) });
 		ReportWholeBody(node.Body);
-		var body = VisitNode(node.Body);
+		var body = InLoop(() => VisitNode(node.Body));
 		_resolutionContexts.Pop();
 		
 		return new ResolvedDoWhileStatementNode(body, condition, symbol, node);
@@ -343,15 +388,27 @@ public sealed partial class Resolver
 	{
 		RejectBuiltInName(node.Binding);
 		var header = node.End is { } end ? ResolveRange(node, end) : ResolveIteration(node);
-		var index = node.Index is { } indexNode ? ResolveLoopIndex(indexNode) : null;
+		_loopBindings[node.Binding] = header.ScopedType is not null;
+		var index = node.Index is { } indexNode ? ResolveLoopIndex(indexNode, header.Loop) : null;
 		if (header.Binding is { } binding && index is not null)
 			ReportRepeatedBindings([binding, index]);
 		
 		var label = CreateLabel(node.Label);
 		var scope = CurrentScope.With([header.Binding, index, label]);
-		_resolutionContexts.Push(CurrentResolutionContext with { LocalScope = scope });
+		var context = CurrentResolutionContext;
+		_resolutionContexts.Push(header.ScopedType is { } scoped
+			? context with
+			{
+				LocalScope = scope,
+				ScopedTypes = [..context.ScopedTypes.IsDefault ? [] : context.ScopedTypes, scoped],
+				UntestedArguments = header.Loop?.Kind == MetadataListKind.TypeArguments
+					? [..context.UntestedArguments.IsDefault ? [] : context.UntestedArguments, scoped]
+					: context.UntestedArguments
+			}
+			: context with { LocalScope = scope });
+		
 		ReportWholeBody(node.Body);
-		var body = VisitNode(node.Body);
+		var body = InLoop(() => VisitNode(node.Body));
 		_resolutionContexts.Pop();
 		return header.Build(body, label, index);
 	}
@@ -361,7 +418,7 @@ public sealed partial class Resolver
 		var symbol = CreateLabel(node.Label);
 		_resolutionContexts.Push(CurrentResolutionContext with { LocalScope = CurrentScope.With(symbol) });
 		ReportWholeBody(node.Body);
-		var body = VisitNode(node.Body);
+		var body = InLoop(() => VisitNode(node.Body));
 		_resolutionContexts.Pop();
 		
 		return new ResolvedLoopStatementNode(body, symbol, node);

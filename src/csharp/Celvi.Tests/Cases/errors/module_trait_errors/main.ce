@@ -1,0 +1,22 @@
+mod test
+
+Pair[A]: trait
+{
+	first: fun(self) -> A
+}
+
+Shown: trait
+{
+	show: fun(self) -> i32
+}
+
+main: fun
+{
+	for K in modOf(test).traits
+	{
+		val count = typeOf(K).fields.length
+	}
+
+	val name = typeOf(Pair).name
+}
+

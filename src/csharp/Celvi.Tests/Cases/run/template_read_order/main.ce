@@ -1,0 +1,32 @@
+mod test
+
+use test.attributes
+use test.chains
+use test.constants
+use test.enums
+use test.facts
+use test.impls
+use test.instances
+use test.layouts
+use test.modules
+use test.names
+use test.self_lists
+use test.serializers
+use test.stale_branches
+
+main: fun
+{
+	layouts.run()
+	constants.run()
+	instances.run()
+	chains.run()
+	attributes.run()
+	facts.run()
+	names.run()
+	impls.run()
+	serializers.run()
+	enums.run()
+	self_lists.run()
+	modules.run()
+	stale_branches.run()
+}

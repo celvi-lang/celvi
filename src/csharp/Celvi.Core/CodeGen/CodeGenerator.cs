@@ -146,6 +146,7 @@ public sealed unsafe partial class CodeGenerator : IDisposable
 		RecordConstant c => c.Fields.SelectMany(FindFunctions),
 		ArrayConstant c => c.Elements.SelectMany(FindFunctions),
 		EnumConstant c => c.Payload.SelectMany(FindFunctions),
+		ReferenceConstant c => FindFunctions(c.Place.Root.Value),
 		_ => []
 	};
 	
@@ -361,7 +362,7 @@ public sealed unsafe partial class CodeGenerator : IDisposable
 		var llvmModule = _context.CreateModuleWithName(module.Symbol.Name);
 		llvmModule.Target = TargetTriple;
 		llvmModule.DataLayout = _dataLayoutStr;
-		current = new ModuleState(module, llvmModule, llvmModule.CreateDIBuilder());
+		current = new ModuleState(module, llvmModule, llvmModule.CreateDIBuilder(), _typePool, () => substitution);
 		_moduleStates[module.Symbol] = current;
 		MapNativeSymbols();
 		if (_config.DebugInfo)
@@ -393,7 +394,8 @@ public sealed unsafe partial class CodeGenerator : IDisposable
 				builder.BuildUnreachable();
 			}
 			else
-				BuildFunction(_genericBodies[pending.Info.Symbol], pending.Info);
+				InCopy(pending.Info.Symbol,
+					() => BuildFunction(_genericBodies[pending.Info.Symbol.Body], pending.Info));
 			
 			substitution = new Dictionary<TypeParameterSymbol, TypeSymbol>();
 		}
@@ -786,7 +788,7 @@ public sealed unsafe partial class CodeGenerator : IDisposable
 		{
 			// Build function bodies
 			foreach (var function in file.Functions.Where(static function => IsEmitted(function.Info)))
-				BuildFunction(function, function.Info);
+				InCopy(function.Info.Symbol, () => BuildFunction(function, function.Info));
 		}
 		
 		if (current.EntryPoint is { } entryPoint && _assemblySymbol.EntryPoint is { } entryInfo)

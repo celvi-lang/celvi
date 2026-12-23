@@ -1,0 +1,42 @@
+mod test
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Tag: rec
+{
+	index: i32
+}
+
+Point: rec
+{
+	#Tag(10)
+	x: i32
+	y: u8
+}
+
+Table[T]: rec
+{
+	for field in typeOf(T).fields
+	{
+		if field is #Tag tag
+			"{field.name}Index": const i32 = tag.index + 1
+	}
+}
+
+inner[const N: i32]: fun -> i32 => N
+
+show[T]: fun
+{
+	for field in typeOf(T).fields
+		if field is #Tag tag
+		{
+			const index = tag.index
+			printf("%d\n", index)
+		}
+}
+
+main: fun
+{
+	printf("%d\n", Table[Point].xIndex)
+	show[Point]()
+}

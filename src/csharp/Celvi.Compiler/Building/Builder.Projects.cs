@@ -20,7 +20,8 @@ public sealed partial class Builder
 		Dictionary<string, List<(Token Name, Symbol Symbol)>> names, TypePool typePool, SignatureCollector signatures,
 		Resolver resolver) => new(path, file, names.GetValueOrDefault(path, []),
 		signatures.FindFunctionInfo, signatures.GetGlobalInfo, signatures.DescribeTypeConstant, typePool.GetCaseValue,
-		signatures.FindImports, signatures.Evaluator.FoldFunction, resolver.FindSignatureExpressions(path));
+		signatures.FindImports, signatures.Evaluator.FoldFunction, resolver.FindSignatureExpressions(path),
+		property => typePool.TryGetTypeOfMember(property, out var type) ? type : null);
 	
 	private async Task<AssemblyInfo> BuildProject(ProjectInfo project, ImmutableArray<ProjectInfo> references,
 		TypePool typePool, IEnumerable<AssemblyInfo> dependencies, SystemLinkPreference linkPreference,
@@ -66,16 +67,6 @@ public sealed partial class Builder
 			
 			return new(new(GetIdentity(project), SymbolTable.Empty, SignatureTable.Empty, null), outputType, null,
 				false);
-		}
-		
-		// Phase 2a: Symbol collection
-		SymbolTable symbolTable;
-		{
-			var symbolCollector = new SymbolCollector();
-			foreach (var ast in files)
-				symbolCollector.Collect(ast);
-			
-			symbolTable = symbolCollector.Build();
 		}
 		
 		var dependencyList = dependencies.ToImmutableArray();
@@ -135,19 +126,11 @@ public sealed partial class Builder
 			? (name, symbol) => names.GetOrAdd(name.SourceLocation.Source.FilePath).Add((name, symbol))
 			: (Action<Token, Symbol>?)null;
 		
-		var containment = new ErrorContainment(files);
-		var signatureCollector = new SignatureCollector(GetIdentity(project), entryPointName, symbolTable, typePool,
-			dependencySymbols, indirectSymbols, FindAliases(project, dependencyList), pointerBitSize)
-		{
-			QualifiesEntryPoint = isEntry,
-			RecordName = recordName,
-			Probe = probe,
-			ProjectImports = projectImports,
-			OwnPrelude = ownPrelude,
-			Containment = containment
-		};
+		var templates = ExpandTemplates();
+		var (symbolTable, signatureCollector, resolver, containment) =
+			CreateCollectors(recordName, true, templates, templates);
 		
-		signatureCollector.Diagnostics.Gate = containment;
+		diagnostics.Add(new(templates.Diagnostics));
 		
 		foreach (var alias in signatureCollector.Modules.AliasConflicts)
 		{
@@ -156,16 +139,171 @@ public sealed partial class Builder
 			generatesCode = false;
 		}
 		
-		var resolver = new Resolver(symbolTable, signatureCollector, typePool, pointerBitSize)
-		{
-			Containment = containment,
-			RecordName = recordName,
-			Probe = probe,
-			ProjectImports = projectImports
-		};
-		
-		resolver.Diagnostics.Gate = containment;
 		signatureCollector.Collect([..files], resolver);
+		
+		(SymbolTable, SignatureCollector, Resolver, ErrorContainment) CreateCollectors(
+			Action<Token, Symbol>? recordsNames, bool isFinal, TemplateTable table, TemplateTable expansion)
+		{
+			var symbolCollector = new SymbolCollector();
+			foreach (var ast in files)
+				symbolCollector.Collect(ast);
+			
+			var symbols = symbolCollector.Build();
+			var contained = new ErrorContainment(files);
+			var collector = new SignatureCollector(GetIdentity(project), entryPointName, symbols, typePool,
+				dependencySymbols, indirectSymbols, FindAliases(project, dependencyList), pointerBitSize)
+			{
+				QualifiesEntryPoint = isEntry,
+				RecordName = recordsNames,
+				Probe = isFinal ? probe : null,
+				ProjectImports = projectImports,
+				OwnPrelude = ownPrelude,
+				Containment = contained
+			};
+			
+			collector.Diagnostics.Gate = contained;
+			var created = new Resolver(symbols, collector, typePool, pointerBitSize)
+			{
+				Containment = contained,
+				RecordName = recordsNames,
+				Probe = isFinal ? probe : null,
+				ProjectImports = projectImports,
+				Templates = table,
+				Expansion = expansion
+			};
+			
+			created.Diagnostics.Gate = contained;
+			return (symbols, collector, created, contained);
+		}
+		
+		TemplateTable ExpandTemplates()
+		{
+			var table = new TemplateTable();
+			List<IDeclarationNode> owners =
+			[
+				..files.Where(Resolver.HasTemplates),
+				..files.SelectMany(static file => file.WrittenDeclarations).Where(Resolver.HasTemplates)
+			];
+			
+			var order = new TemplateOrder(owners, table);
+			while (order.TakeNext() is { Count: > 0 } next)
+				order.Add(ExpandOnce(next, owners, table));
+			
+			order.ReportDiagnostics();
+			CheckStandIns(owners, table);
+			return table;
+		}
+		
+		void CheckStandIns(List<IDeclarationNode> owners, TemplateTable table)
+		{
+			if (table.StandIns.Values.All(static templates => templates.Count == 0))
+				return;
+			
+			var restores = owners.Select(Resolver.PreserveMembers).ToList();
+			var standIns = new TemplateTable();
+			standIns.Merge(table);
+			foreach (var declaration in table.StandInDeclarations)
+				standIns.StandInDeclarations.Add(declaration);
+			
+			var roots = Resolver.AddStandIns(standIns);
+			var snapshot = typePool.CreateSnapshot();
+			var (_, collector, checker, contained) = CreateCollectors(null, false, standIns, standIns);
+			collector.Collect([..files], checker);
+			contained.IsResolving = true;
+			List<ResolvedFileNode> checkedFiles =
+				[..files.Where(file => roots.Values.Any(root => IsIn(root, file))).Select(checker.Resolve)];
+			
+			var typeChecker = new TypeChecker(collector.Evaluator, typePool, collector.Modules, contained,
+				checker.UsedLocals);
+			
+			foreach (var file in checkedFiles)
+				typeChecker.Check(file);
+			
+			typeChecker.Complete();
+			var lowerer = new Lowerer(collector.Evaluator, typePool, g => collector.GetGlobalInfo(g)!.Value, contained,
+				typeChecker.FunctionValues);
+			
+			foreach (var file in checkedFiles)
+				lowerer.Lower(file);
+			
+			var owned = new Dictionary<object, TemplateNode>(ReferenceEqualityComparer.Instance);
+			foreach (var (root, template) in roots)
+			{
+				if (root is IDeclarationNode declaration)
+					AddOwned(declaration, template, owned);
+				else
+					owned[root] = template;
+			}
+			
+			var flowDiagnostics = new DiagnosticList();
+			var flowOwners = new Dictionary<Diagnostic, IDeclarationNode>(ReferenceEqualityComparer.Instance);
+			var controlFlow = new ControlFlowAnalyzer(flowDiagnostics);
+			var memory = new MemoryChecker(typePool, collector.Evaluator, flowDiagnostics);
+			foreach (var function in lowerer.Modules.SelectMany(static module => module.Files)
+				         .SelectMany(static file => file.Functions)
+				         .Where(function => owned.ContainsKey(function.Info.Symbol.Syntax)))
+			{
+				var mark = flowDiagnostics.Count;
+				controlFlow.Analyze(function);
+				function.Normalize();
+				memory.Check(function);
+				foreach (var diagnostic in flowDiagnostics.Skip(mark))
+					flowOwners[diagnostic] = function.Info.Symbol.Syntax;
+			}
+			
+			foreach (var diagnostic in collector.Diagnostics.Concat(checker.Diagnostics)
+				         .Concat(typeChecker.Diagnostics).Concat(flowDiagnostics))
+			{
+				if (diagnostic.Severity != DiagnosticSeverity.Error ||
+				    (contained.FindPart(diagnostic) ?? contained.FindOwner(diagnostic) ??
+					    flowOwners.GetValueOrDefault(diagnostic)) is not { } owner ||
+				    !owned.TryGetValue(owner, out var template))
+					continue;
+				
+				table.Diagnostics.Add(diagnostic);
+				table.Failed.Add(template);
+			}
+			
+			table.Diagnostics.AddRange(checker.FindUnreportedHeaders([..table.Diagnostics]));
+			snapshot.Restore();
+			foreach (var restore in restores)
+				restore();
+		}
+		
+		static bool IsIn(TemplateNode template, FileNode file) => template.FullPath == file.FullPath;
+		
+		static void AddOwned(IDeclarationNode declaration, TemplateNode template,
+			Dictionary<object, TemplateNode> owned)
+		{
+			owned[declaration] = template;
+			IEnumerable<IDeclarationNode> nested = declaration switch
+			{
+				RecordNode record => [..record.Members, ..record.Forms],
+				EnumNode enumNode => enumNode.Members,
+				TraitNode trait => [..trait.Members, ..trait.Forms],
+				ImplNode impl => [..impl.Members, ..impl.Forms],
+				PropertyNode property => property.Accessors,
+				_ => []
+			};
+			
+			foreach (var member in nested)
+				AddOwned(member, template, owned);
+		}
+		
+		List<TemplateExpansion> ExpandOnce(IReadOnlyList<IDeclarationNode> expanded, List<IDeclarationNode> owners,
+			TemplateTable table)
+		{
+			var snapshot = typePool.CreateSnapshot();
+			typePool.Reads = new();
+			var (_, collector, expander, _) = CreateCollectors(null, false, table, new());
+			collector.Collect([..files], expander);
+			expander.Diagnostics.Gate = null;
+			List<TemplateExpansion> expansions = [..expanded.Select(owner => expander.ExpandOwner(owner, owners))];
+			expander.AddNewForms();
+			snapshot.Restore();
+			return expansions;
+		}
+		
 		diagnostics.Add(new(naming.CheckImplTypeParameters(files, signatureCollector.DeclaresTypeParameter,
 			signatureCollector.GetFreeParameterNames)));
 		
@@ -263,13 +401,21 @@ public sealed partial class Builder
 			}
 			
 			(resolvedFiles, panicAdapters) = resolver.AddPanicAdapters([..files.Select(file => resolved[file])]);
+			resolver.Diagnostics.AddRange(resolver.FindUnreportedHeaders(templates.Diagnostics));
 			resolver.ReportInfiniteInstantiations();
+			typePool.CheckCopyAttributes();
+			resolver.Diagnostics.AddRange(typePool.TakeInstanceErrors());
 			resolver.ReportAtomicInstances();
 			resolver.ReportTypeConstantInstances();
 		}
 		
 		containment.AddDeclarations(resolvedFiles);
 		diagnostics.Add(new(resolver.FindUnusedDeclarations(resolvedFiles, containment)));
+		diagnostics.Add(new(resolver.FindUnusedTestNames(containment)));
+		diagnostics.Add(new(naming.CheckLoopBindings(resolver.LoopBindings)));
+		diagnostics.Add(new(naming.CheckLocalNames(templates.Locals.Select(static local =>
+			(local.Name, local.Declaration)))));
+		
 		diagnostics.Add(new(resolver.FindUnusedImports(resolvedFiles)));
 		
 		ct.ThrowIfCancellationRequested();
@@ -302,6 +448,7 @@ public sealed partial class Builder
 		// Phase 6: Control flow analysis
 		{
 			var cfgDiagnostics = new DiagnosticList();
+			var functionOwners = new Dictionary<Diagnostic, IDeclarationNode>(ReferenceEqualityComparer.Instance);
 			diagnostics.Add(cfgDiagnostics);
 			var controlFlowAnalyzer = new ControlFlowAnalyzer(cfgDiagnostics);
 			var memoryChecker = new MemoryChecker(typePool, signatureCollector.Evaluator, cfgDiagnostics);
@@ -313,7 +460,9 @@ public sealed partial class Builder
 				{
 					foreach (var function in file.Functions)
 					{
+						var mark = cfgDiagnostics.Count;
 						controlFlowAnalyzer.Analyze(function);
+						RecordOwner(function, mark);
 						function.Normalize();
 						checkable.Add(function);
 					}
@@ -321,7 +470,11 @@ public sealed partial class Builder
 				
 				ct.ThrowIfCancellationRequested();
 				foreach (var function in checkable.OrderBy(static function => function.Info.Symbol.Captures.IsEmpty))
+				{
+					var mark = cfgDiagnostics.Count;
 					memoryChecker.Check(function);
+					RecordOwner(function, mark);
+				}
 				
 				foreach (var file in module.Files)
 					file.Functions.RemoveAll(static function => function.IsCheckOnly);
@@ -333,10 +486,18 @@ public sealed partial class Builder
 			var lintLevels = project.Project.LintLevels;
 			diagnostics =
 			[
-				new(diagnostics.SelectMany(static list => list)
+				new(TemplateDiagnostics.Merge(diagnostics.SelectMany(static list => list), templates, files,
+						diagnostic => containment.FindOwner(diagnostic) ?? functionOwners.GetValueOrDefault(diagnostic),
+						containment.FindPart)
 					.Select(diagnostic => Lints.Apply(diagnostic, lintLevels))
 					.OfType<Diagnostic>())
 			];
+			
+			void RecordOwner(LoweredFunction function, int mark)
+			{
+				foreach (var diagnostic in cfgDiagnostics.Skip(mark))
+					functionOwners[diagnostic] = function.Info.Symbol.Syntax;
+			}
 			
 			_projects.Add(new(project.FilePath,
 				[
@@ -459,7 +620,7 @@ public sealed partial class Builder
 				importedGlobals.UnionWith(result.ImportedGlobals);
 			}
 			
-			if (ReportErrors(project, [codeGenerator.Diagnostics]))
+			if (ReportErrors(project, [codeGenerator.Diagnostics, new(typePool.TakeInstanceErrors())]))
 				return errorResult;
 			
 			if (codeGenFailed)

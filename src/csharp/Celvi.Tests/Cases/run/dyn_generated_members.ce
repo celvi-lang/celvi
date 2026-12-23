@@ -1,0 +1,85 @@
+mod test
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Point: rec
+{
+	x: i32
+	y: i32
+}
+
+Base: trait
+{
+	base: fun(self) -> i32
+}
+
+Handle[V]: trait
+{
+	handle: fun(self, value: V) -> i32
+}
+
+Shape[T]: trait req Base
+{
+	first: fun(self) -> i32
+
+	for field in typeOf(T).fields
+	{
+		"get{field.name}": fun(self) -> i32
+		"twice{field.name}": fun(self) -> i32 => self.first() * 2
+		"{field.name}Value": prop i32
+		{
+			get(self)
+			set(mut self, value)
+		}
+	}
+
+	last: fun(self) -> i32
+}
+
+Circle: rec
+{
+	radius: i32
+}
+
+Circle: impl Base
+{
+	base: fun(self) -> i32 => 1000
+}
+
+Circle: impl Shape[Point]
+{
+	first: fun(self) -> i32 => 1
+	getx: fun(self) -> i32 => self.radius
+	gety: fun(self) -> i32 => self.radius * 2
+	last: fun(self) -> i32 => 9
+
+	xValue: prop i32
+	{
+		get(self) => self.radius + 100
+		set(mut self, value) => self.radius = value
+	}
+
+	yValue: prop i32
+	{
+		get(self) => self.radius + 200
+		set(mut self, value) => self.radius = value + 1
+	}
+}
+
+read: fun(shape: dyn[mut Shape[Point]])
+{
+	printf("%d %d %d %d\n", shape.first(), shape.getx(), shape.gety(), shape.last())
+	printf("%d %d\n", shape.twicex(), shape.base())
+	printf("%d %d\n", shape.xValue, shape.yValue)
+	shape.yValue = 40
+	printf("%d\n", shape.gety())
+}
+
+wrap[T, S: Shape[T]]: fun(shape: ptr[S]) -> dyn[mut Shape[T]] => shape
+
+main: fun
+{
+	var circle = Circle(5)
+	read(@circle)
+	read(wrap[Point, Circle](@circle))
+}

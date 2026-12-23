@@ -15,7 +15,7 @@ namespace Celvi.Core.Binding;
 
 public sealed partial class Resolver : IStatementNodeVisitor<IResolvedStatementNode>,
 	IExpressionNodeVisitor<IResolvedExpressionNode>, IDeclarationNodeVisitor<IResolvedDeclarationNode>,
-	IConstantResolver
+	IConstantResolver, ITemplateExpander
 {
 	// Used to fold unary operations on literals
 	private sealed class UnaryOpJob(TokenType op)
@@ -45,6 +45,7 @@ public sealed partial class Resolver : IStatementNodeVisitor<IResolvedStatementN
 	private readonly ConstantEvaluator _evaluator;
 	private readonly PatternCoverage _coverage;
 	private readonly TypePool _typePool;
+	private readonly ConstraintLists _constraintLists;
 	
 	private readonly Dictionary<(FileSymbol File, TypeSymbol Type, MethodQuery Query), List<MethodSymbol>>
 		_methodCache = [];
@@ -96,6 +97,7 @@ public sealed partial class Resolver : IStatementNodeVisitor<IResolvedStatementN
 	public Resolver(SymbolTable symbolTable, SignatureCollector signatures, TypePool typePool, uint pointerBitSize)
 	{
 		_typePool = typePool;
+		_constraintLists = new(typePool, Diagnostics);
 		_extSignatureTypes = new(typePool);
 		_conversionTable = typePool.ConversionTable;
 		_inference = new(typePool);
@@ -104,7 +106,11 @@ public sealed partial class Resolver : IStatementNodeVisitor<IResolvedStatementN
 		_symbolTable = symbolTable;
 		_signatures = signatures;
 		_evaluator = signatures.Evaluator;
-		_evaluator.ResolveBody = ResolveConstantBody;
+		typePool.ConstantBodies = ResolveConstantBody;
+		_evaluator.ResolveBody = function =>
+			ResolveConstantBody(function) ?? typePool.ConstantBodies?.Invoke(function);
+		
+		typePool.AddExpander(this);
 		_coverage = new PatternCoverage(typePool, _evaluator);
 		
 		var ptrBits = (int)pointerBitSize;
@@ -129,24 +135,33 @@ public sealed partial class Resolver : IStatementNodeVisitor<IResolvedStatementN
 	}
 	
 	public IResolvedExpressionNode ResolveInitializer(IExpressionNode initializer, TypeSymbol? type,
-		ResolutionContext context)
-	{
-		_resolutionContexts.Push(context);
-		var result = InferLocals(() => VisitNode(initializer, type));
-		_resolutionContexts.Pop();
-		return KeepSignatureExpression(initializer, result);
-	}
+		ResolutionContext context) =>
+		KeepSignatureExpression(initializer, InCopy(context, () => InferLocals(() => VisitNode(initializer, type))));
 	
-	public Constant? EvaluateConstant(IExpressionNode expression, ResolutionContext context, TypeSymbol? targetType)
+	public Constant? EvaluateConstant(IExpressionNode expression, ResolutionContext context, TypeSymbol? targetType) =>
+		InCopy(context, () =>
+		{
+			var result = KeepSignatureExpression(expression, VisitNode(expression, targetType));
+			if (targetType is null || _evaluator.FindConstantError(result) is not { } error)
+				return _evaluator.EvaluateRequired(result);
+			
+			Diagnostics.Add(error);
+			return InvalidConstant.Instance;
+		});
+	
+	private T InCopy<T>(ResolutionContext context, Func<T> resolve)
 	{
+		var copy = context.Template?.Binding;
 		_resolutionContexts.Push(context);
-		var result = KeepSignatureExpression(expression, VisitNode(expression, targetType));
-		_resolutionContexts.Pop();
-		if (targetType is null || _evaluator.FindConstantError(result) is not { } error)
-			return _evaluator.EvaluateRequired(result);
-		
-		Diagnostics.Add(error);
-		return InvalidConstant.Instance;
+		try
+		{
+			return _evaluator.InCopy(copy, (copy?.Conditions ?? []).Aggregate(resolve,
+				(inner, condition) => () => WithNarrowings(condition.Condition, condition.Holds, inner)));
+		}
+		finally
+		{
+			_resolutionContexts.Pop();
+		}
 	}
 	
 	public ValueParameterUse? FindValueParameterUse(IExpressionNode expression, ResolutionContext context)
@@ -156,12 +171,25 @@ public sealed partial class Resolver : IStatementNodeVisitor<IResolvedStatementN
 		var result = VisitNode(expression, null);
 		Rollback(checkpoint);
 		_resolutionContexts.Pop();
-		return FindValueParameterUse(result, true);
+		return FindProjection(result) is { } projection
+			? new(false, "", projection)
+			: FindValueParameterUse(result, true);
 	}
 	
-	private static ValueParameterUse? FindValueParameterUse(IResolvedExpressionNode node, bool isArithmetic)
+	private TypeParameterSymbol? FindProjection(IResolvedExpressionNode node) => node is ResolvedVarExpressionNode
+	{
+		Symbol: LocalVariableSymbol { ConstantValue: ParametricConstant source }
+	}
+		? FindProjection(source.Value)
+		: _typePool.FindMetadataProjection(node);
+	
+	private ValueParameterUse? FindValueParameterUse(IResolvedExpressionNode node, bool isArithmetic)
 	{
 		var text = node.Syntax.SourceLocation.GetText().ToString();
+		if (_typePool.FindMetadataProjection(node) is { Projection.Subject: var subject })
+			return new(isArithmetic, $"'{text}' depends on '{TypePool.FindTypeParameters(
+				subject is MetadataListType list ? list.Described : subject).First().Name}'");
+		
 		switch (node)
 		{
 			case ResolvedValueParameterExpressionNode:
@@ -241,6 +269,8 @@ public sealed partial class Resolver : IStatementNodeVisitor<IResolvedStatementN
 			result = ((IExpressionNodeVisitor<IResolvedExpressionNode>)this).Visit(node);
 			if (result.Type == NativeSymbols.Void)
 				result = ReportVoidValue(result, targetType);
+			else if (FindUnknownResult(node) is { } unknown)
+				result = Retain(result, Error(node, unknown, targetType));
 			else if (targetType is not null)
 				result = CoerceToType(result, targetType);
 		}
@@ -301,8 +331,13 @@ public sealed partial class Resolver : IStatementNodeVisitor<IResolvedStatementN
 		return Retain(node, Error(node.Syntax, $"'{text}' doesn't return a value", type));
 	}
 	
-	private TypeSymbol GetMemberType(MemberSymbol member) =>
-		_typePool.TryGetTypeOfMember(member, out var type) ? type : NativeSymbols.Invalid;
+	private TypeSymbol GetMemberType(MemberSymbol member)
+	{
+		if (member is FieldSymbol { Copy: null } field && IsForm(field.Node))
+			return _signatures.GetFormType(field);
+		
+		return _typePool.TryGetTypeOfMember(member, out var type) ? type : NativeSymbols.Invalid;
+	}
 	
 	private IEnumerable<string> GetVisibleSymbolNames() =>
 		CurrentResolutionContext.GetAllSymbols().Select(static s => s.Name).ToOrderedSet();

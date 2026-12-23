@@ -1,0 +1,85 @@
+mod test
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Player: rec
+{
+	health: i32
+	level: i32
+	speed: i32
+}
+
+Flag: rec
+{
+	on: bool
+	off: bool
+}
+
+Concrete: enum match i32
+{
+	zero = 0
+	other(value) = else
+
+	for field, i in typeOf(Player).fields
+		"{field.name}" = i + 1
+}
+
+Codes[T]: enum match u32
+{
+	none = 0
+	other(bits) = else
+
+	for field, i in typeOf(T).fields
+		"{field.name}" = u32(1) << i
+}
+
+Ranges[T]: enum match u8
+{
+	other(value) = else
+
+	for field, i in typeOf(T).fields
+		"{field.name}"(value) = u8(i) * 10, u8(i) * 10 + 1
+}
+
+Bools[T]: enum match bool
+{
+	for field, i in typeOf(T).fields
+		"{field.name}" = i == 0
+}
+
+code: fun(code: Codes[Player]) -> i32 => match code
+{
+	none => 0
+	health => 1
+	level => 2
+	speed => 3
+	other(_) => 9
+}
+
+range: fun(value: u8) -> i32 => match Ranges[Player](value)
+{
+	health(_) => 1
+	level(_) => 2
+	speed(_) => 3
+	other(_) => 0
+}
+
+main: fun
+{
+	printf("%d %d %d\n", i32(Concrete.health), i32(Concrete.level), i32(Concrete.speed))
+	printf("%u %u %u\n", u32(Codes[Player].health), u32(Codes[Player].level), u32(Codes[Player].speed))
+	printf("%d %d %d %d %d\n", code(Codes[Player](0)), code(Codes[Player](1)), code(Codes[Player](2)),
+		code(Codes[Player](4)), code(Codes[Player](3)))
+	
+	for value in 0..25
+		printf("%d", range(u8(value)))
+	
+	printf("\n")
+	match Ranges[Player](11)
+	{
+		level(val v) => printf("level %d\n", i32(v))
+		else => printf("else\n")
+	}
+	
+	printf("%d %d\n", i32(Bools[Flag](true) is on), i32(Bools[Flag](false) is off))
+}

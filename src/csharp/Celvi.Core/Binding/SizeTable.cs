@@ -37,6 +37,7 @@ public sealed class SizeTable
 	private readonly Dictionary<TypeSymbol, Func<ISize?>> _deferredSizes = [];
 	private bool isEstimating;
 	
+	public ReadLog? Reads { get; set; }
 	public Action<TypeSymbol>? Completer { get; set; }
 	public Func<TypeSymbol, Func<ISize?>, ISize?>? Measurer { get; set; }
 	
@@ -85,12 +86,18 @@ public sealed class SizeTable
 			return estimate;
 		
 		if (_sizes.TryGetValue(type, out var size))
+		{
+			Reads?.Recall((AnswerKind.Size, type));
 			return size;
+		}
 		
 		if (!_deferredSizes.Remove(type, out var computeSize))
 			return null;
 		
-		var measured = Measurer is { } measure ? measure(type, computeSize) : computeSize();
+		var measured = Reads is { } reads
+			? reads.Track((AnswerKind.Size, type), () => MeasureSize(type, computeSize))
+			: MeasureSize(type, computeSize);
+		
 		if (measured is null || isEstimating)
 			_deferredSizes[type] = computeSize;
 		else
@@ -98,4 +105,7 @@ public sealed class SizeTable
 		
 		return measured;
 	}
+	
+	private ISize? MeasureSize(TypeSymbol type, Func<ISize?> computeSize) =>
+		Measurer is { } measure ? measure(type, computeSize) : computeSize();
 }

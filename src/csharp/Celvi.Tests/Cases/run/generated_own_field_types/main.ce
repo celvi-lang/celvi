@@ -1,0 +1,32 @@
+mod test
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Player: rec
+{
+	for field in typeOf(Player).fields
+		"{field.name}Saved": field.type
+	
+	health: i32
+	level: u8
+}
+
+Pair: rec
+{
+	first: i32
+	
+	for field in typeOf(Pair).fields
+		"{field.name}Twin": field.type
+	
+	second: bool
+}
+
+main: fun
+{
+	val player = Player(3, 4, 5, 6)
+	printf("%d %d %d %d %d\n", player.healthSaved, player.levelSaved, player.health, player.level, sizeOf(Player))
+	val pair = Pair(1, 2, true, false)
+	printf("%d %d %d %d\n", pair.first, pair.firstTwin, pair.secondTwin, pair.second)
+	for field in typeOf(Pair).fields
+		printf("%s\n", field.name)
+}

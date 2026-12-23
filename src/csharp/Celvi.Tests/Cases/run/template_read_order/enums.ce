@@ -1,0 +1,52 @@
+mod test.enums
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Vec: rec
+{
+	x: i32
+	y: i32
+}
+
+Token[T]: enum
+{
+	End
+	for field in typeOf(T).fields
+		"{field.name}"(value: field.type)
+}
+
+Table[T]: rec
+{
+	first: T
+	for field in typeOf(T).fields
+		"{field.name}Count": i32
+	
+	total: fun(self) -> usize => typeOf(Table[T]).fields.length + sizeOf(Table[T])
+}
+
+Kinds: rec
+{
+	for item in typeOf(Token[Vec]).cases
+		"is{item.name}": bool
+	
+	if sizeOf(Token[Vec]) == 8
+		"small": bool
+}
+
+Pairs[A, B]: rec
+{
+	for field in typeOf(Table[A]).fields
+		"{field.name}L": i32
+	for field in typeOf(Table[B]).fields
+		"{field.name}R": i32
+}
+
+run: pub fun
+{
+	for f in typeOf(Kinds).fields
+		printf("%s\n", cstr(f.name))
+	for f in typeOf(Pairs[Vec, Kinds]).fields
+		printf("%s\n", cstr(f.name))
+	val table = Table[Vec](Vec(1, 2), 3, 4)
+	printf("%zu\n", table.total())
+}

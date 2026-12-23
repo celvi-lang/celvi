@@ -1,0 +1,13 @@
+mod test
+
+pick[T]: fun -> i32 => match T
+{
+	i32 value => 1
+	Missing => 2
+	else => 0
+}
+
+main: fun
+{
+	pick[i32]()
+}

@@ -40,6 +40,40 @@ public sealed class NamingChecker(IReadOnlyDictionary<NamingCategory, NamingPatt
 		return [.._diagnostics];
 	}
 	
+	public IReadOnlyList<Diagnostic> CheckLoopBindings(IEnumerable<(Token Name, bool IsType)> bindings)
+	{
+		_diagnostics.Clear();
+		foreach (var (name, isType) in bindings)
+			CheckName(name, isType ? NamingCategory.TypeParameters : NamingCategory.Locals);
+		
+		return [.._diagnostics];
+	}
+	
+	public IReadOnlyList<Diagnostic> CheckLocalNames(IEnumerable<(Token Name, object Declaration)> names)
+	{
+		_diagnostics.Clear();
+		foreach (var (name, declaration) in names.DistinctBy(static entry => entry.Name.SourceLocation))
+		{
+			NamingCategory? category = declaration switch
+			{
+				RecordNode or EnumNode => NamingCategory.Types,
+				TraitNode => NamingCategory.Traits,
+				FieldNode => NamingCategory.Fields,
+				FunctionNode => NamingCategory.Functions,
+				PropertyNode => NamingCategory.Properties,
+				GlobalNode { IsConstant: true } => NamingCategory.Constants,
+				GlobalNode => NamingCategory.Globals,
+				EnumCaseNode => NamingCategory.EnumCases,
+				_ => null
+			};
+			
+			if (category is { } found)
+				CheckName(name, found);
+		}
+		
+		return [.._diagnostics];
+	}
+	
 	public IReadOnlyList<Diagnostic> CheckDerivedTypeParameters(IEnumerable<FileNode> files,
 		Func<IDeclarationNode, IEnumerable<Token>> derivedNames)
 	{
@@ -175,7 +209,6 @@ public sealed class NamingChecker(IReadOnlyDictionary<NamingCategory, NamingPatt
 					break;
 				
 				case ForStatementNode loop:
-					CheckName(loop.Binding, NamingCategory.Locals);
 					if (loop.Index is { } index)
 						CheckName(index.Name, NamingCategory.Locals);
 					

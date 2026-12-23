@@ -16,6 +16,16 @@ public interface IConstantResolver
 	Constant? EvaluateConstant(IExpressionNode expression, ResolutionContext context, TypeSymbol? targetType);
 	
 	ValueParameterUse? FindValueParameterUse(IExpressionNode expression, ResolutionContext context);
+	
+	ResolutionContext WithTemplate(ResolutionContext context, object member);
+	
+	bool IsStandIn(object declaration);
+	
+	bool IsForm(object? declaration);
+	
+	void RegisterLocalMembers(IEnumerable<IDeclarationNode> declarations);
+	
+	void SettleLocalMembers();
 }
 
 public sealed partial class SignatureCollector
@@ -46,9 +56,17 @@ public sealed partial class SignatureCollector
 	private bool dropsEntryPoint;
 	private readonly SymbolTable _symbolTable;
 	private readonly TypePool _typePool;
+	private readonly ConstraintLists _constraintLists;
 	private readonly SignatureTable _dependencyTable;
 	private readonly SignatureTable.Builder _builder = new();
 	private readonly OrderedDictionary<Symbol, Declaration> _declarations = [];
+	private readonly Dictionary<IDeclarationNode, ResolutionContext> _memberContexts = [];
+	
+	public IReadOnlyDictionary<IDeclarationNode, ResolutionContext> MemberContexts => _memberContexts;
+	
+	private ResolutionContext WithTemplate(ResolutionContext context, object member) =>
+		constants?.WithTemplate(context, member) ?? context;
+	
 	private readonly Dictionary<FileNode, ResolutionContext> _fileContexts = [];
 	private readonly OrderedDictionary<SourceLocation, Diagnostic> _projectImportFailures = [];
 	private readonly HashSet<Token> _repeatedProjectImports = [];
@@ -101,6 +119,7 @@ public sealed partial class SignatureCollector
 	public ModuleIndex Modules { get; }
 	public bool QualifiesEntryPoint { get; init; }
 	public Action<Token, Symbol>? RecordName { get; init; }
+	public HashSet<SourceLocation> UsedTestNames { get; } = [];
 	public CompletionProbe? Probe { get; init; }
 	public ImmutableArray<ImportExpression> ProjectImports { get; init; } = [];
 	public ImmutableArray<ImportExpression> OwnPrelude { get; init; } = [];
@@ -118,6 +137,7 @@ public sealed partial class SignatureCollector
 		_entryPointName = entryPointName;
 		_symbolTable = symbolTable;
 		_typePool = typePool;
+		_constraintLists = new(typePool, Diagnostics);
 		_extSignatureTypes = new(typePool);
 		_copiedParameters = new(typePool);
 		_pointerBitSize = pointerBitSize;
@@ -127,11 +147,20 @@ public sealed partial class SignatureCollector
 			.Select(static a => a.SignatureTable));
 		
 		Evaluator = new ConstantEvaluator(typePool, pointerBitSize, GetGlobalValue) { ReportFault = Diagnostics.Add };
-		typePool.FoldParametric = Evaluator.EvaluateInstance;
+		typePool.FoldParametric =
+			(node, map, copy) => Evaluator.InCopy(copy, () => Evaluator.EvaluateInstance(node, map));
+		
+		typePool.ResolveAttributes = EvaluateAttributes;
+		typePool.FoldAttribute = FoldAttribute;
+		typePool.FunctionInfos = FindFunctionInfo;
+		typePool.GlobalInfos = GetGlobalInfo;
 		typePool.TypeConstantValue = EvaluateTypeConstant;
 		typePool.GlobalTypeOf = GetGlobalType;
-		typePool.FindParametricFault = Evaluator.FindInstanceFault;
+		typePool.FindParametricFault =
+			(node, map, copy) => Evaluator.InCopy(copy, () => Evaluator.FindInstanceFault(node, map));
+		
 		typePool.IntegerFits = Evaluator.Fits;
+		typePool.MeasureLayout = Evaluator.MeasureLayout;
 		Modules = new ModuleIndex(assemblyName, symbolTable, dependencyList, indirectList, aliases);
 		typePool.EnterProject(Modules.ProjectFiles);
 	}
@@ -148,6 +177,7 @@ public sealed partial class SignatureCollector
 		foreach (var file in files)
 			Register(file);
 		
+		constantResolver.RegisterLocalMembers(files.SelectMany(static file => file.Declarations));
 		DeclareDerivedParameters();
 		
 		foreach (var file in files)
@@ -173,6 +203,7 @@ public sealed partial class SignatureCollector
 		foreach (var impl in _impls)
 			RegisterImplMembers(impl);
 		
+		MarkCopies();
 		ResolveDefaults();
 		AddImpliedConformances();
 		ReportRedundantBounds();
@@ -196,12 +227,30 @@ public sealed partial class SignatureCollector
 		LinkRefinedDefaults(files);
 		CheckConformances();
 		CompleteDeferredGlobals();
+		foreach (var file in files)
+			AddMemberAttributes(file.Declarations);
+		
+		ReportUnreadAttributes();
+		EvaluateAttributes();
 		CheckImplBlocks();
 		ReportVariadicTypes();
+		constantResolver.SettleLocalMembers();
 		_typePool.TypeCompleter = null;
 		_typePool.TraitCompleter = null;
 		_typePool.DefaultResolver = null;
 		_typePool.SizeTable.Measurer = null;
+	}
+	
+	private T InCopy<T>(ResolutionContext context, Func<T> evaluate) =>
+		Evaluator.InCopy(context.Template?.Binding, evaluate);
+	
+	private void MarkCopies()
+	{
+		foreach (var (symbol, declaration) in _declarations)
+		{
+			if (symbol is FunctionSymbol function && declaration.Context.Template is { } copy)
+				function.Copy = copy;
+		}
 	}
 	
 	private ISize? Measure(TypeSymbol type, Func<ISize?> computeSize)
@@ -295,12 +344,18 @@ public sealed partial class SignatureCollector
 		_builder.Functions.ContainsKey(function) || _declarations.ContainsKey(function) ||
 		_dependencyTable.Functions.ContainsKey(function)
 			? GetFunctionInfo(function)
-			: _typePool.FindNativeFunction(function);
+			: _typePool.FindFunctionCopy(function) ?? _typePool.FindNativeFunction(function);
 	
 	public FunctionInfo GetFunctionInfo(FunctionSymbol function)
 	{
 		if (_builder.Functions.TryGetValue(function, out var info))
+		{
+			_typePool.Reads?.Recall((AnswerKind.Signature, function));
 			return info;
+		}
+		
+		if (_typePool.FindFunctionCopy(function) is { } copy)
+			return copy;
 		
 		if (_typePool.FindNativeFunction(function) is { } native)
 			return native;
@@ -323,12 +378,12 @@ public sealed partial class SignatureCollector
 		if (!Enter(function, false))
 			return CreateInvalidInfo(function, declaration);
 		
-		info = declaration.Node switch
+		info = _typePool.Track((AnswerKind.Signature, function), () => declaration.Node switch
 		{
 			FunctionNode node => CollectFunction(function, node, declaration.Context),
 			ExternalFunctionNode node => CollectExternalFunction(function, node, declaration.Context),
 			_ => throw new InvalidOperationException()
-		};
+		}, AnswerScope.Completion);
 		
 		_builder.Functions[function] = info;
 		Exit();
@@ -350,8 +405,15 @@ public sealed partial class SignatureCollector
 		if (_globalTypes.TryGetValue(global, out var type))
 			return type;
 		
-		if (global.ContainingType is NamedTypeSymbol { IsGenericInstance: true } instance)
-			return _typePool.Substitute(GetGlobalType(instance.Definition.GetStaticField(global.Name)!),
+		if (IsTemplateCopy(global) && global is { Definition: { } form, Copy: { } copy })
+			return _typePool.Substitute(GetGlobalType(form), copy.Substitution);
+		
+		if (global is
+		    {
+			    ContainingType: NamedTypeSymbol { IsGenericInstance: true } instance, Definition: { } definition
+		    })
+			return _typePool.Substitute(GetGlobalType(definition),
+				global.Copy?.Substitution ??
 				TypePool.CreateMap(instance.Definition.TypeParameters, instance.TypeArguments));
 		
 		if (!_declarations.TryGetValue(global, out var declaration))
@@ -390,7 +452,8 @@ public sealed partial class SignatureCollector
 		{
 			return GetGlobalInfo(declared)?.Value switch
 			{
-				ParametricConstant parametric => Evaluator.EvaluateInstance(parametric.Value, map),
+				ParametricConstant parametric => Evaluator.InCopy(declared.Copy,
+					() => Evaluator.EvaluateInstance(parametric.Value, map)),
 				var value => value
 			};
 		}
@@ -412,8 +475,15 @@ public sealed partial class SignatureCollector
 		if (trait is null)
 			return (constant, _typePool.GetTypeConstantMap(use));
 		
-		if (_typePool.FindConformance(type, trait) is not { } conformance ||
-		    FindConstantWitness(conformance, constant) is not { } witness)
+		if (_typePool.FindConformance(type, trait) is not { } conformance)
+			return null;
+		
+		var written = FindConstantWitness(conformance, constant);
+		var copied = written is null || written == constant
+			? _typePool.FindCopyConstant(type, constant, conformance)
+			: null;
+		
+		if ((copied ?? written) is not { } witness)
 			return null;
 		
 		var declared = witness.Trait is null && witness.Impl is null
@@ -430,13 +500,19 @@ public sealed partial class SignatureCollector
 		(FindConstantCandidate(conformance, requirement.Name) is { IsConstant: true } candidate ? candidate : null) ??
 		(requirement.Syntax.Initializer is not null ? requirement : null);
 	
-	public GlobalInfo? GetGlobalInfo(GlobalSymbol global)
+	public GlobalInfo? GetGlobalInfo(GlobalSymbol global) =>
+		_typePool.Track((AnswerKind.Global, global), () => FindGlobalInfo(global));
+	
+	private GlobalInfo? FindGlobalInfo(GlobalSymbol global)
 	{
 		if (_builder.Globals.TryGetValue(global, out var info))
 			return info;
 		
-		if (global.ContainingType is NamedTypeSymbol { IsGenericInstance: true } instance)
-			return GetGlobalInfo(instance.Definition.GetStaticField(global.Name)!) is null
+		if (IsTemplateCopy(global) && global is { Definition: { } form, Copy: { } copy })
+			return GetTemplateCopyInfo(global, form, copy);
+		
+		if (global is { ContainingType: NamedTypeSymbol { IsGenericInstance: true }, Definition: { } definition })
+			return GetGlobalInfo(definition) is null
 				? null
 				: _typePool.InstantiateGlobal(global, Modules);
 		
@@ -449,20 +525,23 @@ public sealed partial class SignatureCollector
 		
 		var node = (GlobalNode)declaration.Node;
 		var context = declaration.Context;
-		var initializer = node.Initializer is { } expression
-			? constants!.ResolveInitializer(expression, type, context)
-			: null;
-		
-		var value = type is InvalidType
-			? InvalidConstant.Instance
-			: initializer is null
-				? null
-				: Evaluator.EvaluateStandalone(initializer) ??
-				  ((global.ContainingType is NamedTypeSymbol { IsGenericDefinition: true } ||
-				    global.Trait is not null ||
-				    global.Impl is not null) && IsParametric(initializer)
-					  ? new ParametricConstant(initializer)
-					  : null);
+		var (initializer, value) = InCopy(context, () =>
+		{
+			var resolved = node.Initializer is { } expression
+				? constants!.ResolveInitializer(expression, type, context)
+				: null;
+			
+			return (resolved, type is InvalidType
+				? InvalidConstant.Instance
+				: resolved is null
+					? null
+					: Evaluator.EvaluateStandalone(resolved) ??
+					  ((global.ContainingType is NamedTypeSymbol { IsGenericDefinition: true } ||
+					    global.Trait is not null ||
+					    global.Impl is not null) && IsParametric(resolved)
+						  ? new ParametricConstant(resolved)
+						  : null));
+		});
 		
 		if (node.IsConstant && type is not InvalidType && _typePool.NeedsDrop(type))
 			Diagnostics.Add(new(DiagnosticSeverity.Error, node.Type.SourceLocation,
@@ -479,8 +558,39 @@ public sealed partial class SignatureCollector
 		return info;
 	}
 	
-	private Constant GetGlobalValue(GlobalSymbol global) =>
-		GetGlobalInfo(global) is { Value: { } value } ? value : InvalidConstant.Instance;
+	private static bool IsTemplateCopy(GlobalSymbol global) => global.Impl is not null || global.Trait is not null;
+	
+	private readonly Dictionary<GlobalSymbol, GlobalInfo> _templateCopyGlobals = [];
+	
+	private GlobalInfo? GetTemplateCopyInfo(GlobalSymbol global, GlobalSymbol form, TemplateBinding copy)
+	{
+		if (_templateCopyGlobals.TryGetValue(global, out var existing))
+			return existing;
+		
+		if (GetGlobalInfo(form) is not { } definition)
+			return null;
+		
+		var value = definition.Value is ParametricConstant parametric && global.Trait is null
+			? Evaluator.InCopy(copy, () => Evaluator.EvaluateInstance(parametric.Value, copy.Substitution))
+			: definition.Value;
+		
+		return _templateCopyGlobals[global] = definition with
+		{
+			Symbol = global,
+			Type = _typePool.Substitute(definition.Type, copy.Substitution),
+			Value = value ?? InvalidConstant.Instance
+		};
+	}
+	
+	private Constant GetGlobalValue(GlobalSymbol global)
+	{
+		var info = Declares(global) ? GetGlobalInfo(global) : _typePool.GlobalInfos?.Invoke(global);
+		return info?.Value ?? InvalidConstant.Instance;
+	}
+	
+	private bool Declares(GlobalSymbol global) => global.Definition is { } definition
+		? Declares(definition)
+		: _declarations.ContainsKey(global) || _dependencyTable.Globals.ContainsKey(global);
 	
 	private ErrorContainment.Owner CurrentOwner => Containment?.Current ?? default;
 	
@@ -489,6 +599,9 @@ public sealed partial class SignatureCollector
 		Containment?.Enter(declaration);
 		return new(Containment);
 	}
+	
+	private ErrorContainment.Scope OwnPart(object part) =>
+		Own((Containment?.Current ?? default) with { Part = part });
 	
 	private ErrorContainment.Scope Own(ErrorContainment.Owner owner)
 	{
@@ -546,6 +659,7 @@ public sealed partial class SignatureCollector
 			FindValueParameterUse = FindValueParameterUse,
 			GenericTypes = [],
 			DeferConstraintCheck = DeferConstraintCheck,
+			UsedTestNames = UsedTestNames,
 			RecordName = RecordName,
 			Probe = Probe
 		};
@@ -555,11 +669,13 @@ public sealed partial class SignatureCollector
 		_builder.ImportEnvironments[file] = imports;
 		context = context with { Imports = imports };
 		_fileContexts[node] = context;
+		_memberContexts[node] = context;
 		
 		foreach (var declaration in node.Declarations)
 		{
+			var declarationContext = WithTemplate(context, declaration);
 			var symbol = _symbolTable.DeclarationSymbols[declaration];
-			_declarations[symbol] = new(declaration, WithTypeParameters(context, symbol));
+			_declarations[symbol] = new(declaration, WithTypeParameters(declarationContext, symbol));
 			if (symbol is EnumSymbol { HasPayload: false, IsMatch: false } enumType)
 				_typePool.RegisterEnumConversions(enumType);
 			
@@ -568,25 +684,27 @@ public sealed partial class SignatureCollector
 			
 			IEnumerable<IDeclarationNode> members = declaration switch
 			{
-				RecordNode record => record.Members,
+				RecordNode record => [..record.Members, ..record.Forms],
 				EnumNode enumNode => enumNode.Members,
-				TraitNode trait => trait.Members,
+				TraitNode trait => [..trait.Members, ..trait.Forms],
 				_ => []
 			};
 			
 			var memberContext = symbol is TraitSymbol traitSymbol
-				? context with { ContainingType = traitSymbol.Self, Trait = traitSymbol }
-				: context with { ContainingType = symbol as TypeSymbol };
+				? declarationContext with { ContainingType = traitSymbol.Self, Trait = traitSymbol }
+				: declarationContext with { ContainingType = symbol as TypeSymbol };
 			
+			_memberContexts[declaration] = memberContext;
 			foreach (var member in members)
 			{
+				var templated = WithTemplate(memberContext, member);
 				var memberSymbol = _symbolTable.DeclarationSymbols[member];
-				_declarations[memberSymbol] = new(member, WithTypeParameters(memberContext, memberSymbol));
+				_declarations[memberSymbol] = new(member, WithTypeParameters(templated, memberSymbol));
 				if (member is not PropertyNode property)
 					continue;
 				
 				foreach (var accessor in property.Accessors)
-					_declarations[_symbolTable.DeclarationSymbols[accessor]] = new(accessor, memberContext);
+					_declarations[_symbolTable.DeclarationSymbols[accessor]] = new(accessor, templated);
 			}
 		}
 	}

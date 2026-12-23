@@ -1,0 +1,63 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+Describe: trait
+{
+	describe: fun(self) -> cstr
+}
+
+Traced: rec
+
+Tracked: rec
+
+#Traced
+twice[T: copy]: fun(value: T) -> T => value
+
+#Traced
+pick[A, const n: usize]: fun(first: A, second: A) -> A => first
+
+#Tracked
+Box[T: copy]: rec
+{
+	value: T
+}
+
+#Tracked
+Pair[A, B]: rec
+{
+	first: A
+	second: B
+}
+
+for f in modOf(test).functions
+	if f is #Traced && f.isGeneric
+		"traced{f.name}"[...f.typeParameters ps]: fun(...f.parameters args) -> f.result => f.value[...ps](...args)
+
+for box in modOf(test).genericTypes
+{
+	if box is #Tracked
+	{
+		"{box.name}Ref"[...box.typeParameters ps]: rec
+		{
+			target: ptr[box.type[...ps]]
+		}
+
+		box.type[...box.typeParameters ps]: impl Describe
+		{
+			describe: fun(self) -> cstr => typeOf(box.type[...ps]).name
+		}
+	}
+}
+
+main: fun
+{
+	printf("%d %s\n", tracedtwice(4), tracedpick[cstr, 2]("a", "b"))
+	var box = Box(3)
+	val ref = BoxRef(@box)
+	ref.target.value = 5
+	printf("%d %s %s\n", box.value, box.describe(), Pair(1, true).describe())
+}

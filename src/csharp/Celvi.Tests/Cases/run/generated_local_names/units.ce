@@ -1,0 +1,10 @@
+mod test.units
+
+Saved: pub rec
+
+#Saved
+Knight: pub rec
+{
+	health: i32
+	armor: i32
+}

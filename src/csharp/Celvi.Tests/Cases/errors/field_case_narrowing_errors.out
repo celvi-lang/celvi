@@ -1,0 +1,6 @@
+Error at field_case_narrowing_errors.ce:23:29
+22 │ outer = Outer(State.idle)
+23 │ val value = payload.of(field.of(outer))
+                            ╘═════════════╛ 'field.of(outer)' might not be 'case'
+
+[compilation failed]

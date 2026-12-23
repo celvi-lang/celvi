@@ -1,0 +1,107 @@
+mod test
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Tag: rec
+{
+	index: i32
+	name: str
+}
+
+Mark: enum
+{
+	plain
+	level(value: i32)
+}
+
+Of[T]: rec
+{
+	size: i32
+}
+
+Fixed: rec
+
+Point: rec
+{
+	x: i32
+	y: u8
+}
+
+Table[T]: rec
+{
+	value: T
+
+	for field, i in typeOf(T).fields
+	{
+		#Tag(i, "{field.name}!")
+		#Mark.level(i * 2)
+		#Of[field.type](7)
+		#Fixed
+		"{field.name}Changed" changed: bool
+
+		#Tag(i, field.name)
+		"get{field.name}": fun(self, #Mark.level(i + 5) a: i32) -> i32 => i + a
+
+		#Tag(i, field.name)
+		"{field.name}Index": const i32 = i
+
+		#Tag(i, field.name)
+		"{field.name}Text": get(self) -> i32 => i
+	}
+}
+
+Kind[T]: enum
+{
+	none
+
+	for field, i in typeOf(T).fields
+	{
+		#Tag(i, field.name)
+		"{field.name}"
+	}
+}
+
+show[T]: fun
+{
+	for field in typeOf(T).fields
+	{
+		if field is #Tag tag
+			printf("field %s %d %d\n", cstr(field.name), tag.index, i32(tag.name.byteLength))
+		if field is #Mark mark
+		{
+			match mark
+			{
+				level(val value) => printf("level %d\n", value)
+				plain => printf("plain\n")
+			}
+		}
+		if field is #Of[i32] size
+			printf("i32 %d\n", size.size)
+		if field is #Fixed
+			printf("fixed\n")
+	}
+	for method in typeOf(T).methods
+	{
+		if method is #Tag tag
+			printf("method %s %d\n", cstr(method.name), tag.index)
+		for p in method.parameters
+			if p is #Mark mark
+				if mark is level(val value)
+					printf("param %d\n", value)
+	}
+	for constant in typeOf(T).constants
+		if constant is #Tag tag
+			printf("constant %s %d\n", cstr(constant.name), tag.index)
+	for property in typeOf(T).properties
+		if property is #Tag tag
+			printf("property %s %d\n", cstr(property.name), tag.index)
+	for c in typeOf(T).cases
+		if c is #Tag tag
+			printf("case %s %d\n", cstr(c.name), tag.index)
+}
+
+main: fun
+{
+	show[Table[Point]]()
+	show[Kind[Point]]()
+}

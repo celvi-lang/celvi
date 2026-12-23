@@ -388,7 +388,10 @@ public sealed partial class SignatureCollector
 		if (node.IsBlanket)
 			return ResolveBlanketTarget(impl, node);
 		
-		var symbol = context.ResolveTypeName(node.Target, true);
+		if (context.FindPackInstance(node.Target, () => impl.TargetArguments) is { } packed)
+			return packed;
+		
+		var symbol = context.FindListedDefinition(node.Target) ?? context.ResolveTypeName(node.Target, true);
 		
 		if (TypeOverloads.FindFamily(symbol) is { } family)
 		{
@@ -421,6 +424,10 @@ public sealed partial class SignatureCollector
 			
 			case PrimitiveType primitive when impl.TargetArguments.IsEmpty:
 				return primitive;
+			
+			case TypeParameterSymbol parameter when impl.TargetArguments.IsEmpty &&
+			                                        context.Template?.Binding?.Names.ContainsValue(parameter) == true:
+				return parameter;
 			
 			case PrimitiveType:
 				Diagnostics.Add(new(DiagnosticSeverity.Error, location, $"'{name}' takes no generic arguments"));
@@ -519,14 +526,18 @@ public sealed partial class SignatureCollector
 			target = _typePool.Instantiate(definition, [..impl.TargetArguments]);
 		
 		_implTargets[impl] = target;
-		foreach (var property in impl.Properties)
+		var node = (ImplNode)declaration.Node;
+		foreach (var property in impl.Properties.Concat(node.Forms.Select(form => _symbolTable.DeclarationSymbols[form])
+			         .OfType<PropertySymbol>()))
 			property.ContainingType = target;
 		
 		var memberContext = declaration.Context with { ContainingType = target, ImplBlock = impl };
-		foreach (var member in ((ImplNode)declaration.Node).Members)
+		_memberContexts[declaration.Node] = memberContext;
+		foreach (var member in node.Members.Concat(node.Forms))
 		{
+			var templated = WithTemplate(memberContext, member);
 			var memberSymbol = _symbolTable.DeclarationSymbols[member];
-			_declarations[memberSymbol] = new(member, WithTypeParameters(memberContext, memberSymbol));
+			_declarations[memberSymbol] = new(member, WithTypeParameters(templated, memberSymbol));
 			if (member is FunctionNode function)
 			{
 				RegisterBounds(function.TypeParameters, ((FunctionSymbol)memberSymbol).DeclaredTypeParameters,
@@ -539,7 +550,7 @@ public sealed partial class SignatureCollector
 				continue;
 			
 			foreach (var accessor in property.Accessors)
-				_declarations[_symbolTable.DeclarationSymbols[accessor]] = new(accessor, memberContext);
+				_declarations[_symbolTable.DeclarationSymbols[accessor]] = new(accessor, templated);
 		}
 	}
 	
@@ -549,7 +560,8 @@ public sealed partial class SignatureCollector
 			: context;
 	
 	private Constant? EvaluateConstant(IExpressionNode expression, ResolutionContext context, TypeSymbol? targetType) =>
-		constants!.EvaluateConstant(expression, context, targetType);
+		_typePool.Track((AnswerKind.Constant, expression),
+			() => constants!.EvaluateConstant(expression, context, targetType), AnswerScope.Constant);
 	
 	private ValueParameterUse? FindValueParameterUse(IExpressionNode expression, ResolutionContext context) =>
 		constants!.FindValueParameterUse(expression, context);

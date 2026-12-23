@@ -1,0 +1,64 @@
+bag 0
+bag 0
+written
+drop 2
+bag 22
+drop 12
+bag 21
+drop 11
+drop 1
+bag 0
+bag 0
+concrete
+drop 2
+bag 22
+drop 12
+bag 21
+drop 11
+drop 1
+bag 0
+bag 0
+generic
+drop 2
+bag 22
+drop 12
+bag 21
+drop 11
+drop 1
+set 0
+drop 0
+drop 1
+drop 10
+drop 11
+filled
+drop 21
+drop 20
+drop 0
+drop 1
+early
+drop 101
+drop 100
+late
+drop 101
+drop 100
+copied 5
+drop 6
+named 40 41
+drop 41
+drop 40
+defaults 0
+bag 0
+bag 0
+bags
+bag 0
+bag 0
+bag 0
+bag 0
+passed 81
+drop 71
+bag 91
+drop 81
+bag 90
+drop 80
+drop 70
+[exit code 0]

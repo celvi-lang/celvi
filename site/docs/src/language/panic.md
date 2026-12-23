@@ -120,7 +120,7 @@ Two wildcard imports that both bring one in are an error, reported at each.
 | Message | Cause |
 | --- | --- |
 | 'never' can only be a return type | A `panic` expression is stored. |
-| 'i32' is not a string | A message to the standard library's operators has a run-time value in a hole. |
+| 'count' isn't a constant | A message to the standard library's operators has a run-time value in a hole. |
 | Cannot declare 'panic' operators in types | A panic operator is declared in a type. |
 | 'panic' operators need one or two parameters | A panic operator has no parameters or more than two. |
 | 'panic' operators need a 'str' location | A panic operator's last parameter is not a `str`. |

@@ -150,7 +150,7 @@ An `fstr` has no default, so it does not meet `T: default`. A variable of the ty
 
 ## Outside templates
 
-Outside a template, a string with holes is a constant string, and every hole must be a constant string, as [`str` and `cstr`](str.md) describes.
+Outside a template, a string with holes is a constant string, and every hole must be a constant string, integer, `bool` or `char`, as [`str` and `cstr`](str.md) describes.
 
 ## Diagnostics
 

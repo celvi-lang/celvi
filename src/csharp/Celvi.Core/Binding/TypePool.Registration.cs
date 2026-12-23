@@ -11,6 +11,7 @@ public sealed partial class TypePool
 {
 	public void RegisterRecord(RecordSymbol record) => SizeTable.Register(record, () =>
 	{
+		ReadLayout(record);
 		if (GetPartSizes(GetMembers(record).OfType<FieldSymbol>().Select(GetTypeOfMember)) is not { } fieldSizes)
 			return null;
 		
@@ -41,6 +42,7 @@ public sealed partial class TypePool
 		
 		SizeTable.Register(enumType, () =>
 		{
+			ReadLayout(enumType);
 			var tagSize = SizeTable.GetSize(tagType);
 			if (!enumType.HasPayload)
 				return tagSize;
@@ -114,7 +116,7 @@ public sealed partial class TypePool
 		FunctionType function => function.ParameterTypes.Append(function.ReturnType)
 			.Select(part => FindForeign(part, visited))
 			.FirstOrDefault(static foreign => foreign is not null),
-		ArrayType or RecordSymbol or EnumSymbol when visited.Add(type) => GetParts(type)
+		ArrayType or RecordSymbol or EnumSymbol or GeneratedFieldsType when visited.Add(type) => GetParts(type)
 			.Select(part => FindForeign(part, visited))
 			.FirstOrDefault(static foreign => foreign is not null),
 		_ => null
@@ -206,6 +208,18 @@ public sealed partial class TypePool
 		? enumType.Cases.FirstOrDefault(enumCase => GetMatchValues(enumType, enumCase).Contains(value)) ??
 		  GetElseCase(enumType)
 		: enumType.Cases.FirstOrDefault(enumCase => GetCaseValue(enumType, enumCase) == value);
+	
+	public void RegisterFieldType(FieldSymbol field, TypeSymbol type) => _memberTypes[field] = type;
+	
+	public void SetFieldsInProgress(RecordSymbol record, bool inProgress)
+	{
+		if (inProgress)
+			_fieldsInProgress.Add(record);
+		else
+			_fieldsInProgress.Remove(record);
+	}
+	
+	public TypeSymbol? FindTypeOfMember(TypedMemberSymbol member) => _memberTypes.GetValueOrDefault(member);
 	
 	public void RegisterMember(TypeSymbol containingType, TypedMemberSymbol member, TypeSymbol memberType)
 	{

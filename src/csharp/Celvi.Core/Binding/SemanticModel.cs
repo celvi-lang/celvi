@@ -35,6 +35,7 @@ public sealed class SemanticModel
 	private readonly Func<EnumSymbol, EnumCaseSymbol, BigInteger>? _caseValues;
 	private readonly Func<FileSymbol, ImportEnvironment?>? _imports;
 	private readonly Func<FunctionSymbol, Constant?>? _foldedFunctions;
+	private readonly Func<PropertySymbol, TypeSymbol?>? _propertyTypes;
 	private readonly List<SourceLocation> _inactiveCalls = [];
 	private readonly Lazy<Dictionary<string, Dictionary<TextRange, List<SymbolReference>>>> _usages;
 	private readonly Lazy<Dictionary<string, SymbolReference>> _types;
@@ -49,8 +50,10 @@ public sealed class SemanticModel
 		Func<EnumSymbol, EnumCaseSymbol, BigInteger>? caseValues = null,
 		Func<FileSymbol, ImportEnvironment?>? imports = null,
 		Func<FunctionSymbol, Constant?>? foldedFunctions = null,
-		IEnumerable<IResolvedExpressionNode>? signatureExpressions = null)
+		IEnumerable<IResolvedExpressionNode>? signatureExpressions = null,
+		Func<PropertySymbol, TypeSymbol?>? propertyTypes = null)
 	{
+		_propertyTypes = propertyTypes;
 		_path = path;
 		_imports = imports;
 		_foldedFunctions = foldedFunctions;
@@ -401,6 +404,13 @@ public sealed class SemanticModel
 				
 				break;
 			
+			case ResolvedMetadataLoopStatementNode n:
+				AddLocal(n.Variable);
+				if (n.Index is { } fieldIndex)
+					AddLocal(fieldIndex);
+				
+				break;
+			
 			case ResolvedCursorForStatementNode { Syntax: ForStatementNode loop } n:
 				if (n.Index is { } cursorIndex)
 					AddLocal(cursorIndex);
@@ -519,6 +529,7 @@ public sealed class SemanticModel
 			ResolvedLoopStatementNode n => (n.Label, n.Label?.Identifier),
 			ResolvedRangeForStatementNode n => (n.Label, n.Label?.Identifier),
 			ResolvedCursorForStatementNode n => (n.Label, n.Label?.Identifier),
+			ResolvedMetadataLoopStatementNode n => (n.Label, n.Label?.Identifier),
 			ResolvedBreakExpressionNode { Syntax: BreakExpressionNode { Label: { } target } } n =>
 				(n.Label, FindName(target)),
 			ResolvedContinueExpressionNode { Syntax: ContinueExpressionNode { Label: { } target } } n =>
@@ -590,7 +601,7 @@ public sealed class SemanticModel
 				info.Signature.ReturnType,
 			(_, FunctionAccessor { Function: var setter }) when _functions?.Invoke(setter) is { } info =>
 				info.Signature.GetDeclaredType(info.Signature.ParameterTypes.Length - 1),
-			_ => null
+			_ => _propertyTypes?.Invoke(property)
 		};
 		
 		var accessors = new[] { property.Getter, property.Setter }.OfType<FunctionAccessor>()

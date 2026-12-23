@@ -1,0 +1,42 @@
+mod test.chains
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Base: rec
+{
+	x: i32
+	y: i32
+}
+
+D: rec
+{
+	for field in typeOf(Base).fields
+		"{field.name}D": field.type
+}
+
+C: rec
+{
+	for field in typeOf(D).fields
+		"{field.name}C": field.type
+}
+
+B: rec
+{
+	for field in typeOf(Base).fields
+		"{field.name}B": C
+}
+
+A: rec
+{
+	for field in typeOf(B).fields
+		for inner in typeOf(field.type).fields
+			"{field.name}{inner.name}": inner.type
+}
+
+run: pub fun
+{
+	printf("C %zu B %zu A %zu\n", typeOf(C).fields.length, typeOf(B).fields.length, typeOf(A).fields.length)
+	for field in typeOf(B).fields
+		for inner in typeOf(field.type).fields
+			printf("%s%s\n", cstr(field.name), cstr(inner.name))
+}

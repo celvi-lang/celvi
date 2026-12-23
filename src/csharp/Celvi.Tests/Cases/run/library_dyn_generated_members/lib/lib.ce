@@ -1,0 +1,21 @@
+mod lib
+
+Shape[T]: pub trait
+{
+	first: fun(self) -> i32
+
+	for field in typeOf(T).fields
+	{
+		"get{field.name}": fun(self) -> i32
+		"twice{field.name}": fun(self) -> i32 => self.first() * 2
+		"{field.name}Value": prop i32
+		{
+			get(self)
+			set(mut self, value)
+		}
+	}
+
+	last: fun(self) -> i32
+}
+
+read[T]: pub fun(shape: dyn[mut Shape[T]]) -> i32 => shape.first() + shape.last()

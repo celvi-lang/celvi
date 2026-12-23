@@ -253,8 +253,7 @@ public sealed class TypeInference(TypePool typePool)
 			? typePool.GetBounds(parameter)
 				.Where(bound => bound.Trait == trait)
 				.Select(static bound => bound.Arguments)
-			: typePool.FindConformances(type)
-				.Where(conformance => conformance.Trait == trait)
+			: typePool.FindConformances(type, trait)
 				.Select(conformance => typePool.GetConformanceArguments(conformance, type));
 	
 	private Dictionary<TypeParameterSymbol, TypeSymbol>? Match(ImmutableArray<TypeSymbol> expected,

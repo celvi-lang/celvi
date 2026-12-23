@@ -1,0 +1,36 @@
+Error at main.ce:54:3
+53 │ "{field.name}Count": const i32
+54 │ new: op(value: field.type)
+     ╘═╛ Cannot generate this declaration from type parameters
+
+Error at main.ce:66:12
+65 │ {
+66 │     val box = Box[Text]()
+                   ╘═══════╛ 'Box[Text]' needs 'Shown.health'
+
+Error at main.ce:66:12
+65 │ {
+66 │     val box = Box[Text]()
+                   ╘═══════╛ 'Box[Text]' needs 'Shown.label'
+
+Error at main.ce:66:12
+65 │ {
+66 │     val box = Box[Text]()
+                   ╘═══════╛ 'Box[Text]' needs 'Shown.limit'
+
+Error at main.ce:67:12
+66 │ val box = Box[Text]()
+67 │ val dup = Dup[Stat]()
+               ╘═══════╛ 'limit' is declared more than once in 'Dup[Stat]'
+
+Error at main.ce:68:13
+67 │ val dup = Dup[Stat]()
+68 │ val bare = Bare[Text]()
+                ╘════════╛ 'Bare[Text]' needs 'Shows[Text].nameLabel'
+
+Error at main.ce:68:13
+67 │ val dup = Dup[Stat]()
+68 │ val bare = Bare[Text]()
+                ╘════════╛ 'Bare[Text]' needs 'Shows[Text].nameCount'
+
+[compilation failed]

@@ -197,7 +197,9 @@ An `@` binding into a temporary input, such as the result of a call, keeps the t
 
 The bindings of a `match` arm exist in its guard and its body.
 
-The bindings of an `is` exist where the test is known to have passed. That is on the right of `&&`, in the body of the `if` or `while` whose condition holds it, and in the `match` arm whose guard holds it. Such a guard cannot bind a name of the arm's pattern again. The bindings do not exist in an `else`, after `||`, under `!`, or after the statement.
+The bindings of an `is` exist where the test is known to have passed. That is on the right of `&&`, in the body of the `if` or `while` whose condition holds it, and in the `match` arm whose guard holds it. Such a guard cannot bind a name of the arm's pattern again.
+
+`!` turns this around. Where `!(x is Foo f)` is known to have failed, the test passed: in the `else` of its `if`, and on the right of a `||` that follows it. When the body of an `if` without an `else` always leaves, through `ret`, `break`, `cont` or a call that never returns, the rest of the block knows its condition failed. The bindings exist nowhere else.
 
 ```celvi
 ~ mod example
@@ -230,6 +232,35 @@ main: fun
 total 3
 ```
 
+```celvi
+~ mod example
+~
+~ use std.io.printLine
+~
+Shape: enum
+{
+	empty
+	circle(radius: i32)
+}
+
+doubled: fun(shape: Shape) -> i32
+{
+	if !(shape is circle(val r))
+		ret 0
+
+	ret r * 2
+}
+
+main: fun
+{
+	printLine("{doubled(Shape.circle(5))} {doubled(Shape.empty)}")
+}
+```
+
+```output
+10 0
+```
+
 ## Diagnostics
 
 | Message | Cause |
@@ -259,5 +290,5 @@ total 3
 ## See also
 
 - [Pattern matching](../pattern-matching.md) and [The `is` operator](../pattern-matching.md#the-is-operator) in the guide
-- [`match`](match.md), [`if`](if.md), [`while` and `do`](while.md), [`dyn`](dyn.md)
+- [`match`](match.md), [`if`](if.md), [`while` and `do`](while.md), [`dyn`](dyn.md), [`typeOf`](typeof.md)
 - [Testing the type](../trait-objects.md#testing-the-type) and [Moving parts out](../pattern-matching.md#moving-parts-out) in the guide

@@ -1,0 +1,70 @@
+mod test
+
+use lib.*
+use a
+use b
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Point: rec
+{
+	#Limit(5)
+	x: i32
+	#Limit(50)
+	y: i32
+	z: i32
+}
+
+Point: impl Sized
+{
+	size: const i32 = 10
+	scaled: const fun(amount: i32) -> i32
+	{
+		var total = 0
+		for i in 0..2
+			total += amount
+
+		ret total
+	}
+}
+
+Circle: rec
+{
+	radius: i32
+}
+
+Circle: impl Shape[Point]
+{
+	getx: fun(self) -> i32 => self.radius
+	gety: fun(self) -> i32 => self.radius * 2
+	getz: fun(self) -> i32 => self.radius * 3
+}
+
+Logger: rec
+
+Logger: impl Handle[i32]
+{
+	handle: fun(self, value: i32) -> i32 => value * 7
+}
+
+Logger: impl Handles[Point]
+
+Logger: impl Handles[Common]
+
+use2[H: Handles[Point]]: fun(handler: H) -> i32 => handler.handle(2)
+
+area[S: Shape[Point]]: fun(shape: S) -> i32 => shape.gety() + shape.getz()
+
+main: fun
+{
+	for field in typeOf(Table[Point]).fields
+		printf("%s ", cstr(field.name))
+	printf("\n%d %d\n", a.run(), b.run())
+	var grid = Grid[Common](Common(0, 0))
+	touch(@grid)
+	printf("%d %s\n", countSeen(grid), Grid[Common].secondText)
+	printf("%d\n", wrap(Point(1, 2, 3)))
+	printf("%d %d\n", runAll(Logger()), use2(Logger()))
+	val circle = Circle(4)
+	printf("%d\n", area(circle))
+}

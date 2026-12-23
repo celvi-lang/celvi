@@ -1,0 +1,13 @@
+mod game
+
+Hero: pub rec
+{
+	health: i32
+
+	for field in typeOf(Hero).fields
+	{
+		"{field.name}Changed" changed: pvt bool
+		"{field.name}Seen" seen: pvt set bool
+		"{field.name}Hidden" hidden: pvt fun(self) {}
+	}
+}

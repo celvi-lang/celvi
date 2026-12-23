@@ -1,0 +1,134 @@
+mod test
+
+use shapes.[Circle, Tracked]
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Tag: rec
+{
+	id: i32
+}
+
+for T in modOf(shapes).types
+{
+	if T is #Tracked
+	{
+		"{typeOf(T).name}State": rec
+		{
+			for field, i in typeOf(T).fields
+			{
+				#Tag(i + 50)
+				"{field.name}Old" old: field.type
+			}
+		}
+	}
+}
+
+Registry: rec
+{
+	for T in modOf(shapes).types
+	{
+		"{typeOf(T).name}Count" count: i32
+		"name{typeOf(T).name}" name: get -> cstr => cstr(typeOf(T).name)
+	}
+}
+
+Player: rec
+{
+	health: i32
+	speed: i32
+
+	for field in typeOf(Player).fields
+	{
+		"{field.name}Changed" changed: bool
+		"{field.name}Max" max: const i32 = 100
+	}
+}
+
+Chain: rec
+{
+	for field in typeOf(Player).fields
+	{
+		if field is typeOf(Player).changed flag && flag.type == bool
+			"{flag.name}Again" again: i32
+	}
+}
+
+total: const fun -> i32
+{
+	var sum = 0
+	for field in typeOf(Player).fields
+	{
+		if field is typeOf(Player).max max
+			sum += max.value
+	}
+
+	ret sum
+}
+
+known: const i32 = total()
+
+main: fun
+{
+	var state = CircleState()
+	val circle = Circle(4, 6)
+	for field in typeOf(Circle).fields
+	{
+		if field is typeOf(CircleState).old old && field.type: copy
+		{
+			old.of(state) = field.of(circle)
+			if old is #Tag tag
+				printf("%s tag %d\n", cstr(old.name), tag.id)
+		}
+	}
+
+	printf("%d %d\n", state.radiusOld, state.xOld)
+	var registry = Registry()
+	for T in modOf(shapes).types
+	{
+		if T is typeOf(Registry).count count
+		{
+			count.of(registry) += i32(sizeOf(T))
+			printf("%s = %d\n", cstr(count.name), count.of(registry))
+		}
+	}
+
+	var player = Player()
+	for field in typeOf(Player).fields
+	{
+		match field
+		{
+			typeOf(Player).changed flag => flag.of(player) = true
+			else => printf("no %s\n", cstr(field.name))
+		}
+	}
+
+	for first in typeOf(Player).fields
+	{
+		for second in typeOf(Player).fields
+		{
+			if first is typeOf(Player).changed a && second is typeOf(Player).changed b
+				printf("%s+%s ", cstr(a.name), cstr(b.name))
+		}
+	}
+
+	printf("\n%d\n", known)
+	if typeOf(Player).fields[1] is typeOf(Player).changed flag
+		printf("indexed %s %d\n", cstr(flag.name), i32(flag.of(player)))
+
+	for field in typeOf(Player).fields
+	{
+		if field is typeOf(Player).changed flag
+		{
+			for again in typeOf(Chain).fields
+			{
+				if field is typeOf(Chain).again found
+					printf("%s ", cstr(found.name))
+			}
+		}
+	}
+
+	printf("\n")
+	val holds = typeOf(Player).fields[0] is typeOf(Player).changed
+	printf("%d\n", i32(holds))
+}

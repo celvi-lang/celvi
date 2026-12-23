@@ -1,5 +1,6 @@
 ﻿using Celvi.Core.Syntax.Nodes;
 using Celvi.Core.Text;
+using Celvi.Diagnostics;
 
 namespace Celvi.Core.Syntax;
 
@@ -20,6 +21,12 @@ public sealed partial class FileParser
 		
 		do
 		{
+			if (StartsSplice(index))
+			{
+				ParseTypeSplice(ref index, parameters);
+				continue;
+			}
+			
 			var isValue = Match(ref index, TokenType.KeywordConst);
 			if (!Match(ref index, out var name, TokenType.Identifier))
 			{
@@ -131,13 +138,52 @@ public sealed partial class FileParser
 		return isPartial ? parameters : null;
 	}
 	
+	private void ParseTypeSplice(ref int index, List<TypeParameterNode> parameters)
+	{
+		var dots = Tokens[index++];
+		var source = ParseExpression(ref index);
+		Token? name = IsOnSameLine(index) && Match(ref index, out var written, TokenType.Identifier) ? written : null;
+		var group = new SpliceGroup(name, source, Span(dots, Tokens[index - 1]));
+		var expansion = ExpandTypeSplice?.Invoke(source) ?? new([],
+			templateDepth > 0 ? null : "Cannot splice parameters outside generated declarations");
+		
+		if (expansion.Error is { } error)
+			Report(Tokens[index - 1] with { SourceLocation = group.SourceLocation }, error);
+		
+		group.IsPack = expansion.IsPack;
+		if (expansion.IsPack)
+		{
+			parameters.Add(new TypeParameterNode(name ?? new(TokenType.Identifier, group.SourceLocation, "..."), [],
+				[], []) { Splice = group, SpliceIndex = -1 });
+			
+			return;
+		}
+		
+		parameters.AddRange(expansion.Parameters.Select((parameter, k) =>
+			new TypeParameterNode(new(TokenType.Identifier, group.SourceLocation, parameter.Name),
+				parameter.Keywords.IsDefault ? [] : parameter.Keywords, [], [])
+			{
+				ValueType = parameter.IsValue ? new SplicedTypeNode(group, k) { IsValueType = true } : null,
+				Splice = group,
+				SpliceIndex = k
+			}));
+	}
+	
 	private bool ParseConstraints(ref int index, List<Token> keywords, List<ITypeNode> traits,
 		List<ConstructorConstraintNode> constructors, List<ITypeNode> enumTags, bool isOnOneLine,
-		List<TypeParameterNode>? declared = null, List<ITypeNode>? constantTraits = null)
+		List<TypeParameterNode>? declared = null, List<ITypeNode>? constantTraits = null,
+		List<TemplateNode>? templates = null)
 	{
 		do
 		{
-			if (constantTraits is not null && Match(ref index, TokenType.KeywordConst))
+			if (templates is not null && StartsTemplate(index))
+			{
+				if (ParseRequirementTemplate(ref index) is not { } template)
+					return false;
+				
+				templates.Add(template);
+			}
+			else if (constantTraits is not null && Match(ref index, TokenType.KeywordConst))
 			{
 				if (ParseConstraintType(ref index, declared) is not { } constant)
 					return false;
@@ -273,6 +319,49 @@ public sealed partial class FileParser
 		return null;
 	}
 	
+	private TypeParameterNode ParseConstraintTest(ref int index, Token colon)
+	{
+		var keywords = new List<Token>();
+		var traits = new List<ITypeNode>();
+		var constructors = new List<ConstructorConstraintNode>();
+		var enumTags = new List<ITypeNode>();
+		var constantTraits = new List<ITypeNode>();
+		var declared = new List<TypeParameterNode>();
+		var reported = Diagnostics.Count;
+		if (ParseConstraints(ref index, keywords, traits, constructors, enumTags, true, declared, constantTraits))
+			return new(colon, keywords, traits, constructors)
+			{
+				Declared = [..declared],
+				EnumTag = enumTags.FirstOrDefault(),
+				ConstantTraits = [..constantTraits]
+			};
+		
+		if (Diagnostics.Count == reported)
+			ReportExpected(index, "a constraint");
+		
+		throw new ParseException(Diagnostics.Last());
+	}
+	
+	private TypeParameterNode ParseQuietDeclaredParameter(ref int index)
+	{
+		var attempt = new List<Diagnostic>();
+		var outer = Diagnostics.Redirect(attempt);
+		TypeParameterNode parameter;
+		try
+		{
+			parameter = ParseDeclaredParameter(ref index);
+		}
+		finally
+		{
+			Diagnostics.Redirect(outer);
+		}
+		
+		foreach (var diagnostic in attempt)
+			Diagnostics.Add(diagnostic);
+		
+		return parameter;
+	}
+	
 	private TypeParameterNode ParseDeclaredParameter(ref int index)
 	{
 		var name = Tokens[index];
@@ -302,7 +391,7 @@ public sealed partial class FileParser
 	{
 		try
 		{
-			return ParseExpression(ref index);
+			return ParseParameterDefault(ref index);
 		}
 		catch (ParseException e)
 		{

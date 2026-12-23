@@ -1,7 +1,7 @@
 Error at internal_names.ce:17:19
 16 │ val x = 5
 17 │ printf("%s\n", "{flag}")
-                      ╘══╛ 'bool' is not a string
+                      ╘══╛ 'flag' isn't a constant
 
 Error at internal_names.ce:18:17
 17 │ printf("%s\n", "{flag}")
@@ -11,7 +11,7 @@ Error at internal_names.ce:18:17
 Error at internal_names.ce:19:19
 18 │ printf("%d\n", 340282366920938463463374607431768211456)
 19 │ val length = "a {x}".byteLength
-                      ^ 'i32' is not a string
+                      ^ 'x' isn't a constant
 
 Error at internal_names.ce:20:23
 19 │ val length = "a {x}".byteLength

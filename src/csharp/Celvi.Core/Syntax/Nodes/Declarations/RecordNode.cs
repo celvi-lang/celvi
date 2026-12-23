@@ -16,13 +16,26 @@ public sealed class RecordNode
 	public ImmutableArray<Token> Modifiers { get; } = modifiers.ToImmutableArray();
 	public Token? Visibility { get; init; }
 	public bool IsOwn { get; init; }
-	public ImmutableArray<IDeclarationNode> Members { get; } = members.ToImmutableArray();
+	public ImmutableArray<IDeclarationNode> WrittenMembers { get; } = members.ToImmutableArray();
+	
+	public ImmutableArray<IDeclarationNode> Members
+	{
+		get => field.IsDefault ? field = [..WrittenMembers.Where(static member => member is not TemplateNode)] : field;
+		set;
+	}
+	
+	public ImmutableArray<IDeclarationNode> Forms { get; set; } = [];
+	
+	public IReadOnlyDictionary<IDeclarationNode, int> FormSlots { get; set; } =
+		ImmutableDictionary<IDeclarationNode, int>.Empty;
+	
 	public ImmutableArray<TypeParameterNode> TypeParameters { get; init; } = [];
 	public SourceLocation? Body { get; init; }
 	public Token? LastHeaderToken { get; init; }
 	public ImmutableArray<ITypeNode> Traits { get; init; } = [];
 	public ImmutableArray<ITypeNode> ConstantTraits { get; init; } = [];
 	public bool IsUnion { get; init; }
+	public ImmutableArray<AttributeNode> Attributes { get; internal set; } = [];
 }
 
 public sealed class FieldNode
@@ -37,6 +50,7 @@ public sealed class FieldNode
 	public ImmutableArray<Token> Modifiers { get; } = modifiers.ToImmutableArray();
 	public Token? Visibility { get; init; }
 	public Token? WriteVisibility { get; init; }
+	public ImmutableArray<AttributeNode> Attributes { get; init; } = [];
 	public SourceLocation SourceLocation { get; } = identifier.SourceLocation;
 }
 

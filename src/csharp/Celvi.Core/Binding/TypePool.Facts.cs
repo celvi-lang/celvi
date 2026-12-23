@@ -31,9 +31,9 @@ public sealed partial class TypePool
 		TypeParameterSymbol or InvalidType => true,
 		_ when HasDefault(type) => true,
 		RecordSymbol { HasDestructor: true } => false,
-		RecordSymbol record => visited.Add(record) && GetMembers(record)
-			.OfType<FieldSymbol>()
+		RecordSymbol record => visited.Add(record) && GetStoredFields(record)
 			.Any(field => !field.IsRequired && HasDefaultPart(GetTypeOfMember(field), visited)),
+		GeneratedFieldsType generated => generated.FieldTypes.Any(part => HasDefaultPart(part, visited)),
 		ArrayType array => HasDefaultPart(array.ElementType, visited),
 		_ => false
 	};
@@ -44,7 +44,8 @@ public sealed partial class TypePool
 	{
 		PointerType => true,
 		ArrayType array => HoldsPointers(array.ElementType, visited),
-		RecordSymbol or EnumSymbol => visited.Add(type) && GetParts(type).Any(part => HoldsPointers(part, visited)),
+		RecordSymbol or EnumSymbol or GeneratedFieldsType => visited.Add(type) &&
+		                                                     GetParts(type).Any(part => HoldsPointers(part, visited)),
 		_ => false
 	};
 	
@@ -63,7 +64,7 @@ public sealed partial class TypePool
 			case RecordSymbol { IsOwn: true } or RecordSymbol { HasDestructor: true } or EnumSymbol { IsOwn: true }:
 				return true;
 			
-			case not (NamedTypeSymbol or ArrayType):
+			case not (NamedTypeSymbol or ArrayType or GeneratedFieldsType):
 				return !ContainsTypeParameters(type) && !IsCopy(type);
 		}
 		
@@ -334,7 +335,7 @@ public sealed partial class TypePool
 	private bool MatchesFields(RecordSymbol record, List<FieldSymbol> fields, FunctionSignature expected)
 	{
 		var count = expected.ParameterTypes.Length - 1;
-		if (fields.Count != count || record.IsUnion)
+		if (fields.Count != count || record.IsUnion || HasUnknownFields(record))
 			return false;
 		
 		for (var i = 0; i < count; i++)
@@ -393,43 +394,65 @@ public sealed partial class TypePool
 	private TypeFacts GetFacts(TypeSymbol type)
 	{
 		if (_facts.TryGetValue(type, out var facts))
+		{
+			Reads?.Recall((AnswerKind.Facts, type));
 			return facts;
+		}
 		
+		var questions = openQuestionCount;
 		_facts[type] = TypeFacts.Plain;
-		facts = type switch
+		facts = Track((AnswerKind.Facts, type), () => FindFacts(type));
+		if (questions == openQuestionCount)
+			_facts[type] = facts;
+		else
+			_facts.Remove(type);
+		
+		return facts;
+	}
+	
+	private TypeFacts FindFacts(TypeSymbol type)
+	{
+		if (type is NamedTypeSymbol)
+			ReadLayout(type);
+		
+		return type switch
 		{
 			RecordSymbol r => Combine(r.HasDestructor, GetParts(r)) with
 			{
 				IsCopy = !r.IsOwn && Combine(r.HasDestructor, GetParts(r)).IsCopy,
 				HasDefault = DeclaresConstructors(r)
 					? HasDefaultConstructor(r)
-					: !r.HasDestructor && GetMembers(r).OfType<FieldSymbol>().All(HasDefault)
+					: !r.HasDestructor && GetStoredFields(r).All(HasDefault)
 			},
 			EnumSymbol e => Combine(false, GetParts(e)) with
 			{
 				IsCopy = !e.IsOwn && Combine(false, GetParts(e)).IsCopy,
 				HasDefault = e.IsExternal || FindCase(e, BigInteger.Zero) is { Fields.IsEmpty: true }
 			},
-			ArrayType => Combine(false, GetParts(type)),
+			ArrayType or GeneratedFieldsType => Combine(false, GetParts(type)),
 			ClosureType => Combine(false, GetParts(type)) with { HasDefault = false },
 			FunctionType or FStrType => TypeFacts.Plain with { HasDefault = TakesNullLiteral(type) },
 			TypeParameterSymbol parameter => new(!parameter.IsCopy, parameter.IsCopy, parameter.HasDefault),
 			DynType => new(true, false, false),
 			_ => TypeFacts.Plain
 		};
-		
-		_facts[type] = facts;
-		return facts;
 	}
 	
-	private IEnumerable<TypeSymbol> GetParts(TypeSymbol type) => type switch
+	private IEnumerable<TypeSymbol> GetParts(TypeSymbol type)
 	{
-		RecordSymbol r => GetMembers(r).OfType<FieldSymbol>().Select(GetTypeOfMember),
-		EnumSymbol e => e.Cases.SelectMany(c => GetPayloadTypes(e, c)),
-		ArrayType array => [array.ElementType],
-		ClosureType closure => closure.CaptureTypes,
-		_ => []
-	};
+		if (type is NamedTypeSymbol)
+			ReadLayout(type);
+		
+		return type switch
+		{
+			RecordSymbol r => GetStoredFields(r).Select(GetTypeOfMember),
+			EnumSymbol e => GetPayloadParts(e),
+			GeneratedFieldsType generated => generated.FieldTypes,
+			ArrayType array => [array.ElementType],
+			ClosureType closure => closure.CaptureTypes,
+			_ => []
+		};
+	}
 	
 	private TypeFacts Combine(bool hasDestructor, IEnumerable<TypeSymbol> parts)
 	{

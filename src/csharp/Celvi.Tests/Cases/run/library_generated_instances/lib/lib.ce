@@ -1,0 +1,95 @@
+mod lib
+
+Limit: pub rec
+{
+	amount: i32
+}
+
+Common: pub rec
+{
+	first: i32
+	second: i32
+}
+
+Sized: pub trait
+{
+	size: const i32
+	scaled: const fun(amount: i32) -> i32
+}
+
+Named: pub trait
+{
+	name: fun(self) -> cstr
+}
+
+Handle[V]: pub trait
+{
+	handle: fun(self, value: V) -> i32
+}
+
+Handles[T]: pub trait req
+	for field in typeOf(T).fields
+		Handle[field.type]
+{
+}
+
+runAll[H: Handles[Common]]: pub fun(handler: H) -> i32 => handler.handle(3)
+
+Table[T: Sized]: pub rec
+{
+	value: T
+
+	for field, i in typeOf(T).fields
+	{
+		if field is #Limit limit && limit.amount > T.scaled(T.size)
+			"{field.name}Big" big: i32
+
+		"{field.name}Seen" seen: bool
+	}
+}
+
+Grid[T]: pub rec
+{
+	value: T
+
+	for field in typeOf(T).fields
+	{
+		"{field.name}Seen" seen: bool
+		"{field.name}Text": const cstr = field.name
+	}
+
+	new: op(value: T)
+	{
+		self.value = value
+	}
+}
+
+touch[T]: pub fun(grid: ptr[Grid[T]])
+{
+	for field in typeOf(T).fields
+		if field is typeOf(Grid[T]).seen seen
+			seen.of(*grid) = true
+}
+
+countSeen[T]: pub fun(grid: Grid[T]) -> i32
+{
+	var count = 0
+	for field in typeOf(Grid[T]).fields
+		if field.type == bool && field.of(grid)
+			count += 1
+
+	ret count
+}
+
+wrap[T: copy]: pub fun(value: T) -> i32
+{
+	var grid = Grid[T](value)
+	touch(@grid)
+	ret countSeen(grid)
+}
+
+Shape[T]: pub trait
+{
+	for field, i in typeOf(T).fields
+		"get{field.name}": fun(self) -> i32
+}

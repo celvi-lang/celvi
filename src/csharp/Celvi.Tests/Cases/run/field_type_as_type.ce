@@ -1,0 +1,85 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+Numeric: trait
+{
+	zero: fun -> Self
+}
+
+i32: impl Numeric
+{
+	zero: fun -> i32 => 7
+}
+
+Inner: rec
+{
+	a: i32
+	b: i64
+}
+
+Middle: rec
+{
+	inner: Inner
+	c: i32
+}
+
+Outer: rec
+{
+	middle: Middle
+	count: i32
+	total: i64
+}
+
+Sizes: rec
+{
+	for field in typeOf(Outer).fields
+		"{field.name}Fields": fun -> i32 => i32(typeOf(field.type).fields.length)
+}
+
+count[T]: fun -> i32 => i32(typeOf(T).fields.length)
+
+leaves[T]: fun(value: imm[T]) -> i32
+{
+	var found = 0
+	for field in typeOf(T).fields
+	{
+		if field.type == i32 || field.type == i64
+			found += 1
+		else
+			found += leaves[field.type](@field.of(*value))
+	}
+	
+	ret found
+}
+
+main: fun
+{
+	var outer = Outer()
+	for field in typeOf(Outer).fields
+	{
+		printf("%d %d", count[field.type](), i32(typeOf(field.type).fields.length))
+		if field.type == i32
+			printf(" i32")
+		
+		if field.type != i64
+			printf(" not-i64")
+		
+		printf("\n")
+		if field.isWritable && field.type: Numeric
+			field.of(outer) = Numeric(field.type).zero()
+		
+		if field.isWritable && field.type: copy + default
+		{
+			val fresh: field.type = field.type()
+			val copy: field.type = fresh
+			field.of(outer) = copy
+		}
+	}
+	
+	printf("%d %d\n", outer.count, leaves[Outer](@outer))
+	printf("%d %d\n", Sizes.middleFields(), Sizes.countFields())
+}

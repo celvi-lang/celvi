@@ -1,0 +1,16 @@
+Hint at main.ce:51:7
+50 │ {
+51 │     val viewed: dyn[K] = value
+             ╘════╛ 'viewed' is never used
+
+Health
+Named
+Helper
+3 Health 1 0
+Hero has Health at 1
+Hero has Named at 2
+2 0
+1 1 1 0
+1
+Pair[i32] 1
+[exit code 0]
