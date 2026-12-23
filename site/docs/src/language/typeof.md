@@ -36,7 +36,8 @@ typeOf(Type).fields
 typeOf(Type).cases
 typeOf(Type).typeArguments
 typeOf(Type).fields.length
-Type is Attribute binding
+typeOf(Type).visibility
+Type is #Attribute binding
 for name in typeOf(Type).fields statement
 typeOf(Type).fields[index]
 for name, index in typeOf(Type).fields statement
@@ -50,11 +51,13 @@ name.of(value) is Trait binding
 name.of(value) is Trait @binding
 name.of(value) is const Trait binding
 name.isWritable
+name.visibility
 name.type: constraints
 Type: constraints
 Type == Type
 Type != Type
 name is #Attribute binding
+name is typeOf(Type).localName binding
 match name { arms }
 match name.of(value) { arms }
 for name in typeOf(Type).cases statement
@@ -187,7 +190,13 @@ A loop over `typeOf(T).constants` runs once per constant of the type, and `name.
 
 ## Attributes
 
-`name is #Attribute binding` tests whether a field or case has an attribute of that type, and names its value, read-only. A generic attribute's arguments can declare names, as in `name is #Cases[C] cases`, by the rules for constraint tests. `name is #Attribute` only tests. `T is #Attribute binding` and `name.type is Attribute binding` read the attributes of a type. [Attributes](attributes.md) covers how they're written.
+`name is #Attribute binding` tests whether a field or case has an attribute of that type, and names its value, read-only. A generic attribute's arguments can declare names, as in `name is #Cases[C] cases`, by the rules for constraint tests. `name is #Attribute` only tests. `T is #Attribute binding` and `name.type is #Attribute binding` read the attributes of a type. [Attributes](attributes.md) covers how they're written.
+
+## Visibility
+
+`name.visibility` is how a field, function, method, property or constant was written, and `typeOf(T).visibility` how a type or trait was. The value is a constant of the built-in enum `visibility`, whose cases are `private`, `module`, `project` and `public`. A member without a keyword is `public`, and a declaration of a module without one is `project`. A `pvt set` field has the visibility it's read with. Cases, parameters and type arguments have no visibility.
+
+`visibility` and its cases aren't reserved: a declaration with one of those names hides it.
 
 ## `match`
 
@@ -201,7 +210,13 @@ In a generated function, `...f.parameters args` copies a listed function's param
 
 `[...f.typeParameters ps]` copies a generic function's or `genericTypes` item's type parameters into a generated declaration's brackets, with their names and constraints, and `...ps` passes them on in brackets, as in `f.value[...ps](...args)` or `box.type[...ps]`. Splicing a generic function's parameters needs its type parameters spliced in the same header. An instance whose arguments are exactly such a copy fits by construction and needs no test. As the target of an `impl`, `box.type[...box.typeParameters ps]: impl Trait` implements the trait for every instance of the listed type.
 
-A name after a computed name, as in `"{field.name}s" items: array[field.type, 4]`, is a local name usable inside the template: in each copy, `self.items` is that copy's member. A declaration's templates see the members written in it and everything other declarations generate. Declarations are expanded in the order their templates read each other; templates that read each other's output in a cycle are an error. In a trait, a list or condition can't depend on `Self`, since every implementer has the same members; member types can. In a generic record or trait, a template over the type's parameters gives each instance its own fields, functions, constants, `val`s, properties and constructors, a generic `impl` block's template gives it functions, a generic enum's template gives it cases, and a generic trait's `req` template gives each instance its requirements, all checked once with stand-ins; a generic impl of such a trait is checked for each instance where it's used. [Generating declarations](../type-metadata.md#generating-declarations) has examples.
+A name after a computed name, as in `"{field.name}s" items: array[field.type, 4]`, is a local name usable inside the template: in each copy, `self.items` is that copy's member. A declaration's templates see the members written in it and everything other declarations generate. Declarations are expanded in the order their templates read each other, whether they ask for a type's members, its size, whether it can be copied, its traits or the value of a constant. Templates that read each other's output in a cycle are an error, and so is a template that asks for the size of its own type or whether that type can be copied. In a trait, a list or condition can't depend on `Self`, since every implementer has the same members; member types can. In a generic record or trait, a template over the type's parameters gives each instance its own fields, functions, constants, `val`s, properties and constructors, a generic `impl` block's template gives it whatever the block can declare, a generic enum's template gives it cases, and a generic trait's `req` template gives each instance its requirements, all checked once with stand-ins; a generic impl of such a trait is checked for each instance where it's used. The attributes of a generated member are worked out for each copy.
+
+`name is typeOf(Type).localName binding` holds where the type generated a member with that local name for the item, and `binding` describes the member, as the variable of a loop over its list does. It works for the fields, constants, functions, methods, properties and cases a template generates, in functions and in the templates of other types. The member's declared type and the conditions of its template are known without another test. The local name has to be declared once in the type, in a template with one loop, and the member has to be visible where the test is.
+
+While a type parameter is unknown, a type with generated fields follows the rules it would with those fields written out. It can't be built field by field, `Type[T]()` needs every field to have a default, and a value whose generated fields could own something is moved when it's passed on. A constructor sets the generated fields in a loop over the template's list that tests for their local name, or in a loop over the type's own fields, and the loop has to set the field for every item that has one.
+
+[Generating declarations](../type-metadata.md#generating-declarations) has examples.
 
 ## Private fields
 
@@ -227,6 +242,7 @@ A loop lists only the fields readable where it's written, and `length` counts th
 | Cannot use 'method.of' outside a call | `name.of(value)` of a method or property is used without a value. |
 | Cannot change 'property.of(*target)' | A property is written outside a test of `isWritable`. |
 | Cannot call a value of type 'function.type' | A function from a loop is called outside a constraint test on its type. |
+| Cannot move parts out of values of type 'T' | After a test such as `T == Letter`, a field that can't be copied is moved out of a value whose type is still written `T`. |
 | Cannot move values out of 'T' | A field whose type isn't known to copy is moved out of a value. |
 | This match doesn't handle every value of 'typeOf[Point].field' | A `match` expression on a description has no `else`. |
 | 'value' isn't a type description | The left side of a constraint test isn't a type or a description of one. |
@@ -242,7 +258,10 @@ A loop lists only the fields readable where it's written, and `length` counts th
 | Cannot bind names to types | A type or trait arm of a `match` on a type has a name after it. |
 | 'value' has no attributes | An attribute test, `is #Attribute` or a `#` arm, is written on a value rather than on a type or an item. |
 | Cannot generate declarations from 'Self' | A trait's generated declaration has a list or condition that depends on `Self`. |
-| Generated declarations depend on themselves | Templates read each other's generated declarations in a cycle, or a type's own template tests for a member the type generates. |
+| Generated declarations depend on themselves | Templates read each other's generated declarations in a cycle, or a type's own template tests for a member the type generates, asks for the type's size or asks whether the type can be copied. |
+| The condition must be a constant | The `if` of a generated declaration depends on something known only at run time. |
+| Cannot leave fields uninitialized | A constructor skips a generated field that has no default, or its loop can skip an item that has one. |
+| No constructor for 'Soa[T]' accepts these arguments | A type with generated fields is built field by field where `T` is unknown. |
 | Cannot generate this declaration from type parameters | A template over a type's parameters holds something its owner can't generate per instance, such as a constructor in a trait. |
 | Cannot generate 'else' cases | A generated case of an `enum match` is its `else` case. |
 | 0 is listed more than once in 'Codes[Player]' | Two cases of an `enum match` instance list the same value. |
