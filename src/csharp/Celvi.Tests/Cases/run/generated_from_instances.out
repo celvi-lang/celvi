@@ -1,0 +1,27 @@
+xLate: i32
+yLate: i32
+xsCopy: i32
+ysCopy: cstr
+zsCopy: i64
+xsTag = x
+ysTag = y
+zsTag = z
+callgetxOf1 = getx
+callgetyOf1 = gety
+callgetzOf1 = getz
+xIndexCopy = x
+yIndexCopy = y
+zIndexCopy = z
+xxPair = xx
+xyPair = xy
+xzPair = xz
+yxPair = yx
+yyPair = yy
+yzPair = yz
+zxPair = zx
+zyPair = zy
+zzPair = zz
+3
+xs zs
+none x y z
+[exit code 0]

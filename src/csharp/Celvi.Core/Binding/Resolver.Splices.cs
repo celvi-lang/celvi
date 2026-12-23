@@ -21,7 +21,7 @@ public sealed partial class Resolver
 	
 	private MetadataLoop? FindItemMember(IExpressionNode variable, Token member, NativeMemberIntrinsic intrinsic) =>
 		IsItemMember(variable, member, intrinsic) &&
-		FindItemVariable(variable, false) is { Type: LoopItemType info } && HasIntrinsic(info, member, intrinsic)
+		FindItemVariable(variable) is { Type: LoopItemType info } && HasIntrinsic(info, member, intrinsic)
 			? info.Loop
 			: null;
 	

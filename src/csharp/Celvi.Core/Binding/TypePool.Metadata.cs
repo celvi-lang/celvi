@@ -296,7 +296,7 @@ public sealed partial class TypePool
 	
 	public int CountItems(TypeSymbol type, MetadataListKind kind, FieldView view) => type is ModuleType module
 		? CountModuleItems(module, kind, view)
-		: CountTypeItems(type, kind, view);
+		: CountTypeItems(type, kind, view.Of(type));
 	
 	private int CountTypeItems(TypeSymbol type, MetadataListKind kind, FieldView view) => kind switch
 	{
@@ -491,7 +491,7 @@ public sealed partial class TypePool
 		IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol>? substitution,
 		List<MetadataLoop> activated)
 	{
-		if (function is null || !IndexedLoops.TryGetValue(function, out var loops))
+		if (function is null || !IndexedLoops.TryGetValue(function.Body, out var loops))
 			return substitution;
 		
 		for (var progress = true; progress;)
@@ -514,7 +514,7 @@ public sealed partial class TypePool
 		return substitution;
 	}
 	
-	private MetadataItem? FindIndexedItem(MetadataLoop loop, Dictionary<MetadataLoop, MetadataItem> active,
+	public MetadataItem? FindIndexedItem(MetadataLoop loop, Dictionary<MetadataLoop, MetadataItem> active,
 		IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol>? substitution)
 	{
 		var index = loop.FixedIndex ??
@@ -533,27 +533,27 @@ public sealed partial class TypePool
 	public List<MetadataItem> FindItems(MetadataLoop loop, TypeSymbol described,
 		IReadOnlyDictionary<MetadataLoop, MetadataItem> active) => described is ModuleType module
 		? FindModuleItems(loop, module, active)
-		: FindTypeItems(loop, described, active);
+		: FindTypeItems(loop, described, active, loop.View.Of(described));
 	
 	private List<MetadataItem> FindTypeItems(MetadataLoop loop, TypeSymbol described,
-		IReadOnlyDictionary<MetadataLoop, MetadataItem> active) => loop.Kind switch
+		IReadOnlyDictionary<MetadataLoop, MetadataItem> active, FieldView view) => loop.Kind switch
 	{
 		MetadataListKind.Fields =>
 		[
-			..GetRecordFields(described, loop.View).Select((field, k) =>
+			..GetRecordFields(described, view).Select((field, k) =>
 				new MetadataItem(k, field.Name, field, null, GetTypeOfMember(field)))
 		],
 		MetadataListKind.Cases => described is EnumSymbol enumType
 			?
 			[
-				..enumType.Cases.Where(loop.View.CanSee).Select(static (enumCase, k) =>
+				..enumType.Cases.Where(view.CanSee).Select(static (enumCase, k) =>
 					new MetadataItem(k, enumCase.Name, null, enumCase, null))
 			]
 			: [],
 		MetadataListKind.TypeArguments => FindTypeArgumentItems(described),
 		MetadataListKind.Functions or MetadataListKind.Methods =>
 		[
-			..GetListedFunctions(described, loop.Kind, loop.View).Select((function, k) =>
+			..GetListedFunctions(described, loop.Kind, view).Select((function, k) =>
 				new MetadataItem(k, function.Symbol.DeclaredName, null, null, GetListedFunctionType(function))
 				{
 					Function = function,
@@ -563,7 +563,7 @@ public sealed partial class TypePool
 		],
 		MetadataListKind.Constants =>
 		[
-			..GetListedConstants(described, loop.View).Select(static (constant, k) =>
+			..GetListedConstants(described, view).Select(static (constant, k) =>
 				new MetadataItem(k, constant.Symbol.Name, null, null, constant.Type)
 				{
 					Global = constant,
@@ -573,7 +573,7 @@ public sealed partial class TypePool
 		],
 		MetadataListKind.Properties =>
 		[
-			..GetListedProperties(described, loop.View).Select(static (found, k) =>
+			..GetListedProperties(described, view).Select(static (found, k) =>
 				new MetadataItem(k, found.Property.Name, null, null, found.Getter.Signature.ReturnType)
 				{
 					Function = found.Getter,
@@ -648,26 +648,40 @@ public sealed partial class TypePool
 		IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol>? substitution, TypeSymbol? tested, TypeSymbol? owner,
 		bool requiresConstant)
 	{
-		var isChecking = substitution is null;
 		substitution ??= _known;
-		var result = FoldTest(kind, loop, item, substitution, tested, owner, requiresConstant, isChecking);
+		if (tested is not null && kind != MetadataKind.SameType && MentionsUnknown(kind, tested, substitution))
+			return null;
+		
+		var result = FoldTest(kind, loop, item, substitution, tested, owner, requiresConstant);
 		return result == true && !HoldsDerived(tested, substitution) ? false : result;
 	}
 	
-	private bool HasUnknownBounds(TypeParameterSymbol tested,
+	private bool MentionsUnknown(MetadataKind kind, TypeSymbol tested,
+		IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol> substitution)
+	{
+		var subject = kind == MetadataKind.ConstraintTest ? tested as TypeParameterSymbol : null;
+		var parts = FindDerived(tested).SelectMany(GetConstraintTypes);
+		return (subject is null ? parts.Append(tested) : parts.Concat(GetConstraintTypes(subject)))
+			.SelectMany(FindTypeParameters)
+			.Any(parameter => parameter != subject && parameter.Derivation is null &&
+			                  !IsMissingInstance(parameter, substitution) &&
+			                  FindTypeParameters(Substitute(parameter, substitution))
+				                  .Any(static found => found.Derivation is null));
+	}
+	
+	private static bool IsMissingInstance(TypeParameterSymbol parameter,
 		IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol> substitution) =>
-		GetParameterBounds(tested).Any(bound => Substitute(bound, substitution) is TypeParameterSymbol);
+		parameter.IsImplicit && substitution.GetValueOrDefault(parameter) == parameter;
 	
 	private bool? FoldTest(MetadataKind kind, MetadataLoop? loop, MetadataItem? item,
 		IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol> substitution, TypeSymbol? tested, TypeSymbol? owner,
-		bool requiresConstant, bool isChecking)
+		bool requiresConstant)
 	{
 		if (kind == MetadataKind.SameType)
 			return CompareTypes(RemoveNarrowing(Concrete(owner!)), RemoveNarrowing(Concrete(tested!)));
 		
 		if (kind == MetadataKind.ConstraintTest && loop is null)
-			return Concrete(owner!) is var concrete && !ContainsTypeParameters(concrete) &&
-			       !(isChecking && HasUnknownBounds((TypeParameterSymbol)tested!, substitution))
+			return Concrete(owner!) is var concrete && !ContainsTypeParameters(concrete)
 				? FindConstraintViolation((TypeParameterSymbol)tested!, concrete, substitution) is null
 				: null;
 		
@@ -778,7 +792,7 @@ public sealed partial class TypePool
 			..GetNestedModules(module).Select((nested, k) =>
 				new MetadataItem(k, nested.Path.Name, null, null, nested))
 		],
-		_ => FindTypeItems(loop, module, active)
+		_ => FindTypeItems(loop, module, active, loop.View)
 	};
 	
 	private int CountModuleItems(ModuleType module, MetadataListKind kind, FieldView view) => kind switch

@@ -239,10 +239,42 @@ public sealed partial class TypePool
 		foreach (var _ in copies)
 			values.Add(next++);
 		
-		RegisterEnum(instance, GetTagType(definition), values);
+		RegisterEnum(instance, GetInstanceTag(instance, definition, copies, values), values);
 		
 		if (!instance.HasPayload)
 			RegisterEnumConversions(instance);
+	}
+	
+	private IntegerType GetInstanceTag(EnumSymbol instance, EnumSymbol definition, IReadOnlyList<CaseCopy> copies,
+		List<BigInteger> values)
+	{
+		if (copies.Count == 0)
+			return GetTagType(definition);
+		
+		if (definition.Node.TagType is null)
+			return FindSmallestTag(values);
+		
+		var tagType = GetTagType(definition);
+		foreach (var (copy, value) in copies.Zip(values.Skip(definition.Cases.Length)))
+		{
+			if (IntegerFits!(value, tagType))
+				continue;
+			
+			AddInstanceError(instance, copy.Case.Node.Identifier.SourceLocation,
+				$"'{copy.Case.Name}' is {value}, which doesn't fit in '{tagType.Name}'");
+		}
+		
+		return tagType;
+	}
+	
+	public IntegerType FindSmallestTag(IReadOnlyList<BigInteger> values)
+	{
+		IntegerType[] candidates = values.Any(static value => value.Sign < 0)
+			? [NativeSymbols.Int8, NativeSymbols.Int16, NativeSymbols.Int32, NativeSymbols.Int64]
+			: [NativeSymbols.UInt8, NativeSymbols.UInt16, NativeSymbols.UInt32, NativeSymbols.UInt64];
+		
+		return candidates.FirstOrDefault(type => values.All(value => IntegerFits!(value, type)))
+		       ?? NativeSymbols.Int128;
 	}
 	
 	public TypeSymbol? GetDefaultArgument(TypeParameterSymbol parameter) =>

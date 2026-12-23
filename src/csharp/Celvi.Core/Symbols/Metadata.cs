@@ -165,6 +165,11 @@ public sealed record FieldView(ModuleIndex? Modules, FileSymbol File, TypeSymbol
 {
 	public Func<object?, bool>? Hides { get; init; }
 	
+	public FieldView Of(TypeSymbol described) =>
+		Hides is not null && described is NamedTypeSymbol { IsGenericInstance: true }
+			? this with { Hides = null }
+			: this;
+	
 	public bool CanRead(TypeSymbol owner, FieldSymbol field) => CanUse(owner, field.Visibility, field.Node);
 	
 	public bool CanUse(TypeSymbol owner, Visibility visibility, object? declaration) =>

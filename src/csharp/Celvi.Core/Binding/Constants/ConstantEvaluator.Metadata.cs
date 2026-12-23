@@ -105,7 +105,7 @@ public sealed partial class ConstantEvaluator
 	
 	private Constant? FoldMetadata(ResolvedMetadataExpressionNode node)
 	{
-		var item = node.Loop is { } loop ? _activeItems.GetValueOrDefault(loop) : null;
+		var item = node.Loop is { } loop ? FindItem(loop) : null;
 		if (node.Loop is not null && item is null)
 			return null;
 		
@@ -168,6 +168,11 @@ public sealed partial class ConstantEvaluator
 		return new EnumConstant(enumType, item.Case!, typePool.GetPayloadTypes(enumType, item.Case!).Select(Zero));
 	}
 	
+	private MetadataItem? FindItem(MetadataLoop loop) =>
+		_activeItems.GetValueOrDefault(loop) ?? (loop is { Owner: null, FixedIndex: not null }
+			? typePool.FindIndexedItem(loop, _activeItems, substitution)
+			: null);
+	
 	private Constant? FoldMetadataTest(ResolvedIsExpressionNode node)
 	{
 		var pattern = node.Pattern;
@@ -180,7 +185,7 @@ public sealed partial class ConstantEvaluator
 			return FoldPairTest(paired);
 		
 		var loop = pattern.AttributeLoop ?? pattern.TraitLoop;
-		var item = loop is null ? null : _activeItems.GetValueOrDefault(loop);
+		var item = loop is null ? null : FindItem(loop);
 		var kind = pattern.TraitLoop is null ? MetadataKind.AttributeTest : MetadataKind.TraitTest;
 		if (typePool.FoldMetadataTest(kind, loop, item, substitution, pattern.TestedType, pattern.AttributeOwner,
 			    pattern.IsConstantTest) is not { } matches)

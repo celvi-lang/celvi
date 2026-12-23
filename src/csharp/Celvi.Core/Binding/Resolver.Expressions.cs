@@ -466,6 +466,9 @@ public sealed partial class Resolver
 					new DynLayoutConversion(address.Type, isAlignment), node);
 			}
 			
+			if (TypePool.IsMetadataType(value.Type))
+				return Error(node, $"Cannot use '{value.Type.Name}' at run time", CurrentTargetType, targetNode);
+			
 			target = value.Type;
 		}
 		

@@ -557,8 +557,10 @@ public sealed partial class Resolver
 	}
 	
 	private static bool IsDefaultWitness(Conformance conformance, FunctionSymbol requirement) =>
-		conformance.Witnesses.GetValueOrDefault(requirement) is FunctionWitness { Function: var witness } &&
-		(witness == requirement || witness.Refines == requirement);
+		conformance.Witnesses.TryGetValue(requirement, out var found)
+			? found is FunctionWitness { Function: var witness } &&
+			  (witness == requirement || witness.Refines == requirement)
+			: requirement.Copy is not null && TypePool.IsTraitDefault(requirement);
 	
 	private IEnumerable<Conformance> GetVisibleConformances(TypeSymbol type) => _typePool.FindConformances(type)
 		.Where(conformance => CurrentResolutionContext.IsVisible(conformance.Trait));

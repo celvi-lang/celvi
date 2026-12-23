@@ -1,0 +1,24 @@
+mod test
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Vec: rec
+{
+	x: i32
+	y: i32
+}
+
+Divided[T]: rec
+{
+	for field, k in typeOf(T).fields
+	{
+		if 100 / k > 3
+			"{field.name}Big": bool
+	}
+}
+
+count[T]: fun -> usize => typeOf(T).fields.length
+
+deep[T]: fun => printf("%d\n", i32(count[Divided[T]]()))
+
+main: fun => deep[Vec]()

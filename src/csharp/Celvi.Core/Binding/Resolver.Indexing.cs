@@ -10,12 +10,8 @@ namespace Celvi.Core.Binding;
 
 public sealed partial class Resolver
 {
-	private readonly Dictionary<(MetadataListType List, object Position), (MetadataLoop Loop, LocalVariableSymbol Local
-			)>
-		_indexedItems = [];
-	
-	private readonly Dictionary<IndexerExpressionNode, LocalVariableSymbol> _indexerItems =
-		new(ReferenceEqualityComparer.Instance);
+	private readonly Dictionary<(FunctionSymbol? Owner, MetadataListType List, object Position),
+		(MetadataLoop Loop, LocalVariableSymbol Local)> _indexedItems = [];
 	
 	private bool IsItemMember(IExpressionNode variable, Token member, NativeMemberIntrinsic intrinsic) =>
 		variable switch
@@ -34,7 +30,7 @@ public sealed partial class Resolver
 			Getter: NativeAccessor { Intrinsic: var found }
 		} && found == intrinsic;
 	
-	private LocalVariableSymbol? FindItemVariable(IExpressionNode target, bool resolves = true)
+	private LocalVariableSymbol? FindItemVariable(IExpressionNode target)
 	{
 		switch (target)
 		{
@@ -44,10 +40,7 @@ public sealed partial class Resolver
 				RecordName?.Invoke(variable.Identifier, local);
 				return local;
 			
-			case IndexerExpressionNode indexer when _indexerItems.TryGetValue(indexer, out var indexed):
-				return indexed;
-			
-			case IndexerExpressionNode indexer when resolves:
+			case IndexerExpressionNode indexer:
 				var checkpoint = OpenCheckpoint();
 				if (VisitNode(indexer) is ResolvedVarExpressionNode
 				    {
@@ -101,11 +94,12 @@ public sealed partial class Resolver
 		else
 			return Error(node, "List indexes must be constants", CurrentTargetType, argument);
 		
-		if (!_indexedItems.TryGetValue((list, position), out var indexed))
+		var owner = CurrentResolutionContext.ContainingFunction?.Symbol;
+		if (!_indexedItems.TryGetValue((owner, list, position), out var indexed))
 		{
 			var loop = new MetadataLoop(list, $"{text}[{argument.SourceLocation.GetText()}]")
 			{
-				Owner = CurrentResolutionContext.ContainingFunction?.Symbol,
+				Owner = owner,
 				View = ViewFields(list.Described),
 				FixedIndex = position as int?,
 				PositionLoop = position as MetadataLoop
@@ -114,15 +108,16 @@ public sealed partial class Resolver
 			if (loop.Kind != MetadataListKind.Cases)
 				_fieldTypeLoops[loop.ItemType] = loop;
 			
-			if (loop.Owner is { } owner)
+			if (owner is not null)
 				_typePool.IndexedLoops.GetOrAdd(owner).Add(loop);
 			
-			_indexedItems[(list, position)] = indexed = (loop, new(new(TokenType.Identifier, node.SourceLocation,
+			_indexedItems[(owner, list, position)] = indexed = (loop, new(new(TokenType.Identifier, node.SourceLocation,
 				loop.VariableName), _typePool.CreateLoopVariableType(loop), false) { IsLoopBinding = true });
+			
+			Journal(() => _indexedItems.Remove((owner, list, position)));
 		}
 		
 		var (item, local) = indexed;
-		_indexerItems[node] = local;
 		return item.BindsType
 			? new ResolvedTypeOfExpressionNode(item.ItemType, local.Type, node)
 			: new ResolvedVarExpressionNode(local, local.Type, node);

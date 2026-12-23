@@ -1,0 +1,98 @@
+mod test
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Vec: rec
+{
+	x: i32
+	y: cstr
+	z: i64
+}
+
+Tag: rec
+{
+	text: cstr
+}
+
+Soa[T]: rec
+{
+	for field in typeOf(T).fields
+	{
+		#Tag(field.name)
+		"{field.name}s": field.type
+		"get{field.name}": fun(self, index: field.type) -> cstr => field.name
+		"{field.name}Index": const cstr = field.name
+	}
+}
+
+Pairs[T]: rec
+{
+	for left in typeOf(T).fields
+	{
+		for right in typeOf(T).fields
+			"{left.name}{right.name}": i32
+	}
+}
+
+Changed[T]: enum
+{
+	none
+
+	for field in typeOf(T).fields
+		"{field.name}"(value: field.type)
+}
+
+Late: rec
+{
+	x: i32
+
+	if true
+		y: i32
+}
+
+Mirror: rec
+{
+	for field in typeOf(Late).fields
+		"{field.name}Late": i32
+
+	for field in typeOf(Soa[Vec]).fields
+	{
+		"{field.name}Copy": field.type
+
+		if field is #Tag tag
+			"{field.name}Tag": const cstr = tag.text
+	}
+
+	for method in typeOf(Soa[Vec]).methods
+		"call{method.name}Of{method.parameters.length}": const cstr = method.name
+
+	for constant in typeOf(Soa[Vec]).constants
+	{
+		if constant.type == cstr
+			"{constant.name}Copy": const cstr = constant.value
+	}
+
+	for case in typeOf(Changed[Vec]).cases
+		"on{case.name}": fun(self) -> cstr => case.name
+
+	for pair in typeOf(Pairs[Vec]).fields
+		"{pair.name}Pair": const cstr = pair.name
+}
+
+main: fun
+{
+	for field in typeOf(Mirror).fields
+		printf("%s: %s\n", cstr(field.name), cstr(typeOf(field.type).name))
+
+	for constant in typeOf(Mirror).constants
+	{
+		if constant.type == cstr
+			printf("%s = %s\n", cstr(constant.name), constant.value)
+	}
+
+	val mirror = Mirror()
+	printf("%d\n", i32(typeOf(Soa[Soa[Soa[Vec]]]).fields.length))
+	val nested = Soa[Soa[Vec]]()
+	printf("%s %s\n", nested.getxs(1), Soa[Soa[Vec]].zsIndex)
+	printf("%s %s %s %s\n", mirror.onnone(), mirror.onx(), mirror.ony(), mirror.onz())
+}

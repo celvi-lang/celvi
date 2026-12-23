@@ -24,6 +24,16 @@ public sealed partial class TypePool
 		_ => null
 	};
 	
+	private IEnumerable<TypeSymbol> GetConstraintTypes(TypeParameterSymbol parameter) =>
+	[
+		..GetBounds(parameter),
+		..GetParameterBounds(parameter),
+		..GetFunctionBounds(parameter),
+		..GetConstructorBounds(parameter).SelectMany(static constructor => constructor.Signature.ParameterTypes),
+		..GetEnumTag(parameter) is { } tag ? [tag] : Array.Empty<TypeSymbol>(),
+		..parameter.Shapes
+	];
+	
 	private (string Requirement, string Hint)? FindUnmetRequirement(TypeParameterSymbol parameter,
 		TypeSymbol argument, IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol>? map)
 	{

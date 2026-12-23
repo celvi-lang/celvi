@@ -108,7 +108,13 @@ public sealed partial class Resolver
 		if (key is null)
 			return item.Index;
 		
-		return Templates.Origins.TryGetValue(key, out var origin) ? origin : key;
+		if (Templates.Origins.TryGetValue(key, out var origin))
+			key = origin;
+		
+		var copy = item.Copy ?? item.Field?.Copy ?? item.Case?.Copy;
+		return copy?.InstanceItems.Select(GetItemKey).ToImmutableArray() is { IsEmpty: false } items
+			? new InstanceCopyKey(key, items)
+			: key;
 	}
 	
 	private static IDeclarationNode? GetDeclaration(TypeSymbol? type) => type switch
@@ -600,17 +606,27 @@ public sealed partial class Resolver
 	
 	private void ReportInstanceErrors(TypeSymbol type, SourceLocation location)
 	{
-		foreach (var message in _typePool.TakeInstanceErrors(type))
-			Diagnostics.Add(new(DiagnosticSeverity.Error, location, message));
+		var errors = _typePool.TakeInstanceErrors(type);
+		if (errors.Count == 0)
+			return;
+		
+		Diagnostics.AddRange(errors.Select(error =>
+			new Diagnostic(DiagnosticSeverity.Error, location, error.Message)));
+		
+		Journal(() =>
+		{
+			foreach (var (form, message) in errors)
+				_typePool.AddInstanceError(type, form, message);
+		});
 	}
 	
-	public T CollectErrors<T>(Func<T> expand, List<Diagnostic> errors)
+	public T Detach<T>(Func<T> resolve, List<Diagnostic> diagnostics)
 	{
-		var previous = Diagnostics.Redirect(errors);
-		var previousSignatures = _signatures.Diagnostics.Redirect(errors);
+		var previous = Diagnostics.Redirect(diagnostics);
+		var previousSignatures = _signatures.Diagnostics.Redirect(diagnostics);
 		try
 		{
-			return expand();
+			return Detach(resolve);
 		}
 		finally
 		{
@@ -619,18 +635,40 @@ public sealed partial class Resolver
 		}
 	}
 	
+	private T Detach<T>(Func<T> resolve)
+	{
+		var inference = (survey, settledTypes, settledSurvey);
+		var targets = (storeTarget, placeTarget);
+		var undo = (journal, openCheckpoints);
+		(survey, settledTypes, settledSurvey) = (null, null, null);
+		(storeTarget, placeTarget) = (null, null);
+		(journal, openCheckpoints) = (null, 0);
+		try
+		{
+			return _evaluator.Isolate(resolve);
+		}
+		finally
+		{
+			(survey, settledTypes, settledSurvey) = inference;
+			(storeTarget, placeTarget) = targets;
+			(journal, openCheckpoints) = undo;
+		}
+	}
+	
 	public IReadOnlyList<InstanceCopy> ExpandInstance(RecordSymbol instance)
 	{
 		var definition = (RecordSymbol)instance.Definition;
 		var context = _signatures.MemberContexts[definition.Node];
 		var copies = new List<InstanceCopy>();
-		var names = instance.Members.Select(static member => member.Name)
+		var functionNames = instance.Methods.Select(static method => method.Name).ToHashSet();
+		var names = instance.Members.Where(static member => member is not MethodSymbol)
+			.Select(static member => member.Name)
 			.Concat(instance.StaticFields.Select(static global => global.Name))
 			.Concat(instance.Properties.Select(static property => property.Name))
 			.ToHashSet();
 		
-		var instanceBinding = new TemplateBinding(_typePool,
-			TypePool.CreateMap(definition.TypeParameters, instance.TypeArguments)) { Instance = instance };
+		var map = TypePool.CreateMap(definition.TypeParameters, instance.TypeArguments);
+		var instanceBinding = new TemplateBinding(_typePool, map) { Instance = instance };
 		
 		var forms = definition.Node.Forms.Where(form => !Templates.StandInDeclarations.Contains(form));
 		foreach (var (node, binding) in BindForms(forms, static form => form.SourceLocation, context, instanceBinding))
@@ -646,7 +684,11 @@ public sealed partial class Resolver
 			if (ComputeName(formName, context with { Template = TemplateScope.Of(binding) }) is not { } name)
 				continue;
 			
-			if (!names.Add(name))
+			var isFree = form is FunctionSymbol
+				? functionNames.Add(name) | !names.Contains(name)
+				: !functionNames.Contains(name) & names.Add(name);
+			
+			if (!isFree)
 			{
 				_typePool.AddInstanceError(instance, formName.SourceLocation,
 					$"'{name}' is declared more than once in '{instance.Name}'");
@@ -686,7 +728,9 @@ public sealed partial class Resolver
 				copies.Add(new(member, type, form, definition.Node.FormSlots[node], binding.Items));
 		}
 		
-		ReportSameConstructors(instance, copies.Select(static copy => copy.Member).OfType<FunctionSymbol>());
+		var generated = copies.Select(static copy => copy.Member).ToList();
+		ReportSameConstructors(instance, generated.OfType<FunctionSymbol>());
+		ReportFunctionConflicts(instance, definition.Methods, generated.OfType<MethodSymbol>(), map);
 		return copies;
 	}
 	
@@ -696,12 +740,32 @@ public sealed partial class Resolver
 		foreach (var constructor in constructors.Where(static function => function.Kind == FunctionKind.Constructor))
 		{
 			var signature = _signatures.GetFunctionInfo(constructor).Signature;
-			if (seen.Any(other => other.ParameterTypes.SequenceEqual(signature.ParameterTypes)))
+			if (seen.Any(other => SignatureCollector.HasSameParameters(other, signature)))
 				_typePool.AddInstanceError(instance, Templates.FormNames[constructor.Syntax]
 						.SourceLocation, $"'{instance.Name}.new' is declared more than once with the same signature");
 			
 			seen.Add(signature);
 		}
+	}
+	
+	private void ReportFunctionConflicts(TypeSymbol instance, IEnumerable<MethodSymbol> written,
+		IEnumerable<MethodSymbol> copies, Dictionary<TypeParameterSymbol, TypeSymbol> map)
+	{
+		var seen = written.Select(method => (method.Name, Signature: SubstituteSignature(method))).ToList();
+		foreach (var copy in copies)
+		{
+			var signature = SubstituteSignature(copy);
+			var others = seen.Where(other => other.Name == copy.Name).Select(static other => other.Signature).ToList();
+			if (others.Count > 0 && _signatures.DescribeConflict(copy.Name, signature, others,
+				    copy.Function.Kind == FunctionKind.Method) is { } conflict)
+				_typePool.AddInstanceError(instance, Templates.FormNames[copy.Function.Syntax].SourceLocation,
+					conflict);
+			
+			seen.Add((copy.Name, signature));
+		}
+		
+		FunctionSignature SubstituteSignature(MethodSymbol method) =>
+			_typePool.SubstituteSignature(_signatures.GetFunctionInfo(method.Function).Signature, map);
 	}
 	
 	private PropertySymbol CopyProperty(PropertySymbol form, string name, TemplateBinding binding, TypeSymbol owner)
@@ -746,15 +810,11 @@ public sealed partial class Resolver
 	public MemberCopies ExpandImpl(ImplSymbol impl, NamedTypeSymbol type)
 	{
 		var context = _signatures.MemberContexts[impl.Node];
-		var map = new Dictionary<TypeParameterSymbol, TypeSymbol>();
-		for (var i = 0; i < impl.TargetArguments.Length && i < type.TypeArguments.Length; i++)
-		{
-			if (impl.TargetArguments[i] is TypeParameterSymbol parameter)
-				map[parameter] = type.TypeArguments[i];
-		}
-		
-		if (!impl.TypeParameters.All(map.ContainsKey))
+		if (_typePool.BindBlock(impl, type.TypeArguments) is not { } arguments ||
+		    arguments.Length != impl.TypeParameters.Length)
 			return MemberCopies.Empty;
+		
+		var map = TypePool.CreateMap(impl.TypeParameters, arguments);
 		
 		var copies = new MemberCopies([], [], [], []);
 		var traits = impl.Traits.Select(trait => (TraitType)_typePool.Substitute(trait, map)).ToList();
@@ -769,6 +829,7 @@ public sealed partial class Resolver
 				copies);
 		
 		ReportSameConstructors(type, copies.Constructors);
+		ReportFunctionConflicts(type, impl.Functions, copies.Functions, map);
 		return copies;
 	}
 	
@@ -1341,10 +1402,23 @@ public sealed partial class Resolver
 		
 		return _evaluator.InCopy(outer, () =>
 		{
-			if (_evaluator.FindConstantError(condition) is not { } error)
-				return _evaluator.EvaluateRequired(condition) is BoolConstant { Value: var value } ? value : null;
+			var error = _evaluator.FindConstantError(condition);
+			if (error is null)
+				switch (_evaluator.EvaluateRequired(condition))
+				{
+					case BoolConstant { Value: var value }:
+						return value;
+					
+					case null when !outer.IsOpenInstance:
+						error = new(DiagnosticSeverity.Error, condition.Syntax.SourceLocation,
+							"The condition must be a constant");
+						
+						break;
+				}
 			
-			Diagnostics.Add(error);
+			if (error is not null)
+				Diagnostics.Add(error);
+			
 			return (bool?)null;
 		});
 	}

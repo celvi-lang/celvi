@@ -206,6 +206,10 @@ public sealed partial class ConstantEvaluator
 	
 	private Diagnostic? FindError(IResolvedExpressionNode node)
 	{
+		if (node is ResolvedBinaryOpExpressionNode binary && StopsEarly(binary) &&
+		    Decides(Evaluate(binary.Left), binary))
+			return FindError(binary.Left);
+		
 		foreach (var operand in GetOperands(node))
 		{
 			if (FindError(operand) is { } error)
@@ -619,14 +623,20 @@ public sealed partial class ConstantEvaluator
 		if (node.Operation is not { } operation)
 			return null;
 		
-		if (foldsBindings && operation is NativeImpl native &&
-		    OperationMapping.ToBinaryOperation(native.Op) is BinaryOperation.LogicalAnd or BinaryOperation.LogicalOr &&
-		    Evaluate(node.Left) is BoolConstant left &&
-		    left.Value == (OperationMapping.ToBinaryOperation(native.Op) == BinaryOperation.LogicalOr))
-			return left;
+		if (!StopsEarly(node))
+			return FoldAll([node.Left, node.Right], values => Apply(operation, values[0], values[1], node.Type));
 		
-		return FoldAll([node.Left, node.Right], values => Apply(operation, values[0], values[1], node.Type));
+		var left = Evaluate(node.Left);
+		return Decides(left, node) || left is InvalidConstant
+			? left
+			: FoldAll([node.Right], values => left is null ? null : Apply(operation, left, values[0], node.Type));
 	}
+	
+	private bool StopsEarly(ResolvedBinaryOpExpressionNode node) =>
+		(foldsBindings || substitution is not null) && IsShortCircuit(node);
+	
+	private static bool Decides(Constant? left, ResolvedBinaryOpExpressionNode node) =>
+		left is BoolConstant { Value: var value } && value == node.Operation is NativeImpl { Op: TokenType.OpBarBar };
 	
 	private Constant? FoldChain(ResolvedChainedExpressionNode node) => FoldAll(node.Operands, values =>
 	{

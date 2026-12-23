@@ -1,0 +1,89 @@
+mod test
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Stats: rec
+{
+	a: i32
+	b: i32
+	c: i32
+}
+
+Mixed: rec
+{
+	name: cstr
+	health: i32
+	speed: i64
+}
+
+label: const cstr = typeOf(Mixed).fields[1].name
+
+Labels: rec
+{
+	first: const cstr = typeOf(Mixed).fields[0].name
+}
+
+sum[T]: fun(value: T) -> i32
+{
+	var total = 0
+	for field, i in typeOf(T).fields
+	{
+		if typeOf(T).fields[i].type == i32
+			total += typeOf(T).fields[i].of(value)
+	}
+
+	ret total
+}
+
+weigh[T]: fun(value: T) -> i32
+{
+	var total = 0
+	for field, i in typeOf(T).fields
+	{
+		if typeOf(T).fields[i].type == i32
+			total += typeOf(T).fields[i].of(value) * i32(i)
+	}
+
+	ret total
+}
+
+size[T]: const fun -> usize
+{
+	var total: usize = 0
+	for field, i in typeOf(T).fields
+	{
+		if typeOf(T).fields[i].type == cstr
+			cont
+
+		total += sizeOf(typeOf(T).fields[i].type)
+	}
+
+	ret total
+}
+
+Tracked: rec
+{
+	x: i32
+	y: i32
+
+	for field in typeOf(Tracked).fields
+	{
+		"{field.name}Changed" changed: bool
+		"mark{field.name}": fun(mut self)
+		{
+			if field is typeOf(Tracked).changed changed
+				changed.of(self) = true
+		}
+	}
+}
+
+main: fun
+{
+	printf("%d %d\n", sum(Stats(1, 2, 4)), weigh(Stats(1, 2, 4)))
+	printf("%d %d\n", sum(Mixed("m", 7, 9)), weigh(Mixed("m", 7, 9)))
+	printf("%d %d\n", i32(size[Mixed]()), i32(size[Stats]()))
+	printf("%s %s\n", label, Labels.first)
+	var tracked = Tracked(1, 2, false, false)
+	tracked.marky()
+	printf("%d %d\n", tracked.xChanged, tracked.yChanged)
+}

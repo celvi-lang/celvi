@@ -528,53 +528,38 @@ public sealed partial class ConstantEvaluator
 			Step((int)BigInteger.Min(size / BytesPerStep, StepLimit));
 	}
 	
-	public void Isolate(Action evaluate)
+	public void Isolate(Action evaluate) => Isolate(() =>
+	{
+		evaluate();
+		return true;
+	});
+	
+	public T Isolate<T>(Func<T> evaluate)
 	{
 		var frames = _frames.ToArray();
-		var saved = new SavedState(substitution, foldsBindings, steps, false,
-			new Dictionary<LocalVariableSymbol, Constant>(_bindings), [.._patternBindings]);
-		
+		var saved = Suspend(false);
 		var outerCalls = foldsCalls;
-		var items = _activeItems.ToList();
-		_activeItems.Clear();
 		_frames.Clear();
-		_bindings.Clear();
-		_patternBindings.Clear();
 		substitution = null;
 		foldsBindings = false;
 		foldsCalls = false;
 		try
 		{
-			evaluate();
+			return evaluate();
 		}
 		finally
 		{
 			foreach (var frame in frames.Reverse())
 				_frames.Push(frame);
 			
-			substitution = saved.Substitution;
-			foldsBindings = saved.FoldsBindings;
 			foldsCalls = outerCalls;
-			_activeItems.Clear();
-			foreach (var (loop, item) in items)
-				_activeItems[loop] = item;
-			
-			_bindings.Clear();
-			foreach (var (binding, value) in saved.Bindings)
-				_bindings[binding] = value;
-			
-			_patternBindings.Clear();
-			_patternBindings.AddRange(saved.PatternBindings);
+			Restore(saved);
 		}
 	}
 	
 	private SavedState Enter(CallFrame frame, bool resetsSteps)
 	{
-		var saved = new SavedState(substitution, foldsBindings, steps, resetsSteps,
-			new Dictionary<LocalVariableSymbol, Constant>(_bindings), [.._patternBindings]);
-		
-		_bindings.Clear();
-		_patternBindings.Clear();
+		var saved = Suspend(resetsSteps);
 		_frames.Push(frame);
 		substitution = frame.Substitution;
 		foldsBindings = true;
@@ -587,6 +572,23 @@ public sealed partial class ConstantEvaluator
 	private void Leave(SavedState saved)
 	{
 		_frames.Pop();
+		Restore(saved);
+	}
+	
+	private SavedState Suspend(bool resetsSteps)
+	{
+		var saved = new SavedState(substitution, foldsBindings, steps, resetsSteps, [.._bindings],
+			[.._patternBindings], [.._activeItems], [.._pairedLoops]);
+		
+		_bindings.Clear();
+		_patternBindings.Clear();
+		_activeItems.Clear();
+		_pairedLoops.Clear();
+		return saved;
+	}
+	
+	private void Restore(SavedState saved)
+	{
 		substitution = saved.Substitution;
 		foldsBindings = saved.FoldsBindings;
 		if (saved.ResetsSteps)
@@ -598,6 +600,12 @@ public sealed partial class ConstantEvaluator
 		
 		_patternBindings.Clear();
 		_patternBindings.AddRange(saved.PatternBindings);
+		_activeItems.Clear();
+		foreach (var (loop, item) in saved.ActiveItems)
+			_activeItems[loop] = item;
+		
+		_pairedLoops.Clear();
+		_pairedLoops.AddRange(saved.PairedLoops);
 	}
 	
 	private sealed record SavedState
@@ -606,8 +614,10 @@ public sealed partial class ConstantEvaluator
 		bool FoldsBindings,
 		int Steps,
 		bool ResetsSteps,
-		Dictionary<LocalVariableSymbol, Constant> Bindings,
-		List<LocalVariableSymbol> PatternBindings
+		List<KeyValuePair<LocalVariableSymbol, Constant>> Bindings,
+		List<LocalVariableSymbol> PatternBindings,
+		List<KeyValuePair<MetadataLoop, MetadataItem>> ActiveItems,
+		List<MetadataLoop> PairedLoops
 	);
 	
 	private sealed class CallFrame(FunctionInfo function, IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol>? map)

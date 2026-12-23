@@ -1,0 +1,6 @@
+Error at generated_nested_instance_errors.ce:15:12
+14 │ {
+15 │     if 100 / k > 3
+                  ^ Division by zero
+
+[compilation failed]

@@ -1,0 +1,78 @@
+mod test
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Handle[V]: trait
+{
+	handle: fun(self, value: V)
+}
+
+i32: impl Handle[bool]
+{
+	handle: fun(self, value: bool) => printf("handle\n")
+}
+
+Tag[V]: rec
+{
+	value: V
+}
+
+#Tag(true)
+Tagged: rec
+{
+	a: i32
+}
+
+Box[V]: rec
+{
+	value: V
+}
+
+tests[T]: fun
+{
+	if i32: Handle[T]
+		printf("handles\n")
+
+	if Tagged is #Tag[T] tag
+		printf("tagged\n")
+
+	if Box[bool]: Box[T]
+		printf("box\n")
+
+	if i32: new(T)
+		printf("new\n")
+
+	for field in typeOf(Tagged).fields
+	{
+		if field.type: Handle[T]
+			printf("field\n")
+	}
+
+	printf("end\n")
+}
+
+count[T]: const fun -> i32
+{
+	var total = 0
+	if i32: Handle[T]
+		total += 1
+
+	if Tagged is #Tag[T]
+		total += 10
+
+	for field in typeOf(Tagged).fields
+	{
+		if field.type: Handle[T]
+			total += 100
+	}
+
+	ret total
+}
+
+main: fun
+{
+	tests[bool]()
+	tests[cstr]()
+	const known = count[bool]()
+	printf("%d %d %d\n", known, count[bool](), count[cstr]())
+}

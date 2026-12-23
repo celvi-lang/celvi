@@ -618,28 +618,43 @@ public sealed class MemoryChecker(TypePool typePool, ConstantEvaluator evaluator
 		       paths.GetRoot(place.Root).Type is PointerType { IsReadOnly: true } =>
 			"Cannot move through read-only pointers",
 		LocalVariableSymbol { IsLoopBinding: true, IsMutBinding: true } when place.Path is [DerefProjection, ..] =>
-			HasDestructorAbove(place, paths) ? "Cannot move fields out of values with destructors" : null,
+			GetSplitError(place, paths),
 		LocalVariableSymbol { IsAlias: true } => "Cannot move pattern bindings",
 		_ when place.Path is [DerefProjection, ..] && paths.GetRoot(place.Root).Type is PointerType => null,
 		_ when place.Path.Any(IsComputedIndex) => "Cannot move array elements at computed indices",
 		_ when place.Root == destructorSelf && place.Path.IsEmpty => "Cannot move 'self' in destructors",
 		_ when place.Root == destructorSelf && HasDestructorAbove(place, paths) =>
 			"Cannot move fields out of values with destructors",
-		ParameterSymbol { Mode: ParameterMode.Mut } => null,
-		_ => HasDestructorAbove(place, paths) ? "Cannot move fields out of values with destructors" : null
+		ParameterSymbol { Mode: ParameterMode.Mut } => GetNarrowedSplitError(place, paths),
+		_ => GetSplitError(place, paths)
 	};
+	
+	private string? GetSplitError(Place place, MovePaths paths) => HasDestructorAbove(place, paths)
+		? "Cannot move fields out of values with destructors"
+		: GetNarrowedSplitError(place, paths);
+	
+	private string? GetNarrowedSplitError(Place place, MovePaths paths) => GetOwners(place, paths)
+		.Where(static owner => owner.Part is not PayloadProjection)
+		.Select(static owner => owner.Type)
+		.OfType<TypeParameterSymbol>()
+		.FirstOrDefault() is { } parameter
+		? $"Cannot move parts out of values of type '{parameter.Name}'"
+		: null;
 	
 	private bool HasDestructorAbove(Place place, MovePaths paths)
 	{
-		var type = paths.GetRoot(place.Root).Type;
 		var isOwnSelf = place.Root == ownSelf || place.Root == destructorSelf;
+		return GetOwners(place, paths)
+			.Skip(isOwnSelf ? 1 : 0)
+			.Any(static owner => owner.Type is RecordSymbol { HasDestructor: true });
+	}
+	
+	private IEnumerable<(TypeSymbol Type, Projection Part)> GetOwners(Place place, MovePaths paths)
+	{
+		var type = paths.GetRoot(place.Root).Type;
 		foreach (var projection in place.Path)
 		{
-			if (type is RecordSymbol { HasDestructor: true } && !isOwnSelf)
-				return true;
-			
-			isOwnSelf = false;
-			
+			yield return (type, projection);
 			switch (projection)
 			{
 				case FieldProjection p:
@@ -659,11 +674,9 @@ public sealed class MemoryChecker(TypePool typePool, ConstantEvaluator evaluator
 					break;
 				
 				default:
-					return false;
+					yield break;
 			}
 		}
-		
-		return false;
 	}
 	
 	private void Report(SourceLocation location, string message, IEnumerable<string> hints, VariableSymbol? root)

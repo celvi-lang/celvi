@@ -1,0 +1,73 @@
+mod test
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Text: own rec
+{
+	id: i32
+
+	drop: op
+	{
+		printf("drop %d\n", self.id)
+	}
+}
+
+Letter: own rec
+{
+	title: Text
+	body: Text
+}
+
+Shape: own enum
+{
+	none
+	held(text: Text)
+}
+
+consume: fun(text: Text) => printf("consume %d\n", text.id)
+
+split[T]: fun(value: T)
+{
+	if T == Letter
+	{
+		if value is Letter(val title)
+			consume(title)
+	}
+
+	printf("end\n")
+}
+
+payload[T]: fun(value: T)
+{
+	if T == Shape
+	{
+		match value
+		{
+			held(val text) => consume(text)
+			none => printf("none\n")
+		}
+	}
+
+	printf("end\n")
+}
+
+whole[T]: fun(value: T)
+{
+	if T == Letter
+	{
+		val letter: Letter = value
+		consume(letter.title)
+	}
+
+	printf("end\n")
+}
+
+main: fun
+{
+	split(Letter(Text(1), Text(2)))
+	split(Text(3))
+	payload(Shape.held(Text(4)))
+	payload(Text(5))
+	whole(Letter(Text(6), Text(7)))
+	whole(Text(8))
+}

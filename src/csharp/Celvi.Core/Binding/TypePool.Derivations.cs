@@ -47,10 +47,21 @@ public sealed partial class TypePool
 		
 		foreach (var instantiation in loop.Instantiations)
 		{
-			if (item.Function is null && item.Definition is null ||
-			    InstantiateListed(SubstituteOuter(loop.Described), item,
-				    [..instantiation.Arguments.Select(argument => Substitute(argument, map))]) is not { } instanceType)
+			if (item.Function is null && item.Definition is null)
 				continue;
+			
+			var described = SubstituteOuter(loop.Described);
+			ImmutableArray<TypeSymbol> arguments =
+				[..instantiation.Arguments.Select(argument => Substitute(argument, map))];
+			
+			if (InstantiateListed(described, item, arguments) is not { } instanceType)
+			{
+				if (arguments.Append(described).SelectMany(FindTypeParameters)
+				    .All(static parameter => parameter.Derivation is not null))
+					map[instantiation.StandIn] = instantiation.StandIn;
+				
+				continue;
+			}
 			
 			map[instantiation.StandIn] = instanceType;
 			foreach (var derived in FindTypeParameters(instanceType)

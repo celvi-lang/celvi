@@ -18,6 +18,15 @@ public sealed record CopyOrigin(ImmutableArray<TemplateChoice> Choices, int Posi
 		Choices.Aggregate(Position, static (hash, choice) => HashCode.Combine(hash, choice));
 }
 
+public sealed record InstanceCopyKey(object Declaration, ImmutableArray<object> Items)
+{
+	public bool Equals(InstanceCopyKey? other) =>
+		other is not null && Equals(Declaration, other.Declaration) && Items.SequenceEqual(other.Items);
+	
+	public override int GetHashCode() =>
+		Items.Aggregate(Declaration.GetHashCode(), static (hash, item) => HashCode.Combine(hash, item));
+}
+
 public sealed class TemplateTable
 {
 	public Dictionary<object, ImmutableArray<TemplateChoice>> Choices { get; } =
@@ -80,10 +89,12 @@ public sealed class TemplateBinding
 	public Dictionary<string, Symbol> Locals { get; } = [];
 	public NamedTypeSymbol? Instance { get; init; }
 	public bool HasOpenLoops { get; private set; }
+	public bool IsOpenInstance => instance?.Values.Any(TypePool.ContainsTypeParameters) == true;
 	
 	public IReadOnlyDictionary<MetadataLoop, MetadataItem> Items =>
 		_items.ToDictionary(static pair => pair.Loop, static pair => pair.Item);
 	
+	public IEnumerable<MetadataItem> InstanceItems => instance is null ? [] : _items.Select(static pair => pair.Item);
 	public IReadOnlyList<(IResolvedExpressionNode Condition, bool Holds)> Conditions => _conditions;
 	public IReadOnlyList<(LocalVariableSymbol Index, MetadataLoop Loop)> Indexes => _indexes;
 	public IReadOnlyList<TypeParameterSymbol> ValueArguments => _valueArguments;

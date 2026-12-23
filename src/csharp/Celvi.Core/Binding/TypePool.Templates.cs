@@ -19,7 +19,7 @@ public interface ITemplateExpander
 	
 	MemberCopies ExpandImpl(ImplSymbol impl, NamedTypeSymbol type);
 	
-	T CollectErrors<T>(Func<T> expand, List<Diagnostic> errors);
+	T Detach<T>(Func<T> resolve, List<Diagnostic> diagnostics);
 }
 
 public sealed partial class TypePool
@@ -32,6 +32,7 @@ public sealed partial class TypePool
 	private readonly Dictionary<(ImplSymbol, NamedTypeSymbol), MemberCopies> _implCopies = [];
 	private readonly Dictionary<FunctionSymbol, FunctionInfo> _functionCopies = [];
 	private readonly Dictionary<TypeSymbol, List<(SourceLocation Form, string Message)>> _instanceErrors = [];
+	private readonly List<Diagnostic> _expansionDiagnostics = [];
 	
 	public void AddExpander(ITemplateExpander expander) => _expanders.Add(expander);
 	
@@ -43,17 +44,19 @@ public sealed partial class TypePool
 	public void AddInstanceError(TypeSymbol type, SourceLocation form, string message) =>
 		_instanceErrors.GetOrAdd(type).Add((form, message));
 	
-	public IReadOnlyList<string> TakeInstanceErrors(TypeSymbol type) =>
-		_instanceErrors.Remove(type, out var errors) ? [..errors.Select(static error => error.Message)] : [];
+	public IReadOnlyList<(SourceLocation Form, string Message)> TakeInstanceErrors(TypeSymbol type) =>
+		_instanceErrors.Remove(type, out var errors) ? errors : [];
 	
 	public List<Diagnostic> TakeInstanceErrors()
 	{
 		List<Diagnostic> errors =
 		[
+			.._expansionDiagnostics,
 			.._instanceErrors.Values.SelectMany(static errors => errors)
 				.Select(static error => new Diagnostic(DiagnosticSeverity.Error, error.Form, error.Message))
 		];
 		
+		_expansionDiagnostics.Clear();
 		_instanceErrors.Clear();
 		return errors;
 	}
@@ -96,12 +99,15 @@ public sealed partial class TypePool
 			return none;
 		
 		copies[key] = none;
+		var found = new List<Diagnostic>();
+		copies[key] = owner.Detach(() => expand(owner), found);
 		if (owner == _expanders[^1])
-			return copies[key] = expand(owner);
+		{
+			_expansionDiagnostics.AddRange(found);
+			return copies[key];
+		}
 		
-		var errors = new List<Diagnostic>();
-		copies[key] = owner.CollectErrors(() => expand(owner), errors);
-		foreach (var error in errors.Where(static error => error.Severity == DiagnosticSeverity.Error))
+		foreach (var error in found.Where(static error => error.Severity == DiagnosticSeverity.Error))
 			AddInstanceError(subject, error.SourceLocation, error.Message);
 		
 		return copies[key];

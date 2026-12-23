@@ -438,7 +438,7 @@ public sealed partial class SignatureCollector
 	private IntegerType GetTagType(EnumSymbol enumType, IntegerType? tagType, IReadOnlyList<BigInteger> values)
 	{
 		if (tagType is null)
-			return SmallestTagType(values);
+			return _typePool.FindSmallestTag(values);
 		
 		for (var i = 0; i < values.Count; i++)
 		{
@@ -465,16 +465,6 @@ public sealed partial class SignatureCollector
 				$"'{type.Name}' isn't an integer type"));
 		
 		return null;
-	}
-	
-	private IntegerType SmallestTagType(IReadOnlyList<BigInteger> values)
-	{
-		IntegerType[] candidates = values.Any(static value => value.Sign < 0)
-			? [NativeSymbols.Int8, NativeSymbols.Int16, NativeSymbols.Int32, NativeSymbols.Int64]
-			: [NativeSymbols.UInt8, NativeSymbols.UInt16, NativeSymbols.UInt32, NativeSymbols.UInt64];
-		
-		return candidates.FirstOrDefault(type => values.All(value => Evaluator.Fits(value, type)))
-		       ?? NativeSymbols.Int128;
 	}
 	
 	private void ReportSharedValues(EnumSymbol enumType, IReadOnlyList<BigInteger> values,

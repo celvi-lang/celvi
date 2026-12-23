@@ -115,7 +115,9 @@ public sealed partial class Resolver
 		var computed = new HashSet<SourceLocation>();
 		foreach (var index in template.NameIndexes)
 		{
-			computed.Add(tokens[index].SourceLocation);
+			if (tokens[index].Type != TokenType.StringLiteral)
+				computed.Add(tokens[index].SourceLocation);
+			
 			tokens[index] = new(TokenType.Identifier, tokens[index].SourceLocation, tokens[index].Text);
 		}
 		

@@ -1,0 +1,73 @@
+mod test
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Vec: rec
+{
+	x: i32
+	y: i32
+}
+
+Wrap[T]: rec
+{
+	inner: T
+}
+
+Holder[T]: rec
+{
+	value: T
+}
+
+Named: trait
+{
+	getx: fun(self) -> cstr
+	gety: fun(self) -> cstr
+}
+
+Holder[Wrap[T]]: impl Named
+{
+	for field in typeOf(T).fields
+		"get{field.name}": fun(self) -> cstr => field.name
+}
+
+Visitor[T]: trait
+{
+	for field in typeOf(T).fields
+		"visit{field.name}": fun(self) -> cstr => "default"
+}
+
+Two[A, B]: rec
+{
+	a: A
+	b: B
+}
+
+Two[i32, T]: impl Visitor[T]
+{
+	for field, i in typeOf(T).fields
+	{
+		if i == 1
+			"visit{field.name}": fun(self) -> cstr => field.name
+	}
+}
+
+Default[T]: rec impl Visitor[T]
+{
+	value: T
+}
+
+named[N: Named]: fun(value: N) => printf("%s %s\n", value.getx(), value.gety())
+visit[N: Visitor[Vec]]: fun(value: N) => printf("%s %s\n", value.visitx(), value.visity())
+
+main: fun
+{
+	val holder = Holder(Wrap(Vec(1, 2)))
+	named(holder)
+	printf("%s\n", holder.getx())
+
+	val two = Two(i32(3), Vec(1, 2))
+	visit(two)
+	printf("%s %s\n", two.visitx(), two.visity())
+	visit(Default(Vec(1, 2)))
+	printf("%d\n", Two(true, Vec(1, 2)).b.y)
+}

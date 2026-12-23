@@ -251,7 +251,7 @@ public sealed partial class SignatureCollector
 		IEnumerable<FunctionSignature> others) => DescribeConflict(function.Name, signature, others,
 		function.Syntax is FunctionNode { Identifier.Type: TokenType.Identifier, Receiver: not null });
 	
-	private string? DescribeConflict(string name, FunctionSignature signature, IEnumerable<FunctionSignature> others,
+	public string? DescribeConflict(string name, FunctionSignature signature, IEnumerable<FunctionSignature> others,
 		bool allowsReceiverPairs)
 	{
 		var overloads = others

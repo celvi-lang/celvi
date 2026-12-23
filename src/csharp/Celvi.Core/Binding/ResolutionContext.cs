@@ -67,6 +67,7 @@ public readonly struct ResolutionContext
 	public HashSet<SourceLocation>? UsedTestNames { get; init; }
 	public Func<ListedInstance, TypeSymbol?>? ResolveListedInstance { get; init; }
 	public Func<IndexerExpressionNode, TypeSymbol?>? ResolveIndexedType { get; init; }
+	public Func<IndexerExpressionNode, LocalVariableSymbol?>? FindIndexedItem { get; init; }
 	public CompletionProbe? Probe { get; init; }
 	public InlineReturn? InlineReturn { get; init; }
 	
@@ -1361,6 +1362,8 @@ public readonly struct ResolutionContext
 	
 	public TypeSymbol? TryResolveExpressionAsType(IExpressionNode expression) => expression switch
 	{
+		AccessExpressionNode { Target: IndexerExpressionNode { Target: AccessExpressionNode } item } access =>
+			FindItemType(FindIndexedItem?.Invoke(item), access.Member.Text),
 		VarExpressionNode or AccessExpressionNode => AsType(FindNamed(expression)),
 		IndexerExpressionNode i => TryResolveGenericType(i),
 		TypeExpressionNode t => ResolveType(t.Type),

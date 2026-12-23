@@ -15,7 +15,7 @@ public sealed partial class Resolver
 		if (_typePool.GetConstantBody(function) is { } body)
 			return body;
 		
-		if (!function.IsConstant && !IsTraitDefault(function) ||
+		if (!function.IsConstant && !TypePool.IsTraitDefault(function) ||
 		    _signatures.FindDeclarationContext(function) is not { } declaration ||
 		    !_resolvingBodies.Add(function))
 			return null;
@@ -33,16 +33,13 @@ public sealed partial class Resolver
 				_resolutionContexts.Push(WithImplBlock(CurrentResolutionContext, impl,
 					_signatures.GetImplTarget(impl)));
 			
-			switch (function.Syntax)
+			var context = CurrentResolutionContext with { Template = declaration.Template };
+			Detach(() => InCopy(context, () => function.Syntax switch
 			{
-				case FunctionNode node:
-					ResolveFunction(node, node.Body);
-					break;
-				
-				case ConstructorNode node:
-					ResolveFunction(node, node.Body);
-					break;
-			}
+				FunctionNode node => ResolveFunction(node, node.Body),
+				ConstructorNode node => ResolveFunction(node, node.Body),
+				_ => null
+			}));
 		}
 		finally
 		{
@@ -70,7 +67,4 @@ public sealed partial class Resolver
 			Problem = checker.FirstError
 		});
 	}
-	
-	private static bool IsTraitDefault(FunctionSymbol function) =>
-		function is { Trait: not null, Syntax: FunctionNode { Body: not null } };
 }

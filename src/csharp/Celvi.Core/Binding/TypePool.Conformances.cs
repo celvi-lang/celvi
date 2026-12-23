@@ -691,6 +691,9 @@ public sealed partial class TypePool
 			: FindCopyWitness(self, requirement, conformance) ?? written;
 	}
 	
+	public static bool IsTraitDefault(FunctionSymbol function) =>
+		function is { Trait: not null, Syntax: FunctionNode { Body: not null } };
+	
 	private static bool IsDefaultWitness(Witness witness, FunctionSymbol requirement) =>
 		witness is FunctionWitness { Function: var function } &&
 		(function == requirement || function.Refines == requirement);
@@ -707,7 +710,7 @@ public sealed partial class TypePool
 		var generated = ExpandTrait(GetConformanceTrait(conformance, self));
 		var functions = generated.Functions.Select(static method => (method.Name, method.Function))
 			.Concat(GetAccessorRequirements(generated.Properties))
-			.Where(entry => !conformance.Witnesses.ContainsKey(entry.Function))
+			.Where(entry => !conformance.Witnesses.ContainsKey(entry.Function) && !IsTraitDefault(entry.Function))
 			.Concat(GetRequirements(conformance.Trait).Where(entry => conformance.Deferred.Contains(entry.Function)))
 			.Where(entry => FindCopyWitness(self, entry.Function, conformance) is null)
 			.Select(static entry => (entry.Name, (Symbol)entry.Function));

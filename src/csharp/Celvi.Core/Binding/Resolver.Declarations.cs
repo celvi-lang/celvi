@@ -48,6 +48,7 @@ public sealed partial class Resolver
 		UsedTestNames = _signatures.UsedTestNames,
 		ResolveListedInstance = ResolveListedInstance,
 		ResolveIndexedType = ResolveIndexedType,
+		FindIndexedItem = FindItemVariable,
 		GenericTypes = [],
 		RecordUndo = Journal,
 		TrackInstance = TrackTypeInstance,
@@ -116,7 +117,7 @@ public sealed partial class Resolver
 		var result = new ResolvedFunctionNode(info, resolvedBody, node);
 		if (function.IsConstant)
 			RegisterConstantBody(result, mark);
-		else if (IsTraitDefault(function))
+		else if (TypePool.IsTraitDefault(function))
 			RegisterDefaultBody(result, function.Trait!, mark);
 		
 		Containment?.Exit();

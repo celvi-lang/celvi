@@ -137,16 +137,11 @@ public sealed partial class SignatureCollector
 			_typePool.SetAttributeForms(node, [..attributes.Select(static attribute => attribute.Form)]);
 	}
 	
-	private (Constant? Value, bool Faults) FoldAttribute(IResolvedExpressionNode form, TemplateBinding copy)
-	{
-		(Constant? Value, bool Faults) folded = default;
-		Evaluator.Isolate(() => folded = Evaluator.InCopy(copy, () =>
+	private (Constant? Value, bool Faults) FoldAttribute(IResolvedExpressionNode form, TemplateBinding copy) =>
+		Evaluator.Isolate(() => Evaluator.InCopy(copy, () =>
 			Evaluator.EvaluateInstance(form, copy.Substitution) is { } value
 				? (value, false)
 				: ((Constant?)null, Evaluator.FindInstanceFault(form, copy.Substitution) is not null)));
-		
-		return folded;
-	}
 	
 	private (IResolvedExpressionNode Form, AttributeValue Value)? EvaluateAttribute(AttributeNode attribute,
 		ResolutionContext context, bool isForm)

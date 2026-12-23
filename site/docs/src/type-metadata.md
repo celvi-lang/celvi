@@ -1249,6 +1249,42 @@ main: fun
 8 -1 1
 ```
 
+A value of a type parameter's type can still only be moved whole, because elsewhere in the function its parts are unknown. To move out one of its parts, give it a variable of its own type first:
+
+```celvi
+~ mod example
+~
+~ use std.io.printLine
+~
+Text: own rec
+{
+	id: i32
+}
+
+Letter: own rec
+{
+	title: Text
+	body: Text
+}
+
+read: fun(text: Text) => printLine("{text.id}")
+
+open[T]: fun(value: T)
+{
+	if T == Letter
+	{
+		val letter: Letter = value
+		read(letter.title)
+	}
+}
+
+main: fun => open(Letter(Text(1), Text(2)))
+```
+
+```output
+1
+```
+
 ## Functions and methods
 
 A loop over `typeOf(T).functions` runs once for each static function of the type, and a loop over `typeOf(T).methods` once for each method. Like fields, each has a `name`, attributes, and a `type`, here the function's type without its receiver. A constraint test on that type says how the function can be called, and inside it, `function.value(...)` calls a static function and `method.of(value)(...)` calls a method on a value:

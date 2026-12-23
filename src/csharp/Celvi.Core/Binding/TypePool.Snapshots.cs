@@ -35,6 +35,7 @@ public sealed partial class TypePool
 		snapshot.Save(_implCopies);
 		snapshot.Save(_functionCopies);
 		snapshot.SaveNested(_instanceErrors);
+		snapshot.Save(_expansionDiagnostics);
 		snapshot.Save(_memberBlockCache);
 		
 		snapshot.Save(SizeChecks);

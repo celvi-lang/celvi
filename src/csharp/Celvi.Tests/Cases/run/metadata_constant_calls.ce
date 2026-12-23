@@ -1,0 +1,68 @@
+mod test
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Mark: rec
+{
+	n: i32
+}
+
+Inner: rec
+{
+	#Mark(5)
+	a: i32
+	b: i32
+}
+
+Outer: rec
+{
+	#Mark(1)
+	first: Inner
+	#Mark(2)
+	second: i32
+}
+
+leaves[T]: const fun -> i32
+{
+	var total = 0
+	for field in typeOf(T).fields
+	{
+		val below = leaves[field.type]()
+		if field is #Mark mark
+			total += mark.n * 100
+
+		if below == 0
+			total += 1
+		else
+			total += below
+	}
+
+	ret total
+}
+
+Slots: rec
+{
+	for field, i in typeOf(Outer).fields
+	{
+		if field is #Mark mark
+			"{field.name}Step": const fun(n: i32) -> i32
+			{
+				if n == 0
+					ret i32(i) + mark.n * 10
+
+				val inner = Slots.secondStep(n - 1)
+				ret inner * 100 + i32(i) + mark.n
+			}
+	}
+}
+
+known: const i32 = leaves[Outer]()
+step: const i32 = Slots.firstStep(1)
+
+main: fun
+{
+	const local = leaves[Outer]()
+	val n = 1
+	printf("%d %d %d\n", known, local, leaves[Outer]())
+	printf("%d %d\n", step, Slots.firstStep(n))
+}
