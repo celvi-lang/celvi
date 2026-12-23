@@ -32,9 +32,12 @@ public sealed partial class TypePool
 		if (item.Function is { } function && loop.Kind is MetadataListKind.Functions or MetadataListKind.Methods)
 			map[loop.ResultType] = function.Signature.ReturnType;
 		
-		var attributes = GetItemAttributes(item, null)
-			.Select(static attribute => (ImmutableArray<TypeSymbol>)[attribute.Type])
-			.ToList();
+		List<ImmutableArray<TypeSymbol>> attributes = loop.Derivations.Count == 0
+			? []
+			:
+			[
+				..GetItemAttributes(item, null).Select(static attribute => (ImmutableArray<TypeSymbol>)[attribute.Type])
+			];
 		
 		foreach (var derivation in loop.Derivations)
 		{
@@ -92,8 +95,7 @@ public sealed partial class TypePool
 		{
 			{ Source: DerivationSource.Attribute } => GetAttributes(concrete)
 				.Select(static attribute => (ImmutableArray<TypeSymbol>)[attribute.Type]),
-			{ Pattern: TraitType trait } => FindConformances(concrete)
-				.Where(conformance => conformance.Trait == trait.Trait)
+			{ Pattern: TraitType trait } => FindConformances(concrete, trait.Trait)
 				.Select(conformance => GetConformanceArguments(conformance, concrete)),
 			_ => [[concrete]]
 		};

@@ -560,7 +560,8 @@ public sealed partial class SignatureCollector
 			: context;
 	
 	private Constant? EvaluateConstant(IExpressionNode expression, ResolutionContext context, TypeSymbol? targetType) =>
-		constants!.EvaluateConstant(expression, context, targetType);
+		_typePool.Track((AnswerKind.Constant, expression),
+			() => constants!.EvaluateConstant(expression, context, targetType), AnswerScope.Constant);
 	
 	private ValueParameterUse? FindValueParameterUse(IExpressionNode expression, ResolutionContext context) =>
 		constants!.FindValueParameterUse(expression, context);

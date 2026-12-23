@@ -16,7 +16,10 @@ public sealed partial class TypePool
 		if (type is NamedTypeSymbol { IsGenericInstance: true } instance)
 			CompleteInstance(instance);
 		else if (type is NamedTypeSymbol)
+		{
 			TypeCompleter?.Invoke(type);
+			Reads?.Recall((AnswerKind.Completion, type));
+		}
 	}
 	
 	public void CompleteGenericInstance(TypeSymbol type)
@@ -49,11 +52,13 @@ public sealed partial class TypePool
 		{
 			RecordSymbol record => new RecordSymbol(record, typeArguments, record.Members.Select(CopyMember), shown)
 			{
-				StaticFields = statics
+				StaticFields = statics,
+				Expand = record.Node.Forms.IsEmpty ? null : FindInstanceMembers
 			},
 			EnumSymbol enumType => new EnumSymbol(enumType, typeArguments, enumType.Cases.Select(CopyCase), shown)
 			{
-				StaticFields = statics
+				StaticFields = statics,
+				Expand = enumType.CaseForms.IsEmpty ? null : FindInstanceMembers
 			},
 			_ => throw new InvalidOperationException()
 		};
@@ -62,21 +67,72 @@ public sealed partial class TypePool
 			field.ContainingType = created;
 		
 		instances.Add(created);
-		if (created is EnumSymbol enumInstance && ExpandEnumInstance(enumInstance) is { Count: > 0 } cases)
-			enumInstance.Cases = [..enumInstance.Cases, ..cases.Select(static copy => copy.Case)];
-		
-		if (created is RecordSymbol recordInstance && ExpandInstance(recordInstance) is { Count: > 0 } copies)
+		return created;
+	}
+	
+	private InstanceMembers? FindInstanceMembers(NamedTypeSymbol instance)
+	{
+		if (_instanceMembers.TryGetValue(instance, out var members))
 		{
-			foreach (var global in copies.Select(static copy => copy.Member).OfType<GlobalSymbol>())
-				global.ContainingType = recordInstance;
-			
-			var nodes = recordInstance.Node.Members;
-			recordInstance.Members = PlaceCopies(recordInstance.Members, nodes, copies);
-			recordInstance.StaticFields = PlaceCopies(recordInstance.StaticFields, nodes, copies);
-			recordInstance.Properties = PlaceCopies(recordInstance.Properties, nodes, copies);
+			Reads?.Recall((AnswerKind.Completion, (TypeSymbol)instance));
+			return members;
 		}
 		
-		return created;
+		if (_expandingInstances.Contains(instance))
+			return null;
+		
+		_expandingInstances.Add(instance);
+		try
+		{
+			RegisterWrittenTypes(instance);
+			return _instanceMembers[instance] = Track((AnswerKind.Completion, (TypeSymbol)instance),
+				() => CreateInstanceMembers(instance));
+		}
+		finally
+		{
+			_expandingInstances.Remove(instance);
+		}
+	}
+	
+	private InstanceMembers CreateInstanceMembers(NamedTypeSymbol instance)
+	{
+		if (instance is EnumSymbol enumType)
+			return new([], [..enumType.Cases, ..CreateCopies(enumType).Select(static copy => copy.Case)],
+				instance.StaticFields, instance.Properties);
+		
+		var record = (RecordSymbol)instance;
+		var copies = CreateCopies(record);
+		foreach (var global in copies.Select(static copy => copy.Member).OfType<GlobalSymbol>())
+			global.ContainingType = record;
+		
+		var nodes = record.Node.Members;
+		return new(PlaceCopies(record.Members, nodes, copies), [], PlaceCopies(record.StaticFields, nodes, copies),
+			PlaceCopies(record.Properties, nodes, copies));
+	}
+	
+	private void RegisterWrittenTypes(NamedTypeSymbol instance)
+	{
+		var map = CreateMap(instance.Definition.TypeParameters, instance.TypeArguments);
+		if (instance is EnumSymbol { Definition: EnumSymbol definition } enumType)
+		{
+			for (var i = 0; i < definition.Cases.Length; i++)
+			{
+				var payloadTypes = GetPayloadTypes(definition, definition.Cases[i]);
+				for (var j = 0; j < payloadTypes.Length; j++)
+					RegisterPayloadField(enumType.Cases[i].Fields[j], Substitute(payloadTypes[j], map));
+			}
+			
+			return;
+		}
+		
+		var fields = ((RecordSymbol)instance).Members
+			.OfType<FieldSymbol>()
+			.Where(static field => field.Copy is null)
+			.FirstOfEach(static field => field.Name)
+			.ToDictionary(static field => field.Name);
+		
+		foreach (var field in GetMembers(instance.Definition).OfType<FieldSymbol>())
+			RegisterFieldType(fields[field.Name], Substitute(GetTypeOfMember(field), map));
 	}
 	
 	private static ImmutableArray<TMember> PlaceCopies<TMember>(ImmutableArray<TMember> written,
@@ -108,16 +164,13 @@ public sealed partial class TypePool
 	
 	public Symbol? FindFormCopy(TypeSymbol instance, Symbol form,
 		IReadOnlyDictionary<MetadataLoop, MetadataItem> active) => instance is RecordSymbol record
-		? _instanceCopies.GetValueOrDefault(record)?.FirstOrDefault(copy => copy.Form == form &&
-		                                                                    copy.Items.All(pair =>
-			                                                                    active.TryGetValue(pair.Key,
-				                                                                    out var item) &&
-			                                                                    item.Index == pair.Value.Index)) switch
-		{
-			{ Member: MethodSymbol method } => method.Function,
-			{ Member: var member } => member,
-			null => null
-		}
+		? ExpandInstance(record).FirstOrDefault(copy => copy.Form == form && copy.Items.All(pair =>
+				active.TryGetValue(pair.Key, out var item) && item.Index == pair.Value.Index)) switch
+			{
+				{ Member: MethodSymbol method } => method.Function,
+				{ Member: var member } => member,
+				null => null
+			}
 		: null;
 	
 	private static MemberSymbol CopyMember(MemberSymbol member) =>
@@ -130,42 +183,45 @@ public sealed partial class TypePool
 	
 	private void CompleteInstance(NamedTypeSymbol instance)
 	{
+		if (_completedInstances.Contains(instance) || _expandingInstances.Contains(instance))
+			return;
+		
+		instance.Expand?.Invoke(instance);
 		if (!_completedInstances.Add(instance))
 			return;
 		
+		Track((AnswerKind.Completion, (TypeSymbol)instance), () => RegisterInstance(instance));
+	}
+	
+	private bool RegisterInstance(NamedTypeSymbol instance)
+	{
+		RegisterWrittenTypes(instance);
 		var map = CreateMap(instance.Definition.TypeParameters, instance.TypeArguments);
 		switch (instance)
 		{
 			case RecordSymbol record:
-				CompleteRecordInstance(record, (RecordSymbol)record.Definition, map);
+				CompleteRecordInstance(record, (RecordSymbol)record.Definition);
 				break;
 			
 			case EnumSymbol enumType:
 				CompleteEnumInstance(enumType, (EnumSymbol)enumType.Definition, map);
 				break;
 		}
+		
+		return true;
 	}
 	
-	private void CompleteRecordInstance(RecordSymbol instance, RecordSymbol definition,
-		Dictionary<TypeParameterSymbol, TypeSymbol> map)
+	private void CompleteRecordInstance(RecordSymbol instance, RecordSymbol definition)
 	{
-		var fields = instance.Members
-			.OfType<FieldSymbol>()
-			.FirstOfEach(static field => field.Name)
-			.ToDictionary(static field => field.Name);
-		
-		var types = GetMembers(definition).OfType<FieldSymbol>()
-			.ToDictionary(field => fields[field.Name], field => Substitute(GetTypeOfMember(field), map));
-		
-		foreach (var copy in _instanceCopies.GetValueOrDefault(instance) ?? [])
+		foreach (var copy in ExpandInstance(instance))
 		{
 			if (copy.Member is FieldSymbol field)
-				types.Add(field, copy.Type!);
+				RegisterFieldType(field, copy.Type!);
 		}
 		
 		foreach (var field in instance.Members.OfType<FieldSymbol>())
 		{
-			if (types.TryGetValue(field, out var type))
+			if (FindTypeOfMember(field) is { } type)
 				RegisterMember(instance, field, type);
 		}
 		
@@ -173,7 +229,7 @@ public sealed partial class TypePool
 		foreach (var constructor in GetBodyConstructors(definition))
 			AddConstructor(instance, InstantiateFunction(constructor, instance.TypeArguments));
 		
-		foreach (var copy in _instanceCopies.GetValueOrDefault(instance) ?? [])
+		foreach (var copy in ExpandInstance(instance))
 		{
 			if (copy.Member is FunctionSymbol { Kind: FunctionKind.Constructor } constructor &&
 			    FunctionInfos?.Invoke(constructor) is { } info)
@@ -209,14 +265,7 @@ public sealed partial class TypePool
 	private void CompleteEnumInstance(EnumSymbol instance, EnumSymbol definition,
 		Dictionary<TypeParameterSymbol, TypeSymbol> map)
 	{
-		for (var i = 0; i < definition.Cases.Length; i++)
-		{
-			var payloadTypes = GetPayloadTypes(definition, definition.Cases[i]);
-			for (var j = 0; j < payloadTypes.Length; j++)
-				RegisterPayloadField(instance.Cases[i].Fields[j], Substitute(payloadTypes[j], map));
-		}
-		
-		var copies = _caseCopies.GetValueOrDefault(instance) ?? [];
+		var copies = ExpandEnumInstance(instance);
 		foreach (var (copy, payload, _, _) in copies)
 		{
 			for (var j = 0; j < payload.Length; j++)
@@ -686,8 +735,16 @@ public sealed partial class TypePool
 	public GlobalInfo InstantiateGlobal(GlobalSymbol global, ModuleIndex? modules)
 	{
 		if (_globalInstances.TryGetValue(global, out var existing))
+		{
+			Reads?.Recall((AnswerKind.Global, global));
 			return existing;
+		}
 		
+		return Track((AnswerKind.Global, global), () => CreateGlobalInstance(global, modules));
+	}
+	
+	private GlobalInfo CreateGlobalInstance(GlobalSymbol global, ModuleIndex? modules)
+	{
 		var instance = (NamedTypeSymbol)global.ContainingType!;
 		var definition = _genericGlobals[global.Definition!];
 		var map = global.Copy?.Substitution ?? CreateMap(instance.Definition.TypeParameters, instance.TypeArguments);

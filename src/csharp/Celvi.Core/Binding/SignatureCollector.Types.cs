@@ -252,7 +252,16 @@ public sealed partial class SignatureCollector
 		return type;
 	}
 	
-	private void CompleteRecord(RecordSymbol record)
+	private void CompleteRecord(RecordSymbol record) => TrackCompletion(record, () => CollectRecord(record));
+	
+	private void TrackCompletion(NamedTypeSymbol type, Action complete) => _typePool.Track(
+		(AnswerKind.Completion, (TypeSymbol)type), () =>
+		{
+			complete();
+			return true;
+		}, AnswerScope.Completion);
+	
+	private void CollectRecord(RecordSymbol record)
 	{
 		if (_completedTypes.Contains(record) || !_declarations.TryGetValue(record, out var declaration) ||
 		    !Enter(record, false))

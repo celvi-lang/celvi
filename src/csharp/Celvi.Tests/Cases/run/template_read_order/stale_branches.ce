@@ -1,0 +1,38 @@
+mod test.stale_branches
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Vec: rec
+{
+	x: i32
+	y: i32
+}
+
+Wide: rec
+{
+	for field in typeOf(Vec).fields
+		"{field.name}Wide": i64
+}
+
+Choice: rec
+{
+	if typeOf(Wide).fields.length > 1
+		"wide": i32
+	else
+	{
+		if sizeOf(Follower) > 0
+			"narrow": i32
+	}
+}
+
+Follower: rec
+{
+	for field in typeOf(Choice).fields
+		"{field.name}Copy": field.type
+}
+
+run: pub fun
+{
+	for field in typeOf(Follower).fields
+		printf("%s\n", cstr(field.name))
+}

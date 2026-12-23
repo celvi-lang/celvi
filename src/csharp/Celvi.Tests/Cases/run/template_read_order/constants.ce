@@ -1,0 +1,40 @@
+mod test.constants
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Vec: rec
+{
+	x: i32
+	y: str
+}
+
+A: rec
+{
+	for field in typeOf(Vec).fields
+		"{field.name}A": field.type
+	
+	count: const fun -> usize => typeOf(A).fields.length
+}
+
+B: rec
+{
+	if A.count() > 1
+		big: const bool = true
+	else
+		big: const bool = false
+}
+
+total: const usize = typeOf(A).fields.length
+
+C: rec
+{
+	if total > 1
+		big: const bool = true
+	else
+		big: const bool = false
+}
+
+run: pub fun
+{
+	printf("%zu %d %zu %d\n", A.count(), i32(B.big), total, i32(C.big))
+}

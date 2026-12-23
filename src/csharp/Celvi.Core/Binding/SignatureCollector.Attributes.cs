@@ -89,7 +89,11 @@ public sealed partial class SignatureCollector
 	private void EvaluateAttributes(object node)
 	{
 		if (_pendingAttributes.ContainsKey(node))
-			Evaluator.Isolate(() => EvaluatePendingAttributes(node));
+			Evaluator.Isolate(() => _typePool.Track((AnswerKind.Attributes, node), () =>
+			{
+				EvaluatePendingAttributes(node);
+				return true;
+			}));
 	}
 	
 	private void EvaluatePendingAttributes(object node)

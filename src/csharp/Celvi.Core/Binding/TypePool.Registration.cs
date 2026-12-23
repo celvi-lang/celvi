@@ -11,6 +11,7 @@ public sealed partial class TypePool
 {
 	public void RegisterRecord(RecordSymbol record) => SizeTable.Register(record, () =>
 	{
+		ReadLayout(record);
 		if (GetPartSizes(GetMembers(record).OfType<FieldSymbol>().Select(GetTypeOfMember)) is not { } fieldSizes)
 			return null;
 		
@@ -41,6 +42,7 @@ public sealed partial class TypePool
 		
 		SizeTable.Register(enumType, () =>
 		{
+			ReadLayout(enumType);
 			var tagSize = SizeTable.GetSize(tagType);
 			if (!enumType.HasPayload)
 				return tagSize;

@@ -394,10 +394,28 @@ public sealed partial class TypePool
 	private TypeFacts GetFacts(TypeSymbol type)
 	{
 		if (_facts.TryGetValue(type, out var facts))
+		{
+			Reads?.Recall((AnswerKind.Facts, type));
 			return facts;
+		}
 		
+		var questions = openQuestionCount;
 		_facts[type] = TypeFacts.Plain;
-		facts = type switch
+		facts = Track((AnswerKind.Facts, type), () => FindFacts(type));
+		if (questions == openQuestionCount)
+			_facts[type] = facts;
+		else
+			_facts.Remove(type);
+		
+		return facts;
+	}
+	
+	private TypeFacts FindFacts(TypeSymbol type)
+	{
+		if (type is NamedTypeSymbol)
+			ReadLayout(type);
+		
+		return type switch
 		{
 			RecordSymbol r => Combine(r.HasDestructor, GetParts(r)) with
 			{
@@ -418,20 +436,23 @@ public sealed partial class TypePool
 			DynType => new(true, false, false),
 			_ => TypeFacts.Plain
 		};
-		
-		_facts[type] = facts;
-		return facts;
 	}
 	
-	private IEnumerable<TypeSymbol> GetParts(TypeSymbol type) => type switch
+	private IEnumerable<TypeSymbol> GetParts(TypeSymbol type)
 	{
-		RecordSymbol r => GetStoredFields(r).Select(GetTypeOfMember),
-		EnumSymbol e => GetPayloadParts(e),
-		GeneratedFieldsType generated => generated.FieldTypes,
-		ArrayType array => [array.ElementType],
-		ClosureType closure => closure.CaptureTypes,
-		_ => []
-	};
+		if (type is NamedTypeSymbol)
+			ReadLayout(type);
+		
+		return type switch
+		{
+			RecordSymbol r => GetStoredFields(r).Select(GetTypeOfMember),
+			EnumSymbol e => GetPayloadParts(e),
+			GeneratedFieldsType generated => generated.FieldTypes,
+			ArrayType array => [array.ElementType],
+			ClosureType closure => closure.CaptureTypes,
+			_ => []
+		};
+	}
 	
 	private TypeFacts Combine(bool hasDestructor, IEnumerable<TypeSymbol> parts)
 	{

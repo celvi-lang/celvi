@@ -36,9 +36,12 @@ public sealed partial class ConstantEvaluator
 			return Fold(node);
 		
 		if (_cache.TryGetValue(node, out var cached))
+		{
+			typePool.Reads?.Recall(node);
 			return cached;
+		}
 		
-		var result = Fold(node);
+		var result = typePool.Reads is { } reads ? reads.Track(node, () => Fold(node)) : Fold(node);
 		_cache[node] = result;
 		return result;
 	}

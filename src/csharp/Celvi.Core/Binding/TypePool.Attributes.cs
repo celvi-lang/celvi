@@ -48,11 +48,11 @@ public sealed partial class TypePool
 	public void CheckCopyAttributes(TypeSymbol type)
 	{
 		if (type is RecordSymbol record)
-			foreach (var copy in _instanceCopies.GetValueOrDefault(record, []))
+			foreach (var copy in ExpandInstance(record))
 				CheckCopyAttributes(copy.Member);
 		
 		if (type is EnumSymbol enumType)
-			foreach (var copy in _caseCopies.GetValueOrDefault(enumType, []))
+			foreach (var copy in ExpandEnumInstance(enumType))
 				GetAttributes(copy.Case);
 	}
 	
@@ -86,11 +86,12 @@ public sealed partial class TypePool
 		if (node is null)
 			return [];
 		
+		Reads?.Recall((AnswerKind.Attributes, node));
 		if (!_attributes.ContainsKey(node))
 			ResolveAttributes?.Invoke(node);
 		
 		return copy is { Instance: { } instance } && _attributeForms.TryGetValue(node, out var forms)
-			? GetCopyAttributes((node, copy), name, instance, forms)
+			? Track((AnswerKind.Attributes, node, copy), () => GetCopyAttributes((node, copy), name, instance, forms))
 			: _attributes.GetValueOrDefault(node, []);
 	}
 	

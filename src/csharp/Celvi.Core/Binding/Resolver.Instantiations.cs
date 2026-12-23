@@ -55,11 +55,20 @@ public sealed partial class Resolver
 	
 	private void TrackTypeInstance(ResolutionContext context, TypeSymbol type, SourceLocation location)
 	{
+		if (_typePool.Reads is { } reads)
+			reads.Ignore(() => CheckInstance(type, location));
+		else
+			CheckInstance(type, location);
+		
+		if (FindGenericCaller(context) is { } caller)
+			RecordInstantiations(caller, caller.TypeParameters, type, location);
+	}
+	
+	private void CheckInstance(TypeSymbol type, SourceLocation location)
+	{
 		ExpandImpls(type);
 		CheckInstanceRequirements(type);
 		ReportInstanceErrors(type, location);
-		if (FindGenericCaller(context) is { } caller)
-			RecordInstantiations(caller, caller.TypeParameters, type, location);
 	}
 	
 	private void RecordInstantiations(Symbol owner, ImmutableArray<TypeParameterSymbol> parameters, TypeSymbol type,
@@ -118,8 +127,9 @@ public sealed partial class Resolver
 	{
 		IEnumerable<FieldSymbol> fields = definition switch
 		{
-			RecordSymbol record => _typePool.GetMembers(record).OfType<FieldSymbol>(),
-			EnumSymbol enumType => _typePool.GetPayloadFields(enumType),
+			RecordSymbol record => _typePool.GetMembers(record).OfType<FieldSymbol>().Concat(record.FieldForms),
+			EnumSymbol enumType => _typePool.GetPayloadFields(enumType)
+				.Concat(enumType.CaseForms.SelectMany(static form => form.Fields)),
 			_ => []
 		};
 		

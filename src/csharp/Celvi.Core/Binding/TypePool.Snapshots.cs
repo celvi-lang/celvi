@@ -26,8 +26,13 @@ public sealed partial class TypePool
 		snapshot.SaveValue(() => GlobalInfos, value => GlobalInfos = value);
 		snapshot.SaveValue(() => FindParametricFault, value => FindParametricFault = value);
 		snapshot.SaveValue(() => ConformanceVersion, value => ConformanceVersion = value);
+		snapshot.SaveValue(() => Reads, value => Reads = value);
+		snapshot.SaveValue(() => openQuestion, value => openQuestion = value);
+		snapshot.SaveValue(() => openQuestionCount, value => openQuestionCount = value);
 		snapshot.Save(_conformanceCache);
 		snapshot.Save(_expanders);
+		snapshot.Save(_instanceMembers);
+		snapshot.Save(_expandingInstances);
 		snapshot.Save(_instanceCopies);
 		snapshot.Save(_caseCopies);
 		snapshot.Save(_requirementCopies);

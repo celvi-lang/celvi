@@ -264,17 +264,11 @@ public sealed partial class Resolver
 		if (expandingOwner is not { } owner)
 			return view;
 		
-		IEnumerable<IDeclarationNode> read = described is ModuleType module
-			? module.Index.GetModules(module.Path)
-				.SelectMany(static found => found.Files)
-				.SelectMany(static file => file.Syntax.WrittenDeclarations.Prepend(file.Syntax))
-			: GetDeclaration(described) is { } declaration
-				? [declaration]
-				: [];
-		
-		TemplateReads.GetOrAdd(owner).UnionWith(read.Where(declaration => declaration != owner));
-		
-		return view with { Hides = found => Templates.Hides(found, owner) };
+		return view with
+		{
+			Hides = found => Templates.Hides(found, owner),
+			Owners = expandingRoot is { } root ? [owner, root] : [owner]
+		};
 	}
 	
 	private static string DescribeList(MetadataListKind kind) => kind switch

@@ -117,8 +117,8 @@ public sealed partial class Resolver
 		List<(IResolvedExpressionNode Test, bool Holds)> facts)
 	{
 		var previous = Diagnostics.Redirect([]);
-		var outerOwner = expandingOwner;
-		expandingOwner = owner;
+		var outerOwners = (expandingOwner, expandingRoot);
+		(expandingOwner, expandingRoot) = (owner, null);
 		try
 		{
 			context = context with { Diagnostics = Diagnostics };
@@ -153,7 +153,7 @@ public sealed partial class Resolver
 		}
 		finally
 		{
-			expandingOwner = outerOwner;
+			(expandingOwner, expandingRoot) = outerOwners;
 			Diagnostics.Redirect(previous);
 		}
 	}
@@ -256,8 +256,9 @@ public sealed partial class Resolver
 			return null;
 		
 		var view = ViewFields(owner);
+		_typePool.ReadMembers(owner, view);
 		if (expandingOwner is { } expanding && GetDeclaration(owner.OriginalDefinition) == expanding)
-			return RejectPairing(name, "Generated declarations depend on themselves");
+			return RejectPairing(name, DependsOnThemselves);
 		
 		if (_typePool.FindLocalMembers(owner, name.Text) is not [var local, .. var others])
 			return RejectPairing(name, $"'{owner.Name}' generates no members named '{name.Text}'");

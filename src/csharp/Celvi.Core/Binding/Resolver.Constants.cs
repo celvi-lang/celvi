@@ -9,9 +9,11 @@ public sealed partial class Resolver
 {
 	private readonly HashSet<FunctionSymbol> _resolvingBodies = [];
 	
-	private ConstantBody? ResolveConstantBody(FunctionSymbol function)
+	private ConstantBody? ResolveConstantBody(FunctionSymbol function) =>
+		_typePool.Track((AnswerKind.ConstantBody, function.Body), () => FindConstantBody(function.Body));
+	
+	private ConstantBody? FindConstantBody(FunctionSymbol function)
 	{
-		function = function.Body;
 		if (_typePool.GetConstantBody(function) is { } body)
 			return body;
 		

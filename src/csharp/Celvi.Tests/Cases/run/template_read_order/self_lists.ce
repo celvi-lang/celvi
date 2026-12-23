@@ -1,0 +1,44 @@
+mod test.self_lists
+
+ext printf: fun(format: cstr, ...) -> i32
+
+R[T]: rec
+{
+	a: T
+	for field in typeOf(T).fields
+		"{field.name}s": i32
+	for field in typeOf(R[T]).fields
+		"{field.name}Flag": bool
+}
+
+Soa[T]: rec
+{
+	a: usize
+	for field in typeOf(T).fields
+		"{field.name}s": ptr[field.type]
+}
+
+Vec: rec
+{
+	x: i32
+	soa: ptr[Soa[Vec]]
+	y: i32
+}
+
+Tree[T]: rec
+{
+	value: T
+	children: ptr[Tree[T]]
+	for field in typeOf(T).fields
+		"{field.name}Next": ptr[Tree[T]]
+}
+
+run: pub fun
+{
+	for field in typeOf(R[Vec]).fields
+		printf("%s\n", cstr(field.name))
+	for field in typeOf(Soa[Vec]).fields
+		printf("%s: %s\n", cstr(field.name), cstr(typeOf(field.type).name))
+	for field in typeOf(Tree[Vec]).fields
+		printf("%s: %s\n", cstr(field.name), cstr(typeOf(field.type).name))
+}

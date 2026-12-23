@@ -185,24 +185,11 @@ public sealed partial class Builder
 				..files.SelectMany(static file => file.WrittenDeclarations).Where(Resolver.HasTemplates)
 			];
 			
-			foreach (var owner in owners)
-				Resolver.ResetTemplates(owner);
+			var order = new TemplateOrder(owners, table);
+			while (order.TakeNext() is { Count: > 0 } next)
+				order.Add(ExpandOnce(next, owners, table));
 			
-			if (owners.Count == 0)
-				return table;
-			
-			var found = new Dictionary<IDeclarationNode, List<Diagnostic>>(ReferenceEqualityComparer.Instance);
-			var reads = ExpandOnce(owners, table, found);
-			var levels = Resolver.OrderByReads(owners, reads, table);
-			foreach (var level in levels.Values.Where(static level => level > 0).Distinct().Order())
-			{
-				foreach (var owner in owners.Where(owner => levels[owner] >= level))
-					Resolver.ResetTemplates(owner);
-				
-				ExpandOnce([..owners.Where(owner => levels[owner] == level)], table, found);
-			}
-			
-			table.Diagnostics.AddRange(owners.SelectMany(owner => found.GetValueOrDefault(owner) ?? []));
+			order.ReportDiagnostics();
 			CheckStandIns(owners, table);
 			return table;
 		}
@@ -302,28 +289,18 @@ public sealed partial class Builder
 				AddOwned(member, template, owned);
 		}
 		
-		Dictionary<IDeclarationNode, HashSet<IDeclarationNode>> ExpandOnce(List<IDeclarationNode> expanded,
-			TemplateTable table, Dictionary<IDeclarationNode, List<Diagnostic>> found)
+		List<TemplateExpansion> ExpandOnce(IReadOnlyList<IDeclarationNode> expanded, List<IDeclarationNode> owners,
+			TemplateTable table)
 		{
-			var expansion = new TemplateTable();
 			var snapshot = typePool.CreateSnapshot();
-			var (_, collector, expander, _) = CreateCollectors(null, false, table, expansion);
+			typePool.Reads = new();
+			var (_, collector, expander, _) = CreateCollectors(null, false, table, new());
 			collector.Collect([..files], expander);
 			expander.Diagnostics.Gate = null;
-			foreach (var owner in expanded)
-			{
-				if (!collector.MemberContexts.TryGetValue(owner, out var context))
-					continue;
-				
-				var mark = expansion.Diagnostics.Count;
-				expander.ExpandTemplates(owner, context);
-				found[owner] = [..expansion.Diagnostics.Skip(mark)];
-			}
-			
+			List<TemplateExpansion> expansions = [..expanded.Select(owner => expander.ExpandOwner(owner, owners))];
 			expander.AddNewForms();
 			snapshot.Restore();
-			table.Merge(expansion);
-			return expander.TemplateReads;
+			return expansions;
 		}
 		
 		diagnostics.Add(new(naming.CheckImplTypeParameters(files, signatureCollector.DeclaresTypeParameter,

@@ -11,7 +11,9 @@ namespace Celvi.Core.Binding;
 
 public sealed partial class SignatureCollector
 {
-	private void CompleteEnum(EnumSymbol enumType)
+	private void CompleteEnum(EnumSymbol enumType) => TrackCompletion(enumType, () => CollectEnum(enumType));
+	
+	private void CollectEnum(EnumSymbol enumType)
 	{
 		if (_completedTypes.Contains(enumType) || !_declarations.TryGetValue(enumType, out var declaration) ||
 		    !Enter(enumType, false))

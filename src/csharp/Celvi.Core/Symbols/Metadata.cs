@@ -164,10 +164,11 @@ public sealed class LocalMember(Token name, object declaration, int loopCount)
 public sealed record FieldView(ModuleIndex? Modules, FileSymbol File, TypeSymbol? Within, bool SeesAll)
 {
 	public Func<object?, bool>? Hides { get; init; }
+	public IReadOnlyList<IDeclarationNode> Owners { get; init; } = [];
 	
 	public FieldView Of(TypeSymbol described) =>
 		Hides is not null && described is NamedTypeSymbol { IsGenericInstance: true }
-			? this with { Hides = null }
+			? this with { Hides = null, Owners = [] }
 			: this;
 	
 	public bool CanRead(TypeSymbol owner, FieldSymbol field) => CanUse(owner, field.Visibility, field.Node);

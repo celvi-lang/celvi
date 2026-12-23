@@ -1,0 +1,36 @@
+Error at template_read_cycles.ce:14:2
+13 │     "{field.name}s": i32
+14 │ if sizeOf(Own[T]) > 0
+     ╘╛ Generated declarations depend on themselves
+
+Error at template_read_cycles.ce:21:2
+20 │ x: T
+21 │ for field in typeOf(B[T]).fields
+     ╘═╛ Generated declarations depend on themselves
+
+Error at template_read_cycles.ce:28:2
+27 │ y: T
+28 │ for field in typeOf(A[T]).fields
+     ╘═╛ Generated declarations depend on themselves
+
+Error at template_read_cycles.ce:35:2
+34 │ a: i32
+35 │ if sizeOf(Mirror) > 2
+     ╘╛ Generated declarations depend on themselves
+
+Error at template_read_cycles.ce:41:2
+40 │ {
+41 │     if sizeOf(Right) > 2
+         ╘╛ Generated declarations depend on themselves
+
+Error at template_read_cycles.ce:48:2
+47 │ x: i32
+48 │ if Left: copy
+     ╘╛ Generated declarations depend on themselves
+
+Error at template_read_cycles.ce:57:2
+56 │     "{field.name}s": i32
+57 │ if Loop[T]: copy
+     ╘╛ Generated declarations depend on themselves
+
+[compilation failed]

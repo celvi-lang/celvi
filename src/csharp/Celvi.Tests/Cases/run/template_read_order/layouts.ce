@@ -1,0 +1,37 @@
+mod test.layouts
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Stats: rec
+{
+	a: i64
+	b: i64
+	c: i64
+}
+
+Mirror: rec
+{
+	for field in typeOf(Stats).fields
+		"{field.name}Copy": field.type
+}
+
+Sizes: rec
+{
+	if sizeOf(Mirror) > 16
+		tier: const i32 = 2
+	else
+		tier: const i32 = 1
+}
+
+Written: rec
+{
+	aCopy: i64
+	bCopy: i64
+	cCopy: i64
+}
+
+run: pub fun
+{
+	printf("%zu written\n", sizeOf(Written))
+	printf("%zu %d\n", sizeOf(Mirror), Sizes.tier)
+}

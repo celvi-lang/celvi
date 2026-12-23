@@ -126,10 +126,8 @@ public sealed partial class TypePool
 		
 		var items = owner switch
 		{
-			RecordSymbol record => _instanceCopies.GetValueOrDefault(record)?
-				.FirstOrDefault(copy => IsMember(copy.Member, item))?.Items,
-			EnumSymbol enumType => _caseCopies.GetValueOrDefault(enumType)?
-				.FirstOrDefault(copy => copy.Case == item.Case)?.Items,
+			RecordSymbol record => ExpandInstance(record).FirstOrDefault(copy => IsMember(copy.Member, item))?.Items,
+			EnumSymbol enumType => ExpandEnumInstance(enumType).FirstOrDefault(copy => copy.Case == item.Case)?.Items,
 			_ => null
 		};
 		

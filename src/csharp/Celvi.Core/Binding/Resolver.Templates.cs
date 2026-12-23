@@ -22,10 +22,13 @@ public sealed partial class Resolver
 	private readonly Dictionary<MetadataLoop, LocalVariableSymbol?> _templateIndexes = [];
 	
 	private IDeclarationNode? expandingOwner;
+	private IDeclarationNode? expandingRoot;
+	
+	public const string DependsOnThemselves = "Generated declarations depend on themselves";
 	
 	public TemplateTable Templates { get; init; } = new();
-	public TemplateTable Expansion { get; init; } = new();
-	public Dictionary<IDeclarationNode, HashSet<IDeclarationNode>> TemplateReads { get; } = [];
+	public TemplateTable Expansion { get; set; } = new();
+	public Dictionary<TemplateNode, HashSet<TemplateRead>> TemplateReads { get; } = [];
 	
 	public bool IsStandIn(object declaration) =>
 		declaration is IDeclarationNode node && Templates.StandInDeclarations.Contains(node);
@@ -44,15 +47,20 @@ public sealed partial class Resolver
 	private TemplateBinding BindChoices(ResolutionContext context, ImmutableArray<TemplateChoice> choices,
 		IDeclarationNode owner)
 	{
-		var outerOwner = expandingOwner;
-		expandingOwner = owner;
+		return InOwner(owner, () => BindChoices(context, choices));
+	}
+	
+	private T InOwner<T>(IDeclarationNode owner, Func<T> run)
+	{
+		var outer = (expandingOwner, expandingRoot);
+		(expandingOwner, expandingRoot) = (owner, null);
 		try
 		{
-			return BindChoices(context, choices);
+			return run();
 		}
 		finally
 		{
-			expandingOwner = outerOwner;
+			(expandingOwner, expandingRoot) = outer;
 		}
 	}
 	
@@ -176,16 +184,18 @@ public sealed partial class Resolver
 			add();
 	}
 	
-	public void ExpandTemplates(IDeclarationNode owner, ResolutionContext context)
+	private void ExpandTemplates(IDeclarationNode owner, ResolutionContext context)
 	{
 		var previous = Diagnostics.Redirect(Expansion.Diagnostics);
 		Expansion.StandIns[owner] = [];
+		expandingRoot = owner;
 		try
 		{
 			ExpandOwner(owner, owner, context with { Diagnostics = Diagnostics }, new(_typePool), []);
 		}
 		finally
 		{
+			expandingRoot = null;
 			Diagnostics.Redirect(previous);
 		}
 	}
@@ -297,77 +307,7 @@ public sealed partial class Resolver
 		return [..output.Members];
 	}
 	
-	public static Dictionary<IDeclarationNode, int> OrderByReads(List<IDeclarationNode> owners,
-		Dictionary<IDeclarationNode, HashSet<IDeclarationNode>> reads, TemplateTable table)
-	{
-		var known = new HashSet<IDeclarationNode>(owners, ReferenceEqualityComparer.Instance);
-		var edges = new Dictionary<IDeclarationNode, List<IDeclarationNode>>(ReferenceEqualityComparer.Instance);
-		foreach (var owner in owners)
-			edges[owner] =
-			[
-				..(reads.GetValueOrDefault(owner) ?? []).Select(read => FindOwner(read, known, table))
-				.OfType<IDeclarationNode>().Where(read => read != owner)
-			];
-		
-		var cyclic = owners.Where(owner => Reaches(owner, owner, edges)).ToList();
-		foreach (var template in cyclic.SelectMany(GetWrittenTemplates)
-			         .OrderBy(static template => template.FullPath, StringComparer.Ordinal)
-			         .ThenBy(static template => template.Start))
-			table.Diagnostics.Add(new(DiagnosticSeverity.Error, template.Keyword.SourceLocation,
-				"Generated declarations depend on themselves"));
-		
-		var levels = new Dictionary<IDeclarationNode, int>(ReferenceEqualityComparer.Instance);
-		foreach (var owner in cyclic)
-			levels[owner] = 0;
-		
-		foreach (var owner in owners)
-			FindLevel(owner);
-		
-		return levels;
-		
-		int FindLevel(IDeclarationNode owner)
-		{
-			if (levels.TryGetValue(owner, out var level))
-				return level;
-			
-			return levels[owner] = edges[owner].Select(FindLevel).DefaultIfEmpty(-1).Max() + 1;
-		}
-	}
-	
-	private static IDeclarationNode? FindOwner(IDeclarationNode read, HashSet<IDeclarationNode> owners,
-		TemplateTable table)
-	{
-		var current = read;
-		while (!owners.Contains(current))
-		{
-			if (!table.Owners.TryGetValue(current, out var owner))
-				return null;
-			
-			current = owner;
-		}
-		
-		return current;
-	}
-	
-	private static bool Reaches(IDeclarationNode from, IDeclarationNode target,
-		Dictionary<IDeclarationNode, List<IDeclarationNode>> edges)
-	{
-		var seen = new HashSet<IDeclarationNode>(ReferenceEqualityComparer.Instance);
-		var pending = new Stack<IDeclarationNode>(edges[from]);
-		while (pending.TryPop(out var current))
-		{
-			if (current == target)
-				return true;
-			
-			if (seen.Add(current))
-				foreach (var next in edges[current])
-					pending.Push(next);
-		}
-		
-		return false;
-	}
-	
-	private static IEnumerable<TemplateNode> GetWrittenTemplates(IDeclarationNode owner) => owner switch
+	public static IEnumerable<TemplateNode> GetWrittenTemplates(IDeclarationNode owner) => owner switch
 	{
 		FileNode file => file.WrittenDeclarations.OfType<TemplateNode>(),
 		RecordNode record => record.WrittenMembers.OfType<TemplateNode>(),
@@ -395,6 +335,16 @@ public sealed partial class Resolver
 	}
 	
 	private void Expand(TemplateNode template, TemplateNode identity, ResolutionContext context,
+		TemplateBinding names, ImmutableArray<TemplateChoice> outer, TemplateOutput output)
+	{
+		if (outer.IsEmpty && _typePool.Reads is { } reads)
+			TemplateReads[identity] =
+				reads.Gather(() => ExpandTemplate(template, identity, context, names, outer, output));
+		else
+			ExpandTemplate(template, identity, context, names, outer, output);
+	}
+	
+	private void ExpandTemplate(TemplateNode template, TemplateNode identity, ResolutionContext context,
 		TemplateBinding names, ImmutableArray<TemplateChoice> outer, TemplateOutput output)
 	{
 		if (IsForm(identity, context, names))
@@ -425,7 +375,7 @@ public sealed partial class Resolver
 		if (GetTemplateLoop(identity, context, names) is not { } loop)
 			return;
 		
-		foreach (var item in FindTemplateItems(loop, names))
+		foreach (var item in FindTemplateItems(identity, loop, names))
 		{
 			var bound = names.With(binding.Text, GetTemplateName(loop, binding), loop, item,
 				GetTemplateIndex(loop, identity, context));
@@ -620,13 +570,13 @@ public sealed partial class Resolver
 		});
 	}
 	
-	public T Detach<T>(Func<T> resolve, List<Diagnostic> diagnostics)
+	public T Detach<T>(IDeclarationNode owner, Func<T> resolve, List<Diagnostic> diagnostics)
 	{
 		var previous = Diagnostics.Redirect(diagnostics);
 		var previousSignatures = _signatures.Diagnostics.Redirect(diagnostics);
 		try
 		{
-			return Detach(resolve);
+			return InOwner(owner, () => Detach(resolve));
 		}
 		finally
 		{
@@ -921,6 +871,7 @@ public sealed partial class Resolver
 		if (type is not NamedTypeSymbol { IsGenericInstance: true } named)
 			return;
 		
+		TypePool.ExpandMembers(named);
 		var impls = _typePool.Conformances
 			.Select(static conformance => (conformance.Impl, conformance.Target))
 			.Concat(_typePool.MemberBlocks.Select(static block => (Impl: (ImplSymbol?)block.Impl, block.Target)))
@@ -1102,7 +1053,7 @@ public sealed partial class Resolver
 		if (GetTemplateLoop(identity, context, binding) is not { } loop)
 			yield break;
 		
-		foreach (var item in FindTemplateItems(loop, binding)
+		foreach (var item in FindTemplateItems(identity, loop, binding)
 			         .Where(item => key is null || Equals(GetItemKey(item), key)))
 		{
 			var bound = binding.With(name.Text, GetTemplateName(loop, name), loop, item,
@@ -1311,7 +1262,10 @@ public sealed partial class Resolver
 		_resolutionContexts.Pop();
 	}
 	
-	private MetadataLoop? GetTemplateLoop(TemplateNode template, ResolutionContext context, TemplateBinding outer)
+	private MetadataLoop? GetTemplateLoop(TemplateNode template, ResolutionContext context, TemplateBinding outer) =>
+		_typePool.Track((AnswerKind.Template, template), () => FindTemplateLoop(template, context, outer));
+	
+	private MetadataLoop? FindTemplateLoop(TemplateNode template, ResolutionContext context, TemplateBinding outer)
 	{
 		if (_templateLoops.TryGetValue(template, out var cached))
 			return cached;
@@ -1343,6 +1297,10 @@ public sealed partial class Resolver
 	}
 	
 	private IResolvedExpressionNode GetTemplateCondition(TemplateNode template, ResolutionContext context,
+		TemplateBinding outer) =>
+		_typePool.Track((AnswerKind.Template, template), () => FindTemplateCondition(template, context, outer));
+	
+	private IResolvedExpressionNode FindTemplateCondition(TemplateNode template, ResolutionContext context,
 		TemplateBinding outer)
 	{
 		var syntax = template.Condition!;
@@ -1398,29 +1356,38 @@ public sealed partial class Resolver
 	{
 		var condition = GetTemplateCondition(template, context, outer);
 		if (IsInvalid(condition))
-			return null;
-		
-		return _evaluator.InCopy(outer, () =>
 		{
-			var error = _evaluator.FindConstantError(condition);
-			if (error is null)
-				switch (_evaluator.EvaluateRequired(condition))
+			_typePool.Reads?.Add(ReadKind.Failure);
+			return null;
+		}
+		
+		var ((holds, error), dependsOnSelf) = _typePool.Ask(() => _evaluator.InCopy(outer, () =>
+			_evaluator.FindConstantError(condition) is { } found
+				? (null, found)
+				: _evaluator.EvaluateRequired(condition) switch
 				{
-					case BoolConstant { Value: var value }:
-						return value;
-					
-					case null when !outer.IsOpenInstance:
-						error = new(DiagnosticSeverity.Error, condition.Syntax.SourceLocation,
-							"The condition must be a constant");
-						
-						break;
-				}
-			
-			if (error is not null)
-				Diagnostics.Add(error);
-			
-			return (bool?)null;
-		});
+					BoolConstant { Value: var value } => (value, null),
+					null when !outer.IsOpenInstance => (null, new(DiagnosticSeverity.Error,
+						condition.Syntax.SourceLocation, "The condition must be a constant")),
+					_ => ((bool?)null, (Diagnostic?)null)
+				}));
+		
+		if (dependsOnSelf)
+			return RejectSelfReading<bool?>(template, null);
+		
+		if (error is not null)
+			Diagnostics.Add(error);
+		
+		if (holds is null && !outer.IsOpenInstance)
+			_typePool.Reads?.Add(ReadKind.Failure);
+		
+		return holds;
+	}
+	
+	private T RejectSelfReading<T>(TemplateNode template, T result)
+	{
+		Diagnostics.Add(new(DiagnosticSeverity.Error, template.Keyword.SourceLocation, DependsOnThemselves));
+		return result;
 	}
 	
 	private TemplateBinding BindCondition(IResolvedExpressionNode condition, TemplateBinding outer, bool holds)
@@ -1460,6 +1427,12 @@ public sealed partial class Resolver
 		{
 			_resolutionContexts.Pop();
 		}
+	}
+	
+	private List<MetadataItem> FindTemplateItems(TemplateNode template, MetadataLoop loop, TemplateBinding outer)
+	{
+		var (items, dependsOnSelf) = _typePool.Ask(() => FindTemplateItems(loop, outer));
+		return dependsOnSelf ? RejectSelfReading<List<MetadataItem>>(template, []) : items;
 	}
 	
 	private List<MetadataItem> FindTemplateItems(MetadataLoop loop, TemplateBinding outer) =>

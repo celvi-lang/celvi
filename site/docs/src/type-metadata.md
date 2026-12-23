@@ -1691,7 +1691,7 @@ Pong: pub rec
 1 5
 ```
 
-A declaration's templates see the members written in it, and everything other declarations generate. Declarations are expanded in the order their templates read each other, so `Mirror` below copies the fields `Player` generates, while `Player`'s own templates list only its written fields. Templates that read each other's output in a cycle are an error. The index of a `for` and an `if` with `else` work as they do in statements:
+A declaration's templates see the members written in it, and everything other declarations generate. Declarations are expanded in the order their templates read each other, so `Mirror` below copies the fields `Player` generates, while `Player`'s own templates list only its written fields. The same goes for everything a template can ask, such as a type's size, whether it can be copied, which traits it implements or the value of a constant. Templates that read each other's output in a cycle are an error, and so is a template that asks for the size of its own type. The index of a `for` and an `if` with `else` work as they do in statements:
 
 ```celvi
 ~ mod example

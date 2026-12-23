@@ -59,16 +59,20 @@ public sealed partial class ConstantEvaluator
 	public Constant? FoldFunction(FunctionSymbol function)
 	{
 		if (typePool.TryGetFoldedFunction(function, out var folded))
+		{
+			typePool.Reads?.Recall((AnswerKind.FoldedFunction, function));
 			return folded;
+		}
 		
 		if (!_foldingFunctions.Add(function))
 			return null;
 		
 		try
 		{
-			var value = ResolveBody?.Invoke(function) is { } body
-				? Settle(InvokeBody(body.Node.FunctionInfo, [], function.Definition, true), function.Definition)
-				: null;
+			var value = typePool.Track((AnswerKind.FoldedFunction, function), () =>
+				ResolveBody?.Invoke(function) is { } body
+					? Settle(InvokeBody(body.Node.FunctionInfo, [], function.Definition, true), function.Definition)
+					: null);
 			
 			typePool.RegisterFoldedFunction(function, value);
 			return value;

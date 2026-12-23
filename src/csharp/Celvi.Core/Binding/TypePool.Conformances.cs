@@ -37,10 +37,13 @@ public sealed partial class TypePool
 		Func<TypeSymbol, IEnumerable<T>> compute)
 	{
 		if (cache.TryGetValue(type, out var cached))
+		{
+			Reads?.Recall((cache, type));
 			return cached;
+		}
 		
 		var isSettled = IsSettled;
-		IReadOnlyList<T> computed = [..compute(type)];
+		var computed = Track<IReadOnlyList<T>>((cache, type), () => [..compute(type)]);
 		if (isSettled && IsSettled)
 			cache[type] = computed;
 		
@@ -106,7 +109,10 @@ public sealed partial class TypePool
 			return [];
 		
 		if (_conformanceInstances.TryGetValue((template, type), out var cached))
+		{
+			Reads?.Recall((template, type));
 			return cached;
+		}
 		
 		if (!_instancesInProgress.Add((template, type)))
 			return [];
@@ -114,7 +120,7 @@ public sealed partial class TypePool
 		IReadOnlyList<Conformance> instances;
 		try
 		{
-			instances = [..CreateInstances(template, type)];
+			instances = Track<IReadOnlyList<Conformance>>((template, type), () => [..CreateInstances(template, type)]);
 		}
 		finally
 		{
@@ -157,6 +163,12 @@ public sealed partial class TypePool
 	public IEnumerable<Conformance> FindConformances(TypeSymbol type) => type is TypeParameterSymbol
 		? []
 		: Memoize(_conformanceCache, type, ComputeConformances);
+	
+	public IEnumerable<Conformance> FindConformances(TypeSymbol type, TraitSymbol trait)
+	{
+		ReadConformance(type, trait);
+		return FindConformances(type).Where(conformance => conformance.Trait == trait);
+	}
 	
 	private IEnumerable<Conformance> ComputeConformances(TypeSymbol type)
 	{
@@ -422,6 +434,7 @@ public sealed partial class TypePool
 		if (type is TypeParameterSymbol)
 			return null;
 		
+		ReadConformance(type, trait.Trait);
 		if (GetExplicitCandidates(type).FirstOrDefault(conformance => Provides(conformance, type, trait)) is { } found)
 			return found;
 		
@@ -439,8 +452,10 @@ public sealed partial class TypePool
 		}
 	}
 	
-	public bool HasConformance(TypeSymbol type, TraitType trait, Conformance? except = null) =>
-		type is TypeParameterSymbol parameter
+	public bool HasConformance(TypeSymbol type, TraitType trait, Conformance? except = null)
+	{
+		ReadConformance(type, trait.Trait);
+		return type is TypeParameterSymbol parameter
 			? AddRequiredTraits(GetDeclaredBounds(parameter), parameter).Contains(trait) ||
 			  _blanketConformances.Any(blanket => blanket != except && blanket.Trait == trait.Trait &&
 			                                      Satisfies(blanket.Parameters, [parameter]) &&
@@ -448,6 +463,7 @@ public sealed partial class TypePool
 				                                      .SequenceEqual(trait.Arguments))
 			: GetConformanceCandidates(type).Any(conformance => conformance != except &&
 			                                                    Provides(conformance, type, trait));
+	}
 	
 	private bool Provides(Conformance conformance, TypeSymbol type, TraitType trait) =>
 		conformance.Trait == trait.Trait && Matches(conformance, type) &&
@@ -618,9 +634,7 @@ public sealed partial class TypePool
 	{
 		InvalidType => [],
 		TypeParameterSymbol parameter => GetBounds(parameter).Where(bound => bound.Trait == trait),
-		_ => FindConformances(type)
-			.Where(conformance => conformance.Trait == trait)
-			.Select(conformance => GetConformanceTrait(conformance, type))
+		_ => FindConformances(type, trait).Select(conformance => GetConformanceTrait(conformance, type))
 	};
 	
 	public void AddMemberBlock(ImplSymbol impl, TypeSymbol target)
@@ -872,6 +886,9 @@ public sealed partial class TypePool
 	
 	public IReadOnlyList<FunctionInfo> GetConstructors(TypeSymbol type)
 	{
+		if (type is NamedTypeSymbol)
+			ReadLayout(type);
+		
 		return type is TypeParameterSymbol parameter
 			? GetParameterConstructors(parameter)
 			: FindConstructors(type, false);

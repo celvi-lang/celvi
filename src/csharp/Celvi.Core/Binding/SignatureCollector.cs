@@ -349,7 +349,10 @@ public sealed partial class SignatureCollector
 	public FunctionInfo GetFunctionInfo(FunctionSymbol function)
 	{
 		if (_builder.Functions.TryGetValue(function, out var info))
+		{
+			_typePool.Reads?.Recall((AnswerKind.Signature, function));
 			return info;
+		}
 		
 		if (_typePool.FindFunctionCopy(function) is { } copy)
 			return copy;
@@ -375,12 +378,12 @@ public sealed partial class SignatureCollector
 		if (!Enter(function, false))
 			return CreateInvalidInfo(function, declaration);
 		
-		info = declaration.Node switch
+		info = _typePool.Track((AnswerKind.Signature, function), () => declaration.Node switch
 		{
 			FunctionNode node => CollectFunction(function, node, declaration.Context),
 			ExternalFunctionNode node => CollectExternalFunction(function, node, declaration.Context),
 			_ => throw new InvalidOperationException()
-		};
+		}, AnswerScope.Completion);
 		
 		_builder.Functions[function] = info;
 		Exit();
@@ -497,7 +500,10 @@ public sealed partial class SignatureCollector
 		(FindConstantCandidate(conformance, requirement.Name) is { IsConstant: true } candidate ? candidate : null) ??
 		(requirement.Syntax.Initializer is not null ? requirement : null);
 	
-	public GlobalInfo? GetGlobalInfo(GlobalSymbol global)
+	public GlobalInfo? GetGlobalInfo(GlobalSymbol global) =>
+		_typePool.Track((AnswerKind.Global, global), () => FindGlobalInfo(global));
+	
+	private GlobalInfo? FindGlobalInfo(GlobalSymbol global)
 	{
 		if (_builder.Globals.TryGetValue(global, out var info))
 			return info;

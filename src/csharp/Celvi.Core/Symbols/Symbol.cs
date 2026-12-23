@@ -789,8 +789,20 @@ public abstract class NamedTypeSymbol : TypeSymbol, IExportable
 	public override TypeSymbol OriginalDefinition => Definition;
 	public bool IsGenericDefinition => !TypeParameters.IsEmpty;
 	public bool IsGenericInstance => Definition != this;
-	public ImmutableArray<GlobalSymbol> StaticFields { get; internal set; } = [];
-	public ImmutableArray<PropertySymbol> Properties { get; internal set; } = [];
+	internal Func<NamedTypeSymbol, InstanceMembers?>? Expand { get; init; }
+	
+	public ImmutableArray<GlobalSymbol> StaticFields
+	{
+		get => Expand?.Invoke(this)?.StaticFields ?? field;
+		internal set;
+	} = [];
+	
+	public ImmutableArray<PropertySymbol> Properties
+	{
+		get => Expand?.Invoke(this)?.Properties ?? field;
+		internal set;
+	} = [];
+	
 	public Visibility Visibility { get; }
 	public abstract bool IsOwn { get; }
 	
@@ -831,12 +843,23 @@ public abstract class NamedTypeSymbol : TypeSymbol, IExportable
 			: $"{name}[{string.Join(", ", arguments.Take(shownArguments).Select(static a => a.Name))}]";
 }
 
+public sealed record InstanceMembers
+(
+	ImmutableArray<MemberSymbol> Members,
+	ImmutableArray<EnumCaseSymbol> Cases,
+	ImmutableArray<GlobalSymbol> StaticFields,
+	ImmutableArray<PropertySymbol> Properties
+);
+
 public sealed class RecordSymbol : NamedTypeSymbol
 {
 	public RecordNode Node { get; }
-	public ImmutableArray<MemberSymbol> Members { get; internal set; }
+	public ImmutableArray<MemberSymbol> Members => Expand?.Invoke(this)?.Members ?? field;
 	public ImmutableArray<FieldSymbol> FieldForms { get; init; } = [];
-	public bool HasDestructor => Members.Any(static m => m is MethodSymbol { Function.Kind: FunctionKind.Destructor });
+	
+	public bool HasDestructor => ((RecordSymbol)Definition).Members
+		.Any(static m => m is MethodSymbol { Function.Kind: FunctionKind.Destructor });
+	
 	public bool IsUnion => Node.IsUnion;
 	public override bool IsOwn => Node.IsOwn;
 	
@@ -865,7 +888,7 @@ public sealed class RecordSymbol : NamedTypeSymbol
 public sealed class EnumSymbol : NamedTypeSymbol
 {
 	public EnumNode Node { get; }
-	public ImmutableArray<EnumCaseSymbol> Cases { get; internal set; }
+	public ImmutableArray<EnumCaseSymbol> Cases => Expand?.Invoke(this)?.Cases ?? field;
 	public ImmutableArray<EnumCaseSymbol> CaseForms { get; init; } = [];
 	public ImmutableArray<MethodSymbol> Functions { get; }
 	public bool HasPayload => Cases.Any(static c => c.Fields.Length > 0);

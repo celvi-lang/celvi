@@ -19,7 +19,7 @@ public interface ITemplateExpander
 	
 	MemberCopies ExpandImpl(ImplSymbol impl, NamedTypeSymbol type);
 	
-	T Detach<T>(Func<T> resolve, List<Diagnostic> diagnostics);
+	T Detach<T>(IDeclarationNode owner, Func<T> resolve, List<Diagnostic> diagnostics);
 }
 
 public sealed partial class TypePool
@@ -78,12 +78,24 @@ public sealed partial class TypePool
 			: Expand(_requirementCopies, trait, trait, trait.Trait.Node, [],
 				expander => expander.ExpandRequirements(trait));
 	
-	private IReadOnlyList<InstanceCopy> ExpandInstance(RecordSymbol instance) =>
+	private IReadOnlyList<InstanceCopy> ExpandInstance(RecordSymbol instance)
+	{
+		instance.Expand?.Invoke(instance);
+		return _instanceCopies.GetValueOrDefault(instance, []);
+	}
+	
+	private IReadOnlyList<CaseCopy> ExpandEnumInstance(EnumSymbol instance)
+	{
+		instance.Expand?.Invoke(instance);
+		return _caseCopies.GetValueOrDefault(instance, []);
+	}
+	
+	private IReadOnlyList<InstanceCopy> CreateCopies(RecordSymbol instance) =>
 		((RecordSymbol)instance.Definition).Node is { Forms.IsEmpty: false } node
 			? Expand(_instanceCopies, instance, instance, node, [], expander => expander.ExpandInstance(instance))
 			: [];
 	
-	private IReadOnlyList<CaseCopy> ExpandEnumInstance(EnumSymbol instance) =>
+	private IReadOnlyList<CaseCopy> CreateCopies(EnumSymbol instance) =>
 		(EnumSymbol)instance.Definition is { CaseForms.IsEmpty: false } definition
 			? Expand(_caseCopies, instance, instance, definition.Node, [],
 				expander => expander.ExpandEnumInstance(instance))
@@ -93,14 +105,17 @@ public sealed partial class TypePool
 		IDeclarationNode declaration, TCopies none, Func<ITemplateExpander, TCopies> expand) where TKey : notnull
 	{
 		if (copies.TryGetValue(key, out var existing))
+		{
+			Reads?.Recall((copies, key));
 			return existing;
+		}
 		
 		if (_expanders.FindLast(expander => expander.Declares(declaration)) is not { } owner)
 			return none;
 		
 		copies[key] = none;
 		var found = new List<Diagnostic>();
-		copies[key] = owner.Detach(() => expand(owner), found);
+		copies[key] = Track((copies, key), () => owner.Detach(declaration, () => expand(owner), found));
 		if (owner == _expanders[^1])
 		{
 			_expansionDiagnostics.AddRange(found);

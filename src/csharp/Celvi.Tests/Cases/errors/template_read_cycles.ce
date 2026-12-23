@@ -1,0 +1,66 @@
+mod test
+
+Vec: rec
+{
+	x: i32
+	y: i32
+}
+
+Own[T]: rec
+{
+	a: T
+	for field in typeOf(T).fields
+		"{field.name}s": i32
+	if sizeOf(Own[T]) > 0
+		"extra": i64
+}
+
+A[T]: rec
+{
+	x: T
+	for field in typeOf(B[T]).fields
+		"{field.name}A": i32
+}
+
+B[T]: rec
+{
+	y: T
+	for field in typeOf(A[T]).fields
+		"{field.name}B": i32
+}
+
+Mirror: rec
+{
+	a: i32
+	if sizeOf(Mirror) > 2
+		"b": i32
+}
+
+Left: rec
+{
+	if sizeOf(Right) > 2
+		"b": i32
+}
+
+Right: rec
+{
+	x: i32
+	if Left: copy
+		"b": i32
+}
+
+Loop[T]: rec
+{
+	a: T
+	for field in typeOf(T).fields
+		"{field.name}s": i32
+	if Loop[T]: copy
+		"plain": bool
+}
+
+main: fun
+{
+	val size = sizeOf(Own[Vec])
+	val count = typeOf(A[i32]).fields.length
+	val copied = typeOf(Loop[Vec]).fields.length
+}

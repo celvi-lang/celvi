@@ -1,0 +1,46 @@
+mod test.serializers
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Json: trait
+{
+	write: fun(self) -> usize
+}
+
+Point: rec
+{
+	x: i32
+	y: i32
+}
+
+Line: rec
+{
+	from: Point
+	to: Point
+	for field in typeOf(Point).fields
+		"{field.name}Mid": i32
+}
+
+for T in modOf(test.serializers).types
+	T: impl Json
+	{
+		write: fun(self) -> usize => typeOf(T).fields.length
+	}
+
+Box[T: Json]: rec
+{
+	value: T
+}
+
+Uses: rec
+{
+	box: ptr[Box[Line]]
+}
+
+run: pub fun
+{
+	val line = Line(Point(1, 2), Point(3, 4), 5, 6)
+	printf("%zu %zu\n", line.write(), line.from.write())
+	for f in typeOf(Uses).fields
+		printf("%s\n", cstr(typeOf(f.type).name))
+}

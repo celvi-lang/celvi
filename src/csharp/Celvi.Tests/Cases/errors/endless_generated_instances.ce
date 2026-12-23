@@ -1,0 +1,26 @@
+mod test
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Vec: rec
+{
+	x: i32
+	y: str
+}
+
+Wrap[T]: rec
+{
+	value: T
+}
+
+Pair[T]: rec
+{
+	for field in typeOf(T).fields
+		"{field.name}n": ptr[Pair[Wrap[T]]]
+}
+
+main: fun
+{
+	for f in typeOf(Pair[Vec]).fields
+		printf("%s\n", cstr(f.name))
+}

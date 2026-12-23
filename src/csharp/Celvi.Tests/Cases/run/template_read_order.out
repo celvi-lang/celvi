@@ -1,0 +1,75 @@
+Hint at enums.ce:13:2
+12 │ {
+13 │     End
+         ╘═╛ 'End' doesn't match {camelCase}
+
+Hint at self_lists.ce:1:10
+1 │ mod test.self_lists
+             ╘════════╛ 'self_lists' doesn't match {camelCase}
+
+Hint at stale_branches.ce:1:10
+1 │ mod test.stale_branches
+             ╘════════════╛ 'stale_branches' doesn't match {camelCase}
+
+24 written
+24 2
+2 1 2 1
+xs: i32
+ys: str
+zs: f64
+xsCopy: i32
+ysCopy: str
+zsCopy: f64
+1 1 2.5
+C 2 B 2 A 4
+xBxDC
+xByDC
+yBxDC
+yByDC
+2
+sixteen
+owning
+eight
+one
+big
+aUsed
+bUsed
+named
+inner_value: Foo
+inner_xSize: array[u8, 4]
+inner_ySize: array[u8, 4]
+large: bool
+1 9 1
+4 2
+ptr[Box[Line]]
+isEnd
+isx
+isy
+small
+firstL
+xCountL
+yCountL
+firstR
+isEndCountR
+isxCountR
+isyCountR
+smallCountR
+19
+a
+xs
+soas
+ys
+aFlag
+a: usize
+xs: ptr[i32]
+soas: ptr[ptr[Soa[Vec]]]
+ys: ptr[i32]
+value: Vec
+children: ptr[Tree[Vec]]
+xNext: ptr[Tree[Vec]]
+soaNext: ptr[Tree[Vec]]
+yNext: ptr[Tree[Vec]]
+named
+Foo is Named
+wideCopy
+[exit code 0]

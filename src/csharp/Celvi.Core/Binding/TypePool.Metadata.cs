@@ -287,16 +287,22 @@ public sealed partial class TypePool
 	
 	public IEnumerable<FieldSymbol> GetRecordFields(TypeSymbol type, FieldView view) => type switch
 	{
-		RecordSymbol { IsUnion: false } record when _fieldsInProgress.Contains(record) => record.Members
+		RecordSymbol { IsUnion: false } record when IsIncomplete(record) => record.Members
 			.OfType<FieldSymbol>().Where(field => _memberTypes.ContainsKey(field) && view.CanRead(type, field)),
 		RecordSymbol { IsUnion: false } => GetMembers(type).OfType<FieldSymbol>()
 			.Where(field => view.CanRead(type, field)),
 		_ => []
 	};
 	
-	public int CountItems(TypeSymbol type, MetadataListKind kind, FieldView view) => type is ModuleType module
-		? CountModuleItems(module, kind, view)
-		: CountTypeItems(type, kind, view.Of(type));
+	private bool IsIncomplete(RecordSymbol record) =>
+		_fieldsInProgress.Contains(record) || _expandingInstances.Contains(record);
+	
+	public int CountItems(TypeSymbol type, MetadataListKind kind, FieldView view)
+	{
+		view = view.Of(type);
+		ReadMembers(type, view);
+		return type is ModuleType module ? CountModuleItems(module, kind, view) : CountTypeItems(type, kind, view);
+	}
 	
 	private int CountTypeItems(TypeSymbol type, MetadataListKind kind, FieldView view) => kind switch
 	{
@@ -531,9 +537,14 @@ public sealed partial class TypePool
 	}
 	
 	public List<MetadataItem> FindItems(MetadataLoop loop, TypeSymbol described,
-		IReadOnlyDictionary<MetadataLoop, MetadataItem> active) => described is ModuleType module
-		? FindModuleItems(loop, module, active)
-		: FindTypeItems(loop, described, active, loop.View.Of(described));
+		IReadOnlyDictionary<MetadataLoop, MetadataItem> active)
+	{
+		var view = loop.View.Of(described);
+		ReadMembers(described, view);
+		return described is ModuleType module
+			? FindModuleItems(loop, module, active)
+			: FindTypeItems(loop, described, active, view);
+	}
 	
 	private List<MetadataItem> FindTypeItems(MetadataLoop loop, TypeSymbol described,
 		IReadOnlyDictionary<MetadataLoop, MetadataItem> active, FieldView view) => loop.Kind switch

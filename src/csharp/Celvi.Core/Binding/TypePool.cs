@@ -89,7 +89,12 @@ public sealed partial class TypePool
 		ConversionTable = conversionTable;
 		OperatorRegistry = operatorRegistry;
 		SizeTable = sizeTable;
-		SizeTable.Completer = Complete;
+		SizeTable.Completer = type =>
+		{
+			Complete(type);
+			AskExpanding(type);
+		};
+		
 		ConversionTable.Completer = CompleteGenericInstance;
 		ConversionTable.RemoveNarrowing = RemoveNarrowing;
 		

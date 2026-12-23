@@ -1,0 +1,32 @@
+mod test.instances
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Vec: rec
+{
+	x: i32
+	y: str
+	z: f64
+}
+
+Soa[T]: rec
+{
+	for field in typeOf(T).fields
+		"{field.name}s": field.type
+}
+
+Mirror: rec
+{
+	for field in typeOf(Soa[Vec]).fields
+		"{field.name}Copy": field.type
+}
+
+run: pub fun
+{
+	for field in typeOf(Soa[Vec]).fields
+		printf("%s: %s\n", cstr(field.name), cstr(typeOf(field.type).name))
+	for field in typeOf(Mirror).fields
+		printf("%s: %s\n", cstr(field.name), cstr(typeOf(field.type).name))
+	val m = Mirror(1, "a", 2.5)
+	printf("%d %zu %.1f\n", m.xsCopy, m.ysCopy.byteLength, m.zsCopy)
+}
