@@ -414,7 +414,7 @@ public sealed partial class SignatureCollector
 		ResolvedMetadataExpressionNode
 		{
 			Kind: MetadataKind.TypeName or MetadataKind.ModulePath or MetadataKind.ListLength or MetadataKind.ItemName
-			or MetadataKind.Text
+			or MetadataKind.Text or MetadataKind.Visibility
 			or MetadataKind.ItemIndex or
 			MetadataKind.CaseValue or MetadataKind.FieldIsWritable or MetadataKind.CaseHasDefault
 		} => true,

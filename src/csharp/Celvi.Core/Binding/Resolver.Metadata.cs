@@ -101,6 +101,16 @@ public sealed partial class Resolver
 				{
 					Loop = info.Loop
 				},
+			(NativeMemberIntrinsic.ItemVisibility, LoopItemType info) =>
+				new ResolvedMetadataExpressionNode(MetadataKind.Visibility, NativeSymbols.VisibilityType, node)
+				{
+					Loop = info.Loop
+				},
+			(NativeMemberIntrinsic.TypeVisibility, TypeInfoType info) =>
+				new ResolvedMetadataExpressionNode(MetadataKind.Visibility, NativeSymbols.VisibilityType, node)
+				{
+					Described = info.Described
+				},
 			(NativeMemberIntrinsic.FieldType, LoopItemType
 			{
 				Loop.Kind: MetadataListKind.GenericTypes or MetadataListKind.GenericTraits

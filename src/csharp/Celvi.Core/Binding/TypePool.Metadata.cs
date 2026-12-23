@@ -21,6 +21,7 @@ public sealed partial class TypePool
 		var type = new TypeInfoType(described, name ?? $"typeOf[{described.Name}]");
 		_typeInfoTypes[described] = type;
 		RegisterNativeMember(type, "name", NativeMemberIntrinsic.TypeName, NativeSymbols.Str);
+		RegisterNativeMember(type, "visibility", NativeMemberIntrinsic.TypeVisibility, NativeSymbols.VisibilityType);
 		if (IsTraitArgument(described))
 			return type;
 		
@@ -172,6 +173,10 @@ public sealed partial class TypePool
 		
 		var type = new LoopItemType(loop);
 		RegisterNativeMember(type, "name", NativeMemberIntrinsic.ItemName, NativeSymbols.Str);
+		if (loop.Kind is not (MetadataListKind.Parameters or MetadataListKind.Cases or MetadataListKind.Payload))
+			RegisterNativeMember(type, "visibility", NativeMemberIntrinsic.ItemVisibility,
+				NativeSymbols.VisibilityType);
+		
 		if (loop.Kind is MetadataListKind.Constants or MetadataListKind.Properties or MetadataListKind.Parameters
 		    or MetadataListKind.Variables)
 		{
@@ -247,6 +252,30 @@ public sealed partial class TypePool
 		_memberTypes[loop.WritableMember] = loop.ItemType;
 		return type;
 	}
+	
+	public static EnumCaseSymbol GetVisibility(TypeSymbol type) => GetVisibilityCase(type.OriginalDefinition switch
+	{
+		NamedTypeSymbol { ContainingType: not null } nested => GetMemberVisibility(nested.Visibility),
+		NamedTypeSymbol named => named.Visibility,
+		TraitType trait => trait.Trait.Visibility,
+		_ => Visibility.Public
+	});
+	
+	public static EnumCaseSymbol GetVisibility(MetadataItem item) => GetVisibilityCase(item switch
+	{
+		{ Definition: IExportable definition } => definition.Visibility,
+		{ IsModuleLevel: true } => GetDeclaredVisibility(item),
+		_ => GetMemberVisibility(GetDeclaredVisibility(item))
+	});
+	
+	private static Visibility GetDeclaredVisibility(MetadataItem item) =>
+		item.Field?.Visibility ?? item.Global?.Symbol.Visibility ?? item.Function!.Value.Symbol.Visibility;
+	
+	private static Visibility GetMemberVisibility(Visibility visibility) =>
+		visibility == Visibility.Project ? Visibility.Public : visibility;
+	
+	private static EnumCaseSymbol GetVisibilityCase(Visibility visibility) =>
+		NativeSymbols.VisibilityType.Cases[(int)visibility];
 	
 	private void RegisterNativeMember(TypeSymbol type, string name, NativeMemberIntrinsic intrinsic,
 		TypeSymbol memberType)
@@ -711,7 +740,8 @@ public sealed partial class TypePool
 				{
 					Function = function,
 					Declaration = function.Symbol.Syntax,
-					Copy = function.Symbol.Copy?.Binding
+					Copy = function.Symbol.Copy?.Binding,
+					IsModuleLevel = true
 				})
 		],
 		MetadataListKind.Constants or MetadataListKind.Variables =>
@@ -720,7 +750,8 @@ public sealed partial class TypePool
 				new MetadataItem(k, global.Symbol.Name, null, null, global.Type)
 				{
 					Global = global,
-					Declaration = global.Symbol.Syntax
+					Declaration = global.Symbol.Syntax,
+					IsModuleLevel = true
 				})
 		],
 		MetadataListKind.Types =>

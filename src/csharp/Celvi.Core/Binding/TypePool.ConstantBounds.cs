@@ -1,4 +1,5 @@
-﻿using Celvi.Core.Symbols;
+﻿using Celvi.Core.Collections;
+using Celvi.Core.Symbols;
 
 namespace Celvi.Core.Binding;
 
@@ -13,18 +14,31 @@ public sealed partial class TypePool
 		IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol> map)
 	{
 		if (GetBounds(source) is { IsEmpty: false } bounds)
-			SetBounds(target, [..bounds.Select(bound => SubstituteTrait(bound, map))]);
+			SetBounds(target,
+			[
+				..GetDeclaredBounds(target).Concat(bounds.Select(bound => SubstituteTrait(bound, map))).ToOrderedSet()
+			]);
 		
 		if (GetFunctionBounds(source) is { IsEmpty: false } functions)
-			SetFunctionBounds(target, [..functions.Select(function => (FunctionType)Substitute(function, map))]);
+			SetFunctionBounds(target,
+			[
+				..GetFunctionBounds(target)
+					.Concat(functions.Select(function => (FunctionType)Substitute(function, map)))
+					.ToOrderedSet()
+			]);
 		
 		if (GetParameterBounds(source) is { IsEmpty: false } traits)
 			SetParameterBounds(target,
-				[..traits.Select(trait => map.GetValueOrDefault(trait) as TypeParameterSymbol ?? trait)]);
+			[
+				..GetParameterBounds(target)
+					.Concat(traits.Select(trait => map.GetValueOrDefault(trait) as TypeParameterSymbol ?? trait))
+					.ToOrderedSet()
+			]);
 		
 		if (GetConstructorBounds(source) is { IsEmpty: false } constructors)
 			SetConstructorBounds(target,
 			[
+				..GetConstructorBounds(target),
 				..constructors.Select(constructor =>
 					constructor with { Signature = SubstituteSignature(constructor.Signature, map) })
 			]);
@@ -33,7 +47,7 @@ public sealed partial class TypePool
 			SetEnumTag(target, Substitute(tag, map));
 		
 		CopyConstantBounds(source, target);
-		target.Shapes = [..source.Shapes.Select(shape => Substitute(shape, map))];
+		target.Shapes = [..target.Shapes, ..source.Shapes.Select(shape => Substitute(shape, map))];
 	}
 	
 	public void CopyConstantBounds(TypeParameterSymbol source, TypeParameterSymbol target)

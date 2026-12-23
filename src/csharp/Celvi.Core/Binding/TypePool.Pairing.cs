@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Celvi.Core.Binding.Nodes;
 using Celvi.Core.Symbols;
 
 namespace Celvi.Core.Binding;
@@ -35,7 +36,48 @@ public sealed partial class TypePool
 		return (item is not null, item);
 	}
 	
+	public bool? DecideItemTest(MetadataKind kind, MetadataLoop loop, TypeSymbol? tested, TypeSymbol? owner,
+		bool requiresConstant)
+	{
+		var source = loop.Pairing?.Source ?? loop;
+		if (source.CaseLoop is not null || source.FunctionLoop is not null || source.SplicedParameters is not null ||
+		    source.PositionLoop is not null || ContainsTypeParameters(source.Described))
+			return null;
+		
+		var active = new Dictionary<MetadataLoop, MetadataItem>();
+		List<bool?> results =
+		[
+			..FindItems(source, source.Described, active).Select(item =>
+			{
+				active[source] = item;
+				return kind == MetadataKind.PairTest
+					? FindPairedItem(loop, active, null)?.Holds
+					: loop == source
+						? FoldMetadataTest(kind, loop, item, ExtendCopy(null, loop, item), tested, owner,
+							requiresConstant)
+						: null;
+			}).Distinct()
+		];
+		
+		return results is [var only] ? only : null;
+	}
+	
 	public (ImmutableArray<(FieldSymbol Field, FieldSymbol? Form)> Copies, bool IsCovered) GetPairedCopies(
+		RecordSymbol record, LocalMember? local, MetadataLoop source) => local is null
+		? (GetListedCopies(record, source.View), record == source.Described)
+		: GetLocalCopies(record, local, source);
+	
+	private ImmutableArray<(FieldSymbol Field, FieldSymbol? Form)>
+		GetListedCopies(RecordSymbol record, FieldView view) =>
+	[
+		..GetStoredFields(record)
+			.SelectMany(IEnumerable<(FieldSymbol, FieldSymbol?)> (field) => field is GeneratedFieldsSymbol run
+				? run.Forms.Select(form => ((FieldSymbol)run, (FieldSymbol?)form))
+				: [(field, null)])
+			.Where(copy => view.CanRead(record, copy.Item2 ?? copy.Item1))
+	];
+	
+	private (ImmutableArray<(FieldSymbol Field, FieldSymbol? Form)> Copies, bool IsCovered) GetLocalCopies(
 		RecordSymbol record, LocalMember local, MetadataLoop source)
 	{
 		var copies = ImmutableArray.CreateBuilder<(FieldSymbol, FieldSymbol?)>();

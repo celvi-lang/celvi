@@ -31,8 +31,7 @@ public sealed partial class TypePool
 	private readonly Dictionary<TypeParameterSymbol, DynType> _parameterDynTypes = [];
 	private readonly Dictionary<TraitSymbol, List<TraitType>> _traitTypes = [];
 	private readonly Dictionary<DynType, FStrType> _fstrTypes = [];
-	private readonly Dictionary<TraitSymbol, ImmutableArray<FunctionSymbol>> _dynMembers = [];
-	private readonly Dictionary<TraitSymbol, ImmutableArray<FunctionInfo>> _dynMemberInfos = [];
+	private readonly Dictionary<TraitSymbol, ImmutableArray<FunctionInfo>> _dynMembers = [];
 	private readonly List<FunctionType> _functionTypes = [];
 	private readonly List<ClosureType> _closureTypes = [];
 	private readonly Dictionary<(FunctionType Shared, FunctionInfo Lambda), FunctionType> _lambdaTypes = [];
@@ -109,6 +108,9 @@ public sealed partial class TypePool
 	
 	public void CreateNativeMembers()
 	{
+		RegisterEnum(NativeSymbols.VisibilityType, NativeSymbols.UInt8,
+			[..NativeSymbols.VisibilityType.Cases.Select(static enumCase => new BigInteger(enumCase.Index))]);
+		
 		foreach (var ptr in new[] { NativeSymbols.VoidPtr, NativeSymbols.ReadOnlyVoidPtr })
 		{
 			ConversionTable.Add(new NativeConversion(ptr, NativeSymbols.UIntSize, ConversionKind.Explicit, 0));

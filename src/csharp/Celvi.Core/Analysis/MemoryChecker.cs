@@ -1,5 +1,6 @@
 ﻿using Celvi.Core.Binding;
 using Celvi.Core.Binding.Constants;
+using Celvi.Core.Binding.Nodes;
 using Celvi.Core.Collections;
 using Celvi.Core.Lowering;
 using Celvi.Core.Symbols;
@@ -50,6 +51,9 @@ public sealed class MemoryChecker(TypePool typePool, ConstantEvaluator evaluator
 		}
 			? owned
 			: null;
+		
+		if (function.MetadataLoops.Count > 0)
+			DecideItemTests(function);
 		
 		var events = EventLinearizer.Linearize(function);
 		var allEvents = events.Values.SelectMany(static e => e).ToList();
@@ -107,6 +111,17 @@ public sealed class MemoryChecker(TypePool typePool, ConstantEvaluator evaluator
 			}
 			
 			followed.Remove(follower.Unfollowable!);
+		}
+	}
+	
+	private void DecideItemTests(LoweredFunction function)
+	{
+		foreach (var branch in function.Blocks.Select(static block => block.Terminator)
+			         .OfType<ConditionalBranchTerminator>())
+		{
+			if (branch.Condition is MetadataValue { Kind: not MetadataKind.HasItem, Loop: { } loop } test)
+				branch.DecidedCondition = typePool.DecideItemTest(test.Kind, loop, test.Tested, test.Described,
+					test.IsConstantTest);
 		}
 	}
 	

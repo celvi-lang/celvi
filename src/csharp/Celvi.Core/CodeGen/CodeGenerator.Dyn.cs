@@ -29,7 +29,7 @@ public sealed partial class CodeGenerator
 		var trait = _typePool.GetTraitType(info.Symbol.Trait!, TypePool.GetTraitArguments(info));
 		var table = EmitDynPath(dyn.Instance!, trait, builder.BuildExtractValue(args[0], 1, "table"), builder);
 		args[0] = builder.BuildExtractValue(args[0], 0, "object");
-		var slot = (uint)(_typePool.GetDynSlot(trait.Trait, info.Symbol) + DynTableHeader.Length);
+		var slot = (uint)(_typePool.GetDynSlot(trait, info.Symbol) + DynTableHeader.Length);
 		var entry = builder.BuildStructGEP2(GetDynTableType(trait), table, slot, "entry");
 		var method = builder.BuildLoad2(OpaquePointer, entry, "method");
 		var parameterTypes = MapParameterTypes(info, type => type is DynType ? OpaquePointer : MapValueType(type));
@@ -43,7 +43,7 @@ public sealed partial class CodeGenerator
 		var owner = from;
 		foreach (var next in _typePool.FindDynPath(from, to)!.Value)
 		{
-			var members = _typePool.FindDynMembers(owner.Trait)!.Value.Length;
+			var members = _typePool.GetDynMembers(owner).Length;
 			var slot = (uint)(DynTableHeader.Length + members + _typePool.GetDynRequirements(owner).IndexOf(next));
 			var entry = builder.BuildStructGEP2(GetDynTableType(owner), table, slot, "entry");
 			table = builder.BuildLoad2(OpaquePointer, entry, "table");
@@ -61,7 +61,7 @@ public sealed partial class CodeGenerator
 	
 	private LLVMTypeRef GetDynTableType(TraitType trait)
 	{
-		var entries = _typePool.FindDynMembers(trait.Trait)!.Value.Length + _typePool.GetDynRequirements(trait).Length +
+		var entries = _typePool.GetDynMembers(trait).Length + _typePool.GetDynRequirements(trait).Length +
 		              _typePool.GetDynCalls(trait).Length;
 		
 		return _context.GetStructType([..DynTableHeader, ..Enumerable.Repeat(OpaquePointer, entries)], false);
@@ -103,15 +103,12 @@ public sealed partial class CodeGenerator
 	
 	private LLVMValueRef GetDynTable(DynConversion conversion)
 	{
-		var declared = GetDynTarget(conversion.To);
 		var target = GetDynTarget(Substitute(conversion.To));
 		var objectType = Substitute(conversion.ObjectType);
 		if (target.Function is { } function)
 			return GetFunctionDynTable(target, function, objectType);
 		
-		var trait = target.Instance!;
-		return GetDynTable(trait, objectType,
-			declared.Parameter is null ? conversion.Members : GetDynMemberInfos(trait, objectType));
+		return GetDynTable(target.Instance!, objectType);
 	}
 	
 	private LLVMTypeRef FunctionDynTableType => _context.GetStructType([..DynTableHeader, OpaquePointer], false);
@@ -153,17 +150,17 @@ public sealed partial class CodeGenerator
 		if (index < 0)
 			throw new InvalidOperationException($"'{trait.Name}' has no call slot for '{function.Name}'");
 		
-		return (uint)(DynTableHeader.Length + _typePool.FindDynMembers(trait.Trait)!.Value.Length +
+		return (uint)(DynTableHeader.Length + _typePool.GetDynMembers(trait).Length +
 		              _typePool.GetDynRequirements(trait).Length + index);
 	}
 	
 	private ImmutableArray<FunctionInfo> GetDynMemberInfos(TraitType trait, TypeSymbol objectType) =>
 	[
-		.._typePool.GetDynMemberInfos(trait.Trait).Select(member => _typePool.InstantiateFunction(member,
+		.._typePool.GetDynMembers(trait).Select(member => _typePool.InstantiateFunction(member,
 			_typePool.GetWitnessArguments(objectType, member.Symbol, trait.Arguments, [])))
 	];
 	
-	private LLVMValueRef GetDynTable(TraitType trait, TypeSymbol objectType, ImmutableArray<FunctionInfo> members)
+	private LLVMValueRef GetDynTable(TraitType trait, TypeSymbol objectType)
 	{
 		var dyn = _typePool.GetDynType(trait);
 		var name = Mangling.MangleInstantiation($"?{Mangling.MangleTypeName(dyn, _modules)}", [objectType], _modules);
@@ -173,10 +170,10 @@ public sealed partial class CodeGenerator
 		
 		LLVMValueRef[] entries =
 		[
-			..members.Select(GetDynEntry),
+			..GetDynMemberInfos(trait, objectType).Select(GetDynEntry),
 			.._typePool.GetDynRequirements(trait).Select(required => required is null
 				? LLVMValueRef.CreateConstNull(OpaquePointer)
-				: GetDynTable(required, objectType, GetDynMemberInfos(required, objectType))),
+				: GetDynTable(required, objectType)),
 			.._typePool.GetDynCalls(trait).Select(function => GetDynCallEntry(function, objectType))
 		];
 		

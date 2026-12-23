@@ -1,0 +1,38 @@
+mod lib
+
+Named: pub trait
+{
+	name: fun(self) -> cstr
+}
+
+i32: impl Named
+{
+	name: fun(self) -> cstr => "int"
+}
+
+Table[T]: pub rec
+{
+	for field in typeOf(T).fields
+	{
+		if field.type: Named
+			"{field.name}Name" name: cstr
+	}
+}
+
+Copied[T]: pub rec
+{
+	for field in typeOf(T).fields
+	{
+		if field.type: copy
+			"{field.name}Copy" copy: field.type
+	}
+
+	new: op(value: imm[T])
+	{
+		for field in typeOf(T).fields
+		{
+			if field is typeOf(Copied[T]).copy copy
+				copy.of(self) = field.of(*value)
+		}
+	}
+}

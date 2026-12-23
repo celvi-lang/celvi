@@ -7,7 +7,7 @@ namespace Celvi.Core.Analysis;
 
 public sealed record PairedMember
 (
-	LocalMember Local,
+	LocalMember? Local,
 	MetadataLoop Source,
 	MovePath Current,
 	MovePath Visited,

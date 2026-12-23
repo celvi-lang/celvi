@@ -1302,7 +1302,8 @@ public sealed partial class SignatureCollector
 		foreach (var (name, function) in members)
 		{
 			if (function.Visibility == Visibility.Private || function.Kind == FunctionKind.Destructor ||
-			    _witnessMembers.Contains(function) || constants?.IsStandIn(function.Syntax) == true)
+			    _witnessMembers.Contains(function) ||
+			    constants?.IsStandIn(function.Property?.Node ?? function.Syntax) == true)
 				continue;
 			
 			using var frame = Own(function);

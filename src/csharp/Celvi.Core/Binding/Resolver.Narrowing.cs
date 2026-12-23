@@ -17,6 +17,8 @@ public sealed partial class Resolver
 			FindKnownTests(node.Left, holds).Concat(FindKnownTests(node.Right, holds)),
 		ResolvedUnaryOpExpressionNode { Operation: NativeImpl { Op: TokenType.OpBang } } node =>
 			FindKnownTests(node.Operand, !holds),
+		ResolvedIsExpressionNode { Pattern.PairLoop.Pairing: { } pairing } when holds =>
+			[(condition, true), ..pairing.Facts],
 		_ => [(condition, holds)]
 	};
 	
@@ -199,7 +201,13 @@ public sealed partial class Resolver
 			var context = CurrentResolutionContext;
 			var map = context.TypeNarrowings?.ToDictionary() ?? [];
 			foreach (var (origin, narrowed) in typeNarrowings)
-				map[origin] = narrowed.Shapes is [var shape, ..] ? shape : narrowed;
+			{
+				var type = narrowed.Shapes is [var shape, ..] ? shape : narrowed;
+				if (map.GetValueOrDefault(origin) is TypeParameterSymbol outer && outer != type)
+					map[outer] = type;
+				
+				map[origin] = type;
+			}
 			
 			foreach (var (origin, narrowed) in sameTypes)
 				map[origin] = narrowed;

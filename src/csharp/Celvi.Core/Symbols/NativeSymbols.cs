@@ -1,5 +1,6 @@
 ﻿using System.Collections.Immutable;
 using System.Numerics;
+using Celvi.Core.Syntax.Nodes;
 using Celvi.Core.Text;
 
 namespace Celvi.Core.Symbols;
@@ -114,7 +115,26 @@ public static class NativeSymbols
 	private static readonly ImmutableDictionary<string, BuiltinGenericSymbol> _generics =
 		_genericTypes.ToImmutableDictionary(static s => s.Name);
 	
-	public static Symbol? Resolve(string name) => _primitiveTypes.GetValueOrDefault(name);
+	public static EnumSymbol VisibilityType { get; } =
+		CreateEnum("visibility", "private", "module", "project", "public");
+	
+	private static EnumSymbol CreateEnum(string name, params ImmutableArray<string> cases)
+	{
+		var node = new EnumNode(new(TokenType.Identifier, SourceLocation.None, name), [], false, null,
+			cases.Select(static text =>
+				new EnumCaseNode(new(TokenType.Identifier, SourceLocation.None, text), [], [], null)),
+			[])
+		{
+			Visibility = new Token(TokenType.KeywordPub, SourceLocation.None)
+		};
+		
+		return new EnumSymbol(node,
+			node.WrittenCases.Select(static (enumCase, i) => new EnumCaseSymbol(enumCase, i, [])),
+			[], []);
+	}
+	
+	public static Symbol? Resolve(string name) =>
+		_primitiveTypes.GetValueOrDefault(name) ?? (name == VisibilityType.Name ? VisibilityType : null);
 	
 	public static BuiltinGenericSymbol? FindGeneric(string name) => _generics.GetValueOrDefault(name);
 	

@@ -60,7 +60,6 @@ public sealed partial class TypePool
 		snapshot.Save(_attributeForms);
 		snapshot.Save(_copyAttributes);
 		snapshot.Save(_dynMembers);
-		snapshot.Save(_dynMemberInfos);
 		snapshot.Save(_functionTypes);
 		snapshot.Save(_closureTypes);
 		snapshot.Save(_lambdaTypes);

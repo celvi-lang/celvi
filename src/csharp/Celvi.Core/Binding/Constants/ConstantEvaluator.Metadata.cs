@@ -128,6 +128,10 @@ public sealed partial class ConstantEvaluator
 			MetadataKind.ListLength => FoldConcrete(node.Described!, described =>
 				Integer(node.Type, typePool.CountItems(described, node.ListKind, node.View!))),
 			MetadataKind.ItemName => StringConstant.FromText(node.Type, item!.Name),
+			MetadataKind.Visibility when item is not null =>
+				new EnumConstant(node.Type, TypePool.GetVisibility(item), []),
+			MetadataKind.Visibility => FoldConcrete(node.Described!, described =>
+				new EnumConstant(node.Type, TypePool.GetVisibility(described), [])),
 			MetadataKind.Text => FoldText(node),
 			MetadataKind.ItemIndex => Integer(node.Type, item!.Index),
 			MetadataKind.CaseValue => FoldCaseValue(node, item!),

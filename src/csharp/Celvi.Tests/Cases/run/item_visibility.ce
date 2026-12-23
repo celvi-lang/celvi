@@ -1,0 +1,133 @@
+mod test
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Point: pub rec
+{
+	x: i32
+	y: pvt i32
+	z: mod i32
+	w: i32
+	v: pvt set i32
+
+	unit: const i32 = 1
+	limit: pvt const i32 = 2
+
+	size: prop i32
+	{
+		get(self) => 3
+		set(mut self, value) => self.x = value
+	}
+
+	inner: pvt prop i32
+	{
+		get(self) => 3
+		set(mut self, value) => self.x = value
+	}
+
+	norm: fun(self) -> i32 => self.x
+	reset: mod fun(mut self) => self.x = 0
+	origin: fun -> i32 => 0
+
+	limitDouble: fun -> i32 => Point.limit * 2
+
+	make: fun -> Point => Point(1, 2, 3, 4, 5)
+
+	pvtCount: fun(self) -> i32
+	{
+		var count = 0
+		for field in typeOf(Point).fields
+		{
+			if field.visibility == private
+				count += 1
+		}
+		ret count
+	}
+}
+
+Hidden: pvt rec
+{
+	a: i32
+}
+
+Box[T]: pub rec
+{
+	value: T
+}
+
+Show: pub trait
+{
+	show: fun(self) -> i32
+}
+
+total: pub var i32 = 0
+secret: pvt var i32 = 0
+free: pub fun -> i32 => 1
+
+describe: const fun(value: visibility) -> cstr
+{
+	match value
+	{
+		private => ret "private"
+		module => ret "module"
+		project => ret "project"
+		public => ret "public"
+	}
+}
+
+Mirror[T]: rec
+{
+	for field in typeOf(T).fields
+	{
+		if field.visibility == public
+			"{field.name}Public" shown: visibility
+	}
+}
+
+count[T]: const fun -> i32
+{
+	var count = 0
+	for field in typeOf(T).fields
+	{
+		if field.visibility != public
+			count += 1
+	}
+	ret count
+}
+
+main: fun
+{
+	var point = Point.make()
+	point.reset()
+	secret += Point.limitDouble()
+	for field in typeOf(Point).fields
+		printf("field %s\n", describe(field.visibility))
+	for method in typeOf(Point).methods
+		printf("method %s\n", describe(method.visibility))
+	for function in typeOf(Point).functions
+		printf("function %s\n", describe(function.visibility))
+	for constant in typeOf(Point).constants
+		printf("constant %s\n", describe(constant.visibility))
+	for property in typeOf(Point).properties
+		printf("property %s\n", describe(property.visibility))
+	for variable in modOf(test).variables
+		printf("variable %s\n", describe(variable.visibility))
+	for function in modOf(test).functions
+		printf("free %s\n", describe(function.visibility))
+	for Listed in modOf(test).types
+		printf("type %s\n", describe(typeOf(Listed).visibility))
+	for generic in modOf(test).genericTypes
+		printf("generic %s\n", describe(generic.visibility))
+	for Listed in modOf(test).traits
+		printf("trait %s\n", describe(typeOf(Listed).visibility))
+	printf("i32 %s, Hidden %s\n", describe(typeOf(i32).visibility), describe(typeOf(Hidden).visibility))
+	const other = count[Point]()
+	printf("other %d private %d\n", other, point.pvtCount())
+	val mirror = Mirror[Point](public, private, module)
+	printf("mirror %s %s\n", describe(mirror.xPublic), describe(mirror.wPublic))
+	for field in typeOf(Point).fields
+	{
+		if field is typeOf(Mirror[Point]).shown shown
+			printf("shown %s\n", describe(shown.visibility))
+	}
+}

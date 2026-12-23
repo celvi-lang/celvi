@@ -1,0 +1,21 @@
+mod test
+
+Kind: enum
+{
+	a(value: i32)
+	b
+}
+
+visibility: fun(value: i32) -> i32 => value + 1
+
+main: fun
+{
+	val public = 3
+	visibility(public)
+	for kind in typeOf(Kind).cases
+	{
+		if kind.visibility == public
+			visibility(1)
+	}
+	val point: i32 = typeOf(Kind).visibility
+}

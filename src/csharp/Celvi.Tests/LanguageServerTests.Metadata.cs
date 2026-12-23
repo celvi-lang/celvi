@@ -50,12 +50,21 @@ public sealed partial class LanguageServerTests
 		var lines = (await File.ReadAllTextAsync(SourcePath, Token)).Split('\n');
 		lines[24] = "\t\tval name = field.";
 		await SetTextAsync(string.Join('\n', lines));
-		Assert.Equal(["isWritable", "name", "of", "type"],
+		Assert.Equal(["isWritable", "name", "of", "type", "visibility"],
 			ItemsOf(await AskAsync("textDocument/completion", 24, 19)).Keys.Order());
+		
+		lines[24] = "\t\tval shown = field.visibility == public";
+		await SetTextAsync(string.Join('\n', lines));
+		Assert.Equal(Code("visibility: prop visibility"), await HoverAsync(24, 21));
+		Assert.Equal(Code("visibility.public = 3"), await HoverAsync(24, 36));
+		Assert.Null(await DefinitionAsync(24, 36));
 		
 		lines[24] = "\t\tval name = typeOf(Player).";
 		await SetTextAsync(string.Join('\n', lines));
-		Assert.Equal(["cases", "constants", "fields", "functions", "methods", "name", "properties", "typeArguments"],
+		Assert.Equal([
+				"cases", "constants", "fields", "functions", "methods", "name", "properties", "typeArguments",
+				"visibility"
+			],
 			ItemsOf(await AskAsync("textDocument/completion", 24, 28)).Keys.Order());
 		
 		lines[24] = "\t\tval count = typeOf(Player).fields.";

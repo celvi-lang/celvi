@@ -1003,6 +1003,8 @@ public readonly struct ResolutionContext
 		foreach (var primitive in NativeSymbols.PrimitiveTypes)
 			yield return primitive;
 		
+		yield return NativeSymbols.VisibilityType;
+		
 		if (Modules is { } modules)
 			foreach (var module in modules.Root.Children.Values)
 				yield return module;

@@ -78,51 +78,33 @@ public sealed partial class Resolver
 			return new ResolvedConversionExpressionNode(pointer, new DynUpcastConversion(pointer.Type, target),
 				pointer.Syntax);
 		
-		ImmutableArray<FunctionInfo> members = dyn.Trait is { } trait
-			? [..GetDynMembers(trait).Select(member => GetFunctionInfo(member, objectType, dyn.TraitArguments))]
+		ImmutableArray<FunctionInfo> members = dyn.Instance is { } trait
+			? [..GetDynMembers(trait).Select(member => GetFunctionInfo(member.Symbol, objectType, trait.Arguments))]
 			: [];
 		
 		return new ResolvedConversionExpressionNode(pointer,
 			new DynConversion(pointer.Type, target, objectType, members), pointer.Syntax);
 	}
 	
-	private ImmutableArray<FunctionSymbol> GetDynMembers(TraitSymbol trait)
+	private ImmutableArray<FunctionInfo> GetDynMembers(TraitType trait)
 	{
-		if (_typePool.FindDynMembers(trait) is { } existing)
-			return existing;
-		
-		ImmutableArray<FunctionInfo> members =
-		[
-			..trait.Functions
-				.Select(static method => method.Function)
-				.Concat(trait.Properties.SelectMany(TypePool.GetAccessorFunctions))
-				.Where(IsDynCallable)
-				.Select(GetFunctionInfo)
-		];
-		
-		_typePool.SetDynMembers(trait, members);
-		return _typePool.FindDynMembers(trait)!.Value;
+		RegisterDynMembers(trait.Trait);
+		return _typePool.GetDynMembers(trait);
 	}
 	
+	private void RegisterDynMembers(TraitSymbol trait) => _typePool.RegisterDynMembers(trait, () =>
+	[
+		..trait.Functions
+			.Select(static method => method.Function)
+			.Concat(trait.Properties.SelectMany(TypePool.GetAccessorFunctions))
+			.Select(GetFunctionInfo)
+	]);
+	
 	private bool IsDynMember(FunctionSymbol function) =>
-		function.Trait is { } trait && GetDynMembers(trait).Contains(function);
+		function.Trait is not null && _typePool.IsDynCallable(GetFunctionInfo(function));
 	
 	private IEnumerable<TraitType> GetDynTraits(DynType dyn) =>
 		dyn.Instance is { } trait ? _typePool.GetDynTraits(trait) : [];
-	
-	private bool IsDynCallable(FunctionSymbol function)
-	{
-		if (function.Visibility == Visibility.Private || function.Kind != FunctionKind.Method ||
-		    !function.DeclaredTypeParameters.IsEmpty)
-			return false;
-		
-		var signature = GetFunctionInfo(function).Signature;
-		return signature.ParameterTypes.Length > 0 &&
-		       (signature.GetMode(0) != ParameterMode.Value || _typePool.IsCopy(function.Trait!.Self)) && !signature
-			       .ParameterTypes.Skip(1)
-			       .Append(signature.ReturnType)
-			       .Any(type => TypePool.FindTypeParameters(type).Contains(function.Trait!.Self));
-	}
 	
 	private IResolvedExpressionNode VisitDynCall(CallExpressionNode node, AccessExpressionNode access,
 		IResolvedExpressionNode target, DynType dyn, IndexerExpressionNode? indexer, TraitType? picked = null)

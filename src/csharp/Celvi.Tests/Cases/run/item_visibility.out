@@ -1,0 +1,30 @@
+field public
+field module
+field public
+field public
+method public
+method module
+method public
+function public
+function public
+function public
+constant public
+property public
+variable public
+variable private
+free public
+free project
+free project
+free project
+type public
+type private
+generic public
+generic project
+trait public
+i32 public, Hidden private
+other 1 private 1
+mirror public private
+shown public
+shown public
+shown public
+[exit code 0]

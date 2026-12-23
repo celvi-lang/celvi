@@ -250,18 +250,43 @@ public sealed partial class TypePool
 			? trait
 			: GetTraitType(trait.Trait, [..trait.Arguments.Select(argument => Substitute(argument, map))]);
 	
-	public ImmutableArray<FunctionSymbol>? FindDynMembers(TraitSymbol trait) =>
-		_dynMembers.TryGetValue(trait, out var members) ? members : null;
-	
-	public ImmutableArray<FunctionInfo> GetDynMemberInfos(TraitSymbol trait) => _dynMemberInfos[trait];
-	
-	public void SetDynMembers(TraitSymbol trait, ImmutableArray<FunctionInfo> members)
+	public ImmutableArray<FunctionInfo> GetDynMembers(TraitType trait)
 	{
-		_dynMembers[trait] = [..members.Select(static member => member.Symbol)];
-		_dynMemberInfos[trait] = members;
+		var copies = ExpandTrait(trait);
+		return
+		[
+			.._dynMembers[trait.Trait],
+			..copies.Functions
+				.Select(static method => method.Function)
+				.Concat(copies.Properties.SelectMany(GetAccessorFunctions))
+				.Select(function => _functionCopies[function])
+				.Where(IsDynCallable)
+		];
 	}
 	
-	public int GetDynSlot(TraitSymbol trait, FunctionSymbol member) => _dynMembers[trait].IndexOf(member);
+	public void RegisterDynMembers(TraitSymbol trait, Func<IEnumerable<FunctionInfo>> collect)
+	{
+		if (!_dynMembers.ContainsKey(trait))
+			_dynMembers[trait] = [..collect().Where(IsDynCallable)];
+	}
+	
+	public int GetDynSlot(TraitType trait, FunctionSymbol member) =>
+		GetDynMembers(trait).Select(static info => info.Symbol).ToImmutableArray().IndexOf(member);
+	
+	public bool IsDynCallable(FunctionInfo function)
+	{
+		var symbol = function.Symbol;
+		if (symbol.Visibility == Visibility.Private || symbol.Kind != FunctionKind.Method ||
+		    !symbol.DeclaredTypeParameters.IsEmpty)
+			return false;
+		
+		var signature = function.Signature;
+		return signature.ParameterTypes.Length > 0 &&
+		       (signature.GetMode(0) != ParameterMode.Value || IsCopy(symbol.Trait!.Self)) && !signature
+			       .ParameterTypes.Skip(1)
+			       .Append(signature.ReturnType)
+			       .Any(type => FindTypeParameters(type).Contains(symbol.Trait!.Self));
+	}
 	
 	public static DynType? FindValueDyn(TypeSymbol type) => type switch
 	{

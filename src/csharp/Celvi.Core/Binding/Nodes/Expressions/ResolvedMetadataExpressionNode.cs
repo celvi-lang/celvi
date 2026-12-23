@@ -10,6 +10,7 @@ public enum MetadataKind
 	ModulePath,
 	ListLength,
 	ItemName,
+	Visibility,
 	ItemIndex,
 	HasItem,
 	PairTest,

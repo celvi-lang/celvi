@@ -424,5 +424,6 @@ public sealed class ConditionalBranchTerminator
 	public Value Condition { get; } = condition;
 	public BasicBlock TrueTarget { get; } = trueTarget;
 	public BasicBlock FalseTarget { get; } = falseTarget;
+	public bool? DecidedCondition { get; set; }
 	public SourceLocation SourceLocation { get; } = sourceLocation;
 }

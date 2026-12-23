@@ -78,12 +78,14 @@ public sealed partial class Resolver
 				first.Declaration)
 			: (written.Chain, written.Declaration);
 		
+		var facts = new List<(IResolvedExpressionNode Test, bool Holds)>();
 		var declared = new Lazy<(MetadataLoop, TypeSymbol?)?>(() =>
-			DescribeLocal(owner, context, outer, chain, declaration));
+			DescribeLocal(owner, context, outer, chain, declaration, facts));
 		
 		var local = new LocalMember(written.Name, declaration, chain.Count(static template => template.IsLoop))
 		{
 			Example = copies.FirstOrDefault().Symbol,
+			Facts = facts,
 			Declared = declared
 		};
 		
@@ -111,7 +113,8 @@ public sealed partial class Resolver
 	};
 	
 	private (MetadataLoop, TypeSymbol?)? DescribeLocal(IDeclarationNode owner, ResolutionContext context,
-		ImmutableArray<TemplateChoice> outer, ImmutableArray<TemplateNode> chain, object declaration)
+		ImmutableArray<TemplateChoice> outer, ImmutableArray<TemplateNode> chain, object declaration,
+		List<(IResolvedExpressionNode Test, bool Holds)> facts)
 	{
 		var previous = Diagnostics.Redirect([]);
 		var outerOwner = expandingOwner;
@@ -125,8 +128,10 @@ public sealed partial class Resolver
 			{
 				if (template.Binding is not { } name)
 				{
-					binding = BindCondition(GetTemplateCondition(template, context, binding), binding,
-						!template.IsElse);
+					var condition = GetTemplateCondition(template, context, binding);
+					binding = BindCondition(condition, binding, !template.IsElse);
+					facts.AddRange(FindKnownTests(condition, !template.IsElse)
+						.Where(known => IsItemFact(known.Test, found)));
 					
 					continue;
 				}
@@ -274,11 +279,12 @@ public sealed partial class Resolver
 			return null;
 		}
 		
+		var type = DescribePaired(local, owner, source);
 		var loop = new MetadataLoop(_typePool.GetListType(info, kind), binding?.CaseName.Text ?? name.Text)
 		{
 			Owner = CurrentResolutionContext.ContainingFunction?.Symbol,
 			View = view,
-			Pairing = new(local, source, DescribePaired(local, owner, source))
+			Pairing = new(local, source, type)
 			{
 				IsWritable = local.Example switch
 				{
@@ -291,7 +297,8 @@ public sealed partial class Resolver
 				IsReadOnlyMethod = local.Declaration is FunctionNode
 				{
 					Receiver.Mode: not { Type: TokenType.KeywordMut }
-				}
+				},
+				Facts = TranslateFacts(local, owner, source)
 			}
 		};
 		
@@ -335,11 +342,75 @@ public sealed partial class Resolver
 			: null;
 	}
 	
-	private TypeSymbol? DescribePaired(LocalMember local, TypeSymbol owner, MetadataLoop source)
+	private static bool IsItemFact(IResolvedExpressionNode test, MetadataLoop? loop) => loop is not null &&
+		test is ResolvedMetadataExpressionNode { DeclaredTypes.IsEmpty: true } fact && (fact switch
+		{
+			{ Kind: MetadataKind.ConstraintTest, Described: null } or
+			{
+				Kind: MetadataKind.FieldIsWritable or MetadataKind.CaseHasDefault or MetadataKind.ArgumentIsValue
+				or MetadataKind.FunctionHasResult or MetadataKind.MethodIsMut
+			} => fact.Loop == loop,
+			{ Kind: MetadataKind.SameType } => fact.Described == loop.ItemType || fact.Tested == loop.ItemType,
+			_ => false
+		});
+	
+	private ImmutableArray<(IResolvedExpressionNode Test, bool Holds)> TranslateFacts(LocalMember local,
+		TypeSymbol owner, MetadataLoop source)
 	{
-		if (local.Declared.Value is not ({ } loop, { } type))
-			return null;
+		if (local.Declared.Value is not var (loop, _) || loop.Kind != source.Kind)
+			return [];
 		
+		var map = MapTemplate(loop, owner, source);
+		var current = _narrowings.GetValueOrDefault(source);
+		var facts = ImmutableArray.CreateBuilder<(IResolvedExpressionNode, bool)>();
+		foreach (var (test, holds) in local.Facts)
+		{
+			var fact = (ResolvedMetadataExpressionNode)test;
+			if (fact.Kind == MetadataKind.FieldIsWritable && !source.View.Covers(loop.View))
+				continue;
+			
+			var tested = fact.Tested;
+			if (fact.Kind == MetadataKind.ConstraintTest)
+			{
+				if (!holds)
+					continue;
+				
+				tested = current = NarrowItem(source, (TypeParameterSymbol)tested!, current, map);
+			}
+			
+			facts.Add((new ResolvedMetadataExpressionNode(fact.Kind, fact.Type, fact.Syntax)
+			{
+				Loop = fact.Loop is null ? null : source,
+				Described = fact.Described is { } described ? _typePool.Substitute(described, map) : null,
+				Tested = tested is null ? null : _typePool.Substitute(tested, map)
+			}, holds));
+		}
+		
+		return facts.ToImmutable();
+	}
+	
+	private TypeParameterSymbol NarrowItem(MetadataLoop loop, TypeParameterSymbol tested, TypeParameterSymbol? current,
+		Dictionary<TypeParameterSymbol, TypeSymbol> map)
+	{
+		var narrowed = new TypeParameterSymbol(loop.ItemType.Name,
+			[..(current?.Keywords ?? []).Concat(tested.Keywords).DistinctBy(static keyword => keyword.Type)])
+		{
+			IsImplicit = true,
+			Origin = GetTypeLoopOrigin(loop)
+		};
+		
+		if (current is not null)
+			_typePool.CopyConstraints(current, narrowed, map);
+		
+		_typePool.CopyConstraints(tested, narrowed, map);
+		loop.Narrowed.Add(narrowed);
+		_fieldTypeLoops[narrowed] = loop;
+		return narrowed;
+	}
+	
+	private static Dictionary<TypeParameterSymbol, TypeSymbol> MapTemplate(MetadataLoop loop, TypeSymbol owner,
+		MetadataLoop source)
+	{
 		var map = TypePool.CreateMap(owner.OriginalDefinition is NamedTypeSymbol definition
 			? definition.TypeParameters
 			: [], owner.TypeArguments);
@@ -348,6 +419,15 @@ public sealed partial class Resolver
 		foreach (var parameter in loop.Narrowed.Prepend(loop.ItemType))
 			map[parameter] = source.ItemType;
 		
+		return map;
+	}
+	
+	private TypeSymbol? DescribePaired(LocalMember local, TypeSymbol owner, MetadataLoop source)
+	{
+		if (local.Declared.Value is not ({ } loop, { } type))
+			return null;
+		
+		var map = MapTemplate(loop, owner, source);
 		return TypePool.FindTypeParameters(type).All(parameter =>
 			map.ContainsKey(parameter) || parameter.Projection is not null || parameter.ConstantOwner is not null)
 			? _typePool.Substitute(type, map)

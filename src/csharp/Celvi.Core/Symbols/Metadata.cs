@@ -2,6 +2,7 @@
 using System.Numerics;
 using Celvi.Core.Binding;
 using Celvi.Core.Binding.Constants;
+using Celvi.Core.Binding.Nodes;
 using Celvi.Core.Syntax.Nodes;
 using Celvi.Core.Text;
 
@@ -143,6 +144,7 @@ public sealed record Pairing(LocalMember Local, MetadataLoop Source, TypeSymbol?
 {
 	public bool IsWritable { get; init; }
 	public bool IsReadOnlyMethod { get; init; }
+	public ImmutableArray<(IResolvedExpressionNode Test, bool Holds)> Facts { get; init; } = [];
 }
 
 public sealed record LocalOrigin(TypeSymbol Listed, MetadataListKind Kind, MetadataItem Item);
@@ -156,6 +158,7 @@ public sealed class LocalMember(Token name, object declaration, int loopCount)
 	public HashSet<object> Forms { get; } = new(ReferenceEqualityComparer.Instance);
 	public Dictionary<object, Lazy<LocalOrigin?>> Copies { get; } = new(ReferenceEqualityComparer.Instance);
 	public required Lazy<(MetadataLoop Loop, TypeSymbol? Type)?> Declared { get; init; }
+	public required IReadOnlyList<(IResolvedExpressionNode Test, bool Holds)> Facts { get; init; }
 }
 
 public sealed record FieldView(ModuleIndex? Modules, FileSymbol File, TypeSymbol? Within, bool SeesAll)
@@ -256,6 +259,7 @@ public sealed record MetadataItem(int Index, string Name, FieldSymbol? Field, En
 	public TemplateBinding? Copy { get; init; }
 	public TypeSymbol? ValueType { get; init; }
 	public Symbol? Definition { get; init; }
+	public bool IsModuleLevel { get; init; }
 	
 	public ImmutableArray<TypeParameterSymbol> DeclaredTypeParameters => Definition switch
 	{

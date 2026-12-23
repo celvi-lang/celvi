@@ -1806,7 +1806,52 @@ false
 
 The test fails for a field `Player` generated nothing for, such as `healthChanged` itself, or a field the template's condition left out. Items are matched by what they are, so it doesn't matter that code elsewhere sees fewer fields or sees them in another position.
 
-What the generated declaration says is known without more tests: `changed: bool` makes `flag.of(value)` a `bool`, writable where the field can be changed. If its type is `field.type`, it's the type of the field that was tested.
+What the generated declaration says is known without more tests: `changed: bool` makes `flag.of(value)` a `bool`, writable where the field can be changed. If its type is `field.type`, it's the type of the field that was tested. The conditions of its template hold too, so a member generated under `if field.type: copy` can be set from a copy of the field:
+
+```celvi
+~ mod example
+~
+~ use std.io.printLine
+~
+Name: own rec
+{
+	id: i32
+}
+
+Player: own rec
+{
+	health: i32
+	name: Name
+}
+
+Summary[T]: rec
+{
+	for field in typeOf(T).fields
+	{
+		if field.type: copy
+			"{field.name}Copy" copied: field.type
+	}
+
+	new: op(value: imm[T])
+	{
+		for field in typeOf(T).fields
+		{
+			if field is typeOf(Summary[T]).copied copied
+				copied.of(self) = field.of(*value)
+		}
+	}
+}
+
+main: fun
+{
+	val player = Player(30, Name(1))
+	printLine("{Summary[Player](@player).healthCopy}")
+}
+```
+
+```output
+30
+```
 
 A type's own templates see only its written members, so their conditions can't use this test on the type itself; the functions they generate can. The local name has to be declared once in the type, in a template with one loop, and the member has to be visible where the test is.
 
@@ -2188,6 +2233,46 @@ main: fun
 
 The loop has to set the field for every item that has one. Leaving the loop early, or skipping such an item, leaves fields uninitialized, which is an error.
 
+A loop over the type's own fields sets each of them too, written and generated. In a type without type parameters, a test that gives the same answer for every field doesn't count as skipping one:
+
+```celvi
+~ mod example
+~
+~ use std.io.printLine
+~
+Counter: rec
+{
+	start: i32
+
+	new: op(start: i32) => self.start = start
+}
+
+Counters: rec
+{
+	hits: Counter
+	misses: Counter
+
+	new: op
+	{
+		for field in typeOf(Counters).fields
+		{
+			if field.isWritable && field.type: new(i32)
+				field.of(self) = field.type(10)
+		}
+	}
+}
+
+main: fun
+{
+	val counters = Counters()
+	printLine("{counters.hits.start} {counters.misses.start}")
+}
+```
+
+```output
+10 10
+```
+
 A trait's templates can generate properties and constants as well as functions. A generic impl's copies can implement any member of the trait, written or generated: whatever the impl's written members leave out is looked for among each instance's copies, and a copy takes the place of a default. An instance that still lacks a member is an error where it's named, such as `'Box[Text]' needs 'Shown.health'`:
 
 ```celvi
@@ -2490,7 +2575,7 @@ if return
 
 Keeping the generated part in a trait of its own, like `VisitsStatements` here, keeps the main trait's `req` list short. Another `req` item can follow a generated one after a `+` at the end of its line.
 
-In a generic trait, the list can loop over the trait's type parameters, and each instance gets its own requirements. `Handles[Player]` requires `Handle[i32]` and `Handle[u8]`, and a bound `H: Handles[Player]` or a `dyn[Handles[Player]]` gives both `handle` methods:
+Generated functions and properties can be used through `dyn` like written ones. In a generic trait, the list can loop over the trait's type parameters, and each instance gets its own requirements. `Handles[Player]` requires `Handle[i32]` and `Handle[u8]`, and a bound `H: Handles[Player]` or a `dyn[Handles[Player]]` gives both `handle` methods:
 
 ```celvi
 ~ mod example
@@ -2703,6 +2788,66 @@ Player: pub rec
 saving health
 skipping name
 ```
+
+## Visibility
+
+`field.visibility` is how a declaration was written: `public`, `module` for `mod`, `private` for `pvt`, and `project` for a declaration of a module without a keyword. A member without a keyword is `public`, since it can be used wherever its type can. Functions, methods, properties, constants and variables have it too, and `typeOf(T).visibility` gives a type's own.
+
+The value has the type `visibility`, an enum that can be compared, matched, stored and passed on:
+
+```celvi
+~ mod example
+~
+~ use std.io.printLine
+~
+Player: rec
+{
+	health: i32
+	cooldown: mod f32
+	secret: pvt i32
+
+	describe: fun
+	{
+		for field in typeOf(Player).fields
+			printLine("{field.name}: {label(field.visibility)}")
+	}
+}
+
+label: fun(value: visibility) -> str
+{
+	match value
+	{
+		private => ret "private"
+		module => ret "module"
+		project => ret "project"
+		public => ret "public"
+	}
+}
+
+Changes[T]: rec
+{
+	for field in typeOf(T).fields
+	{
+		if field.visibility == public
+			"{field.name}Changed": bool
+	}
+}
+
+main: fun
+{
+	Player.describe()
+	printLine("{typeOf(Changes[Player]).fields.length} {label(typeOf(Player).visibility)}")
+}
+```
+
+```output
+health: public
+cooldown: module
+secret: private
+1 project
+```
+
+A loop still lists only what can be used where it's written, whatever is tested. A `pvt set` field has the visibility it's read with; `field.isWritable` tells whether it can be changed.
 
 ## Limits
 

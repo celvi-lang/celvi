@@ -1,0 +1,116 @@
+mod test
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Loud: own rec
+{
+	id: i32
+
+	drop: op
+	{
+		printf("drop %d\n", self.id)
+	}
+}
+
+Point: rec
+{
+	x: i32
+	y: i32
+}
+
+Pair: own rec
+{
+	a: Loud
+	b: Loud
+}
+
+
+panic: op(message: str, location: str) -> never
+{
+	printf("panic\n")
+	loop
+	{
+	}
+}
+
+Two: own rec
+{
+	a: Loud
+	b: Loud
+}
+
+Made: own rec
+{
+	a: Loud
+	n: i32
+	b: Loud
+
+	new: op(id: i32)
+	{
+		for field, i in typeOf(Made).fields
+		{
+			if field.isWritable && field.type: new(i32)
+				field.of(self) = field.type(id + i32(i))
+		}
+	}
+}
+
+Table[T]: own rec
+{
+	first: Loud
+
+	for field in typeOf(T).fields
+		"{field.name}More" more: Loud
+
+	new: op(id: i32)
+	{
+		for field, i in typeOf(Table[T]).fields
+		{
+			if field.isWritable && field.type: new(i32)
+				field.of(self) = field.type(id + i32(i))
+			else
+				panic "no"
+		}
+	}
+}
+
+show[T]: fun(value: T)
+{
+	for field in typeOf(T).fields
+	{
+		if field.type == Loud
+			printf("show %d\n", field.of(value).id)
+	}
+}
+
+build: fun(id: i32) -> Two
+{
+	var two: Two
+	for field, i in typeOf(Two).fields
+	{
+		if field.isWritable && field.type: new(i32)
+			field.of(two) = field.type(id + i32(i))
+	}
+	ret two
+}
+
+replace: fun
+{
+	var two = Two(Loud(1), Loud(2))
+	for field, i in typeOf(Two).fields
+	{
+		if field.isWritable && field.type: new(i32)
+			field.of(two) = field.type(70 + i32(i))
+	}
+	printf("replaced %d %d\n", two.a.id, two.b.id)
+}
+
+main: fun
+{
+	show(build(10))
+	replace()
+	val made = Made(20)
+	printf("made %d %d %d\n", made.a.id, made.n, made.b.id)
+	val table = Table[Point](30)
+	printf("table %d %d %d\n", table.first.id, table.xMore.id, table.yMore.id)
+}

@@ -203,7 +203,7 @@ public sealed partial class Resolver
 	public IResolvedDeclarationNode Visit(TraitNode node)
 	{
 		var trait = (TraitSymbol)_symbolTable.DeclarationSymbols[node];
-		GetDynMembers(trait);
+		RegisterDynMembers(trait);
 		_resolutionContexts.Push(CurrentResolutionContext with { ContainingType = trait.Self, Trait = trait });
 		ResolveTemplateHeaders([..node.WrittenMembers, ..node.RequirementTemplates]);
 		var members = node.Members.Concat(node.Forms)

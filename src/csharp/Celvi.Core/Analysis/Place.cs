@@ -10,7 +10,7 @@ public abstract record Projection;
 public sealed record FieldProjection(FieldSymbol Field) : Projection;
 public sealed record FormProjection(FieldSymbol Form) : Projection;
 
-public sealed record PairProjection(LocalMember Local, MetadataLoop Source, bool IsVisited) : Projection
+public sealed record PairProjection(LocalMember? Local, MetadataLoop Source, bool IsVisited) : Projection
 {
 	public required FieldSymbol Field { get; init; }
 	

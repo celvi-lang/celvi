@@ -337,9 +337,9 @@ public sealed class EventLinearizer
 				_ => null
 			},
 		AccessValue { Target.Type: RecordSymbol { IsUnion: true } } v => GetPlace(v.Target, resolve),
-		AccessValue { Member: LoopFieldSymbol { Loop.Pairing: { } pairing } field } v =>
-			GetPlace(v.Target, resolve)?.Project(new PairProjection(pairing.Local, pairing.Source, false)
-				{ Field = field }),
+		AccessValue { Member: LoopFieldSymbol { Loop: { Kind: MetadataListKind.Fields } loop } field } v =>
+			GetPlace(v.Target, resolve)?.Project(new PairProjection(loop.Pairing?.Local, loop.Pairing?.Source ?? loop,
+				false) { Field = field }),
 		AccessValue { Member: FieldSymbol field } v => GetPlace(v.Target, resolve)?.Project(new FieldProjection(field)),
 		IndexerValue { Target.Type: StringType } => null,
 		IndexerValue v => GetPlace(v.Target, resolve) is { } target

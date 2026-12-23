@@ -9,6 +9,7 @@ public static class CfgUtils
 		BranchTerminator t => [t.Target],
 		ConditionalBranchTerminator { Condition: ConstantValue { Value: bool taken } } t =>
 			[taken ? t.TrueTarget : t.FalseTarget],
+		ConditionalBranchTerminator { DecidedCondition: { } taken } t => [taken ? t.TrueTarget : t.FalseTarget],
 		ConditionalBranchTerminator t => [t.TrueTarget, t.FalseTarget],
 		SwitchTerminator t => t.Targets,
 		_ => Array.Empty<BasicBlock>()

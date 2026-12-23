@@ -1,0 +1,24 @@
+Error at own_field_loops.ce:44:2
+43 │ 
+44 │ new: op(id: i32)
+     ╘═╛ Cannot leave fields uninitialized
+       | 'a' is uninitialized
+       | 'b' is uninitialized
+
+Error at own_field_loops.ce:61:2
+60 │ 
+61 │ new: op
+     ╘═╛ Cannot leave fields uninitialized
+       | 'a' is uninitialized
+
+Error at own_field_loops.ce:78:18
+77 │ if field.isWritable && field.type: new(i32)
+78 │     field.of(two) = field.type(7 + i32(i))
+                       ^ Cannot drop partly initialized fields
+
+Error at own_field_loops.ce:90:6
+89 │ }
+90 │ ret made
+         ╘══╛ Cannot use uninitialized values
+
+[compilation failed]

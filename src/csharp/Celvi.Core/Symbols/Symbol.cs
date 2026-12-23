@@ -1036,6 +1036,7 @@ public enum NativeMemberIntrinsic
 {
 	ArrayLength,
 	TypeName,
+	TypeVisibility,
 	TypeFields,
 	TypeCases,
 	TypeArguments,
@@ -1045,6 +1046,7 @@ public enum NativeMemberIntrinsic
 	TypeProperties,
 	ListLength,
 	ItemName,
+	ItemVisibility,
 	FieldOf,
 	FieldType,
 	FieldIsWritable,

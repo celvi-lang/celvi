@@ -1,0 +1,55 @@
+mod test
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Loud: own rec
+{
+	id: i32
+
+	drop: op
+	{
+		printf("drop %d\n", self.id)
+	}
+}
+
+Point: rec
+{
+	x: i32
+	y: i32
+}
+
+Pair: own rec
+{
+	a: Loud
+	b: Loud
+}
+
+
+Table[T]: own rec
+{
+	for field in typeOf(T).fields
+	{
+		if field.type: copy
+			"{field.name}Copy": field.type
+		else
+			"{field.name}Own" kept: i32
+	}
+}
+
+show[T]: fun(value: imm[T])
+{
+	for field in typeOf(T).fields
+	{
+		if field is typeOf(Table[T]).kept
+		{
+			val got = field.of(*value)
+		}
+	}
+}
+
+main: fun
+{
+	val x = Point(1, 2)
+	show(@x)
+	printf("done\n")
+}
