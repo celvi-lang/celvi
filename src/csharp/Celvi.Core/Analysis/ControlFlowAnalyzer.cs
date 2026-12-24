@@ -28,7 +28,7 @@ public sealed class ControlFlowAnalyzer(DiagnosticList diagnostics)
 		var pending = new Stack<BasicBlock>([function.Blocks[0]]);
 		while (pending.TryPop(out var block))
 		{
-			if (GetValues(block).Any(value => CallsFunction(value, self)))
+			if (GetOperations(block).OfType<CallValue>().Any(call => call.Function.Symbol == self))
 			{
 				recurses = true;
 				continue;
@@ -51,12 +51,8 @@ public sealed class ControlFlowAnalyzer(DiagnosticList diagnostics)
 			});
 	}
 	
-	private static IEnumerable<Value> GetValues(BasicBlock block) =>
+	private static IEnumerable<Value> GetOperations(BasicBlock block) =>
 		block.Instructions.SelectMany(Operands.Of).Concat(Operands.Of(block.Terminator));
-	
-	private static bool CallsFunction(Value value, FunctionSymbol function) =>
-		value is CallValue call && call.Function.Symbol == function ||
-		Operands.Of(value).Any(operand => CallsFunction(operand, function));
 	
 	private void DetectUnreachableCode(LoweredFunction function)
 	{

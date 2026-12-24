@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Celvi.Core.Analysis;
+using Celvi.Core.Symbols;
 
 namespace Celvi.Core.Lowering;
 
@@ -64,6 +65,10 @@ public static class LoweredChecker
 				    ? !Operands.IsOperand(operation)
 				    : !Operands.IsFlat(operation))
 				Fail(function, block, operation, $"holds an operation in an operand of {user.GetType().Name}");
+			
+			if (operation is CallValue { Function.Symbol.Kind: FunctionKind.Constructor } &&
+			    user is not ConstructInstruction)
+				Fail(function, block, operation, "constructs without a target");
 			
 			foreach (var register in Operands.FindRegisters([operation]))
 			{

@@ -235,11 +235,8 @@ public sealed class LoopFollower
 			DefaultValue => Zero(i.Symbol.Type),
 			var initializer => _values.Evaluate(initializer, values)
 		}),
-		ExpressionInstruction
-			{
-				Value: AssignValue { Left: VariableValue { Variable.Symbol: LocalVariableSymbol local } } v
-			}
-			when _tracked.Contains(local) => values.With(local, _values.Evaluate(v.Right, values)),
+		AssignInstruction { Target: VariableValue { Variable.Symbol: LocalVariableSymbol local } } i
+			when _tracked.Contains(local) => values.With(local, _values.Evaluate(i.Value, values)),
 		_ => values
 	};
 	

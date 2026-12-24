@@ -243,14 +243,12 @@ public sealed class PassSkipper(LoopFollower follower, MovePaths paths, ShapeLay
 			foreach (var symbol in changing)
 			{
 				var assignments = pass.SelectMany(static block => block.Instructions)
-					.Where(instruction => instruction is ExpressionInstruction
-					{
-						Value: AssignValue { Left: VariableValue { Variable.Symbol: var target } }
-					} && ReferenceEquals(target, symbol))
+					.OfType<AssignInstruction>()
+					.Where(assignment => assignment.Target is VariableValue { Variable.Symbol: var target } &&
+					                     ReferenceEquals(target, symbol))
 					.ToList();
 				
-				if (assignments is not
-					    [ExpressionInstruction { Value: AssignValue { Right.Definition: BinOpValue update } }] ||
+				if (assignments is not [{ Value.Definition: BinOpValue update }] ||
 				    update.Left is RegisterValue && !_registers.Contains(update.Left) ||
 				    update.Left.Definition is not VariableValue { Variable.Symbol: var source } ||
 				    !ReferenceEquals(source, symbol) ||
@@ -369,14 +367,11 @@ public sealed class PassSkipper(LoopFollower follower, MovePaths paths, ShapeLay
 					_offsets.Remove(local.Symbol);
 					break;
 				
-				case ExpressionInstruction
+				case AssignInstruction
 				{
-					Value: AssignValue
-					{
-						Left: VariableValue { Variable.Symbol: LocalVariableSymbol target }
-					} assignment
+					Target: VariableValue { Variable.Symbol: LocalVariableSymbol target }, Value: var value
 				}:
-					if (GetOffset(assignment.Right) is { } assigned)
+					if (GetOffset(value) is { } assigned)
 						_offsets[target] = assigned;
 					else
 						_offsets.Remove(target);

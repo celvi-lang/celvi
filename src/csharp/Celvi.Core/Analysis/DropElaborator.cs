@@ -319,14 +319,12 @@ public sealed class DropElaborator(TypePool typePool, Action<InitState, MemoryEv
 			if (depth == place.Path.Length && path.Index <= array.Index && array.Index < path.End)
 			{
 				var shape = state.GetElements(array);
-				updates.Add(new ExpressionInstruction(new AssignValue(flag.Type, flags,
-					Fill(flag.Type, Shape.IsWhollyInitialized(shape)), SourceLocation.None)));
+				updates.Add(new AssignInstruction(flags, Fill(flag.Type, Shape.IsWhollyInitialized(shape)),
+					SourceLocation.None));
 			}
 			else if (path == array && depth < place.Path.Length && GetElementFlags(array, place, depth) is { } target)
 			{
-				updates.Add(new ExpressionInstruction(new AssignValue(target.Type, target,
-					Fill(target.Type, initializes),
-					SourceLocation.None)));
+				updates.Add(new AssignInstruction(target, Fill(target.Type, initializes), SourceLocation.None));
 			}
 		}
 		
@@ -559,8 +557,8 @@ public sealed class DropElaborator(TypePool typePool, Action<InitState, MemoryEv
 	private static VariableValue Read(LocalVariableSymbol flag) =>
 		new(new(flag, NativeSymbols.Bool), SourceLocation.None);
 	
-	private static ExpressionInstruction Assign(LocalVariableSymbol flag, Value value) =>
-		new(new AssignValue(NativeSymbols.Bool, Read(flag), value, SourceLocation.None));
+	private static AssignInstruction Assign(LocalVariableSymbol flag, Value value) =>
+		new(Read(flag), value, SourceLocation.None);
 	
 	private static LocalVarInstruction Declare(LocalVariableSymbol flag, bool value) =>
 		new(flag, Constant(value), SourceLocation.None);

@@ -97,10 +97,16 @@ public sealed partial class CodeGenerator
 				break;
 			
 			case ExpressionInstruction i:
-			{
 				EmitValue(i.Value, builder);
 				break;
-			}
+			
+			case AssignInstruction i:
+				EmitAssignment(i.Target, i.Value, builder);
+				break;
+			
+			case ConstructInstruction i:
+				EmitValue(i.Call, builder);
+				break;
 			
 			case DropInstruction i when IsMissingElement(i.Value):
 				break;
@@ -253,7 +259,6 @@ public sealed partial class CodeGenerator
 		MoveValue v => EmitValue(v.Place, builder),
 		BinOpValue v => EmitBinaryOp(v, builder),
 		UnaryOpValue v => EmitUnaryOp(v, builder),
-		AssignValue v => EmitAssignValue(v, builder),
 		IndexerValue v => EmitIndexer(v, builder),
 		AccessValue v => EmitAccessValue(v, builder),
 		ArrayValue v => EmitArrayValue(v, builder),

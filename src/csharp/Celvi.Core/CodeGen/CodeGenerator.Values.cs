@@ -533,12 +533,8 @@ public sealed unsafe partial class CodeGenerator
 			})
 		]);
 	
-	private LLVMValueRef EmitAssignValue(AssignValue v, LLVMBuilderRef builder)
-	{
-		var right = EmitValue(v.Right, builder);
-		StoreValue(builder, v.Left.Type, right, EmitAddress(v.Left, builder));
-		return right;
-	}
+	private void EmitAssignment(Value target, Value value, LLVMBuilderRef builder) =>
+		StoreValue(builder, target.Type, EmitValue(value, builder), EmitAddress(target, builder));
 	
 	private LLVMValueRef EmitAddress(Value value, LLVMBuilderRef builder) => value switch
 	{

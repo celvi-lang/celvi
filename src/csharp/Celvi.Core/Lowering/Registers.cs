@@ -51,16 +51,12 @@ public static class Operands
 	
 	private static bool IsFlatBase(Value value) => IsFlatPlace(value) || IsOperand(value);
 	
-	public static bool IsFlat(Value operation) => operation switch
+	public static bool IsFlat(Value operation) => IsOperand(operation) || IsFlatPlace(operation) || operation switch
 	{
-		AssignValue v => IsFlatPlace(v.Left) && (IsFlatPlace(v.Right) || IsFlat(v.Right)),
-		_ => IsOperand(operation) || IsFlatPlace(operation) || operation switch
-		{
-			UnaryOpValue { Op: UnaryOperation.AddressOf } v => IsFlatPlace(v.Operand),
-			EnumTagValue v => IsFlatBase(v.Target),
-			MetadataValue { Subject: { } subject } => IsFlatBase(subject),
-			_ => Of(operation).All(IsOperand)
-		}
+		UnaryOpValue { Op: UnaryOperation.AddressOf } v => IsFlatPlace(v.Operand),
+		EnumTagValue v => IsFlatBase(v.Target),
+		MetadataValue { Subject: { } subject } => IsFlatBase(subject),
+		_ => Of(operation).All(IsOperand)
 	};
 	
 	public static IEnumerable<Value> Of(IInstruction instruction) => instruction switch
@@ -68,6 +64,8 @@ public static class Operands
 		RegisterInstruction i => [i.Register.Definition],
 		LocalVarInstruction i => [i.Initializer],
 		ExpressionInstruction i => [i.Value],
+		AssignInstruction i => [i.Target, i.Value],
+		ConstructInstruction i => [i.Call],
 		DropInstruction i => i.Guard is { } guard ? [i.Value, guard] : [i.Value],
 		DropElementsInstruction i => new[] { i.Array, i.Guard, i.Flags }.OfType<Value>(),
 		_ => []
@@ -99,7 +97,6 @@ public static class Operands
 		AtomicValue v => new[] { v.Pointer, v.Expected, v.Operand }.OfType<Value>(),
 		UnaryOpValue v => [v.Operand],
 		BinOpValue v => [v.Left, v.Right],
-		AssignValue v => [v.Left, v.Right],
 		PointerOffsetValue v => [v.Pointer, v.Offset],
 		PointerDifferenceValue v => [v.Left, v.Right],
 		MetadataValue { Subject: { } subject } => [subject],

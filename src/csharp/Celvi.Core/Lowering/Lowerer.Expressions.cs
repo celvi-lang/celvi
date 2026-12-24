@@ -68,7 +68,8 @@ public sealed partial class Lowerer
 			var selfType = node.Function.Signature.ParameterTypes[0];
 			var self = new UnaryOpValue(selfType, result, UnaryOperation.AddressOf, sourceLocation);
 			
-			Evaluate(new CallValue(node.Function, [self, ..arguments], sourceLocation));
+			GetOrMakeBlock();
+			Append(new ConstructInstruction(result, new(node.Function, [self, ..arguments], sourceLocation)));
 			return result;
 		}
 		

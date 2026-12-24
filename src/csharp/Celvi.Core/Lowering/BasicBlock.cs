@@ -332,13 +332,6 @@ public sealed class BinOpValue
 	public BinaryOperation Op { get; } = op;
 }
 
-public sealed class AssignValue(TypeSymbol type, Value left, Value right, SourceLocation sourceLocation)
-	: Value(type, left.IsConstant && right.IsConstant, sourceLocation)
-{
-	public Value Left { get; } = left;
-	public Value Right { get; } = right;
-}
-
 public sealed class PointerOffsetValue
 (
 	PointerType type,

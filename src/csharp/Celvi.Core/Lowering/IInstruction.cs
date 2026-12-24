@@ -58,6 +58,20 @@ public sealed class ExpressionInstruction(Value value) : IInstruction
 	public SourceLocation SourceLocation { get; } = value.SourceLocation;
 }
 
+public sealed class AssignInstruction(Value target, Value value, SourceLocation sourceLocation) : IInstruction
+{
+	public Value Target { get; } = target;
+	public Value Value { get; } = value;
+	public SourceLocation SourceLocation { get; } = sourceLocation;
+}
+
+public sealed class ConstructInstruction(Value target, CallValue call) : IInstruction
+{
+	public Value Target { get; } = target;
+	public CallValue Call { get; } = call;
+	public SourceLocation SourceLocation { get; } = call.SourceLocation;
+}
+
 public sealed class DropElementsInstruction
 (
 	Value array,

@@ -93,6 +93,19 @@ public static class LoweredModulePrinter
 						sb.AppendLine();
 						break;
 					
+					case AssignInstruction i:
+						PrintValue(sb, i.Target);
+						sb.Append(" = ");
+						PrintValue(sb, i.Value);
+						sb.AppendLine();
+						break;
+					
+					case ConstructInstruction i:
+						sb.Append("construct ");
+						PrintValue(sb, i.Call);
+						sb.AppendLine();
+						break;
+					
 					case ExpressionInstruction i:
 						PrintValue(sb, i.Value);
 						sb.AppendLine();
@@ -337,12 +350,6 @@ public static class LoweredModulePrinter
 				case BinOpValue v:
 					PrintValue(sb, v.Left);
 					sb.Append(DescribeOperator(v.Op));
-					value = v.Right;
-					continue;
-				
-				case AssignValue v:
-					PrintValue(sb, v.Left);
-					sb.Append(" = ");
 					value = v.Right;
 					continue;
 				

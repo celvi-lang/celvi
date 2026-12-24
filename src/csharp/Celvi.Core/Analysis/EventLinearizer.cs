@@ -44,21 +44,7 @@ public sealed class EventLinearizer
 	public List<MemoryEvent> Linearize(IBlockTerminator terminator)
 	{
 		events = [];
-		switch (terminator)
-		{
-			case ConditionalBranchTerminator conditional:
-				AddValue(conditional.Condition);
-				break;
-			
-			case SwitchTerminator branch:
-				AddValue(branch.Value);
-				break;
-			
-			case ReturnTerminator { Value: { } value }:
-				AddValue(value);
-				break;
-		}
-		
+		AddValues(Operands.Of(terminator));
 		return events;
 	}
 	
@@ -77,12 +63,18 @@ public sealed class EventLinearizer
 				
 				break;
 			
-			case ExpressionInstruction i:
-				AddValue(i.Value);
+			case ExpressionInstruction or RegisterInstruction:
+				AddValues(Operands.Of(instruction));
 				break;
 			
-			case RegisterInstruction i:
-				AddValue(i.Register.Definition);
+			case AssignInstruction i:
+				AddValue(i.Value);
+				AddWrite(i.Target);
+				break;
+			
+			case ConstructInstruction i:
+				AddArguments([..i.Call.Arguments.Skip(1)]);
+				AddWrite(i.Target);
 				break;
 			
 			case DropInstruction i:
@@ -114,127 +106,51 @@ public sealed class EventLinearizer
 	
 	private void AddValue(Value value)
 	{
-		while (true)
+		switch (value)
 		{
-			switch (value)
-			{
-				case MoveValue v:
-					AddAccess(v.Place, AccessKind.Move, v.CopyWrite);
-					break;
-				
-				case AssignValue v:
-					AddValue(v.Right);
-					AddOperands(v.Left);
-					if (FindPlace(v.Left) is { } target)
-						events.Add(new WriteEvent(target, v.Left.SourceLocation));
-					
-					break;
-				
-				case UnaryOpValue
-				{
-					Op: UnaryOperation.AddressOf,
-					Operand: VariableValue { Variable.Symbol: LocalVariableSymbol { IsFilledInPlace: true } }
-				}:
-					break;
-				
-				case UnaryOpValue { Op: UnaryOperation.AddressOf } v:
-					AddAccess(v.Operand,
-						v is { IsRaw: true, Type: PointerType { IsReadOnly: false } }
-							? AccessKind.Address
-							: AccessKind.ReadAddress);
-					
-					break;
-				
-				case AccessValue { Member: not FieldSymbol } v:
-					value = v.Target;
-					continue;
-				
-				case VariableValue or GlobalValue or AccessValue or IndexerValue or EnumPayloadValue or
-					UnaryOpValue { Op: UnaryOperation.Dereference }:
-					AddAccess(value, AccessKind.Read);
-					break;
-				
-				case EnumTagValue v:
-					value = v.Target;
-					continue;
-				
-				case CallValue
-				{
-					Function.Symbol.Kind: FunctionKind.Constructor,
-					Arguments: [UnaryOpValue { Op: UnaryOperation.AddressOf, Operand: var self }, ..]
-				} v:
-					AddArguments([..v.Arguments.Skip(1)]);
-					AddOperands(self);
-					if (FindPlace(self) is { } constructed)
-						events.Add(new WriteEvent(constructed, self.SourceLocation));
-					
-					break;
-				
-				case CallValue v:
-					AddArguments(v.Arguments);
-					break;
-				
-				case IndirectCallValue v:
-					AddValue(v.Target);
-					AddArguments(v.Arguments);
-					break;
-				
-				case ClosureValue v:
-					AddValues(v.Captures);
-					break;
-				
-				case ConversionValue v:
-					value = v.Source;
-					continue;
-				
-				case UnaryOpValue v:
-					value = v.Operand;
-					continue;
-				
-				case BinOpValue v:
-					AddValue(v.Left);
-					value = v.Right;
-					continue;
-				
-				case PointerOffsetValue v:
-					AddValue(v.Pointer);
-					value = v.Offset;
-					continue;
-				
-				case PointerDifferenceValue v:
-					AddValue(v.Left);
-					value = v.Right;
-					continue;
-				
-				case EnumValue v:
-					AddValues(v.Payload);
-					break;
-				
-				case ArrayValue v:
-					AddValues(v.Elements);
-					break;
-				
-				case FStrValue v:
-					if (v.Text is { } text)
-						AddValue(text);
-					
-					if (v.Values is { } values)
-						AddValue(values);
-					
-					break;
-				
-				case FStrPartValue v:
-					AddValue(v.Target);
-					value = v.Index;
-					continue;
-				
-				case AtomicValue v:
-					AddValues([v.Pointer, v.Expected, v.Operand]);
-					break;
-			}
+			case MoveValue v:
+				AddAccess(v.Place, AccessKind.Move, v.CopyWrite);
+				break;
 			
-			break;
+			case MetadataValue or UnaryOpValue
+			{
+				Op: UnaryOperation.AddressOf,
+				Operand: VariableValue { Variable.Symbol: LocalVariableSymbol { IsFilledInPlace: true } }
+			}:
+				break;
+			
+			case UnaryOpValue { Op: UnaryOperation.AddressOf } v:
+				AddAccess(v.Operand, v is { IsRaw: true, Type: PointerType { IsReadOnly: false } }
+					? AccessKind.Address
+					: AccessKind.ReadAddress);
+				
+				break;
+			
+			case VariableValue or GlobalValue or AccessValue { Member: FieldSymbol } or IndexerValue
+				or EnumPayloadValue or UnaryOpValue { Op: UnaryOperation.Dereference }:
+				AddAccess(value, AccessKind.Read);
+				break;
+			
+			case CallValue v:
+				AddArguments(v.Arguments);
+				break;
+			
+			case IndirectCallValue v:
+				AddValue(v.Target);
+				AddArguments(v.Arguments);
+				break;
+			
+			default:
+				AddValues(Operands.Of(value));
+				break;
 		}
+	}
+	
+	private void AddWrite(Value target)
+	{
+		AddOperands(target);
+		if (FindPlace(target) is { } place)
+			events.Add(new WriteEvent(place, target.SourceLocation));
 	}
 	
 	private void AddArguments(IReadOnlyList<Value> arguments)
@@ -254,13 +170,10 @@ public sealed class EventLinearizer
 		_ => []
 	};
 	
-	private void AddValues(IEnumerable<Value?> values)
+	private void AddValues(IEnumerable<Value> values)
 	{
 		foreach (var value in values)
-		{
-			if (value is not null)
-				AddValue(value);
-		}
+			AddValue(value);
 	}
 	
 	private void AddAccess(Value place, AccessKind kind, SourceLocation? copyWrite = null)
@@ -278,47 +191,33 @@ public sealed class EventLinearizer
 	{
 		switch (place)
 		{
-			case AccessValue v:
-				AddBase(v.Target);
+			case VariableValue or GlobalValue:
 				break;
 			
-			case IndexerValue { Target.Type: StringType } v:
-				AddValue(v.Target);
-				AddValue(v.Index);
+			case UnaryOpValue { Op: UnaryOperation.Dereference } v:
+				if (FindPlace(v) is null)
+					AddValue(v.Operand);
+				
+				break;
+			
+			case IndexerValue { Target.Type: StringType }:
+				AddValues(Operands.Of(place));
 				break;
 			
 			case IndexerValue v:
-				AddBase(v.Target);
+				AddOperands(v.Target);
 				AddValue(v.Index);
 				break;
 			
-			case EnumPayloadValue v:
-				AddBase(v.Target);
+			case AccessValue or EnumPayloadValue:
+				AddOperands(Operands.Of(place).Single());
 				break;
 			
-			case UnaryOpValue { Op: UnaryOperation.Dereference } v when FindPlace(v) is null:
-				AddValue(v.Operand);
+			default:
+				AddValue(place);
 				break;
 		}
 	}
-	
-	private void AddBase(Value target)
-	{
-		if (IsPlace(target))
-			AddOperands(target);
-		else
-			AddValue(target);
-	}
-	
-	private static bool IsPlace(Value value) => value switch
-	{
-		VariableValue or GlobalValue or UnaryOpValue { Op: UnaryOperation.Dereference } => true,
-		AccessValue v => IsPlace(v.Target),
-		IndexerValue { Target.Type: StringType } => true,
-		IndexerValue v => IsPlace(v.Target),
-		EnumPayloadValue v => IsPlace(v.Target),
-		_ => false
-	};
 	
 	internal static Place? GetPlace(Value value) => GetPlace(value, null);
 	

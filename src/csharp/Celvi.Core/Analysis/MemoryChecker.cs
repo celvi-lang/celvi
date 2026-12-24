@@ -132,18 +132,7 @@ public sealed class MemoryChecker(TypePool typePool, ConstantEvaluator evaluator
 		var excluded = new HashSet<LocalVariableSymbol>();
 		foreach (var block in function.Blocks)
 		{
-			foreach (var instruction in block.Instructions)
-				Classify(linearizer.Linearize(instruction), instruction);
-			
-			Classify(linearizer.Linearize(block.Terminator), null);
-		}
-		
-		candidates.ExceptWith(excluded);
-		return candidates;
-		
-		void Classify(List<MemoryEvent> instructionEvents, IInstruction? instruction)
-		{
-			foreach (var memoryEvent in instructionEvents)
+			foreach (var memoryEvent in linearizer.Linearize(block))
 			{
 				switch (memoryEvent)
 				{
@@ -158,22 +147,13 @@ public sealed class MemoryChecker(TypePool typePool, ConstantEvaluator evaluator
 					}:
 						excluded.Add(local);
 						break;
-					
-					case WriteEvent { Place: { Root: LocalVariableSymbol local, Path.IsEmpty: true } }
-						when !IsTopLevelAssignment(instruction, local):
-						excluded.Add(local);
-						break;
 				}
 			}
 		}
+		
+		candidates.ExceptWith(excluded);
+		return candidates;
 	}
-	
-	private static bool IsTopLevelAssignment(IInstruction? instruction, LocalVariableSymbol local) =>
-		instruction is ExpressionInstruction
-		{
-			Value: AssignValue { Left: VariableValue { Variable.Symbol: var target } }
-		} &&
-		target == local;
 	
 	private static HashSet<Loop> SelectLoops(IReadOnlyCollection<Loop> loops,
 		OrderedDictionary<BasicBlock, List<MemoryEvent>> events,

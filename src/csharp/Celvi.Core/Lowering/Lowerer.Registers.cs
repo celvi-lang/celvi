@@ -31,7 +31,7 @@ public sealed partial class Lowerer
 		{
 			GetOrMakeBlock();
 			value = Operands.IsFlat(target) ? Flatten(value) : Consume(Hold(value, "assigned"));
-			Append(new ExpressionInstruction(new AssignValue(target.Type, Flatten(target), value, location)));
+			Append(new AssignInstruction(Flatten(target), value, location));
 		}
 		
 		private void Evaluate(Value value)

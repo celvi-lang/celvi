@@ -30,8 +30,8 @@ public sealed partial class Lowerer
 			var isAnd = op == TokenType.OpAmpersandAmpersand;
 			LowerBranch(leftNode, isAnd ? rightBlock : skipBlock, isAnd ? skipBlock : rightBlock);
 			
-			skipBlock.Instructions.Add(new ExpressionInstruction(new AssignValue(NativeSymbols.Bool, result,
-				isAnd ? ConstantValue.False : ConstantValue.True, sourceLocation)));
+			skipBlock.Instructions.Add(new AssignInstruction(result, isAnd ? ConstantValue.False : ConstantValue.True,
+				sourceLocation));
 			
 			skipBlock.SetTerminator(new BranchTerminator(mergeBlock, leftNode.Syntax.SourceLocation));
 			

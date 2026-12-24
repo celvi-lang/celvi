@@ -154,7 +154,7 @@ public sealed partial class CodeGenerator
 			var place = new UnaryOpValue(operation.ReturnType, operands[0], UnaryOperation.Dereference, location);
 			var value = Lowerer.LowerBinaryOperation(_typePool, place, operation, operands[1], location);
 			
-			EmitValue(new AssignValue(operation.ReturnType, place, value, location), builder);
+			EmitAssignment(place, value, builder);
 			return default;
 		}
 		
@@ -178,7 +178,7 @@ public sealed partial class CodeGenerator
 		var self = new UnaryOpValue(type, new VariableValue(BindWitnessParameter(function, 0, parameters[0], builder),
 			location), UnaryOperation.Dereference, location);
 		
-		EmitValue(new AssignValue(type, self, new ZeroValue(type), location), builder);
+		EmitAssignment(self, new ZeroValue(type), builder);
 		if (!memberwise)
 			return default;
 		
@@ -194,7 +194,7 @@ public sealed partial class CodeGenerator
 				value = new ConversionValue(value, new ExternalFunctionConversion(source, target), location);
 			
 			var field = new AccessValue(fieldType, self, fields[i], location);
-			EmitValue(new AssignValue(fieldType, field, value, location), builder);
+			EmitAssignment(field, value, builder);
 		}
 		
 		return default;
@@ -212,7 +212,7 @@ public sealed partial class CodeGenerator
 			? new CallValue(target, [PassConversionSource(target, value, location)], location)
 			: new ConversionValue(value, conversion, location);
 		
-		EmitValue(new AssignValue(type, self, converted, location), builder);
+		EmitAssignment(self, converted, builder);
 		if (function.DeclaredSignature.GetMode(1) == ParameterMode.Value &&
 		    conversion is FunctionConversion { Function: var lending } &&
 		    lending.DeclaredSignature.GetMode(0) != ParameterMode.Value)
