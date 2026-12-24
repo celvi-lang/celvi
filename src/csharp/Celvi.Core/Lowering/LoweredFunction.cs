@@ -17,6 +17,8 @@ public sealed record StatementStart
 
 public sealed class LoweredFunction(FunctionInfo info)
 {
+	private int registerCount;
+	
 	public FunctionInfo Info { get; } = info;
 	public ControlFlowGraph Blocks { get; } = new();
 	public List<StatementStart> Statements { get; } = [];
@@ -26,6 +28,8 @@ public sealed class LoweredFunction(FunctionInfo info)
 	public List<SourceLocation> InlinedBodies { get; } = [];
 	public List<SourceLocation> InlineReturns { get; } = [];
 	public List<MetadataLoopRegion> MetadataLoops { get; } = [];
+	
+	public RegisterValue CreateRegister(Value definition) => new(registerCount++, definition);
 	
 	public bool IsInlined(SourceLocation location) =>
 		InlinedBodies.Any(body => Contains(body, location)) && !InlineReturns.Any(value => Contains(value, location));

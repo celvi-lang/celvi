@@ -1,5 +1,3 @@
-using Celvi.Core.Binding;
-using Celvi.Core.Symbols;
 using Celvi.Core.Text;
 
 namespace Celvi.Core.Lowering;
@@ -12,41 +10,11 @@ public sealed partial class Lowerer
 		
 		private readonly OrderedDictionary<RegisterValue, RegisterInstruction> _unplacedRegisters = [];
 		private readonly List<PendingMove> _pendingMoves = [];
-		private int nextRegister;
-		
-		private void Declare(LocalVariableSymbol symbol, Value value, SourceLocation location, int scopeId = 0)
-		{
-			GetOrMakeBlock();
-			Append(new LocalVarInstruction(symbol, Flatten(value), location, scopeId));
-			TrackDrop(symbol, scopeId);
-		}
-		
-		private void TrackDrop(LocalVariableSymbol symbol, int scopeId)
-		{
-			if (_typePool.NeedsDrop(symbol.Type) && _scopeExits.TryGetValue(scopeId, out var exits))
-				exits.Add(new(new VariableInfo(symbol, symbol.Type), null));
-		}
-		
-		private void Assign(Value target, Value value, SourceLocation location)
-		{
-			GetOrMakeBlock();
-			value = Operands.IsFlat(target) ? Flatten(value) : Consume(Hold(value, "assigned"));
-			Append(new AssignInstruction(Flatten(target), value, location));
-		}
 		
 		private void Evaluate(Value value)
 		{
 			GetOrMakeBlock();
 			Append(new ExpressionInstruction(Flatten(value)));
-		}
-		
-		private void Drop(Value place, SourceLocation location, bool isReassignment = false, bool leavesEmpty = false)
-		{
-			GetOrMakeBlock();
-			Append(new DropInstruction(Flatten(place), location, isReassignment: isReassignment)
-			{
-				LeavesEmpty = leavesEmpty
-			});
 		}
 		
 		private void Branch(Value condition, BasicBlock trueBlock, BasicBlock falseBlock, SourceLocation location)
@@ -124,7 +92,7 @@ public sealed partial class Lowerer
 				    Operands.Mentions(operation, root)))
 				SettleMoves();
 			
-			var instruction = new RegisterInstruction(new RegisterValue(nextRegister++, operation));
+			var instruction = new RegisterInstruction(_function.CreateRegister(operation));
 			currentBlock.Instructions.Add(instruction);
 			_unplacedRegisters.Add(instruction.Register, instruction);
 			return instruction.Register;

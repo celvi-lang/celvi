@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Celvi.Core.Analysis;
+using Celvi.Core.Binding;
 using Celvi.Core.Symbols;
 
 namespace Celvi.Core.Lowering;
@@ -7,7 +8,7 @@ namespace Celvi.Core.Lowering;
 public static class LoweredChecker
 {
 	[Conditional("DEBUG")]
-	public static void Check(LoweredFunction function)
+	public static void Check(LoweredFunction function, TypePool typePool)
 	{
 		if (function.Blocks.Count == 0)
 			return;
@@ -41,11 +42,19 @@ public static class LoweredChecker
 			foreach (var instruction in block.Instructions)
 			{
 				CheckOperands(function, block, Operands.Of(instruction), available, instruction);
-				if (instruction is RegisterInstruction { Register: var register } && !all.Add(register))
+				if (instruction is DropInstruction { Guard: { } guard } && !Operands.IsOperand(guard) &&
+				    !Operands.IsFlatPlace(guard))
+					Fail(function, block, guard, "holds an operation in the condition of a drop");
+				
+				if (instruction is not RegisterInstruction { Register: var register })
+					continue;
+				
+				available.Add(register);
+				if (!all.Add(register))
 					Fail(function, block, register, "is set twice");
 				
-				if (instruction is RegisterInstruction added)
-					available.Add(added.Register);
+				if (typePool.NeedsDrop(register.Type) && !Operands.IsFlatPlace(register.Definition))
+					Fail(function, block, register.Definition, "leaves a register owning a value that needs dropping");
 			}
 			
 			CheckOperands(function, block, Operands.Of(block.Terminator), available, block.Terminator);

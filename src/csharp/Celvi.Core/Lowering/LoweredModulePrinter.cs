@@ -65,151 +65,96 @@ public static class LoweredModulePrinter
 		sb.Append(function.Info.Symbol.Name).Append(':').AppendLine();
 		foreach (var block in function.Blocks)
 		{
-			const int labelIndent = 2;
-			sb.Append(' ', labelIndent).Append(block.Label).Append(':').AppendLine();
-			
-			const int instructionIndent = 4;
+			sb.Append("  ").Append(block.Label).Append(':').AppendLine();
 			foreach (var instruction in block.Instructions)
-			{
-				sb.Append(' ', instructionIndent);
-				
-				switch (instruction)
-				{
-					case LocalVarInstruction i:
-						sb.Append(i.Symbol.Type.Name).Append(" $").Append(i.Symbol.Name).Append(" ~").Append(i.ScopeId);
-						if (i.Initializer is { } initializer)
-						{
-							sb.Append(" = ");
-							PrintValue(sb, initializer);
-						}
-						
-						sb.AppendLine();
-						break;
-					
-					case RegisterInstruction i:
-						PrintValue(sb, i.Register);
-						sb.Append(" = ");
-						PrintValue(sb, i.Register.Definition);
-						sb.AppendLine();
-						break;
-					
-					case AssignInstruction i:
-						PrintValue(sb, i.Target);
-						sb.Append(" = ");
-						PrintValue(sb, i.Value);
-						sb.AppendLine();
-						break;
-					
-					case ConstructInstruction i:
-						sb.Append("construct ");
-						PrintValue(sb, i.Call);
-						sb.AppendLine();
-						break;
-					
-					case ExpressionInstruction i:
-						PrintValue(sb, i.Value);
-						sb.AppendLine();
-						break;
-					
-					case DropElementsInstruction i:
-						sb.Append("drop ");
-						PrintValue(sb, i.Array);
-						sb.Append(i.Count is { } count ? $"[{i.Start}..{i.Start + count}]" : $"[{i.Start}..]");
-						if (i.Flags is { } flags)
-						{
-							sb.Append(" where ");
-							PrintValue(sb, flags);
-						}
-						
-						if (i.Guard is { } elementsGuard)
-						{
-							sb.Append(" if ");
-							PrintValue(sb, elementsGuard);
-						}
-						
-						sb.AppendLine();
-						break;
-					
-					case DropInstruction i:
-						sb.Append("drop ");
-						PrintValue(sb, i.Value);
-						if (i.Guard is { } guard)
-						{
-							sb.Append(" if ");
-							PrintValue(sb, guard);
-						}
-						
-						sb.AppendLine();
-						break;
-					
-					case BeginScopeInstruction i:
-						sb.AppendLine($"~begin:{i.ScopeId}");
-						break;
-					
-					case EndScopeInstruction i:
-						sb.AppendLine($"~end:{i.ScopeId}");
-						break;
-					
-					case MetadataLoopInstruction i:
-						sb.AppendLine($"~{i.Step}:{i.Loop.VariableName}");
-						break;
-					
-					default:
-						sb.AppendLine("[??]");
-						break;
-				}
-			}
+				sb.Append("    ").AppendLine(Describe(instruction));
 			
-			sb.Append(' ', instructionIndent);
-			switch (block.Terminator)
-			{
-				case UndefinedTerminator:
-					sb.AppendLine("<ERR>");
-					break;
-				
-				case UnreachableTerminator unreachable:
-					sb.AppendLine(unreachable.Traps ? "trap" : "unreachable");
-					break;
-				
-				case ReturnTerminator returnTerminator:
-					sb.Append("ret");
-					
-					if (returnTerminator.Value is { } returnValue)
-					{
-						sb.Append(' ');
-						PrintValue(sb, returnValue);
-					}
-					
-					sb.AppendLine();
-					break;
-				
-				case BranchTerminator branchTerminator:
-					sb.Append("jmp ").AppendLine(branchTerminator.Target.Label);
-					break;
-				
-				case ConditionalBranchTerminator conditionalBranchTerminator:
-					sb.Append("if ");
-					PrintValue(sb, conditionalBranchTerminator.Condition);
-					
-					sb.Append(" then ")
-						.Append(conditionalBranchTerminator.TrueTarget.Label)
-						.Append(" else ")
-						.Append(conditionalBranchTerminator.FalseTarget.Label)
-						.AppendLine();
-					
-					break;
-				
-				case SwitchTerminator switchTerminator:
-					sb.Append("switch ");
-					PrintValue(sb, switchTerminator.Value);
-					foreach (var (value, target) in switchTerminator.Cases)
-						sb.Append($" {value} => ").Append(target.Label);
-					
-					sb.Append(" else ").AppendLine(switchTerminator.DefaultTarget.Label);
-					break;
-			}
+			sb.Append("    ").AppendLine(Describe(block.Terminator));
 		}
 	}
+	
+	private static string Describe(IInstruction instruction) => instruction switch
+	{
+		LocalVarInstruction i => $"{i.Symbol.Type.Name} ${i.Symbol.Name} ~{i.ScopeId} = {Describe(i.Initializer)}",
+		RegisterInstruction i => $"{Describe(i.Register)} = {Describe(i.Register.Definition)}",
+		AssignInstruction i => $"{Describe(i.Target)} = {Describe(i.Value)}",
+		ConstructInstruction i => $"construct {Describe(i.Call)}",
+		ExpressionInstruction i => Describe(i.Value),
+		DropInstruction i => $"drop {Describe(i.Value)}{DescribeSuffix(" if ", i.Guard)}",
+		DropElementsInstruction i => $"drop {Describe(i.Array)}[{i.Start}..{i.Start + i.Count}]" +
+		                             DescribeSuffix(" where ", i.Flags) + DescribeSuffix(" if ", i.Guard),
+		BeginScopeInstruction i => $"~begin:{i.ScopeId}",
+		EndScopeInstruction i => $"~end:{i.ScopeId}",
+		MetadataLoopInstruction i => $"~{i.Step}:{i.Loop.VariableName}",
+		_ => throw new InvalidOperationException()
+	};
+	
+	private static string Describe(IBlockTerminator terminator) => terminator switch
+	{
+		UndefinedTerminator => "<ERR>",
+		UnreachableTerminator t => t.Traps ? "trap" : "unreachable",
+		ReturnTerminator t => $"ret{DescribeSuffix(" ", t.Value)}",
+		BranchTerminator t => $"jmp {t.Target.Label}",
+		ConditionalBranchTerminator t =>
+			$"if {Describe(t.Condition)} then {t.TrueTarget.Label} else {t.FalseTarget.Label}",
+		SwitchTerminator t => $"switch {Describe(t.Value)}" +
+		                      string.Concat(t.Cases.Select(static c => $" {c.Value} => {c.Target.Label}")) +
+		                      $" else {t.DefaultTarget.Label}",
+		_ => throw new InvalidOperationException()
+	};
+	
+	public static string Describe(Value value) => value switch
+	{
+		ConstantValue v => $"#[{v.Type.Name}]" + v.Value switch
+		{
+			null => "null",
+			byte[] bytes => $"\"{EscapeBytes(bytes)}\"",
+			var constant => constant.ToString()
+		},
+		ZeroValue v => $"zero[{v.Type.Name}]",
+		DefaultValue v => $"default[{v.Type.Name}]",
+		UndefValue v => $"undef[{v.Type.Name}]",
+		NewValue v => $"new[{v.Type.Name}]",
+		NotRunValue => "not_run",
+		SizeOfValue v => $"sizeOf({v.Target.Name})",
+		AlignOfValue v => $"alignOf({v.Target.Name})",
+		ValueParameterValue v => v.Parameter.Name,
+		TypeConstantValue v => $"{v.Use.Owner.Name}.{v.Use.Constant.Name}",
+		FoldedValue v => ConstantText.Describe(v.Constant) ?? v.Type.Name,
+		MetadataValue v => $"{v.Kind}{DescribeSuffix(" of ", v.Subject)}",
+		FunctionReferenceValue v => v.Function.Symbol.Name,
+		RegisterValue v => $"%{v.Number}",
+		MoveValue v => $"move {Describe(v.Place)}",
+		VariableValue v => $"${v.Variable.Symbol.Name}",
+		GlobalValue v => $"@{v.Global.Symbol.Name}",
+		ClosureFieldValue v => $"&env.{v.Index}",
+		AccessValue v => $"{Describe(v.Target)}.{v.Member.Name}",
+		IndexerValue v => $"{Describe(v.Target)}[{Describe(v.Index)}]",
+		EnumPayloadValue v => $"{Describe(v.Target)}.{v.Case.Name}.{v.Case.Fields[v.Index].Name}",
+		EnumTagValue v => $"tag({Describe(v.Target)})",
+		UnaryOpValue { Op: UnaryOperation.Dereference } v => $"(*{Describe(v.Operand)})",
+		UnaryOpValue v => DescribeOperator(v.Op) + Describe(v.Operand),
+		BinOpValue v => Describe(v.Left) + DescribeOperator(v.Op) + Describe(v.Right),
+		PointerOffsetValue v => Describe(v.Pointer) + DescribeOperator(v.Op) + Describe(v.Offset),
+		PointerDifferenceValue v => $"{Describe(v.Left)} - {Describe(v.Right)}",
+		ConversionValue v => $"{v.Type.Name}({Describe(v.Source)})",
+		CallValue v => $"{v.Function.Symbol.Name}({DescribeAll(v.Arguments)})",
+		IndirectCallValue v => $"({Describe(v.Target)})({DescribeAll(v.Arguments)})",
+		ClosureValue v => $"{v.Function.Symbol.Name}[{DescribeAll(v.Captures)}]",
+		EnumValue { Payload.IsEmpty: true } v => $"{v.Type.Name}.{v.Case.Name}",
+		EnumValue v => $"{v.Type.Name}.{v.Case.Name}({DescribeAll(v.Payload)})",
+		ArrayValue v => $"[{DescribeAll(v.Elements)}]",
+		FStrValue { Text: { } text } v => $"{v.Type.Name}({Describe(text)}{DescribeSuffix(", ", v.Values)})",
+		FStrValue v => $"{v.Type.Name}({string.Join(", ", v.Texts.Select(static text => $"\"{text}\""))}" +
+		               $"{DescribeSuffix(", ", v.Values)})",
+		FStrPartValue v => $"{Describe(v.Target)}.{v.Part.ToString().ToLowerInvariant()}({Describe(v.Index)})",
+		AtomicValue v => $"atomic {v.Access} {v.Ordering}".ToLowerInvariant() + $"({DescribeAll(Operands.Of(v))})",
+		_ => throw new InvalidOperationException()
+	};
+	
+	private static string DescribeAll(IEnumerable<Value> values) => string.Join(", ", values.Select(Describe));
+	
+	private static string DescribeSuffix(string prefix, Value? value) => value is null ? "" : prefix + Describe(value);
 	
 	private static string EscapeBytes(byte[] bytes)
 	{
@@ -230,12 +175,15 @@ public static class LoweredModulePrinter
 		return sb.ToString();
 	}
 	
-	public static string Describe(Value value)
+	private static string DescribeOperator(UnaryOperation operation) => operation switch
 	{
-		var sb = new StringBuilder();
-		PrintValue(sb, value);
-		return sb.ToString();
-	}
+		UnaryOperation.Identity => "+",
+		UnaryOperation.Negation => "-",
+		UnaryOperation.BitwiseNot => "~",
+		UnaryOperation.LogicalNot => "!",
+		UnaryOperation.AddressOf => "@",
+		_ => throw new InvalidOperationException()
+	};
 	
 	private static string DescribeOperator(BinaryOperation operation) => operation switch
 	{
@@ -264,307 +212,4 @@ public static class LoweredModulePrinter
 		BinaryOperation.NotEqual => " != ",
 		_ => $" {operation} "
 	};
-	
-	private static void PrintValue(StringBuilder sb, Value value)
-	{
-		while (true)
-		{
-			switch (value)
-			{
-				case ConstantValue v:
-					sb.Append('#').Append('[').Append(v.Type.Name).Append(']');
-					
-					if (v.Value is null)
-						sb.Append("null");
-					else if (v.Value is byte[] bytes)
-						sb.Append('"').Append(EscapeBytes(bytes)).Append('"');
-					else
-						sb.Append(v.Value);
-					
-					break;
-				
-				case RegisterValue v:
-					sb.Append('%').Append(v.Number);
-					break;
-				
-				case PointerOffsetValue v:
-					PrintValue(sb, v.Pointer);
-					sb.Append(v.Op == BinaryOperation.Addition ? " + " : " - ");
-					PrintValue(sb, v.Offset);
-					break;
-				
-				case PointerDifferenceValue v:
-					PrintValue(sb, v.Left);
-					sb.Append(" - ");
-					PrintValue(sb, v.Right);
-					break;
-				
-				case ZeroValue v:
-					sb.Append("zero[").Append(v.Type.Name).Append(']');
-					break;
-				
-				case DefaultValue v:
-					sb.Append("default[").Append(v.Type.Name).Append(']');
-					break;
-				
-				case UndefValue v:
-					sb.Append("undef[").Append(v.Type.Name).Append(']');
-					break;
-				
-				case NotRunValue:
-					sb.Append("not_run");
-					break;
-				
-				case SizeOfValue v:
-					sb.Append("sizeOf(").Append(v.Target.Name).Append(')');
-					break;
-				
-				case ValueParameterValue v:
-					sb.Append(v.Parameter.Name);
-					break;
-				
-				case TypeConstantValue v:
-					sb.Append(v.Use.Owner.Name).Append('.').Append(v.Use.Constant.Name);
-					break;
-				
-				case FoldedValue v:
-					sb.Append(ConstantText.Describe(v.Constant) ?? v.Type.Name);
-					break;
-				
-				case AlignOfValue v:
-					sb.Append("alignOf(").Append(v.Target.Name).Append(')');
-					break;
-				
-				case NewValue v:
-					sb.Append("new[").Append(v.Type.Name).Append(']');
-					break;
-				
-				case VariableValue v:
-					sb.Append('$').Append(v.Variable.Symbol.Name);
-					break;
-				
-				case GlobalValue v:
-					sb.Append('@').Append(v.Global.Symbol.Name);
-					break;
-				
-				case BinOpValue v:
-					PrintValue(sb, v.Left);
-					sb.Append(DescribeOperator(v.Op));
-					value = v.Right;
-					continue;
-				
-				case MoveValue v:
-					sb.Append("move ");
-					value = v.Place;
-					continue;
-				
-				case ConversionValue v:
-					sb.Append(v.Type.Name).Append('(');
-					PrintValue(sb, v.Source);
-					sb.Append(')');
-					break;
-				
-				case UnaryOpValue { Op: UnaryOperation.Identity } v:
-					sb.Append('+');
-					value = v.Operand;
-					continue;
-				
-				case UnaryOpValue { Op: UnaryOperation.Negation } v:
-					sb.Append('-');
-					value = v.Operand;
-					continue;
-				
-				case UnaryOpValue { Op: UnaryOperation.BitwiseNot } v:
-					sb.Append('~');
-					value = v.Operand;
-					continue;
-				
-				case UnaryOpValue { Op: UnaryOperation.LogicalNot } v:
-					sb.Append('!');
-					value = v.Operand;
-					continue;
-				
-				case UnaryOpValue { Op: UnaryOperation.AddressOf } v:
-					sb.Append('@');
-					value = v.Operand;
-					continue;
-				
-				case UnaryOpValue { Op: UnaryOperation.Dereference } v:
-					sb.Append("(*");
-					PrintValue(sb, v.Operand);
-					sb.Append(')');
-					break;
-				
-				case CallValue v:
-				{
-					sb.Append(v.Function.Symbol.Name).Append('(');
-					
-					var firstArg = true;
-					foreach (var arg in v.Arguments)
-					{
-						if (firstArg)
-							firstArg = false;
-						else
-							sb.Append(", ");
-						
-						PrintValue(sb, arg);
-					}
-					
-					sb.Append(')');
-					break;
-				}
-				
-				case FunctionReferenceValue v:
-					sb.Append(v.Function.Symbol.Name);
-					break;
-				
-				case ClosureValue v:
-				{
-					sb.Append(v.Function.Symbol.Name).Append('[');
-					for (var i = 0; i < v.Captures.Length; i++)
-					{
-						if (i > 0)
-							sb.Append(", ");
-						
-						PrintValue(sb, v.Captures[i]);
-					}
-					
-					sb.Append(']');
-					break;
-				}
-				
-				case ClosureFieldValue v:
-					sb.Append("&env.").Append(v.Index);
-					break;
-				
-				case IndirectCallValue v:
-				{
-					sb.Append('(');
-					PrintValue(sb, v.Target);
-					sb.Append(")(");
-					
-					for (var i = 0; i < v.Arguments.Length; i++)
-					{
-						if (i > 0)
-							sb.Append(", ");
-						
-						PrintValue(sb, v.Arguments[i]);
-					}
-					
-					sb.Append(')');
-					break;
-				}
-				
-				case IndexerValue v:
-				{
-					PrintValue(sb, v.Target);
-					sb.Append('[');
-					PrintValue(sb, v.Index);
-					sb.Append(']');
-					break;
-				}
-				
-				case AccessValue v:
-				{
-					PrintValue(sb, v.Target);
-					sb.Append('.').Append(v.Member.Name);
-					break;
-				}
-				
-				case EnumValue v:
-				{
-					sb.Append(v.Type.Name).Append('.').Append(v.Case.Name);
-					if (v.Payload.IsEmpty)
-						break;
-					
-					sb.Append('(');
-					for (var i = 0; i < v.Payload.Length; i++)
-					{
-						if (i > 0)
-							sb.Append(", ");
-						
-						PrintValue(sb, v.Payload[i]);
-					}
-					
-					sb.Append(')');
-					break;
-				}
-				
-				case EnumTagValue v:
-					sb.Append("tag(");
-					PrintValue(sb, v.Target);
-					sb.Append(')');
-					break;
-				
-				case EnumPayloadValue v:
-					PrintValue(sb, v.Target);
-					sb.Append('.').Append(v.Case.Name).Append('.').Append(v.Case.Fields[v.Index].Name);
-					break;
-				
-				case ArrayValue v:
-				{
-					sb.Append('[');
-					for (var i = 0; i < v.Elements.Length; i++)
-					{
-						if (i > 0)
-							sb.Append(", ");
-						
-						PrintValue(sb, v.Elements[i]);
-					}
-					
-					sb.Append(']');
-					break;
-				}
-				
-				case FStrValue v:
-				{
-					sb.Append(v.Type.Name).Append('(');
-					if (v.Text is { } text)
-						PrintValue(sb, text);
-					else
-						sb.AppendJoin(", ", v.Texts.Select(static text => $"\"{text}\""));
-					
-					if (v.Values is { } values)
-					{
-						sb.Append(", ");
-						PrintValue(sb, values);
-					}
-					
-					sb.Append(')');
-					break;
-				}
-				
-				case AtomicValue v:
-				{
-					sb.Append("atomic ").Append(v.Access.ToString().ToLowerInvariant()).Append(' ')
-						.Append(v.Ordering.ToString().ToLowerInvariant()).Append('(');
-					
-					var first = true;
-					foreach (var operand in new[] { v.Pointer, v.Expected, v.Operand })
-					{
-						if (operand is null)
-							continue;
-						
-						if (!first)
-							sb.Append(", ");
-						
-						PrintValue(sb, operand);
-						first = false;
-					}
-					
-					sb.Append(')');
-					break;
-				}
-				
-				case FStrPartValue v:
-					PrintValue(sb, v.Target);
-					sb.Append('.').Append(v.Part.ToString().ToLowerInvariant()).Append('(');
-					PrintValue(sb, v.Index);
-					sb.Append(')');
-					break;
-			}
-			
-			break;
-		}
-	}
 }

@@ -70,12 +70,13 @@ public sealed class MemoryChecker(TypePool typePool, ConstantEvaluator evaluator
 		
 		var found = new List<Diagnostic>(analysis.Diagnostics);
 		var previous = diagnostics.Redirect(found);
-		var elaborator = new DropElaborator(typePool,
+		var elaborator = new DropElaborator(function, typePool,
 			(state, memoryEvent) => Transfer(state, memoryEvent, analysis.Paths), analysis.Paths);
 		
-		elaborator.Elaborate(function, analysis.EntryState, analysis.EntryStates, analysis.Drops,
+		elaborator.Elaborate(analysis.EntryState, analysis.EntryStates, analysis.Drops,
 			analysis.ElementDrops);
 		
+		LoweredChecker.Check(function, typePool);
 		diagnostics.Redirect(previous);
 		if (found.Count == 0)
 			found.AddRange(elaborator.MixedDrops.Select(static location =>

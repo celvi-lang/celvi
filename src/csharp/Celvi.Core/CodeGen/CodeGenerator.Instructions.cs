@@ -111,50 +111,38 @@ public sealed partial class CodeGenerator
 			case DropInstruction i when IsMissingElement(i.Value):
 				break;
 			
-			case DropInstruction { Guard: { } guard } i:
-			{
-				var function = builder.InsertBlock.Parent;
-				var dropBlock = _context.AppendBasicBlock(function, "drop");
-				var doneBlock = _context.AppendBasicBlock(function, "drop_done");
-				builder.BuildCondBr(EmitValue(guard, builder), dropBlock, doneBlock);
-				builder.PositionAtEnd(dropBlock);
-				EmitDrop(i.Value, builder);
-				builder.BuildBr(doneBlock);
-				builder.PositionAtEnd(doneBlock);
-				break;
-			}
-			
 			case DropInstruction i:
-			{
-				EmitDrop(i.Value, builder);
+				EmitGuarded(i.Guard, () => EmitDrop(i.Value, builder), builder);
 				break;
-			}
 			
 			case DropElementsInstruction i when IsMissingElement(i.Array):
 				break;
 			
-			case DropElementsInstruction { Guard: { } guard } i:
-			{
-				var function = builder.InsertBlock.Parent;
-				var dropBlock = _context.AppendBasicBlock(function, "drop");
-				var doneBlock = _context.AppendBasicBlock(function, "drop_done");
-				builder.BuildCondBr(EmitValue(guard, builder), dropBlock, doneBlock);
-				builder.PositionAtEnd(dropBlock);
-				EmitElementDrops(i, builder);
-				builder.BuildBr(doneBlock);
-				builder.PositionAtEnd(doneBlock);
-				break;
-			}
-			
 			case DropElementsInstruction i:
-			{
-				EmitElementDrops(i, builder);
+				EmitGuarded(i.Guard, () => EmitElementDrops(i, builder), builder);
 				break;
-			}
 			
 			default:
 				throw new InvalidOperationException();
 		}
+	}
+	
+	private void EmitGuarded(Value? guard, Action emit, LLVMBuilderRef builder)
+	{
+		if (guard is null)
+		{
+			emit();
+			return;
+		}
+		
+		var function = builder.InsertBlock.Parent;
+		var dropBlock = _context.AppendBasicBlock(function, "drop");
+		var doneBlock = _context.AppendBasicBlock(function, "drop_done");
+		builder.BuildCondBr(EmitValue(guard, builder), dropBlock, doneBlock);
+		builder.PositionAtEnd(dropBlock);
+		emit();
+		builder.BuildBr(doneBlock);
+		builder.PositionAtEnd(doneBlock);
 	}
 	
 	private bool IsMissingElement(Value value) => value switch

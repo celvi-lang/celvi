@@ -14,7 +14,13 @@ public enum ElementDrop
 	Mixed
 }
 
-public sealed class DropElaborator(TypePool typePool, Action<InitState, MemoryEvent> transfer, MovePaths paths)
+public sealed class DropElaborator
+(
+	LoweredFunction function,
+	TypePool typePool,
+	Action<InitState, MemoryEvent> transfer,
+	MovePaths paths
+)
 {
 	private readonly OrderedDictionary<MovePath, LocalVariableSymbol> _flags = [];
 	private readonly List<(int Index, MovePath Path)> _flaggedIndices = [];
@@ -26,7 +32,7 @@ public sealed class DropElaborator(TypePool typePool, Action<InitState, MemoryEv
 	
 	public IEnumerable<SourceLocation> MixedDrops => _mixedDrops;
 	
-	public void Elaborate(LoweredFunction function, InitState initialState,
+	public void Elaborate(InitState initialState,
 		OrderedDictionary<BasicBlock, InitState> entryStates,
 		OrderedDictionary<DropInstruction, (MovePath Path, InitState State)> drops,
 		OrderedDictionary<DropInstruction, ElementDrop> elementDrops)
@@ -114,15 +120,16 @@ public sealed class DropElaborator(TypePool typePool, Action<InitState, MemoryEv
 		
 		if (path.Children.Count == 0)
 		{
-			drops.Add(CreateDrop(value, origin, And(guard, ReadFlag(path))));
+			drops.Add(CreateDrop(value, origin, And(guard, ReadFlag(path), origin, drops)));
 			return;
 		}
 		
-		if (path.Type is RecordSymbol { HasDestructor: true } && GetWholeCondition(path, state) is { } whole)
+		if (path.Type is RecordSymbol { HasDestructor: true } &&
+		    GetWholeCondition(path, state, origin, drops) is { } whole)
 		{
-			drops.Add(CreateDrop(value, origin, And(guard, whole)));
-			guard = And(guard, new UnaryOpValue(NativeSymbols.Bool, whole, UnaryOperation.LogicalNot,
-				SourceLocation.None));
+			drops.Add(CreateDrop(value, origin, And(guard, whole, origin, drops)));
+			guard = And(guard, new UnaryOpValue(NativeSymbols.Bool, Operand(whole, origin.SourceLocation, drops),
+				UnaryOperation.LogicalNot, SourceLocation.None), origin, drops);
 		}
 		
 		var own = state.GetOwnState(path);
@@ -137,7 +144,9 @@ public sealed class DropElaborator(TypePool typePool, Action<InitState, MemoryEv
 			if (child is not null)
 				Elaborate(part, child, state, origin, guard, drops);
 			else if (typePool.NeedsDrop(part.Type) && own.HasFlag(PathState.Initialized))
-				drops.Add(CreateDrop(part, origin, own == PathState.Initialized ? guard : And(guard, ReadFlag(path))));
+				drops.Add(CreateDrop(part, origin, own == PathState.Initialized
+					? guard
+					: And(guard, ReadFlag(path), origin, drops)));
 		}
 	}
 	
@@ -221,7 +230,7 @@ public sealed class DropElaborator(TypePool typePool, Action<InitState, MemoryEv
 	{
 		if (flags.Type == NativeSymbols.Bool || type is not ArrayType array)
 		{
-			drops.Add(CreateDrop(value, origin, And(guard, flags)));
+			drops.Add(CreateDrop(value, origin, And(guard, flags, origin, drops)));
 			return;
 		}
 		
@@ -336,7 +345,7 @@ public sealed class DropElaborator(TypePool typePool, Action<InitState, MemoryEv
 	{
 		var own = state.GetOwnState(path);
 		var dropsRest = typePool.NeedsDrop(array.ElementType) && own.HasFlag(PathState.Initialized);
-		var restGuard = dropsRest && own != PathState.Initialized ? And(guard, ReadFlag(path)) : guard;
+		var restGuard = dropsRest && own != PathState.Initialized ? And(guard, ReadFlag(path), origin, drops) : guard;
 		var children = path.Children
 			.Select(static child => (child, (child.Projection as IndexProjection)?.Index))
 			.Where(static entry => entry.Index is not null)
@@ -373,12 +382,12 @@ public sealed class DropElaborator(TypePool typePool, Action<InitState, MemoryEv
 	private static DropInstruction CreateDrop(Value value, DropInstruction origin, Value? guard) =>
 		new(value, origin.SourceLocation, guard, origin.IsReassignment);
 	
-	private Value? GetWholeCondition(MovePath path, InitState state)
+	private Value? GetWholeCondition(MovePath path, InitState state, DropInstruction origin, List<IInstruction> drops)
 	{
 		var flagged = new List<MovePath>();
 		return CollectWholeFlags(path, state, flagged)
 			? flagged.Select(Value (flaggedPath) => ReadFlag(flaggedPath))
-				.Aggregate(static (left, right) => And(left, right))
+				.Aggregate((left, right) => And(left, right, origin, drops))
 			: null;
 	}
 	
@@ -488,8 +497,8 @@ public sealed class DropElaborator(TypePool typePool, Action<InitState, MemoryEv
 					_ when !current.HasFlag(PathState.Initialized) => ConstantValue.False,
 					_ when events is [MetadataLoopEvent { Instruction.Step: MetadataLoopStep.BeginItem }] &&
 					       paths.Paired.FindFlagSource(path) is { } source => ReadFlag(source),
-					_ => new BinOpValue(NativeSymbols.Bool, ReadFlag(path), Read(GetZeroFlag(path)),
-						BinaryOperation.LogicalOr, SourceLocation.None)
+					_ => Combine(ReadFlag(path), Read(GetZeroFlag(path)), BinaryOperation.LogicalOr,
+						SourceLocation.None, updates)
 				}));
 			
 			if (_zeroFlags.TryGetValue(path, out var zeroFlag) && MayChange(previous, current, PathState.Unassigned))
@@ -565,7 +574,21 @@ public sealed class DropElaborator(TypePool typePool, Action<InitState, MemoryEv
 	
 	private static ConstantValue Constant(bool value) => value ? ConstantValue.True : ConstantValue.False;
 	
-	private static Value And(Value? left, Value right) => left is null
+	private Value And(Value? left, Value right, DropInstruction origin, List<IInstruction> steps) => left is null
 		? right
-		: new BinOpValue(NativeSymbols.Bool, left, right, BinaryOperation.LogicalAnd, SourceLocation.None);
+		: Combine(left, right, BinaryOperation.LogicalAnd, origin.SourceLocation, steps);
+	
+	private Value Combine(Value left, Value right, BinaryOperation operation, SourceLocation location,
+		List<IInstruction> steps) => Operand(new BinOpValue(NativeSymbols.Bool, Operand(left, location, steps),
+		Operand(right, location, steps), operation, location), location, steps);
+	
+	private Value Operand(Value value, SourceLocation location, List<IInstruction> steps)
+	{
+		if (Operands.IsOperand(value))
+			return value;
+		
+		var register = function.CreateRegister(value);
+		steps.Add(new RegisterInstruction(register) { SourceLocation = location });
+		return register;
+	}
 }
