@@ -1,4 +1,5 @@
-﻿using Celvi.Core.Binding;
+﻿using Celvi.Core.Analysis;
+using Celvi.Core.Binding;
 using Celvi.Core.Lowering;
 using Celvi.Core.Symbols;
 using Celvi.Core.Text;
@@ -234,6 +235,8 @@ public sealed partial class CodeGenerator
 		if (_config.DebugInfo)
 			StartFunctionDebugInfo(function, info, functionValue);
 		
+		var order = GetEmissionOrder(function);
+		FindLastUses(order);
 		var allocaBlock = _context.AppendBasicBlock(functionValue, "allocas");
 		
 		// Create blocks
@@ -251,9 +254,8 @@ public sealed partial class CodeGenerator
 		AllocateLocals(function.Blocks.Where(block => !regionBlocks.Contains(block) && reachable.Contains(block)),
 			builder);
 		
-		for (var i = 0; i < function.Blocks.Count; i++)
+		foreach (var block in order)
 		{
-			var block = function.Blocks[i];
 			var isHead = regions.Any(region => region.Head == block);
 			if (regionBlocks.Contains(block) && !isHead)
 				continue;
@@ -275,7 +277,7 @@ public sealed partial class CodeGenerator
 			EnterBlock(block);
 			
 			// First block allocates stack variables for parameters
-			if (i == 0)
+			if (block == order[0])
 			{
 				SetLocation(builder, info.Symbol.Definition);
 				var parameters = function.Info.Symbol.Parameters;
@@ -303,10 +305,7 @@ public sealed partial class CodeGenerator
 				}
 			}
 			
-			foreach (var instruction in block.Instructions)
-				EmitInstruction(builder, instruction);
-			
-			EmitTerminator(builder, block.Terminator, blockMap);
+			EmitBody(block, blockMap, builder);
 		}
 		
 		builder.PositionAtEnd(allocaBlock);
@@ -317,6 +316,12 @@ public sealed partial class CodeGenerator
 			FinishFunctionDebugInfo(entryBranch);
 		
 		checks = _config.Checks;
+	}
+	
+	private static List<BasicBlock> GetEmissionOrder(LoweredFunction function)
+	{
+		var order = CfgUtils.GetReversePostorder(function);
+		return [..order, ..function.Blocks.Except(order)];
 	}
 	
 	private static LLVMValueRef BuildEntryAlloca(LLVMBuilderRef builder, LLVMTypeRef type, string name)

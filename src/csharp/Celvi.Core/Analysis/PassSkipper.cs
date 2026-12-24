@@ -23,8 +23,8 @@ public sealed class PassSkipper(LoopFollower follower, MovePaths paths, ShapeLay
 			return null;
 		
 		var changing = entry.Entries
-			.Where(e => next.Get(e.Symbol) is not { } after || !KnownValues.Same(after, e.Value))
-			.Select(static e => e.Symbol)
+			.Where(e => next.Get(e.Holder) is not { } after || !KnownValues.Same(after, e.Value))
+			.Select(static e => e.Holder)
 			.ToOrderedSet();
 		
 		if (changing.Count == 0 || new Scan(this, loop, depth, pass, entry, changing).Run() is not { } scan)
@@ -178,17 +178,18 @@ public sealed class PassSkipper(LoopFollower follower, MovePaths paths, ShapeLay
 		int crossedLoop,
 		List<BasicBlock> pass,
 		KnownValues entry,
-		OrderedSet<LocalVariableSymbol> changing
+		OrderedSet<object> changing
 	)
 	{
-		private readonly HashSet<LocalVariableSymbol> _varying = [..changing];
-		private readonly Dictionary<LocalVariableSymbol, BigInteger> _offsets = [];
+		private readonly HashSet<object> _varying = [..changing];
+		private readonly Dictionary<object, BigInteger> _offsets = [];
+		private readonly HashSet<Value> _registers = [];
 		private KnownValues known = entry;
 		private bool rejected;
 		private int order;
 		
 		public List<Group> Groups { get; } = [];
-		public List<(LocalVariableSymbol Symbol, BigInteger Step, bool Wraps)> Steps { get; } = [];
+		public List<(object Symbol, BigInteger Step, bool Wraps)> Steps { get; } = [];
 		public BigInteger Start { get; private set; }
 		public BigInteger Step { get; private set; }
 		public BigInteger Count { get; private set; }
@@ -213,6 +214,8 @@ public sealed class PassSkipper(LoopFollower follower, MovePaths paths, ShapeLay
 			{
 				if (instruction is LocalVarInstruction local)
 					_varying.Add(local.Symbol);
+				else if (instruction is RegisterInstruction { Register: var register })
+					_registers.Add(register);
 			}
 			
 			if (!FindSteps() || !FindInduction())
@@ -243,11 +246,14 @@ public sealed class PassSkipper(LoopFollower follower, MovePaths paths, ShapeLay
 					.Where(instruction => instruction is ExpressionInstruction
 					{
 						Value: AssignValue { Left: VariableValue { Variable.Symbol: var target } }
-					} && target == symbol)
+					} && ReferenceEquals(target, symbol))
 					.ToList();
 				
-				if (assignments is not [ExpressionInstruction { Value: AssignValue { Right: BinOpValue update } }] ||
-				    update.Left is not VariableValue { Variable.Symbol: var source } || source != symbol ||
+				if (assignments is not
+					    [ExpressionInstruction { Value: AssignValue { Right.Definition: BinOpValue update } }] ||
+				    update.Left is RegisterValue && !_registers.Contains(update.Left) ||
+				    update.Left.Definition is not VariableValue { Variable.Symbol: var source } ||
+				    !ReferenceEquals(source, symbol) ||
 				    GetConstant(update.Right) is not { } amount)
 					return false;
 				
@@ -286,7 +292,10 @@ public sealed class PassSkipper(LoopFollower follower, MovePaths paths, ShapeLay
 		
 		private bool FindCount(BasicBlock head)
 		{
-			if (head.Terminator is not ConditionalBranchTerminator { Condition: BinOpValue condition } branch)
+			if (head.Terminator is not ConditionalBranchTerminator
+			    {
+				    Condition.Definition: BinOpValue condition
+			    } branch)
 				return false;
 			
 			var operation = loop.Body.Contains(branch.TrueTarget) ? condition.Op : Negate(condition.Op);
@@ -348,6 +357,10 @@ public sealed class PassSkipper(LoopFollower follower, MovePaths paths, ShapeLay
 		{
 			switch (instruction)
 			{
+				case RegisterInstruction { Register: var register } when GetOffset(register.Definition) is { } offset:
+					_offsets[register] = offset;
+					break;
+				
 				case LocalVarInstruction local when GetOffset(local.Initializer) is { } offset:
 					_offsets[local.Symbol] = offset;
 					break;
@@ -483,6 +496,7 @@ public sealed class PassSkipper(LoopFollower follower, MovePaths paths, ShapeLay
 			VariableValue { Variable.Symbol: LocalVariableSymbol local } when _offsets.TryGetValue(local,
 					out var offset) =>
 				offset,
+			RegisterValue => _offsets.TryGetValue(value, out var held) ? held : null,
 			BinOpValue { Op: BinaryOperation.Addition or BinaryOperation.WrappingAddition } v =>
 				GetOffset(v.Left) is { } left && GetConstant(v.Right) is { } right ? left + right
 				: GetConstant(v.Left) is { } first && GetOffset(v.Right) is { } second ? first + second
@@ -498,9 +512,10 @@ public sealed class PassSkipper(LoopFollower follower, MovePaths paths, ShapeLay
 		
 		private bool Mentions(Value value) => _varying.Any(symbol => Mentions(value, symbol));
 		
-		private static bool Mentions(Value value, LocalVariableSymbol symbol) => value switch
+		private bool Mentions(Value value, object symbol) => value switch
 		{
-			VariableValue v => v.Variable.Symbol == symbol,
+			RegisterValue v => _registers.Contains(v) && Mentions(v.Definition, symbol),
+			VariableValue v => ReferenceEquals(v.Variable.Symbol, symbol),
 			BinOpValue v => Mentions(v.Left, symbol) || Mentions(v.Right, symbol),
 			UnaryOpValue v => Mentions(v.Operand, symbol),
 			ConversionValue v => Mentions(v.Source, symbol),

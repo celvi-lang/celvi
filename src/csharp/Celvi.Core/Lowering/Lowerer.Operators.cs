@@ -13,14 +13,9 @@ public sealed partial class Lowerer
 	public static Value LowerBinaryOperation(TypePool typePool, Value left, OperationImpl? op, Value right,
 		SourceLocation location) => op switch
 	{
-		NativeImpl { ParameterTypes: [EnumSymbol enumType, _] } i => new BinOpValue(i.ReturnType,
-			new EnumTagValue(typePool.GetTagType(enumType), left, left.SourceLocation),
-			new EnumTagValue(typePool.GetTagType(enumType), right, right.SourceLocation),
-			ToBinaryOperation(i.Op), location),
-		NativeImpl { ParameterTypes: [TypeParameterSymbol { IsEnum: true } parameter, _] } i => new BinOpValue(
-			i.ReturnType, new EnumTagValue(GetPlaceholderTag(typePool, parameter), left, left.SourceLocation),
-			new EnumTagValue(GetPlaceholderTag(typePool, parameter), right, right.SourceLocation),
-			ToBinaryOperation(i.Op), location),
+		NativeImpl i when FindTagType(typePool, op) is { } tagType => new BinOpValue(i.ReturnType,
+			new EnumTagValue(tagType, left, left.SourceLocation),
+			new EnumTagValue(tagType, right, right.SourceLocation), ToBinaryOperation(i.Op), location),
 		NativeImpl i => new BinOpValue(i.ReturnType, left, right, ToBinaryOperation(i.Op), location),
 		PointerOffsetImpl { IsReversed: true } i => new PointerOffsetValue(i.PointerType, right, left,
 			ToBinaryOperation(i.Op), location),
@@ -30,8 +25,13 @@ public sealed partial class Lowerer
 		_ => throw new InvalidOperationException()
 	};
 	
-	private static IntegerType GetPlaceholderTag(TypePool typePool, TypeParameterSymbol parameter) =>
-		typePool.GetEnumTag(parameter) as IntegerType ?? NativeSymbols.UInt8;
+	private static IntegerType? FindTagType(TypePool typePool, OperationImpl? op) => op switch
+	{
+		NativeImpl { ParameterTypes: [EnumSymbol enumType, _] } => typePool.GetTagType(enumType),
+		NativeImpl { ParameterTypes: [TypeParameterSymbol { IsEnum: true } parameter, _] } =>
+			typePool.GetEnumTag(parameter) as IntegerType ?? NativeSymbols.UInt8,
+		_ => null
+	};
 	
 	private sealed partial class FunctionLowerer
 	{
@@ -56,12 +56,10 @@ public sealed partial class Lowerer
 			if (dropsOld)
 			{
 				value = Consume(value);
-				currentBlock.Instructions.Add(new DropInstruction(left, node.Op.SourceLocation, isReassignment: true));
+				Drop(left, node.Op.SourceLocation, isReassignment: true);
 			}
 			
-			currentBlock.Instructions.Add(
-				new ExpressionInstruction(new AssignValue(node.Type, left, value, node.Op.SourceLocation)));
-			
+			Assign(left, value, node.Op.SourceLocation);
 			return left;
 		}
 		
@@ -72,9 +70,7 @@ public sealed partial class Lowerer
 				return LowerDeclaredChain(node);
 			
 			var resultSymbol = CreateTempSymbol(NativeSymbols.Bool, "chain_result");
-			var block = GetOrMakeBlock();
-			block.Instructions.Add(new LocalVarInstruction(resultSymbol, new UndefValue(NativeSymbols.Bool),
-				node.Syntax.SourceLocation, CurrentScopeId));
+			Declare(resultSymbol, new UndefValue(NativeSymbols.Bool), node.Syntax.SourceLocation, CurrentScopeId);
 			
 			var result = new VariableValue(new(resultSymbol, NativeSymbols.Bool), node.Syntax.SourceLocation);
 			
@@ -88,50 +84,24 @@ public sealed partial class Lowerer
 				var rightNode = node.Operands[i + 1];
 				var isLast = i == node.Links.Length - 1;
 				
-				if (!isLast || MayEmit(rightNode))
-					left = CaptureAsAtomic(left, "chain_left");
-				
-				Value right;
-				if (isLast)
-				{
-					right = VisitNode(rightNode);
-					block = GetOrMakeBlock();
-				}
-				else
-				{
-					var tempSymbol = CreateTempSymbol(rightNode.Type, $"chain_inner{i}");
-					var rightValue = VisitNode(rightNode);
-					block = GetOrMakeBlock();
-					Declare(block, new LocalVarInstruction(tempSymbol, rightValue, rightNode.Syntax.SourceLocation,
-						CurrentScopeId));
-					
-					right = new VariableValue(new(tempSymbol, rightNode.Type), rightNode.Syntax.SourceLocation);
-				}
-				
+				left = CaptureAsAtomic(left, "chain_left");
+				var right = CaptureAsAtomic(VisitNode(rightNode), "chain_right");
 				var comparison = LowerBinOp(left, op, right, node.Syntax.SourceLocation);
 				
 				if (isLast)
 				{
-					block.Instructions.Add(new ExpressionInstruction(new AssignValue(NativeSymbols.Bool, result,
-						comparison, Join(result.SourceLocation, comparison.SourceLocation))));
-					
-					block.SetTerminator(new BranchTerminator(mergeBlock, node.Syntax.SourceLocation));
+					Assign(result, comparison, Join(result.SourceLocation, comparison.SourceLocation));
+					End(new BranchTerminator(mergeBlock, node.Syntax.SourceLocation));
 				}
 				else
 				{
 					var nextBlock = CreateBlock("chain_next");
 					var falseBlock = CreateBlock("chain_false");
 					
-					block.SetTerminator(new ConditionalBranchTerminator(comparison, nextBlock, falseBlock,
-						comparison.SourceLocation));
-					
+					Branch(comparison, nextBlock, falseBlock, comparison.SourceLocation);
 					currentBlock = falseBlock;
-					currentBlock.Instructions.Add(
-						new ExpressionInstruction(new AssignValue(NativeSymbols.Bool, result, ConstantValue.False,
-							comparison.SourceLocation)));
-					
-					currentBlock.SetTerminator(new BranchTerminator(mergeBlock, node.Syntax.SourceLocation));
-					
+					Assign(result, ConstantValue.False, comparison.SourceLocation);
+					End(new BranchTerminator(mergeBlock, node.Syntax.SourceLocation));
 					currentBlock = nextBlock;
 					left = right;
 				}
@@ -145,8 +115,7 @@ public sealed partial class Lowerer
 		{
 			var location = node.Syntax.SourceLocation;
 			var resultSymbol = CreateTempSymbol(NativeSymbols.Bool, "chain_result");
-			GetOrMakeBlock().Instructions.Add(new LocalVarInstruction(resultSymbol, new UndefValue(NativeSymbols.Bool),
-				location, CurrentScopeId));
+			Declare(resultSymbol, new UndefValue(NativeSymbols.Bool), location, CurrentScopeId);
 			
 			var result = new VariableValue(new(resultSymbol, NativeSymbols.Bool), location);
 			var mergeBlock = CreateBlock("chain_merge");
@@ -174,25 +143,19 @@ public sealed partial class Lowerer
 						link.Operation!,
 						convertedRight ?? ConvertChainOperand(right, link.RightConversion), location);
 				
-				var block = GetOrMakeBlock();
 				if (i == node.Links.Length - 1)
 				{
-					block.Instructions.Add(new ExpressionInstruction(new AssignValue(NativeSymbols.Bool, result,
-						comparison, location)));
-					
-					block.SetTerminator(new BranchTerminator(mergeBlock, location));
+					Assign(result, comparison, location);
+					End(new BranchTerminator(mergeBlock, location));
 					continue;
 				}
 				
 				var nextBlock = CreateBlock("chain_next");
 				var falseBlock = CreateBlock("chain_false");
-				block.SetTerminator(new ConditionalBranchTerminator(comparison, nextBlock, falseBlock, location));
-				
+				Branch(comparison, nextBlock, falseBlock, location);
 				currentBlock = falseBlock;
-				currentBlock.Instructions.Add(new ExpressionInstruction(new AssignValue(NativeSymbols.Bool, result,
-					ConstantValue.False, location)));
-				
-				currentBlock.SetTerminator(new BranchTerminator(mergeBlock, location));
+				Assign(result, ConstantValue.False, location);
+				End(new BranchTerminator(mergeBlock, location));
 				currentBlock = nextBlock;
 				left = right;
 				convertedLeft = convertedRight;
@@ -366,8 +329,18 @@ public sealed partial class Lowerer
 			_ => false
 		};
 		
-		private Value CaptureAsAtomic(Value value, string hint) =>
-			IsStable(value) ? value : StoreTemporary(value, hint);
+		private Value CaptureAsAtomic(Value value, string hint)
+		{
+			if (value is not RegisterValue && IsStable(value))
+				return value;
+			
+			if (!_typePool.IsCopy(value.Type))
+				return StoreTemporary(value, hint);
+			
+			var operand = Operand(value);
+			PlaceRegisters(operand, value.SourceLocation);
+			return operand;
+		}
 		
 		private VariableValue StoreTemporary(Value value, string hint) =>
 			StoreTemporary(value, hint, value.SourceLocation);
@@ -385,16 +358,14 @@ public sealed partial class Lowerer
 		private VariableValue StoreTemporary(Value value, string hint, SourceLocation location, int scopeId)
 		{
 			var symbol = CreateTempSymbol(value.Type, hint);
-			
-			Declare(GetOrMakeBlock(), new LocalVarInstruction(symbol, value, location, scopeId));
-			
+			Declare(symbol, value, location, scopeId);
 			return new VariableValue(new(symbol, value.Type), location);
 		}
 		
 		private bool IsStable(Value value) => value switch
 		{
 			ConstantValue or ZeroValue or DefaultValue or UndefValue or FunctionReferenceValue or SizeOfValue
-				or AlignOfValue or ValueParameterValue or TypeConstantValue or FoldedValue => true,
+				or AlignOfValue or ValueParameterValue or TypeConstantValue or FoldedValue or RegisterValue => true,
 			VariableValue { Variable.Symbol: LocalVariableSymbol symbol } =>
 				!symbol.IsMutable && !symbol.IsDeferred || _temporaries.Contains(symbol),
 			VariableValue { Variable.Symbol: ParameterSymbol { Mode: ParameterMode.Mut } } => true,

@@ -30,9 +30,8 @@ public sealed partial class Lowerer
 			currentBlock = bodyBlock;
 			Mark(bodyBlock, MetadataLoopStep.BeginItem);
 			if (node.Index is { } index)
-				Declare(GetOrMakeBlock(), new LocalVarInstruction(index,
-					new MetadataValue(MetadataKind.ItemIndex, index.Type, location) { Loop = node.Loop }, location,
-					scope.Id));
+				Declare(index, new MetadataValue(MetadataKind.ItemIndex, index.Type, location) { Loop = node.Loop },
+					location, scope.Id);
 			
 			LowerIteration(null, null, node.Body, exitBlock, latchBlock, node.Label, breakDepth);
 			currentBlock?.FillTerminator(new BranchTerminator(latchBlock, location));
@@ -80,19 +79,16 @@ public sealed partial class Lowerer
 				return test;
 			
 			var resultSymbol = CreateTempSymbol(NativeSymbols.Bool, "is_result");
-			GetOrMakeBlock().Instructions.Add(new LocalVarInstruction(resultSymbol, ConstantValue.False, location,
-				CurrentScopeId));
+			Declare(resultSymbol, ConstantValue.False, location, CurrentScopeId);
 			
 			var result = new VariableValue(new(resultSymbol, NativeSymbols.Bool), location);
 			var bindBlock = CreateBlock("is_bind");
 			var mergeBlock = CreateBlock("is_merge");
-			GetOrMakeBlock().SetTerminator(new ConditionalBranchTerminator(test, bindBlock, mergeBlock, location));
+			Branch(test, bindBlock, mergeBlock, location);
 			currentBlock = bindBlock;
 			bind();
-			GetOrMakeBlock().Instructions.Add(new ExpressionInstruction(new AssignValue(NativeSymbols.Bool, result,
-				ConstantValue.True, location)));
-			
-			GetOrMakeBlock().SetTerminator(new BranchTerminator(mergeBlock, location));
+			Assign(result, ConstantValue.True, location);
+			End(new BranchTerminator(mergeBlock, location));
 			ContinueWith(mergeBlock);
 			return result;
 		}
@@ -111,17 +107,15 @@ public sealed partial class Lowerer
 			
 			if (bind is null)
 			{
-				GetOrMakeBlock().SetTerminator(new ConditionalBranchTerminator(test, trueBlock, falseBlock, location));
-				currentBlock = null;
+				Branch(test, trueBlock, falseBlock, location);
 				return;
 			}
 			
 			var bindBlock = CreateBlock("is_bind");
-			GetOrMakeBlock().SetTerminator(new ConditionalBranchTerminator(test, bindBlock, falseBlock, location));
+			Branch(test, bindBlock, falseBlock, location);
 			currentBlock = bindBlock;
 			bind();
-			GetOrMakeBlock().SetTerminator(new BranchTerminator(trueBlock, location));
-			currentBlock = null;
+			End(new BranchTerminator(trueBlock, location));
 		}
 		
 		private (Value Test, Action? Bind) PrepareMetadataTest(ResolvedIsExpressionNode node)
@@ -150,13 +144,12 @@ public sealed partial class Lowerer
 				
 				return (attributeTest, binding is null
 					? null
-					: () => Declare(GetOrMakeBlock(), new LocalVarInstruction(binding,
-						new MetadataValue(MetadataKind.AttributeAddress, binding.Type, location)
-						{
-							Loop = pattern.AttributeLoop,
-							Described = pattern.AttributeOwner,
-							Tested = pattern.TestedType
-						}, location, CurrentScopeId)));
+					: () => Declare(binding, new MetadataValue(MetadataKind.AttributeAddress, binding.Type, location)
+					{
+						Loop = pattern.AttributeLoop,
+						Described = pattern.AttributeOwner,
+						Tested = pattern.TestedType
+					}, location, CurrentScopeId));
 			}
 			
 			var address = binding is null ? null : LowerDynAddress(node.Value);
@@ -169,10 +162,9 @@ public sealed partial class Lowerer
 			
 			return (traitTest, binding is null || address is null
 				? null
-				: () => Declare(GetOrMakeBlock(), new LocalVarInstruction(binding,
-					new ConversionValue(address,
-						new FreeConversion(address.Type, binding.Type, ConversionKind.Implicit),
-						location), location, CurrentScopeId)));
+				: () => Declare(binding, new ConversionValue(address,
+						new FreeConversion(address.Type, binding.Type, ConversionKind.Implicit), location), location,
+					CurrentScopeId));
 		}
 	}
 }

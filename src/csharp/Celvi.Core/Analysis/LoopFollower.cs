@@ -13,6 +13,8 @@ public sealed class LoopFollower
 	private readonly ValueEvaluator _values;
 	private readonly HashSet<LocalVariableSymbol> _tracked;
 	private readonly Action<InitState, MemoryEvent> _transfer;
+	private readonly Dictionary<object, BasicBlock> _definers = [];
+	private readonly HashSet<object> _crossing;
 	private readonly Dictionary<BasicBlock, int> _order = [];
 	private readonly Dictionary<BasicBlock, Loop> _followedHeads = [];
 	private readonly Dictionary<(Context? Parent, Loop Loop, KnownValues Known), Context> _contexts = [];
@@ -44,6 +46,16 @@ public sealed class LoopFollower
 		};
 		
 		_skipper = new PassSkipper(this, paths, layout, values);
+		foreach (var block in function.Blocks)
+		{
+			foreach (var instruction in block.Instructions.OfType<RegisterInstruction>())
+				_definers[instruction.Register] = block;
+		}
+		
+		_crossing = function.Blocks.SelectMany(block => Operands
+				.FindRegisters(block.Instructions.SelectMany(Operands.Of).Concat(Operands.Of(block.Terminator)))
+				.Where(register => _definers[register] != block))
+			.ToHashSet<object>();
 	}
 	
 	public Loop? Unfollowable { get; private set; }
@@ -114,7 +126,9 @@ public sealed class LoopFollower
 		foreach (var memoryEvent in Walk(block, ref values))
 			_transfer(state, memoryEvent);
 		
-		foreach (var successor in GetSuccessors(block, context, values))
+		var successors = GetSuccessors(block, context, values);
+		values = values.Without(holder => holder is RegisterValue && !_crossing.Contains(holder));
+		foreach (var successor in successors)
 		{
 			if (FindTarget(context, successor, values, state.Cross(_edges.Get(block, successor))) is not var
 			    (target, targetValues, targetState))
@@ -169,6 +183,9 @@ public sealed class LoopFollower
 					(values, state) = (skippedValues, skippedState);
 			}
 			
+			values = values.Without(holder =>
+				_definers.TryGetValue(holder, out var definer) && loop.Body.Contains(definer));
+			
 			target = target.Parent!;
 		}
 		
@@ -210,6 +227,8 @@ public sealed class LoopFollower
 	
 	private KnownValues Update(IInstruction instruction, KnownValues values) => instruction switch
 	{
+		RegisterInstruction { Register: var register } =>
+			values.With(register, _values.Evaluate(register.Definition, values)),
 		LocalVarInstruction i when _tracked.Contains(i.Symbol) => values.With(i.Symbol, i.Initializer switch
 		{
 			UndefValue => null,

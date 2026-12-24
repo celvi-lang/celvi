@@ -189,9 +189,12 @@ public sealed partial class Lowerer
 				function.ExitLocation = GetClosingBrace(statement);
 				lower.LowerBody(node, statement);
 				lower.PruneEmptyScopes();
+				if (function.ExitLocation == SourceLocation.None)
+					function.ExitLocation = statement.Syntax.SourceLocation.End;
 			}
 			
 			AddDestructorFieldDrops(function, typePool);
+			LoweredChecker.Check(function);
 			return function;
 		}
 		
@@ -227,8 +230,7 @@ public sealed partial class Lowerer
 			var fields = captures.Select(static capture => ((PointerType)capture.Type).BaseType).ToArray();
 			
 			for (var i = 0; i < captures.Length; i++)
-				Declare(GetOrMakeBlock(), new LocalVarInstruction(captures[i],
-					new ClosureFieldValue(i, fields, captures[i].Type), location));
+				Declare(captures[i], new ClosureFieldValue(i, fields, captures[i].Type), location);
 			
 			if (TemplateScope.FindCopy(node.FunctionInfo.Symbol) is { } copy)
 				DeclareCopyBindings(copy, location);
@@ -254,8 +256,8 @@ public sealed partial class Lowerer
 		private void DeclareCopyBindings(TemplateBinding copy, SourceLocation location)
 		{
 			foreach (var (index, loop) in copy.Indexes)
-				Declare(GetOrMakeBlock(), new LocalVarInstruction(index,
-					new MetadataValue(MetadataKind.ItemIndex, index.Type, location) { Loop = loop }, location));
+				Declare(index, new MetadataValue(MetadataKind.ItemIndex, index.Type, location) { Loop = loop },
+					location);
 			
 			foreach (var (condition, _) in copy.Conditions.Where(static condition => condition.Holds))
 			{
@@ -357,14 +359,6 @@ public sealed partial class Lowerer
 			currentStatement = statement;
 		}
 		
-		private void Declare(BasicBlock block, LocalVarInstruction declaration)
-		{
-			block.Instructions.Add(declaration);
-			var symbol = declaration.Symbol;
-			if (_typePool.NeedsDrop(symbol.Type) && _scopeExits.TryGetValue(declaration.ScopeId, out var exits))
-				exits.Add(new(new VariableInfo(symbol, symbol.Type), null));
-		}
-		
 		private void PruneEmptyScopes()
 		{
 			var used = _function.Blocks
@@ -457,7 +451,7 @@ public sealed partial class Lowerer
 				if (expression is CallValue or IndirectCallValue && _typePool.NeedsDrop(expression.Type))
 					StoreTemporary(expression, "discard");
 				else
-					currentBlock.Instructions.Add(new ExpressionInstruction(expression));
+					Evaluate(expression);
 			}
 			
 			EndCurrentScope();
@@ -469,7 +463,9 @@ public sealed partial class Lowerer
 		{
 			BeginScope(node.Syntax.SourceLocation, ScopeKind.Statement);
 			var target = VisitPlace(node.Target);
-			currentBlock?.Instructions.Add(new DropInstruction(target, node.Syntax.SourceLocation));
+			if (currentBlock is not null)
+				Drop(target, node.Syntax.SourceLocation);
+			
 			EndCurrentScope();
 		}
 		
@@ -548,9 +544,7 @@ public sealed partial class Lowerer
 			if (node.Type is not NeverType)
 			{
 				var symbol = CreateTempSymbol(node.Type, "match_result");
-				Declare(GetOrMakeBlock(), new LocalVarInstruction(symbol, new UndefValue(node.Type), location,
-					CurrentScopeId));
-				
+				Declare(symbol, new UndefValue(node.Type), location, CurrentScopeId);
 				result = new VariableValue(new(symbol, node.Type), location);
 			}
 			
@@ -564,9 +558,8 @@ public sealed partial class Lowerer
 				{
 					var arm = node.Arms[index].Value;
 					var value = Consume(VisitNode(arm));
-					if (result is not null)
-						currentBlock?.Instructions.Add(new ExpressionInstruction(
-							new AssignValue(node.Type, result, value, arm.Syntax.SourceLocation)));
+					if (result is not null && currentBlock is not null)
+						Assign(result, value, arm.Syntax.SourceLocation);
 				});
 			
 			EndCurrentScope();

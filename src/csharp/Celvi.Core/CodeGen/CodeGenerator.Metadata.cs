@@ -125,7 +125,7 @@ public sealed partial class CodeGenerator
 				"Cannot list the fields of unions"));
 		
 		var items = _typePool.FindItems(loop, described, _activeItems);
-		var blocks = function.Blocks.Where(region.Blocks.Contains).ToList();
+		var blocks = GetEmissionOrder(function).Where(region.Blocks.Contains).ToList();
 		var nested = FindOutermostRegions(function.MetadataLoops.Where(other =>
 			other != region && region.Blocks.Contains(other.Head)));
 		
@@ -179,10 +179,7 @@ public sealed partial class CodeGenerator
 				}
 				
 				EnterBlock(block);
-				foreach (var instruction in block.Instructions)
-					EmitInstruction(builder, instruction);
-				
-				EmitTerminator(builder, block.Terminator, map);
+				EmitBody(block, map, builder);
 			}
 			
 			_activeItems.Remove(loop);
@@ -234,7 +231,7 @@ public sealed partial class CodeGenerator
 		_ => []
 	};
 	
-	private bool? FoldMetadata(Value value) => value switch
+	private bool? FoldMetadata(Value value) => value.Definition switch
 	{
 		MetadataValue { Kind: MetadataKind.PairTest, Loop: { } paired } =>
 			_typePool.FindPairedItem(paired, _activeItems, substitution)?.Holds,
@@ -255,7 +252,7 @@ public sealed partial class CodeGenerator
 		_ => null
 	};
 	
-	private BigInteger? FoldLength(Value value) => value switch
+	private BigInteger? FoldLength(Value value) => value.Definition switch
 	{
 		MetadataValue { Kind: MetadataKind.ListLength } length when length.Loop is null ||
 		                                                            _activeItems.ContainsKey(length.Loop) =>
@@ -308,9 +305,6 @@ public sealed partial class CodeGenerator
 	
 	private LLVMValueRef EmitMetadata(MetadataValue v, LLVMBuilderRef builder)
 	{
-		if (FoldMetadata(v) is { } folded)
-			return folded ? _true : _false;
-		
 		var active = v.Loop is { } loop ? _activeItems[loop] : null;
 		return v.Kind switch
 		{

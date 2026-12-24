@@ -1,0 +1,43 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+advance: fun(p: ptr[ptr[i32]]) -> i32
+{
+	*p = *p + 1
+	ret 7
+}
+
+step: fun(i: ptr[usize]) -> i32
+{
+	*i += 1
+	ret 8
+}
+
+main: fun -> i32
+{
+	var slots: array[i32, 4]
+	var p = @slots[0]
+	*p = advance(@p)
+	printf("%d %d %d\n", slots[0], slots[1], slots[2])
+	*p += advance(@p)
+	printf("%d %d %d\n", slots[0], slots[1], slots[2])
+
+	slots = [0, 0, 0, 0]
+	var i: usize = 0
+	slots[i] = step(@i)
+	printf("%d %d %d\n", slots[0], slots[1], slots[2])
+	slots[i] += step(@i)
+	printf("%d %d %d\n", slots[0], slots[1], slots[2])
+	slots[i] = slots[i - 1] + step(@i)
+	printf("%d %d %d %d\n", slots[0], slots[1], slots[2], i32(i))
+
+	var grid: array[array[i32, 2], 2]
+	i = 0
+	grid[i][i + 1] = step(@i)
+	printf("%d %d %d %d\n", grid[0][0], grid[0][1], grid[1][0], grid[1][1])
+	ret 0
+}

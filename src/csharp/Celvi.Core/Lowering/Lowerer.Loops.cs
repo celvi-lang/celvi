@@ -24,7 +24,7 @@ public sealed partial class Lowerer
 					if (_typePool.NeedsDrop(value.Type))
 						StoreTemporary(value, "discard");
 					else
-						currentBlock.Instructions.Add(new ExpressionInstruction(value));
+						Evaluate(value);
 				}
 			}
 			
@@ -36,13 +36,13 @@ public sealed partial class Lowerer
 		{
 			GetOrMakeBlock();
 			var value = expression is null ? null : Consume(VisitNode(expression));
-			if (currentBlock is not { } block)
+			if (currentBlock is null)
 				return;
 			
 			if (expression is not null && value is not null)
 			{
 				var returnSymbol = CreateTempSymbol(value.Type, "return");
-				block.Instructions.Add(new LocalVarInstruction(returnSymbol, value, location, scopeId: 0));
+				Declare(returnSymbol, value, location);
 				value = Consume(new VariableValue(new(returnSymbol, value.Type), expression.Syntax.SourceLocation));
 			}
 			
@@ -66,8 +66,8 @@ public sealed partial class Lowerer
 				_ => new DefaultValue(node.Symbol.Type)
 			};
 			
-			if (currentBlock is { } block)
-				Declare(block, new LocalVarInstruction(node.Symbol, value, node.Syntax.SourceLocation, BlockScopeId));
+			if (currentBlock is not null)
+				Declare(node.Symbol, value, node.Syntax.SourceLocation, BlockScopeId);
 			
 			EndCurrentScope();
 		}
@@ -147,13 +147,13 @@ public sealed partial class Lowerer
 					? VisitNode(sourceValue)
 					: LowerAddress(sourceValue);
 				
-				Declare(GetOrMakeBlock(), new LocalVarInstruction(source, address, location, scope.Id));
+				Declare(source, address, location, scope.Id);
 			}
 			
 			var type = node.Counter.Type;
 			var counter = new VariableValue(new(node.Counter, type), location);
 			var start = VisitNode(node.Start);
-			Declare(GetOrMakeBlock(), new LocalVarInstruction(node.Counter, start, location, scope.Id));
+			Declare(node.Counter, start, location, scope.Id);
 			DeclareIndex(node.Index, location, scope.Id);
 			var end = CaptureAsAtomic(VisitNode(node.End), "end");
 			
@@ -164,10 +164,11 @@ public sealed partial class Lowerer
 			var exitBlock = CreateBlock($"for{id}_exit");
 			
 			GetOrMakeBlock().SetTerminator(new BranchTerminator(condBlock, location));
-			condBlock.SetTerminator(new ConditionalBranchTerminator(new BinOpValue(NativeSymbols.Bool, counter, end,
+			currentBlock = condBlock;
+			Branch(new BinOpValue(NativeSymbols.Bool, counter, end,
 					node.IsInclusive ? BinaryOperation.LessEqual : BinaryOperation.Less, location), bodyBlock,
 				doneBlock,
-				location));
+				location);
 			
 			currentBlock = bodyBlock;
 			LowerIteration(null, node.Element, node.Body, exitBlock, latchBlock, node.Label, breakDepth);
@@ -180,22 +181,27 @@ public sealed partial class Lowerer
 			else if (node.IsInclusive)
 			{
 				var stepBlock = CreateBlock($"for{id}_step");
-				latchBlock.SetTerminator(new ConditionalBranchTerminator(new BinOpValue(NativeSymbols.Bool, counter,
-					end, BinaryOperation.Equal, location), doneBlock, stepBlock, location));
+				currentBlock = latchBlock;
+				Branch(new BinOpValue(NativeSymbols.Bool, counter, end, BinaryOperation.Equal, location), doneBlock,
+					stepBlock, location);
 				
-				Increment(stepBlock, counter, AdvanceIndex(node.Index, bodyBlock, id, location));
+				currentBlock = stepBlock;
+				Increment(counter, AdvanceIndex(node.Index, bodyBlock, id, location));
 			}
 			else if (node.Index is { } index)
 			{
 				var nextBlock = CreateBlock($"for{id}_next");
-				Increment(latchBlock, counter, nextBlock);
-				nextBlock.SetTerminator(new ConditionalBranchTerminator(new BinOpValue(NativeSymbols.Bool, counter,
-						end, BinaryOperation.Less, location), AdvanceIndex(index, bodyBlock, id, location), doneBlock,
-					location));
+				var advanceBlock = AdvanceIndex(index, bodyBlock, id, location);
+				currentBlock = latchBlock;
+				Increment(counter, nextBlock);
+				currentBlock = nextBlock;
+				Branch(new BinOpValue(NativeSymbols.Bool, counter, end, BinaryOperation.Less, location), advanceBlock,
+					doneBlock, location);
 			}
 			else
 			{
-				Increment(latchBlock, counter, condBlock);
+				currentBlock = latchBlock;
+				Increment(counter, condBlock);
 			}
 			
 			currentBlock = doneBlock;
@@ -204,7 +210,7 @@ public sealed partial class Lowerer
 			ContinueWith(exitBlock);
 		}
 		
-		private void Increment(BasicBlock block, VariableValue counter, BasicBlock next)
+		private void Increment(VariableValue counter, BasicBlock next)
 		{
 			var (type, location) = (counter.Type, counter.SourceLocation);
 			var sum = type == NativeSymbols.Char
@@ -213,15 +219,14 @@ public sealed partial class Lowerer
 				: new BinOpValue(type, counter, MakeConstant(type, BigInteger.One), BinaryOperation.WrappingAddition,
 					location);
 			
-			block.Instructions.Add(new ExpressionInstruction(new AssignValue(type, counter, sum, location)));
-			block.SetTerminator(new BranchTerminator(next, location));
+			Assign(counter, sum, location);
+			End(new BranchTerminator(next, location));
 		}
 		
 		private void DeclareIndex(LocalVariableSymbol? index, SourceLocation location, int scopeId)
 		{
 			if (index is not null)
-				Declare(GetOrMakeBlock(), new LocalVarInstruction(index, MakeConstant(index.Type, BigInteger.Zero),
-					location, scopeId));
+				Declare(index, MakeConstant(index.Type, BigInteger.Zero), location, scopeId);
 		}
 		
 		private BasicBlock AdvanceIndex(LocalVariableSymbol? index, BasicBlock bodyBlock, ulong id,
@@ -236,8 +241,11 @@ public sealed partial class Lowerer
 			var sum = new BinOpValue(index.Type, value, MakeConstant(index.Type, BigInteger.One),
 				BinaryOperation.Addition, at);
 			
-			block.Instructions.Add(new ExpressionInstruction(new AssignValue(index.Type, value, sum, at)));
-			block.SetTerminator(new BranchTerminator(bodyBlock, location));
+			var resumed = currentBlock;
+			currentBlock = block;
+			Assign(value, sum, at);
+			End(new BranchTerminator(bodyBlock, location));
+			currentBlock = resumed;
 			return block;
 		}
 		
@@ -249,9 +257,7 @@ public sealed partial class Lowerer
 			var scope = BeginScope(location, ScopeKind.Statement);
 			var (cursor, cursorValue) = node.Cursor;
 			var value = VisitNode(cursorValue);
-			Declare(GetOrMakeBlock(), new LocalVarInstruction(cursor,
-				cursor.IsAlias ? value : Consume(value), location, scope.Id));
-			
+			Declare(cursor, cursor.IsAlias ? value : Consume(value), location, scope.Id);
 			DeclareIndex(node.Index, location, scope.Id);
 			var condBlock = CreateBlock($"for{id}_cond");
 			var bodyBlock = CreateBlock($"for{id}_body");
@@ -298,9 +304,9 @@ public sealed partial class Lowerer
 			{
 				var location = symbol.Identifier.SourceLocation;
 				var value = VisitNode(place);
-				Declare(GetOrMakeBlock(), new LocalVarInstruction(symbol, symbol.IsAlias || symbol.IsPointerBinding
+				Declare(symbol, symbol.IsAlias || symbol.IsPointerBinding
 					? new UnaryOpValue(symbol.Type, value, UnaryOperation.AddressOf, location)
-					: value, location, scope.Id));
+					: value, location, scope.Id);
 			}
 			
 			VisitInLoop(body, exitBlock, continueBlock, label, breakDepth, continueDepth);

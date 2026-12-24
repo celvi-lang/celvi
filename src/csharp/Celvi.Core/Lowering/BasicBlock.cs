@@ -40,6 +40,7 @@ public abstract class Value(TypeSymbol type, SourceLocation sourceLocation)
 	public TypeSymbol Type { get; } = type;
 	public SourceLocation SourceLocation { get; } = sourceLocation;
 	public bool IsConstant { get; protected init; }
+	public virtual Value Definition => this;
 	
 	protected Value(TypeSymbol type, bool isConstant, SourceLocation sourceLocation) : this(type, sourceLocation)
 	{
@@ -97,6 +98,19 @@ public sealed class MetadataValue(MetadataKind kind, TypeSymbol type, SourceLoca
 	public bool IsConstantTest { get; init; }
 	public ImmutableArray<string> Texts { get; init; } = [];
 	public ImmutableArray<Value> Parts { get; init; } = [];
+	
+	public MetadataValue WithSubject(Value subject) => new(Kind, Type, SourceLocation)
+	{
+		Described = Described,
+		Loop = Loop,
+		Tested = Tested,
+		ListKind = ListKind,
+		View = View,
+		Subject = subject,
+		IsConstantTest = IsConstantTest,
+		Texts = Texts,
+		Parts = Parts
+	};
 }
 
 public sealed class TypeConstantValue(TypeConstantUse use, TypeSymbol type, SourceLocation sourceLocation)

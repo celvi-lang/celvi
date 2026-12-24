@@ -6,6 +6,7 @@ using Celvi.Core.Binding.Nodes;
 using Celvi.Core.Binding.Operations;
 using Celvi.Core.Symbols;
 using Celvi.Core.Text;
+using static Celvi.Core.Binding.Operations.OperationMapping;
 
 namespace Celvi.Core.Lowering;
 
@@ -60,17 +61,14 @@ public sealed partial class Lowerer
 			var arguments = LowerArguments(node.Arguments, node.Function, 1);
 			
 			var resultSymbol = CreateTempSymbol(node.Type, ".cons__mem");
-			Declare(GetOrMakeBlock(),
-				new LocalVarInstruction(resultSymbol, new ZeroValue(node.Type), sourceLocation, CurrentScopeId));
+			Declare(resultSymbol, new ZeroValue(node.Type), sourceLocation, CurrentScopeId);
 			
 			var result = new VariableValue(new(resultSymbol, node.Type), sourceLocation);
 			
 			var selfType = node.Function.Signature.ParameterTypes[0];
 			var self = new UnaryOpValue(selfType, result, UnaryOperation.AddressOf, sourceLocation);
 			
-			GetOrMakeBlock().Instructions
-				.Add(new ExpressionInstruction(new CallValue(node.Function, [self, ..arguments], sourceLocation)));
-			
+			Evaluate(new CallValue(node.Function, [self, ..arguments], sourceLocation));
 			return result;
 		}
 		
@@ -82,16 +80,11 @@ public sealed partial class Lowerer
 			var sourceLocation = node.Syntax.SourceLocation;
 			var values = LowerOperands([..node.Fields.Select(static f => f.Value)], static _ => Passing.Consume);
 			var resultSymbol = CreateTempSymbol(node.Type, ".record");
-			Declare(GetOrMakeBlock(),
-				new LocalVarInstruction(resultSymbol, new ZeroValue(node.Type), sourceLocation, CurrentScopeId));
+			Declare(resultSymbol, new ZeroValue(node.Type), sourceLocation, CurrentScopeId);
 			
 			var result = new VariableValue(new(resultSymbol, node.Type), sourceLocation);
 			foreach (var ((field, _), fieldValue) in node.Fields.Zip(values))
-			{
-				var target = new AccessValue(fieldValue.Type, result, field, sourceLocation);
-				GetOrMakeBlock().Instructions.Add(
-					new ExpressionInstruction(new AssignValue(fieldValue.Type, target, fieldValue, sourceLocation)));
-			}
+				Assign(new AccessValue(fieldValue.Type, result, field, sourceLocation), fieldValue, sourceLocation);
 			
 			return result;
 		}
@@ -113,8 +106,7 @@ public sealed partial class Lowerer
 					: TestCase(scrutinee, pattern.Case!);
 			
 			var resultSymbol = CreateTempSymbol(NativeSymbols.Bool, "is_result");
-			GetOrMakeBlock().Instructions.Add(new LocalVarInstruction(resultSymbol, ConstantValue.False, location,
-				CurrentScopeId));
+			Declare(resultSymbol, ConstantValue.False, location, CurrentScopeId);
 			
 			var result = new VariableValue(new(resultSymbol, NativeSymbols.Bool), location);
 			var bindBlock = CreateBlock("is_bind");
@@ -125,10 +117,8 @@ public sealed partial class Lowerer
 			if (node.OwnsValue)
 				ReleaseScrutinee(scrutinee, pattern, false);
 			
-			GetOrMakeBlock().Instructions.Add(new ExpressionInstruction(new AssignValue(NativeSymbols.Bool, result,
-				ConstantValue.True, location)));
-			
-			GetOrMakeBlock().SetTerminator(new BranchTerminator(mergeBlock, location));
+			Assign(result, ConstantValue.True, location);
+			End(new BranchTerminator(mergeBlock, location));
 			ContinueWith(mergeBlock);
 			return result;
 		}
@@ -163,10 +153,8 @@ public sealed partial class Lowerer
 			if (call.Type is not NeverType)
 				return call;
 			
-			var block = GetOrMakeBlock();
-			block.Instructions.Add(new ExpressionInstruction(call));
-			block.SetTerminator(new UnreachableTerminator(call.SourceLocation));
-			currentBlock = null;
+			Evaluate(call);
+			End(new UnreachableTerminator(call.SourceLocation));
 			return new UndefValue(call.Type);
 		}
 		
@@ -233,20 +221,16 @@ public sealed partial class Lowerer
 		{
 			var location = node.Syntax.SourceLocation;
 			var target = MaterializeTemporary(VisitNode(node.Target));
-			if (node.Target.Type is not ArrayType)
-			{
-				if (MayEmit(node.Index))
-					target = CaptureAsAtomic(target, "target");
-				
-				return new IndexerValue(node.Type, target, VisitNode(node.Index), location);
-			}
+			if (node.Target.Type is not ArrayType || !IsPlaceValue(target))
+				return new IndexerValue(node.Type, Operand(target), Operand(VisitNode(node.Index)), location);
 			
 			var defers = HasAccessWork(target);
 			if (defers || MayEmit(node.Index))
 				target = StabilizeOperandsBase(target);
 			
 			var index = VisitNode(node.Index);
-			return new IndexerValue(node.Type, target, defers ? CaptureAsAtomic(index, "index") : index, location);
+			return new IndexerValue(node.Type, target, defers ? CaptureAsAtomic(index, "index") : Operand(index),
+				location);
 		}
 		
 		public Value Visit(ResolvedInvalidExpressionNode node) =>
@@ -299,7 +283,7 @@ public sealed partial class Lowerer
 				if (_typePool.NeedsDrop(call.Type))
 					StoreTemporary(call, "discard");
 				else
-					currentBlock.Instructions.Add(new ExpressionInstruction(call));
+					Evaluate(call);
 			}
 			
 			EndCurrentScope();
@@ -320,12 +304,12 @@ public sealed partial class Lowerer
 			foreach (var guard in move.Guards)
 			{
 				var movedBlock = CreateBlock("moved");
-				GetOrMakeBlock().SetTerminator(guard.Redirect(movedBlock, keptBlock!));
+				End(guard.Redirect(Operand(guard.Condition), movedBlock, keptBlock!));
 				currentBlock = movedBlock;
 			}
 			
 			var location = move.Place.SourceLocation;
-			GetOrMakeBlock().Instructions.Add(new DropInstruction(move.Place, location) { LeavesEmpty = true });
+			Drop(move.Place, location, leavesEmpty: true);
 			if (keptBlock is null)
 				return;
 			
@@ -356,8 +340,7 @@ public sealed partial class Lowerer
 			};
 			
 			_temporaries.Add(resultSymbol);
-			Declare(GetOrMakeBlock(),
-				new LocalVarInstruction(resultSymbol, new UndefValue(node.Type), location, CurrentScopeId));
+			Declare(resultSymbol, new UndefValue(node.Type), location, CurrentScopeId);
 			
 			var index = StoreTemporary(MakeConstant(NativeSymbols.UIntSize, BigInteger.Zero), "index", location);
 			var length = CaptureAsAtomic(VisitNode(node.Length), "length");
@@ -366,19 +349,17 @@ public sealed partial class Lowerer
 			var bodyBlock = CreateBlock($"build{id}_body");
 			var doneBlock = CreateBlock($"build{id}_done");
 			GetOrMakeBlock().SetTerminator(new BranchTerminator(condBlock, location));
-			condBlock.SetTerminator(new ConditionalBranchTerminator(
-				new BinOpValue(NativeSymbols.Bool, index, length, BinaryOperation.Less, location), bodyBlock, doneBlock,
-				location));
+			currentBlock = condBlock;
+			Branch(new BinOpValue(NativeSymbols.Bool, index, length, BinaryOperation.Less, location), bodyBlock,
+				doneBlock, location);
 			
 			currentBlock = bodyBlock;
 			var element = ((ArrayType)node.Type).ElementType;
 			var value = Diverge(new IndirectCallValue(make, [index], node.MakeType, location));
-			if (currentBlock is { } block)
+			if (currentBlock is not null)
 			{
-				block.Instructions.Add(new ExpressionInstruction(new AssignValue(element,
-					new IndexerValue(element, result, index, location), Consume(value), location)));
-				
-				Increment(block, index, condBlock);
+				Assign(new IndexerValue(element, result, index, location), Consume(value), location);
+				Increment(index, condBlock);
 			}
 			
 			currentBlock = doneBlock;
@@ -434,10 +415,7 @@ public sealed partial class Lowerer
 		
 		public Value Visit(ResolvedFStrPartExpressionNode node)
 		{
-			var target = VisitNode(node.Target);
-			if (MayEmit(node.Index))
-				target = CaptureAsAtomic(target, "target");
-			
+			var target = Operand(VisitNode(node.Target));
 			return new FStrPartValue(node.Type, target, node.Part, VisitNode(node.Index), node.Syntax.SourceLocation);
 		}
 		
@@ -463,9 +441,7 @@ public sealed partial class Lowerer
 		public Value Visit(ResolvedQuestionExpressionNode node)
 		{
 			var operand = Consume(VisitNode(node.Operand));
-			Declare(GetOrMakeBlock(),
-				new LocalVarInstruction(node.Self, operand, node.Syntax.SourceLocation, CurrentScopeId));
-			
+			Declare(node.Self, operand, node.Syntax.SourceLocation, CurrentScopeId);
 			if (node.Body is not { } body)
 			{
 				_function.InlinedBodies.Add(node.Statement!.Syntax.SourceLocation);
@@ -500,6 +476,15 @@ public sealed partial class Lowerer
 		{
 			if (IsShortCircuitOp(node.Operation))
 				return LowerShortCircuit(node.Left, node.Operation!.Op, node.Right);
+			
+			if (FindTagType(_typePool, node.Operation) is { } tagType)
+			{
+				var tags = LowerOperands([node.Left, node.Right], read: value =>
+					new EnumTagValue(tagType, value, value.SourceLocation));
+				
+				return new BinOpValue(node.Type, tags[0], tags[1], ToBinaryOperation(node.Operation!.Op),
+					node.Syntax.SourceLocation);
+			}
 			
 			var operands = LowerOperands([node.Left, node.Right]);
 			return Diverge(LowerBinOp(operands[0], node.Operation, operands[1], node.Syntax.SourceLocation));

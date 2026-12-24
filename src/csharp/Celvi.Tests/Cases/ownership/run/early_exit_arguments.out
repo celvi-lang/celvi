@@ -1,0 +1,17 @@
+Hint at early_exit_arguments.ce:41:7
+40 │ val b = make(1)
+41 │ take(own b, match stop { true => ret 9, false => 2 })
+          ╘═╛ Redundant 'own'
+
+make1 take1 2 drop1 = 0
+make1 drop1 = 9
+make2 take2 2 drop2 = 0
+make2 drop2 = 9
+make3 make4 pair34 drop4 drop3 = 0
+make3 drop3 = 9
+make5 make6 list56 drop6 drop5 = 0
+make5 drop5 = 9
+make7 take7 1 drop7 make8 take8 2 drop8 = 2
+make7 drop7 make8 drop8 = 2
+make1 make2 make3 join23 drop3 drop2 make5 join15 drop5 drop1 = 6
+[exit code 0]

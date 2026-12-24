@@ -1,0 +1,13 @@
+pick named
+6
+pick lambda
+4
+pick inner
+10
+pick flag
+1207
+1707
+1 < 2
+2 < 3
+1
+[exit code 0]

@@ -86,6 +86,13 @@ public static class LoweredModulePrinter
 						sb.AppendLine();
 						break;
 					
+					case RegisterInstruction i:
+						PrintValue(sb, i.Register);
+						sb.Append(" = ");
+						PrintValue(sb, i.Register.Definition);
+						sb.AppendLine();
+						break;
+					
 					case ExpressionInstruction i:
 						PrintValue(sb, i.Value);
 						sb.AppendLine();
@@ -210,6 +217,41 @@ public static class LoweredModulePrinter
 		return sb.ToString();
 	}
 	
+	public static string Describe(Value value)
+	{
+		var sb = new StringBuilder();
+		PrintValue(sb, value);
+		return sb.ToString();
+	}
+	
+	private static string DescribeOperator(BinaryOperation operation) => operation switch
+	{
+		BinaryOperation.Addition => " + ",
+		BinaryOperation.Subtraction => " - ",
+		BinaryOperation.Multiplication => " * ",
+		BinaryOperation.Division => " / ",
+		BinaryOperation.WrappingAddition => " +% ",
+		BinaryOperation.WrappingSubtraction => " -% ",
+		BinaryOperation.WrappingMultiplication => " *% ",
+		BinaryOperation.Modulo => " % ",
+		BinaryOperation.BitwiseAnd => " & ",
+		BinaryOperation.BitwiseOr => " | ",
+		BinaryOperation.BitwiseXor => " ^ ",
+		BinaryOperation.ShiftLeft => " << ",
+		BinaryOperation.ShiftRight => " >> ",
+		BinaryOperation.RotateLeft => " <<< ",
+		BinaryOperation.RotateRight => " >>> ",
+		BinaryOperation.LogicalAnd => " && ",
+		BinaryOperation.LogicalOr => " || ",
+		BinaryOperation.Greater => " > ",
+		BinaryOperation.GreaterEqual => " >= ",
+		BinaryOperation.Less => " < ",
+		BinaryOperation.LessEqual => " <= ",
+		BinaryOperation.Equal => " == ",
+		BinaryOperation.NotEqual => " != ",
+		_ => $" {operation} "
+	};
+	
 	private static void PrintValue(StringBuilder sb, Value value)
 	{
 		while (true)
@@ -226,6 +268,10 @@ public static class LoweredModulePrinter
 					else
 						sb.Append(v.Value);
 					
+					break;
+				
+				case RegisterValue v:
+					sb.Append('%').Append(v.Number);
 					break;
 				
 				case PointerOffsetValue v:
@@ -288,141 +334,9 @@ public static class LoweredModulePrinter
 					sb.Append('@').Append(v.Global.Symbol.Name);
 					break;
 				
-				case BinOpValue { Op: BinaryOperation.Addition } v:
+				case BinOpValue v:
 					PrintValue(sb, v.Left);
-					sb.Append(" + ");
-					value = v.Right;
-					continue;
-				
-				case BinOpValue { Op: BinaryOperation.Subtraction } v:
-					PrintValue(sb, v.Left);
-					sb.Append(" - ");
-					value = v.Right;
-					continue;
-				
-				case BinOpValue { Op: BinaryOperation.Multiplication } v:
-					PrintValue(sb, v.Left);
-					sb.Append(" * ");
-					value = v.Right;
-					continue;
-				
-				case BinOpValue { Op: BinaryOperation.Division } v:
-					PrintValue(sb, v.Left);
-					sb.Append(" / ");
-					value = v.Right;
-					continue;
-				
-				case BinOpValue { Op: BinaryOperation.WrappingAddition } v:
-					PrintValue(sb, v.Left);
-					sb.Append(" +% ");
-					value = v.Right;
-					continue;
-				
-				case BinOpValue { Op: BinaryOperation.WrappingSubtraction } v:
-					PrintValue(sb, v.Left);
-					sb.Append(" -% ");
-					value = v.Right;
-					continue;
-				
-				case BinOpValue { Op: BinaryOperation.WrappingMultiplication } v:
-					PrintValue(sb, v.Left);
-					sb.Append(" *% ");
-					value = v.Right;
-					continue;
-				
-				case BinOpValue { Op: BinaryOperation.Modulo } v:
-					PrintValue(sb, v.Left);
-					sb.Append(" % ");
-					value = v.Right;
-					continue;
-				
-				case BinOpValue { Op: BinaryOperation.BitwiseAnd } v:
-					PrintValue(sb, v.Left);
-					sb.Append(" & ");
-					value = v.Right;
-					continue;
-				
-				case BinOpValue { Op: BinaryOperation.BitwiseOr } v:
-					PrintValue(sb, v.Left);
-					sb.Append(" | ");
-					value = v.Right;
-					continue;
-				
-				case BinOpValue { Op: BinaryOperation.BitwiseXor } v:
-					PrintValue(sb, v.Left);
-					sb.Append(" ^ ");
-					value = v.Right;
-					continue;
-				
-				case BinOpValue { Op: BinaryOperation.ShiftLeft } v:
-					PrintValue(sb, v.Left);
-					sb.Append(" << ");
-					value = v.Right;
-					continue;
-				
-				case BinOpValue { Op: BinaryOperation.ShiftRight } v:
-					PrintValue(sb, v.Left);
-					sb.Append(" >> ");
-					value = v.Right;
-					continue;
-				
-				case BinOpValue { Op: BinaryOperation.RotateLeft } v:
-					PrintValue(sb, v.Left);
-					sb.Append(" <<< ");
-					value = v.Right;
-					continue;
-				
-				case BinOpValue { Op: BinaryOperation.RotateRight } v:
-					PrintValue(sb, v.Left);
-					sb.Append(" >>> ");
-					value = v.Right;
-					continue;
-				
-				case BinOpValue { Op: BinaryOperation.LogicalAnd } v:
-					PrintValue(sb, v.Left);
-					sb.Append(" && ");
-					value = v.Right;
-					continue;
-				
-				case BinOpValue { Op: BinaryOperation.LogicalOr } v:
-					PrintValue(sb, v.Left);
-					sb.Append(" || ");
-					value = v.Right;
-					continue;
-				
-				case BinOpValue { Op: BinaryOperation.Greater } v:
-					PrintValue(sb, v.Left);
-					sb.Append(" > ");
-					value = v.Right;
-					continue;
-				
-				case BinOpValue { Op: BinaryOperation.GreaterEqual } v:
-					PrintValue(sb, v.Left);
-					sb.Append(" >= ");
-					value = v.Right;
-					continue;
-				
-				case BinOpValue { Op: BinaryOperation.Less } v:
-					PrintValue(sb, v.Left);
-					sb.Append(" < ");
-					value = v.Right;
-					continue;
-				
-				case BinOpValue { Op: BinaryOperation.LessEqual } v:
-					PrintValue(sb, v.Left);
-					sb.Append(" <= ");
-					value = v.Right;
-					continue;
-				
-				case BinOpValue { Op: BinaryOperation.Equal } v:
-					PrintValue(sb, v.Left);
-					sb.Append(" == ");
-					value = v.Right;
-					continue;
-				
-				case BinOpValue { Op: BinaryOperation.NotEqual } v:
-					PrintValue(sb, v.Left);
-					sb.Append(" != ");
+					sb.Append(DescribeOperator(v.Op));
 					value = v.Right;
 					continue;
 				

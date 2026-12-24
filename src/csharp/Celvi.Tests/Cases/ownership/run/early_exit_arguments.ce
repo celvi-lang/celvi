@@ -1,0 +1,93 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+Buffer: own rec
+{
+	id: i32
+
+	drop: op
+	{
+		printf("drop%d ", self.id)
+	}
+}
+
+Pair: own rec
+{
+	first: Buffer
+	second: Buffer
+}
+
+make: fun(id: i32) -> Buffer
+{
+	printf("make%d ", id)
+	ret Buffer(id)
+}
+
+take: fun(buffer: Buffer, value: i32) => printf("take%d %d ", buffer.id, value)
+
+join: fun(a: Buffer, b: Buffer) -> i32
+{
+	printf("join%d%d ", a.id, b.id)
+	ret a.id + b.id
+}
+
+moved: fun(stop: bool) -> i32
+{
+	val b = make(1)
+	take(own b, match stop { true => ret 9, false => 2 })
+	ret 0
+}
+
+made: fun(stop: bool) -> i32
+{
+	take(make(2), match stop { true => ret 9, false => 2 })
+	ret 0
+}
+
+stored: fun(stop: bool) -> i32
+{
+	val pair = Pair(make(3), match stop { true => ret 9, false => make(4) })
+	printf("pair%d%d ", pair.first.id, pair.second.id)
+	ret 0
+}
+
+listed: fun(stop: bool) -> i32
+{
+	val list = [make(5), match stop { true => ret 9, false => make(6) }]
+	printf("list%d%d ", list[0].id, list[1].id)
+	ret 0
+}
+
+looped: fun(stop: bool) -> i32
+{
+	var i = 0
+	while i < 2
+	{
+		i += 1
+		take(make(i + 6), match stop { true => cont, false => i })
+	}
+
+	ret i
+}
+
+nested: fun -> i32 => join(make(1), make(join(make(2), make(3))))
+
+main: fun -> i32
+{
+	printf("= %d\n", moved(false))
+	printf("= %d\n", moved(true))
+	printf("= %d\n", made(false))
+	printf("= %d\n", made(true))
+	printf("= %d\n", stored(false))
+	printf("= %d\n", stored(true))
+	printf("= %d\n", listed(false))
+	printf("= %d\n", listed(true))
+	printf("= %d\n", looped(false))
+	printf("= %d\n", looped(true))
+	printf("= %d\n", nested())
+	ret 0
+}

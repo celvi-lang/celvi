@@ -9,37 +9,37 @@ namespace Celvi.Core.Analysis;
 
 public sealed class KnownValues : IEquatable<KnownValues>
 {
-	private readonly (LocalVariableSymbol Symbol, Constant Value)[] _values;
+	private readonly (object Holder, Constant Value)[] _values;
 	private readonly int _hash;
 	
-	private KnownValues((LocalVariableSymbol Symbol, Constant Value)[] values)
+	private KnownValues((object Holder, Constant Value)[] values)
 	{
 		_values = values;
 		_hash = values.Aggregate(0,
-			static (sum, entry) => sum + HashCode.Combine(entry.Symbol, HashValue(entry.Value)));
+			static (sum, entry) => sum + HashCode.Combine(entry.Holder, HashValue(entry.Value)));
 	}
 	
 	public static KnownValues Empty { get; } = new([]);
 	
-	public IReadOnlyList<(LocalVariableSymbol Symbol, Constant Value)> Entries => _values;
+	public IReadOnlyList<(object Holder, Constant Value)> Entries => _values;
 	
-	public Constant? Get(LocalVariableSymbol symbol) =>
-		IndexOf(symbol) is var index and >= 0 ? _values[index].Value : null;
+	public Constant? Get(object holder) =>
+		IndexOf(holder) is var index and >= 0 ? _values[index].Value : null;
 	
-	public KnownValues With(LocalVariableSymbol symbol, Constant? value)
+	public KnownValues With(object holder, Constant? value)
 	{
-		var index = IndexOf(symbol);
+		var index = IndexOf(holder);
 		if (value is null)
 			return index < 0 ? this : new([.._values[..index], .._values[(index + 1)..]]);
 		
 		if (index < 0)
-			return new([.._values, (symbol, value)]);
+			return new([.._values, (holder, value)]);
 		
 		if (Same(_values[index].Value, value))
 			return this;
 		
-		var values = ((LocalVariableSymbol Symbol, Constant Value)[])_values.Clone();
-		values[index] = (symbol, value);
+		var values = ((object Holder, Constant Value)[])_values.Clone();
+		values[index] = (holder, value);
 		return new(values);
 	}
 	
@@ -48,25 +48,28 @@ public sealed class KnownValues : IEquatable<KnownValues>
 		if (ReferenceEquals(this, other))
 			return this;
 		
-		var kept = _values.Where(entry => other.Get(entry.Symbol) is { } value && Same(entry.Value, value)).ToArray();
+		var kept = _values.Where(entry => other.Get(entry.Holder) is { } value && Same(entry.Value, value)).ToArray();
 		return kept.Length == _values.Length ? this : new(kept);
 	}
+	
+	public KnownValues Without(Func<object, bool> isGone) =>
+		_values.Any(entry => isGone(entry.Holder)) ? new([.._values.Where(entry => !isGone(entry.Holder))]) : this;
 	
 	public bool Equals(KnownValues? other) => other is not null &&
 	                                          (ReferenceEquals(this, other) ||
 	                                           other._values.Length == _values.Length && other._hash == _hash &&
-	                                           _values.All(entry => other.Get(entry.Symbol) is { } value &&
+	                                           _values.All(entry => other.Get(entry.Holder) is { } value &&
 	                                                                Same(entry.Value, value)));
 	
 	public override bool Equals(object? obj) => obj is KnownValues other && Equals(other);
 	
 	public override int GetHashCode() => _hash;
 	
-	private int IndexOf(LocalVariableSymbol symbol)
+	private int IndexOf(object holder)
 	{
 		for (var i = 0; i < _values.Length; i++)
 		{
-			if (_values[i].Symbol == symbol)
+			if (ReferenceEquals(_values[i].Holder, holder))
 				return i;
 		}
 		
@@ -96,6 +99,7 @@ public sealed class ValueEvaluator(ConstantEvaluator evaluator)
 			new IntegerConstant(type, number),
 		ConstantValue { Value: bool flag } => BoolConstant.From(flag),
 		VariableValue { Variable.Symbol: LocalVariableSymbol local } => known.Get(local),
+		RegisterValue v => known.Get(v),
 		BinOpValue v => EvaluateBinary(v, known),
 		UnaryOpValue v => EvaluateUnary(v, known),
 		ConversionValue v => Evaluate(v.Source, known) is { } source ? Convert(source, v.Conversion) : null,

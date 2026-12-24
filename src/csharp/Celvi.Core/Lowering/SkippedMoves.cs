@@ -10,14 +10,16 @@ namespace Celvi.Core.Lowering;
 
 public readonly record struct Branch(IBlockTerminator Terminator, BasicBlock Target)
 {
-	public IBlockTerminator Redirect(BasicBlock taken, BasicBlock other)
+	public Value Condition => Operands.Of(Terminator).First();
+	
+	public IBlockTerminator Redirect(Value condition, BasicBlock taken, BasicBlock other)
 	{
 		var target = Target;
 		return Terminator switch
 		{
-			ConditionalBranchTerminator t => new ConditionalBranchTerminator(t.Condition, Pick(t.TrueTarget),
+			ConditionalBranchTerminator t => new ConditionalBranchTerminator(condition, Pick(t.TrueTarget),
 				Pick(t.FalseTarget), t.SourceLocation),
-			SwitchTerminator t => new SwitchTerminator(t.Value, Pick(t.DefaultTarget),
+			SwitchTerminator t => new SwitchTerminator(condition, Pick(t.DefaultTarget),
 				[..t.Cases.Select(c => (c.Value, Pick(c.Target)))], t.SourceLocation),
 			var terminator => terminator
 		};
@@ -37,6 +39,7 @@ public sealed class SkippedMoves
 	private readonly Dictionary<BasicBlock, ImmutableList<Branch>> _paths = [];
 	private readonly Dictionary<VariableSymbol, Value> _initializers = [];
 	private readonly HashSet<VariableSymbol> _written;
+	private readonly HashSet<Value> _registers;
 	
 	public SkippedMoves(LoweredFunction function, BasicBlock entry, IEnumerable<BasicBlock> others, TypePool typePool)
 	{
@@ -46,6 +49,10 @@ public sealed class SkippedMoves
 		HashSet<BasicBlock> region = [entry, ..others];
 		_blocks = CfgUtils.GetReversePostorder(entry).Where(region.Contains).ToList();
 		_written = _blocks.SelectMany(_linearizer.Linearize).OfType<WriteEvent>().Select(static e => e.Place.Root)
+			.ToHashSet();
+		
+		_registers = _blocks.SelectMany(static block => block.Instructions).OfType<RegisterInstruction>()
+			.Select(static Value (instruction) => instruction.Register)
 			.ToHashSet();
 		
 		foreach (var local in _blocks.SelectMany(static block => block.Instructions).OfType<LocalVarInstruction>())
@@ -62,7 +69,8 @@ public sealed class SkippedMoves
 		
 		return _blocks.SelectMany(block => _linearizer.Linearize(block).OfType<AccessEvent>()
 				.Where(IsDroppable)
-				.Select(move => GetGuards(_paths[block]) is { } guards ? new SkippedMove(move.Moved!, guards) : null))
+				.Select(move =>
+					GetGuards(_paths[block]) is { } guards ? new SkippedMove(Unfold(move.Moved!), guards) : null))
 			.OfType<SkippedMove>()
 			.Reverse()
 			.ToList();
@@ -85,7 +93,12 @@ public sealed class SkippedMoves
 		                                                });
 	
 	private bool IsUnchanged(Value index) => _linearizer.Linearize(new ExpressionInstruction(index))
-		.All(e => e is AccessEvent read && !IsChanged(read.Place.Root));
+		.All(e => e is AccessEvent read && !IsChanged(read.Place.Root)) && Operands.FindRegisters([index])
+		.Where(_registers.Contains)
+		.All(register => IsUnchanged(register.Definition));
+	
+	private Value Unfold(Value value) =>
+		_registers.Contains(value) ? Unfold(value.Definition) : Operands.Rebuild(value, Unfold, Unfold);
 	
 	private bool IsChanged(VariableSymbol symbol) => _written.Contains(symbol) || _initializers.ContainsKey(symbol);
 	
@@ -118,6 +131,7 @@ public sealed class SkippedMoves
 	private Value? Repeat(Value value) => value switch
 	{
 		ConstantValue => value,
+		RegisterValue => _registers.Contains(value) ? Repeat(value.Definition) : value,
 		VariableValue { Variable.Symbol: var symbol } when _written.Contains(symbol) => null,
 		VariableValue { Variable.Symbol: var symbol } when _initializers.TryGetValue(symbol, out var initializer) =>
 			Repeat(initializer),
@@ -154,6 +168,7 @@ public sealed class SkippedMoves
 	private bool DependsOnWork(Value value) => value switch
 	{
 		ConstantValue => false,
+		RegisterValue => _registers.Contains(value) && DependsOnWork(value.Definition),
 		VariableValue { Variable.Symbol: var symbol } => !_written.Contains(symbol) &&
 		                                                 _initializers.TryGetValue(symbol, out var initializer) &&
 		                                                 DependsOnWork(initializer),

@@ -19,8 +19,7 @@ public sealed partial class Lowerer
 			var sourceLocation = Join(leftNode.Syntax.SourceLocation, rightNode.Syntax.SourceLocation);
 			
 			var resultSymbol = CreateTempSymbol(NativeSymbols.Bool, "sc_result");
-			GetOrMakeBlock().Instructions.Add(new LocalVarInstruction(resultSymbol, new UndefValue(NativeSymbols.Bool),
-				leftNode.Syntax.SourceLocation, CurrentScopeId));
+			Declare(resultSymbol, new UndefValue(NativeSymbols.Bool), leftNode.Syntax.SourceLocation, CurrentScopeId);
 			
 			var result = new VariableValue(new(resultSymbol, NativeSymbols.Bool), sourceLocation);
 			
@@ -41,9 +40,7 @@ public sealed partial class Lowerer
 			
 			if (currentBlock is not null)
 			{
-				currentBlock.Instructions.Add(
-					new ExpressionInstruction(new AssignValue(NativeSymbols.Bool, result, right, sourceLocation)));
-				
+				Assign(result, right, sourceLocation);
 				currentBlock.FillTerminator(new BranchTerminator(mergeBlock, rightNode.Syntax.SourceLocation));
 			}
 			
@@ -69,7 +66,7 @@ public sealed partial class Lowerer
 		}
 		
 		private List<Value> LowerOperands(IReadOnlyList<IResolvedExpressionNode> operands,
-			Func<int, Passing>? passing = null, bool isPlaceOperator = false)
+			Func<int, Passing>? passing = null, bool isPlaceOperator = false, Func<Value, Value>? read = null)
 		{
 			var values = new List<Value>(operands.Count);
 			var passings = new List<Passing>(operands.Count);
@@ -82,12 +79,17 @@ public sealed partial class Lowerer
 				if (MayEmit(operand) || passings[i] == Passing.Place && !IsPlace(operand))
 					SettleOperands(values, passings, deferred);
 				
-				values.Add(passings[i] switch
+				var (block, start) = (currentBlock, currentBlock?.Instructions.Count ?? 0);
+				var value = passings[i] switch
 				{
 					Passing.Place => LowerAddress(operand),
 					Passing.Consume => Consume(VisitNode(operand)),
 					_ => VisitNode(operand)
-				});
+				};
+				
+				values.Add(deferred[i] || value is MoveValue ? value : Operand(read?.Invoke(value) ?? value));
+				if (block is not null)
+					SettleMoves(values, block, start);
 			}
 			
 			if (values.Count > 1 &&
@@ -95,6 +97,24 @@ public sealed partial class Lowerer
 				SettleOperands(values, passings, deferred);
 			
 			return values;
+		}
+		
+		private void SettleMoves(List<Value> values, BasicBlock block, int start)
+		{
+			for (var i = 0; i < values.Count - 1; i++)
+			{
+				if (values[i] is not MoveValue move || Operands.FindRoot(move.Place) is not { } root ||
+				    root is LocalVariableSymbol local && _temporaries.Contains(local) ||
+				    !block.Instructions.Skip(start).Any(instruction => Operands.Mentions(instruction, root)))
+					continue;
+				
+				var symbol = CreateTempSymbol(move.Type, "operand");
+				block.Instructions.Insert(start++, new LocalVarInstruction(symbol, move, move.SourceLocation,
+					CurrentScopeId));
+				
+				TrackDrop(symbol, CurrentScopeId);
+				values[i] = Consume(new VariableValue(new(symbol, move.Type), move.SourceLocation));
+			}
 		}
 		
 		private static bool DefersAccess(IResolvedExpressionNode operand, Passing passing, bool isReceiver) =>
@@ -232,7 +252,7 @@ public sealed partial class Lowerer
 				args.Insert(0, new UnaryOpValue(_typePool.GetPointerType(place.Type), place, UnaryOperation.AddressOf,
 					location));
 				
-				GetOrMakeBlock().Instructions.Add(new ExpressionInstruction(new CallValue(compound, args, location)));
+				Evaluate(new CallValue(compound, args, location));
 				return new CallValue(node.Setter,
 					[..PassReceiver(node.Setter, receiver), PassChainArgument(place, node.Setter, valueIndex)],
 					location);

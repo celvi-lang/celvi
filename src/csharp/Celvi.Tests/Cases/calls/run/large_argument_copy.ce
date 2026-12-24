@@ -1,0 +1,76 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+Block: rec
+{
+	cells: array[i32, 40]
+
+	shifted: fun(self, by: i32) -> Block
+	{
+		var result = self
+		for i in 0..40
+			result.cells[i] += by
+
+		ret result
+	}
+}
+
+grow: fun(block: ptr[Block]) -> i32
+{
+	block.cells[0] += 7
+	ret block.cells[0]
+}
+
+grown: fun(block: ptr[Block]) -> bool
+{
+	block.cells[0] += 7
+	ret true
+}
+
+fill: fun(value: i32) -> Block
+{
+	var result: Block
+	for i in 0..40
+		result.cells[i] = value
+
+	ret result
+}
+
+show: fun(block: Block, extra: i32) -> i32
+{
+	printf("%d %d\n", block.cells[0], extra)
+	ret block.cells[39]
+}
+
+choose: fun(block: Block, flag: bool) => printf("%d %d\n", block.cells[0], flag)
+
+both: fun(a: Block, b: Block) -> Block
+{
+	var result = a
+	result.cells[0] = a.cells[0] * 10 + b.cells[0]
+	ret result
+}
+
+main: fun -> i32
+{
+	var block = fill(0)
+	show(block, grow(@block))
+	choose(block, block.cells[0] > 0 && grown(@block))
+	show(fill(1), show(fill(2), 0))
+	show(both(fill(1), fill(2)), 0)
+	show(both(both(fill(1), fill(2)), both(fill(3), fill(4))), 0)
+	show(fill(1).shifted(2).shifted(3), fill(4).cells[7])
+
+	var sum = 0
+	for i in 0..4
+		sum += show(both(fill(i), fill(i + 1)), sum)
+
+	printf("%d\n", sum)
+	val pair = [fill(5), fill(6)]
+	printf("%d %d\n", pair[0].cells[3], pair[1].cells[3])
+	ret 0
+}

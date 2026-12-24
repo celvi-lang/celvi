@@ -7,22 +7,58 @@ namespace Celvi.Core.CodeGen;
 
 public sealed partial class CodeGenerator
 {
-	private void EmitInstruction(LLVMBuilderRef builder, IInstruction instruction)
+	private readonly Dictionary<RegisterValue, LLVMValueRef> _registers = [];
+	private readonly Dictionary<RegisterValue, object?> _lastUses = [];
+	private readonly Dictionary<RegisterValue, int> _heldSlots = [];
+	
+	private void FindLastUses(List<BasicBlock> order)
 	{
-		var function = builder.InsertBlock.Parent;
-		var outermost = _temporaryIndices.TryAdd(function, 0);
-		try
+		_registers.Clear();
+		_lastUses.Clear();
+		_heldSlots.Clear();
+		foreach (var block in order)
 		{
-			EmitInstructionBody(builder, instruction);
-		}
-		finally
-		{
-			if (outermost)
-				_temporaryIndices.Remove(function);
+			var defined = new HashSet<RegisterValue>();
+			foreach (var instruction in block.Instructions)
+			{
+				Use(Operands.Of(instruction), instruction);
+				if (instruction is RegisterInstruction { Register: var register } && IsLarge(register.Type))
+					defined.Add(register);
+			}
+			
+			Use(Operands.Of(block.Terminator), block.Terminator);
+			continue;
+			
+			void Use(IEnumerable<Value> values, object user)
+			{
+				foreach (var register in Operands.FindRegisters(values))
+					_lastUses[register] = defined.Contains(register) ? user : null;
+			}
 		}
 	}
 	
-	private void EmitInstructionBody(LLVMBuilderRef builder, IInstruction instruction)
+	private void EmitBody(BasicBlock block, Dictionary<BasicBlock, LLVMBasicBlockRef> blockMap, LLVMBuilderRef builder)
+	{
+		foreach (var instruction in block.Instructions)
+			EmitStep(builder, instruction, () => EmitInstruction(builder, instruction));
+		
+		EmitStep(builder, block.Terminator, () => EmitTerminator(builder, block.Terminator, blockMap));
+	}
+	
+	private void EmitStep(LLVMBuilderRef builder, object step, Action emit)
+	{
+		var function = builder.InsertBlock.Parent;
+		_temporaryIndices[function] = _heldSlots.Values.DefaultIfEmpty(0).Max();
+		emit();
+		if (step is RegisterInstruction { Register: var register } && IsLarge(register.Type))
+			_heldSlots[register] = _temporaryIndices[function];
+		
+		_temporaryIndices.Remove(function);
+		foreach (var held in _heldSlots.Keys.Where(held => _lastUses.GetValueOrDefault(held, step) == step).ToList())
+			_heldSlots.Remove(held);
+	}
+	
+	private void EmitInstruction(LLVMBuilderRef builder, IInstruction instruction)
 	{
 		if (instruction is MetadataLoopInstruction)
 			return;
@@ -53,6 +89,12 @@ public sealed partial class CodeGenerator
 				
 				break;
 			}
+			
+			case RegisterInstruction { Register: var register }:
+				if (!IsLambdaConversion(register.Definition))
+					_registers[register] = EmitValue(register.Definition, builder);
+				
+				break;
 			
 			case ExpressionInstruction i:
 			{
@@ -120,22 +162,6 @@ public sealed partial class CodeGenerator
 	};
 	
 	private void EmitTerminator(LLVMBuilderRef builder, IBlockTerminator terminator,
-		Dictionary<BasicBlock, LLVMBasicBlockRef> blockMap)
-	{
-		var function = builder.InsertBlock.Parent;
-		var outermost = _temporaryIndices.TryAdd(function, 0);
-		try
-		{
-			EmitTerminatorBody(builder, terminator, blockMap);
-		}
-		finally
-		{
-			if (outermost)
-				_temporaryIndices.Remove(function);
-		}
-	}
-	
-	private void EmitTerminatorBody(LLVMBuilderRef builder, IBlockTerminator terminator,
 		Dictionary<BasicBlock, LLVMBasicBlockRef> blockMap)
 	{
 		SetLocation(builder, terminator.SourceLocation);
@@ -217,6 +243,8 @@ public sealed partial class CodeGenerator
 	
 	private LLVMValueRef EmitValue(Value value, LLVMBuilderRef builder) => value switch
 	{
+		RegisterValue v => IsLambdaConversion(v.Definition) ? EmitValue(v.Definition, builder) : _registers[v],
+		_ when FoldMetadata(value) is { } folded => folded ? _true : _false,
 		ConstantValue { Value: null } v when IsLarge(v.Type) => EmitZeroed(builder, v.Type, "zero"),
 		ConstantValue v => EmitConstant(v),
 		ZeroValue or DefaultValue => EmitZeroed(builder, value.Type, "zero"),

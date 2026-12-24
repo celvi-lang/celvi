@@ -119,7 +119,7 @@ public sealed class MemoryChecker(TypePool typePool, ConstantEvaluator evaluator
 		foreach (var branch in function.Blocks.Select(static block => block.Terminator)
 			         .OfType<ConditionalBranchTerminator>())
 		{
-			if (branch.Condition is MetadataValue { Kind: not MetadataKind.HasItem, Loop: { } loop } test)
+			if (branch.Condition.Definition is MetadataValue { Kind: not MetadataKind.HasItem, Loop: { } loop } test)
 				branch.DecidedCondition = typePool.DecideItemTest(test.Kind, loop, test.Tested, test.Described,
 					test.IsConstantTest);
 		}

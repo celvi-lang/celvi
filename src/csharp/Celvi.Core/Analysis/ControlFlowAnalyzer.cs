@@ -51,49 +51,12 @@ public sealed class ControlFlowAnalyzer(DiagnosticList diagnostics)
 			});
 	}
 	
-	private static IEnumerable<Value> GetValues(BasicBlock block) => block.Instructions
-		.Select(static instruction => instruction switch
-		{
-			LocalVarInstruction local => local.Initializer,
-			ExpressionInstruction expression => expression.Value,
-			_ => null
-		})
-		.Append(block.Terminator switch
-		{
-			ReturnTerminator ret => ret.Value,
-			ConditionalBranchTerminator branch => branch.Condition,
-			SwitchTerminator branch => branch.Value,
-			_ => null
-		})
-		.OfType<Value>();
+	private static IEnumerable<Value> GetValues(BasicBlock block) =>
+		block.Instructions.SelectMany(Operands.Of).Concat(Operands.Of(block.Terminator));
 	
 	private static bool CallsFunction(Value value, FunctionSymbol function) =>
 		value is CallValue call && call.Function.Symbol == function ||
-		GetOperands(value).OfType<Value>().Any(operand => CallsFunction(operand, function));
-	
-	private static IEnumerable<Value?> GetOperands(Value value) => value switch
-	{
-		MoveValue move => [move.Place],
-		ConversionValue conversion => [conversion.Source],
-		CallValue call => [..call.Arguments],
-		IndirectCallValue call => [call.Target, ..call.Arguments],
-		ClosureValue closure => [..closure.Captures],
-		IndexerValue indexer => [indexer.Target, indexer.Index],
-		AccessValue access => [access.Target],
-		EnumValue enumValue => [..enumValue.Payload],
-		EnumTagValue tag => [tag.Target],
-		EnumPayloadValue payload => [payload.Target],
-		ArrayValue array => [..array.Elements],
-		FStrValue fstr => [fstr.Text, fstr.Values],
-		FStrPartValue part => [part.Target, part.Index],
-		AtomicValue atomic => [atomic.Pointer, atomic.Expected, atomic.Operand],
-		UnaryOpValue unary => [unary.Operand],
-		BinOpValue binary => [binary.Left, binary.Right],
-		AssignValue assign => [assign.Left, assign.Right],
-		PointerOffsetValue offset => [offset.Pointer, offset.Offset],
-		PointerDifferenceValue difference => [difference.Left, difference.Right],
-		_ => []
-	};
+		Operands.Of(value).Any(operand => CallsFunction(operand, function));
 	
 	private void DetectUnreachableCode(LoweredFunction function)
 	{

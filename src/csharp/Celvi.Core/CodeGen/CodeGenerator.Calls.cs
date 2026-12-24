@@ -55,8 +55,8 @@ public sealed unsafe partial class CodeGenerator
 			return EmitBoundMethodCall(v, method, builder);
 		
 		var functionType = (FunctionType)Substitute(v.FunctionType);
-		if (FindKnownLambda(v.Target) is var (lambdaType, source))
-			return EmitLambdaCall(v, lambdaType, source, builder);
+		if (FindKnownLambda(v.Target) is { } lambdaType)
+			return EmitLambdaCall(v, lambdaType, builder);
 		
 		var target = EmitValue(v.Target, builder);
 		var args = v.Arguments.Select(a => EmitValue(a, builder)).ToList();
@@ -77,20 +77,21 @@ public sealed unsafe partial class CodeGenerator
 			functionType.ParameterTypes, functionType.ReturnType, args, builder);
 	}
 	
-	private (FunctionType Lambda, Value Source)? FindKnownLambda(Value target)
+	private bool IsLambdaConversion(Value value) =>
+		value is ConversionValue { Conversion: CallableConversion } && FindKnownLambda(value) is not null;
+	
+	private FunctionType? FindKnownLambda(Value target)
 	{
-		if (target is ConversionValue { Conversion: CallableConversion conversion } converted &&
-		    Substitute(conversion.From) is FunctionType { Lambda: not null } converting)
-			return (converting, converted.Source);
+		var type = target.Definition is ConversionValue { Conversion: CallableConversion conversion }
+			? conversion.From
+			: target.Type;
 		
-		return Substitute(target.Type) is FunctionType { Lambda: not null } lambda ? (lambda, target) : null;
+		return Substitute(type) is FunctionType { Lambda: not null } lambda ? lambda : null;
 	}
 	
-	private LLVMValueRef EmitLambdaCall(IndirectCallValue v, FunctionType lambdaType, Value source,
-		LLVMBuilderRef builder)
+	private LLVMValueRef EmitLambdaCall(IndirectCallValue v, FunctionType lambdaType, LLVMBuilderRef builder)
 	{
 		var lambda = lambdaType.Lambda!.Value;
-		EmitValue(source, builder);
 		LLVMValueRef[] args = [..v.Arguments.Select(a => EmitValue(a, builder))];
 		GetFunctionValue(lambda);
 		var known = current.Functions[lambda];

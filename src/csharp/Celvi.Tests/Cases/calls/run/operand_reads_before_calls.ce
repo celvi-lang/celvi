@@ -1,0 +1,76 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+Counter: rec
+{
+	n: i32
+
+	bump: fun(mut self) -> i32
+	{
+		self.n += 100
+		ret 5
+	}
+}
+
+total: var i32 = 0
+
+bump: fun(slot: ptr[i32]) -> i32
+{
+	*slot += 100
+	ret 5
+}
+
+raise: fun -> i32
+{
+	total += 100
+	ret 5
+}
+
+check: fun(slot: ptr[i32]) -> bool
+{
+	*slot += 100
+	ret true
+}
+
+pair: fun(a: i32, b: i32) => printf("%d %d\n", a, b)
+
+flagged: fun(a: i32, b: bool) => printf("%d %d\n", a, b)
+
+triple: fun(a: i32, b: i32, c: i32) => printf("%d %d %d\n", a, b, c)
+
+main: fun -> i32
+{
+	var x: i32 = 1
+	printf("%d\n", x + bump(@x))
+	printf("%d\n", bump(@x) + x)
+	pair(x, bump(@x))
+	pair(bump(@x), x)
+	flagged(x, x > 0 && check(@x))
+	triple(x, bump(@x), x)
+	pair(x, match check(@x) { true => x, false => 0 })
+	pair(x * 2, bump(@x))
+	pair(-x, bump(@x))
+
+	var counter = Counter(1)
+	printf("%d\n", counter.n + counter.bump())
+	pair(counter.n, counter.bump())
+	printf("%d\n", counter.bump() + counter.n)
+
+	total = 1
+	printf("%d\n", total + raise())
+	pair(total, raise())
+
+	var numbers = [1, 2, 3]
+	pair(numbers[1], bump(@numbers[1]))
+	printf("%d\n", numbers[2] + bump(@numbers[2]))
+
+	val pointer = @x
+	x = 1
+	pair(*pointer, bump(pointer))
+	printf("%d\n", *pointer + bump(pointer))
+	ret 0
+}

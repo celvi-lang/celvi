@@ -155,42 +155,8 @@ public sealed class ExportSurface
 		
 		foreach (var block in body.Blocks)
 		{
-			foreach (var instruction in block.Instructions)
-			{
-				switch (instruction)
-				{
-					case LocalVarInstruction local:
-						WalkValue(local.Initializer);
-						break;
-					
-					case ExpressionInstruction expression:
-						WalkValue(expression.Value);
-						break;
-					
-					case DropInstruction drop:
-						WalkValue(drop.Value);
-						break;
-					
-					case DropElementsInstruction drop:
-						WalkValue(drop.Array);
-						break;
-				}
-			}
-			
-			switch (block.Terminator)
-			{
-				case ReturnTerminator { Value: { } value }:
-					WalkValue(value);
-					break;
-				
-				case ConditionalBranchTerminator branch:
-					WalkValue(branch.Condition);
-					break;
-				
-				case SwitchTerminator branch:
-					WalkValue(branch.Value);
-					break;
-			}
+			foreach (var value in block.Instructions.SelectMany(Operands.Of).Concat(Operands.Of(block.Terminator)))
+				WalkValue(value);
 		}
 	}
 	
@@ -346,11 +312,8 @@ public sealed class ExportSurface
 		}
 	}
 	
-	private void WalkValue(Value? value)
+	private void WalkValue(Value value)
 	{
-		if (value is null)
-			return;
-		
 		ReachType(value.Type);
 		switch (value)
 		{
@@ -366,18 +329,12 @@ public sealed class ExportSurface
 				ReachGlobal(global.Global.Symbol);
 				break;
 			
-			case MoveValue move:
-				WalkValue(move.Place);
-				break;
-			
 			case ConversionValue conversion:
 				WalkConversion(conversion.Conversion);
-				WalkValue(conversion.Source);
 				break;
 			
 			case CallValue call:
 				ReachFunction(call.Function);
-				WalkValues(call.Arguments);
 				break;
 			
 			case FunctionReferenceValue reference:
@@ -386,85 +343,11 @@ public sealed class ExportSurface
 			
 			case ClosureValue closure:
 				ReachFunction(closure.Function);
-				WalkValues(closure.Captures);
-				break;
-			
-			case IndirectCallValue call:
-				WalkValue(call.Target);
-				WalkValues(call.Arguments);
-				break;
-			
-			case IndexerValue indexer:
-				WalkValue(indexer.Target);
-				WalkValue(indexer.Index);
-				break;
-			
-			case AccessValue access:
-				WalkValue(access.Target);
-				break;
-			
-			case EnumValue enumValue:
-				WalkValues(enumValue.Payload);
-				break;
-			
-			case EnumTagValue tag:
-				WalkValue(tag.Target);
-				break;
-			
-			case EnumPayloadValue payload:
-				WalkValue(payload.Target);
-				break;
-			
-			case ArrayValue array:
-				WalkValues(array.Elements);
-				break;
-			
-			case FStrValue fstr:
-				WalkValue(fstr.Text);
-				WalkValue(fstr.Values);
-				break;
-			
-			case AtomicValue atomic:
-				WalkValue(atomic.Pointer);
-				WalkValue(atomic.Expected);
-				WalkValue(atomic.Operand);
-				break;
-			
-			case FStrPartValue part:
-				WalkValue(part.Target);
-				WalkValue(part.Index);
-				break;
-			
-			case UnaryOpValue unary:
-				WalkValue(unary.Operand);
-				break;
-			
-			case BinOpValue binary:
-				WalkValue(binary.Left);
-				WalkValue(binary.Right);
-				break;
-			
-			case AssignValue assign:
-				WalkValue(assign.Left);
-				WalkValue(assign.Right);
-				break;
-			
-			case PointerOffsetValue offset:
-				WalkValue(offset.Pointer);
-				WalkValue(offset.Offset);
-				break;
-			
-			case PointerDifferenceValue difference:
-				WalkValue(difference.Left);
-				WalkValue(difference.Right);
 				break;
 		}
-	}
-	
-	private void WalkValues(IEnumerable<Value> values)
-	{
-		foreach (var value in values)
-			WalkValue(value);
+		
+		foreach (var operand in Operands.Of(value))
+			WalkValue(operand);
 	}
 	
 	private void WalkConversion(Conversion conversion)

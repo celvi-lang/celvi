@@ -153,10 +153,7 @@ public sealed partial class Lowerer
 			if (cases.Count == 0)
 				return false;
 			
-			GetOrMakeBlock().SetTerminator(new SwitchTerminator(CaptureAsAtomic(selector, "selector"), defaultTarget,
-				[..cases], location));
-			
-			currentBlock = null;
+			End(new SwitchTerminator(Operand(selector), defaultTarget, [..cases], location));
 			return true;
 		}
 		
@@ -174,14 +171,11 @@ public sealed partial class Lowerer
 		private void LowerPatternTest(Value subject, ResolvedPattern pattern, BasicBlock success, BasicBlock failure)
 		{
 			var location = subject.SourceLocation;
-			var block = GetOrMakeBlock();
+			GetOrMakeBlock();
 			if (pattern.TestedType is not null)
 			{
 				var tested = pattern.IsConditional ? CreateBlock("match_fields") : success;
-				block.SetTerminator(new ConditionalBranchTerminator(TestDyn(subject, pattern), tested, failure,
-					location));
-				
-				currentBlock = null;
+				Branch(TestDyn(subject, pattern), tested, failure, location);
 				if (tested == success)
 					return;
 				
@@ -213,9 +207,7 @@ public sealed partial class Lowerer
 				.ToList();
 			
 			var matched = elements.Count == 0 ? success : CreateBlock("match_payload");
-			block.SetTerminator(new ConditionalBranchTerminator(TestCase(subject, enumCase), matched, failure,
-				location));
-			
+			Branch(TestCase(subject, enumCase), matched, failure, location);
 			currentBlock = matched;
 			var payloadTypes = _typePool.GetPayloadTypes((EnumSymbol)subject.Type, enumCase);
 			for (var i = 0; i < elements.Count; i++)
@@ -279,7 +271,7 @@ public sealed partial class Lowerer
 				? new UnaryOpValue(pointer, value, UnaryOperation.AddressOf, location)
 				: value;
 			
-			Declare(GetOrMakeBlock(), new LocalVarInstruction(subject, initializer, location, CurrentScopeId));
+			Declare(subject, initializer, location, CurrentScopeId);
 		}
 		
 		private Value LowerDynAddress(IResolvedExpressionNode node)
@@ -298,9 +290,8 @@ public sealed partial class Lowerer
 				return;
 			
 			var location = binding.Identifier.SourceLocation;
-			GetOrMakeBlock().Instructions.Add(new LocalVarInstruction(binding,
-				new ConversionValue(address, new DynCastConversion(address.Type, binding.Type), location), location,
-				CurrentScopeId));
+			Declare(binding, new ConversionValue(address, new DynCastConversion(address.Type, binding.Type), location),
+				location, CurrentScopeId);
 		}
 		
 		private void LowerBranch(IResolvedExpressionNode condition, BasicBlock trueBlock, BasicBlock falseBlock)
@@ -356,8 +347,8 @@ public sealed partial class Lowerer
 			
 			GetOrMakeBlock();
 			var value = VisitNode(condition);
-			currentBlock?.SetTerminator(new ConditionalBranchTerminator(value, trueBlock, falseBlock, location));
-			currentBlock = null;
+			if (currentBlock is not null)
+				Branch(value, trueBlock, falseBlock, location);
 		}
 		
 		private static bool Binds(IResolvedExpressionNode condition) => condition switch
@@ -380,7 +371,9 @@ public sealed partial class Lowerer
 			return value is VariableValue or GlobalValue or AccessValue or IndexerValue
 				or UnaryOpValue { Op: UnaryOperation.Dereference }
 				? StabilizeStorage(value)
-				: CaptureAsAtomic(value, "scrutinee");
+				: IsStable(value)
+					? value
+					: StoreTemporary(value, "scrutinee");
 		}
 		
 		private BinOpValue TestCase(Value scrutinee, EnumCaseSymbol enumCase)
@@ -460,13 +453,11 @@ public sealed partial class Lowerer
 			
 			var location = binding.Identifier.SourceLocation;
 			if (binding is { Type: PointerType pointer } && PointsToSlot(binding))
-				GetOrMakeBlock().Instructions.Add(new LocalVarInstruction(binding,
-					new UnaryOpValue(pointer, slot, UnaryOperation.AddressOf, location), location, CurrentScopeId));
+				slot = new UnaryOpValue(pointer, slot, UnaryOperation.AddressOf, location);
 			else if (_typePool.NeedsDrop(slot.Type))
-				Declare(GetOrMakeBlock(),
-					new LocalVarInstruction(binding, new MoveValue(slot), location, CurrentScopeId));
-			else
-				GetOrMakeBlock().Instructions.Add(new LocalVarInstruction(binding, slot, location, CurrentScopeId));
+				slot = new MoveValue(slot);
+			
+			Declare(binding, slot, location, CurrentScopeId);
 		}
 		
 		private void ReleaseScrutinee(Value scrutinee, ResolvedPattern? pattern, bool isGuarded)
@@ -477,7 +468,7 @@ public sealed partial class Lowerer
 			if (pattern is { Case: not null })
 			{
 				ReleasePayload(scrutinee, pattern);
-				GetOrMakeBlock().Instructions.Add(new ExpressionInstruction(Consume(scrutinee)));
+				Evaluate(Consume(scrutinee));
 			}
 			else if (pattern is { Record: not null, TestedType: null } && MovesParts(pattern))
 			{

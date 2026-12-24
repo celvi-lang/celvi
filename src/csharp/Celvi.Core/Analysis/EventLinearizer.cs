@@ -81,6 +81,10 @@ public sealed class EventLinearizer
 				AddValue(i.Value);
 				break;
 			
+			case RegisterInstruction i:
+				AddValue(i.Register.Definition);
+				break;
+			
 			case DropInstruction i:
 				AddOperands(i.Value);
 				if (FindPlace(i.Value) is not { } place)
@@ -243,7 +247,7 @@ public sealed class EventLinearizer
 		}
 	}
 	
-	private static IEnumerable<Value> FindLent(Value argument) => argument switch
+	private static IEnumerable<Value> FindLent(Value argument) => argument.Definition switch
 	{
 		UnaryOpValue { Op: UnaryOperation.AddressOf } v => [v.Operand],
 		ConversionValue v => FindLent(v.Source),
