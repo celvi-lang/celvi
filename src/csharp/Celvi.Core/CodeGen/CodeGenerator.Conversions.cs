@@ -14,7 +14,7 @@ public sealed partial class CodeGenerator
 	private LLVMValueRef EmitConversion(ConversionValue v, LLVMBuilderRef builder) => v.Conversion switch
 	{
 		IdentityConversion => EmitValue(v.Source, builder),
-		IntegerConversion { To: var to } c when Substitute(to) == NativeSymbols.Char =>
+		IntegerConversion { To: var to } c when to == NativeSymbols.Char =>
 			ConvertToChar(EmitValue(v.Source, builder), c.FromSigned, v.SourceLocation, builder),
 		IntegerConversion c => ConvertInteger(EmitValue(v.Source, builder), MapTypeSymbol(c.To), c.FromSigned,
 			c.ToSigned, v.SourceLocation, builder),
@@ -22,7 +22,6 @@ public sealed partial class CodeGenerator
 		NativeConversion c => EmitNativeConversion(c, v, builder),
 		EnumConversion c => EmitEnumConversion(c, v, builder),
 		FreeConversion or MatchConversion => EmitValue(v.Source, builder),
-		FunctionConversion c => EmitValue(new CallValue(c.Function, [v.Source], v.SourceLocation), builder),
 		DynConversion c => EmitDynConversion(c, v, builder),
 		DynUpcastConversion c => EmitDynUpcast(c, v, builder),
 		DynLayoutConversion c => EmitDynLayout(c, v, builder),
@@ -30,7 +29,7 @@ public sealed partial class CodeGenerator
 		DynCastConversion => builder.BuildExtractValue(EmitValue(v.Source, builder), 0, "object"),
 		CallableConversion c => EmitCallableConversion(c, v, builder),
 		ExternalFunctionConversion c => BuildFunctionValue(MapTypeSymbol(c.To),
-			GetExternalCallThunk((FunctionType)Substitute(c.From), (FunctionType)Substitute(c.To)),
+			GetExternalCallThunk((FunctionType)c.From, (FunctionType)c.To),
 			EmitValue(v.Source, builder), builder),
 		DiscardConversion c => EmitDiscardConversion(c, v, builder),
 		_ => throw new InvalidOperationException()
@@ -40,8 +39,8 @@ public sealed partial class CodeGenerator
 		LLVMBuilderRef builder)
 	{
 		var value = EmitValue(v.Source, builder);
-		var source = (FunctionType)Substitute(conversion.From);
-		var target = (FunctionType)Substitute(conversion.To);
+		var source = (FunctionType)conversion.From;
+		var target = (FunctionType)conversion.To;
 		if (source.Lambda is { } lambda)
 			return EmitFunctionReference(lambda, target);
 		
@@ -68,8 +67,8 @@ public sealed partial class CodeGenerator
 	{
 		var address = EmitValue(v.Source, builder);
 		var type = MapTypeSymbol(conversion.To);
-		var target = (FunctionType)Substitute(conversion.To);
-		switch (Substitute(conversion.From))
+		var target = (FunctionType)conversion.To;
+		switch (conversion.From)
 		{
 			case ClosureType closure:
 				return BuildFunctionValue(type, GetCallEntry(closure, target), address, builder);
@@ -112,49 +111,20 @@ public sealed partial class CodeGenerator
 	private LLVMValueRef EmitNativeConversion(NativeConversion c, ConversionValue v, LLVMBuilderRef builder)
 	{
 		var source = EmitValue(v.Source, builder);
-		
-		// Pointers
-		switch (c)
+		var type = MapTypeSymbol(c.To);
+		return (c.From, c.To) switch
 		{
-			case { From: PointerType, To: PointerType }:
-			{
-				var destType = MapTypeSymbol(c.To);
-				return builder.BuildBitCast(source, destType, "ptrcast");
-			}
-			
-			case { From: PointerType, To: IntegerType }:
-			{
-				var destType = MapTypeSymbol(c.To);
-				return builder.BuildPtrToInt(source, destType, "ptrtoint");
-			}
-			
-			case { From: IntegerType, To: PointerType }:
-			{
-				var destType = MapTypeSymbol(c.To);
-				return builder.BuildIntToPtr(source, destType, "inttoptr");
-			}
-			
-			case { From: PrimitiveType { Kind: PrimitiveTypeKind.CStr }, To: IntegerType }:
-			{
-				var destType = MapTypeSymbol(c.To);
-				return builder.BuildPtrToInt(source, destType, "cstrtoint");
-			}
-			
-			case { From: IntegerType, To: PrimitiveType { Kind: PrimitiveTypeKind.CStr } }:
-			{
-				var destType = MapTypeSymbol(c.To);
-				return builder.BuildIntToPtr(source, destType, "inttocstr");
-			}
-			
-			case { From: PrimitiveType { Kind: PrimitiveTypeKind.Bool }, To: IntegerType }:
-			{
-				var destType = MapTypeSymbol(c.To);
-				return builder.BuildZExt(source, destType, "booltoint");
-			}
-			
-			default:
-				throw new InvalidOperationException();
-		}
+			(PointerType, PointerType) => builder.BuildBitCast(source, type, "ptrcast"),
+			(PointerType, IntegerType) => builder.BuildPtrToInt(source, type, "ptrtoint"),
+			(IntegerType, PointerType) => builder.BuildIntToPtr(source, type, "inttoptr"),
+			(PrimitiveType { Kind: PrimitiveTypeKind.CStr }, IntegerType) =>
+				builder.BuildPtrToInt(source, type, "cstrtoint"),
+			(IntegerType, PrimitiveType { Kind: PrimitiveTypeKind.CStr }) =>
+				builder.BuildIntToPtr(source, type, "inttocstr"),
+			(PrimitiveType { Kind: PrimitiveTypeKind.Bool }, IntegerType) =>
+				builder.BuildZExt(source, type, "booltoint"),
+			_ => throw new InvalidOperationException()
+		};
 	}
 	
 	private bool IsAddressable(Value value) => value switch
@@ -272,15 +242,9 @@ public sealed partial class CodeGenerator
 		var sourceName = source.TypeOf.Kind == LLVMTypeKind.LLVMFloatTypeKind ? "f32" : "f64";
 		var name = $"llvm.{(isSigned ? "fptosi" : "fptoui")}.sat.i{destType.IntWidth}.{sourceName}";
 		var functionType = LLVMTypeRef.CreateFunction(destType, [source.TypeOf]);
-		return builder.BuildCall2(functionType, GetIntrinsic(name, functionType), [source]);
-	}
-	
-	private LLVMValueRef GetIntrinsic(string name, LLVMTypeRef functionType)
-	{
-		var function = current.Module.GetNamedFunction(name);
-		return function.Handle == nint.Zero ? current.Module.AddFunction(name, functionType) : function;
+		return builder.BuildCall2(functionType, GetNamedFunction(name, functionType), [source]);
 	}
 	
 	private uint CountBits(TypeSymbol type) =>
-		(uint)_typePool.SizeTable.GetSize(Substitute(type)).CountBits(_pointerSize * 8);
+		(uint)_typePool.SizeTable.GetSize(type).CountBits(_pointerSize * 8);
 }

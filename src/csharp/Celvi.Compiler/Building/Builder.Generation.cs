@@ -4,6 +4,7 @@ using Celvi.Compiler.Projects;
 using Celvi.Core.Binding;
 using Celvi.Core.CodeGen;
 using Celvi.Core.Collections;
+using Celvi.Core.Instantiation;
 using Celvi.Core.Lowering;
 using Celvi.Core.Pipeline;
 using Celvi.Core.Symbols;
@@ -29,12 +30,23 @@ public sealed partial class Builder
 		var config = CreateCodeGenConfig(build);
 		var genericFunctions = compiled.GenericFunctions;
 		var exports = new ExportSurface(compiled.Symbol, typePool, genericFunctions).Symbols;
-		var inputs = CreateCodeGenInputs(build, compiled, genericFunctions, exports, weakFallbacks);
-		using var codeGenerator = new CodeGenerator(compiled.Symbol, typePool, config, compiled.Modules, inputs);
+		var program = Instantiator.Run(compiled,
+			[..genericFunctions, ..build.AllDependencies.SelectMany(static d => d.GenericFunctions)], typePool, exports,
+			options.Target.PointerBitSize);
 		
-		var generated = Generate(codeGenerator, compiled.LoweredModules);
-		if (ReportErrors(project, [codeGenerator.Diagnostics, new(typePool.TakeInstanceErrors())]) ||
-		    generated is null)
+		if (ReportErrors(project, [program.Diagnostics, new(typePool.TakeInstanceErrors())]))
+			return checkedAssembly;
+		
+		if (options.Verbose)
+			foreach (var module in program.Modules)
+				output.WriteLine(LoweredModulePrinter.Print(module));
+		
+		var inputs = CreateCodeGenInputs(build, compiled, exports, weakFallbacks);
+		using var codeGenerator = new CodeGenerator(compiled.Symbol, program, typePool, config, compiled.Modules,
+			inputs);
+		
+		var generated = Generate(codeGenerator);
+		if (ReportErrors(project, [new(typePool.TakeInstanceErrors())]) || generated is null)
 			return checkedAssembly;
 		
 		var ownLibraries = FindOwnLibraries(build, compiled.Symbol, generated);
@@ -61,7 +73,6 @@ public sealed partial class Builder
 			Content = [..project.Project.Content ?? []],
 			GenericFunctions = genericFunctions,
 			Checks = config.Checks,
-			ExportedStatics = codeGenerator.ExportedStatics,
 			HasStaticDrops = codeGenerator.HasStaticDrops,
 			Exports = exports,
 			ExportNames = codeGenerator.ExportNames,
@@ -109,14 +120,12 @@ public sealed partial class Builder
 	}
 	
 	private static CodeGenInputs CreateCodeGenInputs(ProjectBuild build, CompiledAssembly compiled,
-		ImmutableArray<LoweredFunction> genericFunctions, IReadOnlySet<Symbol> exports,
-		ImmutableArray<FunctionInfo> weakFallbacks)
+		IReadOnlySet<Symbol> exports, ImmutableArray<FunctionInfo> weakFallbacks)
 	{
 		var allDependencies = build.AllDependencies;
 		var dropOrder = OrderForDrops(build.Dependencies);
 		return new()
 		{
-			GenericFunctions = [..genericFunctions, ..allDependencies.SelectMany(static d => d.GenericFunctions)],
 			ForeignChecks = allDependencies
 				.SelectMany(static d => d.GenericFunctions.Select(f => (f.Info.Symbol, d.Checks)))
 				.ToDictionary(static pair => pair.Symbol, static pair => pair.Checks),
@@ -124,7 +133,6 @@ public sealed partial class Builder
 			Exports = exports,
 			PanicAdapters = compiled.PanicAdapters,
 			WeakFallbacks = weakFallbacks,
-			LibraryStatics = allDependencies.SelectMany(static d => d.ExportedStatics).ToHashSet(),
 			StaticLibrarySymbols = allDependencies
 				.Where(d => d.OutputType == ProjectOutputType.StaticLibrary && !build.Providers.ContainsKey(d.Name))
 				.SelectMany(GetLibrarySymbols)
@@ -157,11 +165,11 @@ public sealed partial class Builder
 		};
 	}
 	
-	private GeneratedCode? Generate(CodeGenerator codeGenerator, IReadOnlyCollection<LoweredModule> modules)
+	private GeneratedCode? Generate(CodeGenerator codeGenerator)
 	{
 		var generated = new GeneratedCode();
 		var failed = false;
-		foreach (var result in codeGenerator.Generate(modules))
+		foreach (var result in codeGenerator.Generate())
 		{
 			if (!result.IsSuccess)
 			{

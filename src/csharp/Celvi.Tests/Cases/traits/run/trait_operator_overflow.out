@@ -1,0 +1,4 @@
+9
+[stderr]
+Panic at trait_operator_overflow.ce:21:3: addition overflow
+[exit code 101]

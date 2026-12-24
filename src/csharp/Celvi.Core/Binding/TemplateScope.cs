@@ -271,4 +271,19 @@ public sealed class TemplateScope(Func<TemplateBinding> bind)
 		
 		return null;
 	}
+	
+	public static IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol> CreateMap(FunctionInfo function)
+	{
+		var map = function.TypeArguments.IsDefaultOrEmpty
+			? []
+			: TypePool.CreateMap(function.Symbol.TypeParameters, function.TypeArguments);
+		
+		if (FindCopy(function.Symbol) is { IsEmpty: false } copy)
+		{
+			foreach (var (parameter, type) in copy.Substitution)
+				map[parameter] = type;
+		}
+		
+		return map;
+	}
 }

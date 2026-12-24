@@ -2,6 +2,7 @@
 using Celvi.Core.Binding;
 using Celvi.Core.Binding.Constants;
 using Celvi.Core.Collections;
+using Celvi.Core.Instantiation;
 using Celvi.Core.Symbols;
 using Celvi.Core.Text;
 using LLVMSharp.Interop;
@@ -13,9 +14,6 @@ public sealed unsafe partial class CodeGenerator
 	private void DefineGlobal(GlobalInfo info)
 	{
 		var global = CreateGlobal(info);
-		if (_typePool.NeedsDrop(info.Type))
-			current.DroppedStatics.Add((global, info.Type));
-		
 		if (_inputs.Exports.Contains(info.Symbol))
 			_exportNames.Add(new(global.Name, true));
 		
@@ -28,6 +26,10 @@ public sealed unsafe partial class CodeGenerator
 		         !_inputs.Exports.Contains(info.Symbol))
 		{
 			global.Linkage = LLVMLinkage.LLVMInternalLinkage;
+		}
+		else if (IsInstance(info))
+		{
+			ShareDefinition(global, false);
 		}
 		else
 		{
@@ -52,6 +54,12 @@ public sealed unsafe partial class CodeGenerator
 		return global;
 	}
 	
+	private LLVMValueRef GetNamedFunction(string name, LLVMTypeRef type)
+	{
+		var function = current.Module.GetNamedFunction(name);
+		return function.Handle != nint.Zero ? function : current.Module.AddFunction(name, type);
+	}
+	
 	private static LLVMValueRef FindNamedFunction(LLVMModuleRef module, string name)
 	{
 		var function = module.GetNamedFunction(name);
@@ -62,6 +70,14 @@ public sealed unsafe partial class CodeGenerator
 	{
 		using var marshaled = new MarshaledString(name);
 		return new((nint)LLVM.GetNamedGlobalAlias((LLVMOpaqueModule*)module.Handle, marshaled, (nuint)name.Length));
+	}
+	
+	private LLVMValueRef AddInternalGlobal(string name, LLVMValueRef initializer)
+	{
+		var global = current.Module.AddGlobal(initializer.TypeOf, name);
+		global.Initializer = initializer;
+		global.Linkage = LLVMLinkage.LLVMInternalLinkage;
+		return global;
 	}
 	
 	private LLVMValueRef DeclareGlobal(GlobalInfo info)
@@ -79,21 +95,20 @@ public sealed unsafe partial class CodeGenerator
 	
 	private LLVMValueRef GetGlobal(GlobalInfo info)
 	{
-		info = SubstituteGlobal(info);
 		if (current.Globals.TryGetValue(info.Symbol, out var existing))
 			return existing;
 		
-		if (info.Symbol.ContainingType is NamedTypeSymbol { IsGenericInstance: true } instance)
-			return GetInstanceGlobal(info, instance);
-		
 		var global = DeclareGlobal(info);
-		if (info.Symbol.IsImport)
+		if (IsInstance(info))
+		{
+			global.Visibility = LLVMVisibility.LLVMHiddenVisibility;
+		}
+		else if (info.Symbol.IsImport)
 		{
 			if (global.IsAGlobalAlias.Handle != nint.Zero)
 				return global;
 			
-			global.DLLStorageClass = LLVMDLLStorageClass.LLVMDLLImportStorageClass;
-			global.Linkage = LLVMLinkage.LLVMDLLImportLinkage;
+			MarkImported(global);
 			current.ExternalGlobals.Add(global.Name);
 			if (info.Symbol.Syntax.Origin is { } origin)
 				current.ExternalLibraries.Add(new(origin, info.Symbol));
@@ -109,79 +124,20 @@ public sealed unsafe partial class CodeGenerator
 		return global;
 	}
 	
-	private LLVMValueRef GetInstanceGlobal(GlobalInfo info, NamedTypeSymbol instance)
-	{
-		if (_inputs.LibraryStatics.Contains(info.Symbol))
-		{
-			var imported = DeclareGlobal(info);
-			Import(imported, info.Symbol);
-			return imported;
-		}
-		
-		var owner = FindOwner(info.File.Module, info.MangledName);
-		if (owner == current)
-		{
-			var outer = substitution;
-			substitution = info.Symbol.Copy?.Substitution.ToDictionary() ??
-			               TypePool.CreateMap(instance.Definition.TypeParameters, instance.TypeArguments);
-			
-			var defined = CreateGlobal(info);
-			var type = Substitute(info.Type);
-			substitution = outer;
-			if (_typePool.NeedsDrop(type))
-				current.DroppedStatics.Add((defined, type));
-			
-			var isReachable = IsReachableStatic(info);
-			if (!isReachable && _moduleStates.ContainsKey(info.File.Module) &&
-			    info.Symbol.Visibility is Visibility.Private or Visibility.Module)
-			{
-				defined.Linkage = LLVMLinkage.LLVMInternalLinkage;
-				return defined;
-			}
-			
-			ShareDefinition(defined, SharesExports && isReachable);
-			if (isReachable)
-			{
-				_exportedStatics.Add(info.Symbol);
-				_exportNames.Add(new(defined.Name, true));
-			}
-			
-			return defined;
-		}
-		
-		var global = DeclareGlobal(info);
-		global.Visibility = LLVMVisibility.LLVMHiddenVisibility;
-		if (_requestedGlobals.Add(info.Symbol))
-			_pendingGlobals.Enqueue((owner, info));
-		
-		return global;
-	}
-	
-	private GlobalInfo SubstituteGlobal(GlobalInfo info)
-	{
-		if (info.Symbol.ContainingType is not NamedTypeSymbol owner || !TypePool.ContainsTypeParameters(owner))
-			return info;
-		
-		var instance = (NamedTypeSymbol)Substitute(owner);
-		var global = _typePool.FindFormCopy(instance, info.Symbol, _activeItems) as GlobalSymbol ??
-		             instance.StaticFields.First(field => field.Definition == info.Symbol);
-		
-		return _typePool.InstantiateGlobal(global, _modules);
-	}
+	private static bool IsInstance(GlobalInfo info) =>
+		info.Symbol.ContainingType is NamedTypeSymbol { IsGenericInstance: true };
 	
 	private LLVMValueRef EmitGlobalLoad(GlobalInfo info, LLVMBuilderRef builder)
 	{
-		info = SubstituteGlobal(info);
 		return LoadValue(builder, info.Type, EmitGlobalAddress(info, builder), info.Symbol.Name);
 	}
 	
 	private LLVMValueRef EmitGlobalAddress(GlobalInfo info, LLVMBuilderRef builder)
 	{
-		info = SubstituteGlobal(info);
 		if (info.Fault is { } fault && (fault.Wrapped is null || GetDeclaringChecks(info).Overflow))
 			PanicIf(_true, fault.Message, fault.Location, builder);
 		
-		if (FindRegistryOwner(info) is not { } assembly)
+		if (!current.Contents.RegisteredStatics.TryGetValue(info.Symbol, out var assembly))
 			return GetGlobal(info);
 		
 		var accessor = GetStaticAccessor(info, assembly);
@@ -206,16 +162,6 @@ public sealed unsafe partial class CodeGenerator
 	
 	private LLVMTypeRef DropsType => LLVMTypeRef.CreateFunction(_context.VoidType, []);
 	
-	private string? FindRegistryOwner(GlobalInfo info) =>
-		info.Symbol.ContainingType is NamedTypeSymbol { IsGenericInstance: true } instance &&
-		_modules.FindAssembly(instance.Definition) is { } assembly &&
-		(assembly != _assemblySymbol.Name || IsReachableStatic(info))
-			? assembly
-			: null;
-	
-	private bool IsReachableStatic(GlobalInfo info) =>
-		info.Symbol.Definition is { } definition && _inputs.Exports.Contains(definition);
-	
 	private LLVMValueRef GetStaticAccessor(GlobalInfo info, string assembly)
 	{
 		if (current.StaticAccessors.TryGetValue(info.Symbol, out var existing))
@@ -231,24 +177,15 @@ public sealed unsafe partial class CodeGenerator
 		ShareDefinition(accessor, false);
 		current.StaticAccessors[info.Symbol] = accessor;
 		
-		var instance = (NamedTypeSymbol)info.Symbol.ContainingType!;
-		var outer = substitution;
-		substitution = TypePool.CreateMap(instance.Definition.TypeParameters, instance.TypeArguments);
 		var value = EmitStaticConstant(GetStoredValue(info));
-		var type = Substitute(info.Type);
-		substitution = outer;
-		var glue = _typePool.NeedsDrop(type) ? GetDropGlue(type) : LLVMValueRef.CreateConstNull(OpaquePointer);
+		var glue = _typePool.NeedsDrop(info.Type)
+			? GetDropGlue(info.Type)
+			: LLVMValueRef.CreateConstNull(OpaquePointer);
 		
-		var storage = current.Module.AddGlobal(value.TypeOf, $"{info.MangledName}.storage");
-		storage.Initializer = value;
-		storage.Linkage = LLVMLinkage.LLVMInternalLinkage;
-		
+		var storage = AddInternalGlobal($"{info.MangledName}.storage", value);
 		var name = GetOrCreateStringGlobal(Encoding.UTF8.GetBytes(info.MangledName + "\0"));
-		var node = current.Module.AddGlobal(RegistryNodeType, $"{info.MangledName}.node");
-		node.Initializer = LLVMValueRef.CreateConstNamedStruct(RegistryNodeType,
-			[name, storage, LLVMValueRef.CreateConstNull(OpaquePointer), glue]);
-		
-		node.Linkage = LLVMLinkage.LLVMInternalLinkage;
+		var node = AddInternalGlobal($"{info.MangledName}.node", LLVMValueRef.CreateConstNamedStruct(RegistryNodeType,
+			[name, storage, LLVMValueRef.CreateConstNull(OpaquePointer), glue]));
 		
 		using var builder = current.Module.Context.CreateBuilder();
 		var entry = _context.AppendBasicBlock(accessor, "entry");
@@ -273,21 +210,19 @@ public sealed unsafe partial class CodeGenerator
 		return accessor;
 	}
 	
-	private LLVMValueRef GetStaticRegistry(string assembly)
+	private LLVMValueRef GetStaticRegistry(string assembly) => GetLibraryFunction(
+		Mangling.MangleStaticRegistry(assembly), RegistryType, _inputs.DynamicAssemblies.Contains(assembly));
+	
+	private LLVMValueRef GetStaticDrops(string assembly) => GetLibraryFunction(Mangling.MangleStaticDrops(assembly),
+		DropsType, _inputs.LoadedAssemblies.Contains(assembly));
+	
+	private LLVMValueRef GetLibraryFunction(string name, LLVMTypeRef type, bool isImported)
 	{
-		var name = Mangling.MangleStaticRegistry(assembly);
-		var existing = current.Module.GetNamedFunction(name);
-		if (existing.Handle != nint.Zero)
-			return existing;
+		var function = GetNamedFunction(name, type);
+		if (isImported)
+			MarkImported(function);
 		
-		var registry = current.Module.AddFunction(name, RegistryType);
-		if (_inputs.DynamicAssemblies.Contains(assembly))
-		{
-			registry.DLLStorageClass = LLVMDLLStorageClass.LLVMDLLImportStorageClass;
-			registry.Linkage = LLVMLinkage.LLVMDLLImportLinkage;
-		}
-		
-		return registry;
+		return function;
 	}
 	
 	private void EmitStaticRegistry()
@@ -315,13 +250,8 @@ public sealed unsafe partial class CodeGenerator
 			alias.DLLStorageClass = LLVMDLLStorageClass.LLVMDLLExportStorageClass;
 		}
 		
-		var head = current.Module.AddGlobal(OpaquePointer, ".statics.head");
-		head.Initializer = LLVMValueRef.CreateConstNull(OpaquePointer);
-		head.Linkage = LLVMLinkage.LLVMInternalLinkage;
-		var guard = current.Module.AddGlobal(_context.Int32Type, ".statics.lock");
-		guard.Initializer = LLVMValueRef.CreateConstInt(_context.Int32Type, 0);
-		guard.Linkage = LLVMLinkage.LLVMInternalLinkage;
-		
+		var head = AddInternalGlobal(".statics.head", LLVMValueRef.CreateConstNull(OpaquePointer));
+		var guard = AddInternalGlobal(".statics.lock", LLVMValueRef.CreateConstInt(_context.Int32Type, 0));
 		var added = registry.GetParam(0);
 		var zero = LLVMValueRef.CreateConstInt(sizeType, 0);
 		var one = LLVMValueRef.CreateConstInt(sizeType, 1);
@@ -412,44 +342,12 @@ public sealed unsafe partial class CodeGenerator
 		builder.BuildRet(result);
 	}
 	
-	private LLVMValueRef GetStaticDrops(string assembly)
-	{
-		var name = Mangling.MangleStaticDrops(assembly);
-		var existing = current.Module.GetNamedFunction(name);
-		if (existing.Handle != nint.Zero)
-			return existing;
-		
-		var drops = current.Module.AddFunction(name, DropsType);
-		if (_inputs.LoadedAssemblies.Contains(assembly))
-		{
-			drops.DLLStorageClass = LLVMDLLStorageClass.LLVMDLLImportStorageClass;
-			drops.Linkage = LLVMLinkage.LLVMDLLImportLinkage;
-		}
-		
-		return drops;
-	}
-	
-	private void BuildStaticDropGlue(List<ModuleState> states)
-	{
-		var prepared = states.ToDictionary(static state => state, static _ => 0);
-		while (states.Any(state => prepared[state] < state.DroppedStatics.Count))
-		{
-			foreach (var state in states)
-			{
-				current = state;
-				for (var i = prepared[state]; i < state.DroppedStatics.Count; i++)
-					GetDropGlue(state.DroppedStatics[i].Type);
-				
-				prepared[state] = state.DroppedStatics.Count;
-			}
-			
-			BuildInstantiations();
-		}
-	}
+	private IEnumerable<GlobalInfo> GetDroppedStatics(InstantiatedModule module) =>
+		module.Statics.Values.Where(info => _typePool.NeedsDrop(info.Type));
 	
 	private void EmitStaticDrops(List<ModuleState> states, bool hasRegistry)
 	{
-		var dropped = states.Where(static state => state.DroppedStatics.Count > 0).ToList();
+		var dropped = states.Where(state => GetDroppedStatics(state.Contents).Any()).ToList();
 		foreach (var state in dropped)
 		{
 			current = state;
@@ -476,24 +374,11 @@ public sealed unsafe partial class CodeGenerator
 		builder.BuildRetVoid();
 	}
 	
-	private void RemoveEntryDropsCall()
-	{
-		if (entryDropsCall is not { } call)
-			return;
-		
-		var drops = call.CalledValue;
-		call.InstructionEraseFromParent();
-		drops.DeleteFunction();
-	}
-	
 	private LLVMValueRef GetModuleDrops(ModuleState state)
 	{
-		var name = Mangling.MangleModuleDrops(_assemblySymbol.Name, state.Lowered.Symbol.Name);
-		var existing = current.Module.GetNamedFunction(name);
-		if (existing.Handle != nint.Zero)
-			return existing;
+		var drops = GetNamedFunction(Mangling.MangleModuleDrops(_assemblySymbol.Name, state.Lowered.Symbol.Name),
+			DropsType);
 		
-		var drops = current.Module.AddFunction(name, DropsType);
 		drops.Visibility = LLVMVisibility.LLVMHiddenVisibility;
 		return drops;
 	}
@@ -502,11 +387,8 @@ public sealed unsafe partial class CodeGenerator
 	{
 		var drops = GetModuleDrops(state);
 		using var builder = CreateGeneratedBuilder(drops, drops.Name, SourceLocation.None);
-		for (var i = state.DroppedStatics.Count - 1; i >= 0; i--)
-		{
-			var (global, type) = state.DroppedStatics[i];
-			EmitDropCall(type, global, builder);
-		}
+		foreach (var info in GetDroppedStatics(state.Contents).Reverse())
+			EmitDropCall(info.Type, state.Globals[info.Symbol], builder);
 		
 		builder.BuildRetVoid();
 	}

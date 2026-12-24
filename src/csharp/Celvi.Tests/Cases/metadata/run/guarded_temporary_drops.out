@@ -1,0 +1,7 @@
+no x
+yes y
+drop 2
+copy
+drop 5
+not copy
+[exit code 0]

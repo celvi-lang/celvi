@@ -98,12 +98,12 @@ public sealed partial class Lowerer
 			return instruction.Register;
 		}
 		
-		private Value Flatten(Value value) => Operands.IsFlat(value)
-			? value
-			: Operands.Rebuild(value, FlattenBase, Operand);
+		private Value Flatten(Value value) => Operands.IsFlat(value) ? value : Rebuild(value);
 		
-		private Value FlattenBase(Value target) => target is AccessValue or IndexerValue or EnumPayloadValue ||
-		                                           IsPlaceValue(target)
+		protected override Value MapOperand(Value operand) => Operand(operand);
+		
+		protected override Value MapPlace(Value target) => target is AccessValue or IndexerValue or EnumPayloadValue ||
+		                                                   IsPlaceValue(target)
 			? Flatten(target)
 			: Operand(target);
 	}

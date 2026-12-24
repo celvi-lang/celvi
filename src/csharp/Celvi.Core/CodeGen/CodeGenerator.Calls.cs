@@ -1,63 +1,32 @@
-﻿using Celvi.Core.Binding;
-using Celvi.Core.Binding.Conversions;
-using Celvi.Core.Lowering;
+﻿using Celvi.Core.Lowering;
 using Celvi.Core.Symbols;
 using Celvi.Core.Text;
 using LLVMSharp.Interop;
 
 namespace Celvi.Core.CodeGen;
 
-public sealed unsafe partial class CodeGenerator
+public sealed partial class CodeGenerator
 {
 	private LLVMValueRef EmitCall(CallValue v, LLVMBuilderRef builder)
 	{
-		var info = SubstituteFunction(v.Function);
-		if (!IsActive(info.Symbol))
-			return info.Signature.ReturnType == NativeSymbols.Void
-				? default
-				: EmitZeroed(builder, info.Signature.ReturnType, "erased");
-		
-		if (FindDynDispatch(info) is { } dyn)
+		var info = v.Function;
+		if (info.DynReceiver is { } dyn)
 			return EmitDynCall(info, dyn, v, builder);
 		
-		LLVMValueRef[] args = [..v.Arguments.Select(a => EmitValue(a, builder))];
-		return EmitResolvedCall(info, args, v.SourceLocation, builder);
+		var args = v.Arguments.Select(a => EmitValue(a, builder)).ToList();
+		GetFunctionValue(info);
+		return BuildCall(current.Functions[info], info.Signature, args, builder);
 	}
 	
-	private LLVMValueRef EmitResolvedCall(FunctionInfo info, LLVMValueRef[] args, SourceLocation location,
-		LLVMBuilderRef builder)
-	{
-		switch (FindWitness(info))
-		{
-			case NativeWitness native:
-				return EmitNativeWitness(info, native, [..args], location, builder);
-			
-			case ConversionWitness conversion:
-				return EmitConversionWitness(info, conversion.Conversion, [..args], location, builder);
-			
-			case SelfConversionWitness conversion:
-				return EmitSelfConversionWitness(info, conversion.Conversion, [..args], location, builder);
-		}
-		
-		GetFunctionValue(info);
-		var function = current.Functions[info];
-		if (function.CSignature is not { } signature)
-			return BuildInternalCall(builder, function.FunctionType, function.FunctionValue, info.Signature.ReturnType,
-				[], [..args]);
-		
-		return EmitCCall(signature, function.FunctionType, function.FunctionValue, info.Signature.ParameterTypes,
-			info.Signature.ReturnType, [..args], builder);
-	}
+	private LLVMValueRef BuildCall(LLVMFunctionInfo function, FunctionSignature signature, List<LLVMValueRef> args,
+		LLVMBuilderRef builder) => function.CSignature is { } passing
+		? EmitCCall(passing, function.FunctionType, function.FunctionValue, signature.ParameterTypes,
+			signature.ReturnType, args, builder)
+		: BuildInternalCall(builder, function.FunctionType, function.FunctionValue, signature.ReturnType, [], args);
 	
 	private LLVMValueRef EmitIndirectCall(IndirectCallValue v, LLVMBuilderRef builder)
 	{
-		if (FindBoundMethod(v.Target) is { } method)
-			return EmitBoundMethodCall(v, method, builder);
-		
-		var functionType = (FunctionType)Substitute(v.FunctionType);
-		if (FindKnownLambda(v.Target) is { } lambdaType)
-			return EmitLambdaCall(v, lambdaType, builder);
-		
+		var functionType = v.FunctionType;
 		var target = EmitValue(v.Target, builder);
 		var args = v.Arguments.Select(a => EmitValue(a, builder)).ToList();
 		
@@ -77,40 +46,6 @@ public sealed unsafe partial class CodeGenerator
 			functionType.ParameterTypes, functionType.ReturnType, args, builder);
 	}
 	
-	private bool IsLambdaConversion(Value value) =>
-		value is ConversionValue { Conversion: CallableConversion } && FindKnownLambda(value) is not null;
-	
-	private FunctionType? FindKnownLambda(Value target)
-	{
-		var type = target.Definition is ConversionValue { Conversion: CallableConversion conversion }
-			? conversion.From
-			: target.Type;
-		
-		return Substitute(type) is FunctionType { Lambda: not null } lambda ? lambda : null;
-	}
-	
-	private LLVMValueRef EmitLambdaCall(IndirectCallValue v, FunctionType lambdaType, LLVMBuilderRef builder)
-	{
-		var lambda = lambdaType.Lambda!.Value;
-		LLVMValueRef[] args = [..v.Arguments.Select(a => EmitValue(a, builder))];
-		GetFunctionValue(lambda);
-		var known = current.Functions[lambda];
-		if (known.CSignature is { } signature)
-			return EmitCCall(signature, known.FunctionType, known.FunctionValue, lambda.Signature.ParameterTypes,
-				lambda.Signature.ReturnType, [..args], builder);
-		
-		var result = BuildInternalCall(builder, known.FunctionType, known.FunctionValue, lambdaType.ReturnType,
-			[], [..args]);
-		
-		var expected = Substitute(v.Type);
-		if (expected == NativeSymbols.Void)
-			DropDiscarded(lambdaType.ReturnType, result, builder);
-		
-		return lambdaType.ReturnType is NeverType && expected is not NeverType && expected != NativeSymbols.Void
-			? MapValueType(expected).Undef
-			: result;
-	}
-	
 	private LLVMValueRef EmitCCall(CSignature signature, LLVMTypeRef functionType, LLVMValueRef callee,
 		IReadOnlyList<TypeSymbol> parameterTypes, TypeSymbol returnType, List<LLVMValueRef> args,
 		LLVMBuilderRef builder)
@@ -128,9 +63,7 @@ public sealed unsafe partial class CodeGenerator
 		var result = builder.BuildCall2(functionType, callee, args.ToArray());
 		AddCAttributes(result, signature, true);
 		if (returnType is NeverType)
-			AddAttribute(result, LLVMAttributeIndex.LLVMAttributeFunctionIndex,
-				CreateEnumAttribute(result, "noreturn", 0),
-				true);
+			AddAttribute(result, FunctionIndex, "noreturn", isCall: true);
 		
 		switch (signature.Return.Kind)
 		{
@@ -142,7 +75,6 @@ public sealed unsafe partial class CodeGenerator
 			}
 			
 			case CPassKind.Indirect:
-				AddSretAttribute(result, signature.Return.Type, true);
 				return IsLarge(returnType) ? returnSlot : builder.BuildLoad2(signature.Return.Type, returnSlot);
 			
 			default:
@@ -203,7 +135,7 @@ public sealed unsafe partial class CodeGenerator
 		parameterTypes.Select(type => (MapTypeSymbol(type), GetCExtension(type))),
 		(MapTypeSymbol(returnType), GetCExtension(returnType)));
 	
-	private CExtension GetCExtension(TypeSymbol type) => Substitute(type) switch
+	private CExtension GetCExtension(TypeSymbol type) => type switch
 	{
 		PrimitiveType { Kind: PrimitiveTypeKind.Bool } => CExtension.Zero,
 		IntegerType { Kind: PrimitiveTypeKind.Int8 or PrimitiveTypeKind.Int16 } when _cAbi.ExtendsSmallIntegers =>
@@ -212,19 +144,6 @@ public sealed unsafe partial class CodeGenerator
 			CExtension.Zero,
 		_ => CExtension.None
 	};
-	
-	private static void AddSretAttribute(LLVMValueRef value, LLVMTypeRef type, bool isCall)
-	{
-		using var name = new MarshaledString("sret");
-		var kind = LLVM.GetEnumAttributeKindForName(name, (nuint)name.Length);
-		var attribute = LLVM.CreateTypeAttribute((LLVMOpaqueContext*)type.Context.Handle, kind,
-			(LLVMOpaqueType*)type.Handle);
-		
-		if (isCall)
-			LLVM.AddCallSiteAttribute((LLVMOpaqueValue*)value.Handle, (LLVMAttributeIndex)1, attribute);
-		else
-			LLVM.AddAttributeAtIndex((LLVMOpaqueValue*)value.Handle, (LLVMAttributeIndex)1, attribute);
-	}
 	
 	private static LLVMValueRef BuildFunctionValue(LLVMTypeRef type, LLVMValueRef code, LLVMValueRef environment,
 		LLVMBuilderRef builder)
@@ -272,20 +191,24 @@ public sealed unsafe partial class CodeGenerator
 	private LLVMValueRef GetCallThunk(string name, FunctionType signature, TypeSymbol calledReturnType,
 		Func<LLVMBuilderRef, LLVMValueRef, LLVMValueRef[], LLVMValueRef> emitCall)
 	{
+		LLVMTypeRef[] parameterTypes = [..MapCallParameters(signature)];
+		var type = CreateInternalFunctionType(signature.ReturnType, [OpaquePointer], parameterTypes);
+		return GetThunk(name, type, [name], SourceLocation.None, (thunk, builder) => EmitThunkReturn(thunk,
+			signature.ReturnType, calledReturnType, emitCall(builder, thunk.GetParam(0),
+				[..parameterTypes.Select((_, i) => thunk.GetParam((uint)i + 1))]), builder));
+	}
+	
+	private LLVMValueRef GetThunk(string name, LLVMTypeRef type, IReadOnlyList<string> displayName,
+		SourceLocation location, Action<LLVMValueRef, LLVMBuilderRef> emitBody)
+	{
 		var existing = current.Module.GetNamedFunction(name);
 		if (existing.Handle != nint.Zero)
 			return existing;
 		
-		LLVMTypeRef[] parameterTypes = [..MapCallParameters(signature)];
-		var thunk = current.Module.AddFunction(name,
-			CreateInternalFunctionType(signature.ReturnType, [OpaquePointer], parameterTypes));
-		
+		var thunk = current.Module.AddFunction(name, type);
 		thunk.Linkage = LLVMLinkage.LLVMInternalLinkage;
-		using var builder = CreateGeneratedBuilder(thunk, name, SourceLocation.None);
-		var result = emitCall(builder, thunk.GetParam(0),
-			[..parameterTypes.Select((_, i) => thunk.GetParam((uint)i + 1))]);
-		
-		EmitThunkReturn(thunk, signature.ReturnType, calledReturnType, result, builder);
+		using var builder = CreateGeneratedBuilder(thunk, displayName, location);
+		emitBody(thunk, builder);
 		return thunk;
 	}
 	

@@ -3,14 +3,12 @@ using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Celvi.Core.Binding;
-using Celvi.Core.Binding.Constants;
 using Celvi.Core.CodeGen.Extensions;
 using Celvi.Core.Collections;
+using Celvi.Core.Instantiation;
 using Celvi.Core.Lowering;
 using Celvi.Core.Symbols;
 using Celvi.Core.Syntax.Nodes;
-using Celvi.Core.Text;
-using Celvi.Diagnostics;
 using LLVMSharp.Interop;
 
 // ReSharper disable StringLiteralTypo
@@ -34,8 +32,6 @@ public sealed unsafe partial class CodeGenerator : IDisposable
 	private const uint StrLengthSlot = 0;
 	private const uint StrDataSlot = 1;
 	private const uint FStrHolesSlot = 0;
-	
-	public DiagnosticList Diagnostics { get; } = new();
 	
 	private static readonly Lock _initLock = new();
 	private static bool isInitialized;
@@ -81,7 +77,6 @@ public sealed unsafe partial class CodeGenerator : IDisposable
 	private readonly LLVMTargetDataRef _targetData;
 	private readonly CAbi _cAbi;
 	private readonly uint _pointerSize;
-	private readonly HashSet<(TypeSymbol, SourceLocation)> _reportedSizes = [];
 	private readonly LLVMPassBuilderOptionsRef _passBuilderOptions = LLVMPassBuilderOptionsRef.Create();
 	private readonly LLVMContextRef _context = LLVMContextRef.Create();
 	private readonly LLVMValueRef _true;
@@ -89,17 +84,11 @@ public sealed unsafe partial class CodeGenerator : IDisposable
 	private readonly HashSet<FunctionSymbol> _sharedFunctions;
 	private readonly HashSet<FunctionSymbol> _panicAdapters;
 	private readonly ModuleIndex _modules;
-	private readonly Dictionary<FunctionSymbol, LoweredFunction> _genericBodies;
+	private readonly InstantiatedProgram _program;
 	private readonly CodeGenInputs _inputs;
 	private readonly Dictionary<ModuleSymbol, ModuleState> _moduleStates = [];
-	private readonly Dictionary<string, ModuleState> _foreignOwners = [];
 	private readonly List<ExportName> _exportNames = [];
 	private readonly Dictionary<FunctionInfo, LLVMFunctionInfo> _weakBodies = [];
-	private readonly HashSet<GlobalSymbol> _exportedStatics = [];
-	private readonly Queue<(ModuleState Owner, FunctionInfo Info)> _pendingInstantiations = [];
-	private readonly Queue<(ModuleState Owner, GlobalInfo Info)> _pendingGlobals = [];
-	private readonly HashSet<string> _requestedInstantiations = [];
-	private readonly HashSet<GlobalSymbol> _requestedGlobals = [];
 	private readonly Dictionary<TypeSymbol, bool> _largeTypes = [];
 	private readonly Dictionary<LLVMValueRef, int> _temporaryIndices = [];
 	
@@ -107,20 +96,16 @@ public sealed unsafe partial class CodeGenerator : IDisposable
 		_temporarySlots = [];
 	
 	private ModuleState current = null!;
-	private LLVMValueRef? entryDropsCall;
 	private LLVMFunctionInfo currentFunction;
 	private RuntimeChecks checks;
 	
-	private IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol> substitution =
-		new Dictionary<TypeParameterSymbol, TypeSymbol>();
-	
-	public CodeGenerator(AssemblySymbol assemblySymbol, TypePool typePool, CodeGenConfig config, ModuleIndex modules,
-		CodeGenInputs inputs)
+	public CodeGenerator(AssemblySymbol assemblySymbol, InstantiatedProgram program, TypePool typePool,
+		CodeGenConfig config, ModuleIndex modules, CodeGenInputs inputs)
 	{
+		_program = program;
 		_modules = modules;
 		_inputs = inputs;
 		_panicAdapters = [..inputs.PanicAdapters.Values.Select(static adapter => adapter.Symbol)];
-		_genericBodies = inputs.GenericFunctions.ToDictionary(static function => function.Info.Symbol);
 		Init();
 		_true = LLVMValueRef.CreateConstInt(_context.Int1Type, 1uL);
 		_false = LLVMValueRef.CreateConstInt(_context.Int1Type, 0uL);
@@ -133,24 +118,14 @@ public sealed unsafe partial class CodeGenerator : IDisposable
 		_cAbi = new CAbi(_targetData, config.TargetConfig);
 		_sharedFunctions = assemblySymbol.SignatureTable.Globals.Values
 			.Where(static global => global.Symbol.Visibility is Visibility.Project or Visibility.Public)
-			.SelectMany(static global => FindFunctions(global.Value))
+			.Select(static global => global.Value)
 			.Concat(assemblySymbol.SignatureTable.Functions.Values
-				.SelectMany(static function => function.Signature.Defaults.SelectMany(FindFunctions)))
+				.SelectMany(static function => function.Signature.Defaults))
+			.SelectMany(static constant => constant?.FindFunctions() ?? [])
+			.Select(static reference => reference.Function.Symbol)
 			.Concat(typePool.GetWitnessFunctions())
 			.ToHashSet();
 	}
-	
-	private static IEnumerable<FunctionSymbol> FindFunctions(Constant? constant) => constant switch
-	{
-		FunctionConstant c => [c.Function.Symbol],
-		RecordConstant c => c.Fields.SelectMany(FindFunctions),
-		ArrayConstant c => c.Elements.SelectMany(FindFunctions),
-		EnumConstant c => c.Payload.SelectMany(FindFunctions),
-		ReferenceConstant c => FindFunctions(c.Place.Root.Value),
-		_ => []
-	};
-	
-	public IReadOnlySet<GlobalSymbol> ExportedStatics => _exportedStatics;
 	
 	public bool HasStaticDrops { get; private set; }
 	public IReadOnlyList<ExportName> ExportNames => _exportNames;
@@ -171,6 +146,11 @@ public sealed unsafe partial class CodeGenerator : IDisposable
 		if (_inputs.StaticLibrarySymbols.Contains(symbol))
 			return;
 		
+		MarkImported(value);
+	}
+	
+	private static void MarkImported(LLVMValueRef value)
+	{
 		value.DLLStorageClass = LLVMDLLStorageClass.LLVMDLLImportStorageClass;
 		value.Linkage = LLVMLinkage.LLVMDLLImportLinkage;
 	}
@@ -221,15 +201,6 @@ public sealed unsafe partial class CodeGenerator : IDisposable
 			alias.DLLStorageClass = LLVMDLLStorageClass.LLVMDLLExportStorageClass;
 		
 		_exportNames.Add(new(name, isData));
-	}
-	
-	private ModuleState FindOwner(ModuleSymbol module, string name)
-	{
-		if (_moduleStates.TryGetValue(module, out var owner))
-			return owner;
-		
-		_foreignOwners.TryAdd(name, current);
-		return _foreignOwners[name];
 	}
 	
 	private string? RunOptimizationPass(LLVMModuleRef module)
@@ -285,39 +256,39 @@ public sealed unsafe partial class CodeGenerator : IDisposable
 		current.Types[NativeSymbols.CStr] = LLVMTypeRef.CreatePointer(_context.Int8Type, 0u);
 	}
 	
-	public List<CodeGenResult> Generate(IEnumerable<LoweredModule> modules)
+	public List<CodeGenResult> Generate()
 	{
+		if (_program.Modules.IsEmpty)
+			return [];
+		
+		var hasRegistry = _config.ExportsSymbols && (_inputs.HostedRegistries.Length > 0 ||
+		                                             _inputs.Exports.Any(static symbol => symbol is GlobalSymbol
+		                                             {
+			                                             ContainingType: NamedTypeSymbol { IsGenericDefinition: true }
+		                                             }));
+		
+		HasStaticDrops = hasRegistry || _inputs.ContainedAssemblies.Length > 0 ||
+		                 _program.Modules.Any(module => GetDroppedStatics(module).Any());
+		
 		var states = new List<ModuleState>();
 		var linked = new HashSet<ModuleState>();
 		try
 		{
-			foreach (var module in modules)
+			foreach (var module in _program.Modules)
 				states.Add(CreateModuleState(module));
 			
 			foreach (var state in states)
 			{
 				current = state;
-				BuildModule(state.Lowered);
+				BuildModule(state.Contents);
 			}
 			
-			BuildInstantiations();
-			if (states.Count > 0 && _inputs.WeakFallbacks.Count > 0)
+			if (_inputs.WeakFallbacks.Count > 0)
 			{
 				current = states[0];
 				foreach (var fallback in _inputs.WeakFallbacks)
 					BuildWeakForwarder(fallback);
 			}
-			
-			BuildStaticDropGlue(states);
-			var hasRegistry = states.Count > 0 && _config.ExportsSymbols && (_inputs.HostedRegistries.Length > 0 ||
-			                                                                 _inputs.Exports.Any(static symbol =>
-				                                                                 symbol is GlobalSymbol
-				                                                                 {
-					                                                                 ContainingType: NamedTypeSymbol
-					                                                                 {
-						                                                                 IsGenericDefinition: true
-					                                                                 }
-				                                                                 }));
 			
 			if (hasRegistry)
 			{
@@ -325,15 +296,10 @@ public sealed unsafe partial class CodeGenerator : IDisposable
 				EmitStaticRegistry();
 			}
 			
-			HasStaticDrops = states.Count > 0 && (hasRegistry || _inputs.ContainedAssemblies.Length > 0 ||
-			                                      states.Any(static state => state.DroppedStatics.Count > 0));
-			
 			if (HasStaticDrops)
 				EmitStaticDrops(states, hasRegistry);
-			else
-				RemoveEntryDropsCall();
 			
-			if (_config.OptimizeMode == OptimizeMode.Release && states.Count > 0)
+			if (_config.OptimizeMode == OptimizeMode.Release)
 				return [FinishProject(states, linked)];
 			
 			var fileNames = GetFileNames(states);
@@ -349,69 +315,22 @@ public sealed unsafe partial class CodeGenerator : IDisposable
 			}
 			
 			_moduleStates.Clear();
-			_foreignOwners.Clear();
-			_requestedInstantiations.Clear();
-			_requestedGlobals.Clear();
-			entryDropsCall = null;
 			current = null!;
 		}
 	}
 	
-	private ModuleState CreateModuleState(LoweredModule module)
+	private ModuleState CreateModuleState(InstantiatedModule module)
 	{
-		var llvmModule = _context.CreateModuleWithName(module.Symbol.Name);
+		var llvmModule = _context.CreateModuleWithName(module.Lowered.Symbol.Name);
 		llvmModule.Target = TargetTriple;
 		llvmModule.DataLayout = _dataLayoutStr;
-		current = new ModuleState(module, llvmModule, llvmModule.CreateDIBuilder(), _typePool, () => substitution);
-		_moduleStates[module.Symbol] = current;
+		current = new ModuleState(module, llvmModule, llvmModule.CreateDIBuilder());
+		_moduleStates[module.Lowered.Symbol] = current;
 		MapNativeSymbols();
 		if (_config.DebugInfo)
-			StartDebugInfo(module);
+			StartDebugInfo(module.Lowered);
 		
 		return current;
-	}
-	
-	private void BuildInstantiations()
-	{
-		while (_pendingGlobals.Count > 0 || _pendingInstantiations.Count > 0)
-		{
-			while (_pendingGlobals.TryDequeue(out var global))
-			{
-				current = global.Owner;
-				GetGlobal(global.Info);
-			}
-			
-			if (!_pendingInstantiations.TryDequeue(out var pending))
-				continue;
-			
-			current = pending.Owner;
-			var function = GetFunctionValue(pending.Info);
-			substitution = TypePool.CreateMap(pending.Info.Symbol.TypeParameters, pending.Info.TypeArguments);
-			if (ReportTooLargeInstances(pending.Info.Symbol))
-			{
-				using var builder = current.Module.Context.CreateBuilder();
-				builder.PositionAtEnd(_context.AppendBasicBlock(function, "entry"));
-				builder.BuildUnreachable();
-			}
-			else
-				InCopy(pending.Info.Symbol,
-					() => BuildFunction(_genericBodies[pending.Info.Symbol.Body], pending.Info));
-			
-			substitution = new Dictionary<TypeParameterSymbol, TypeSymbol>();
-		}
-	}
-	
-	private bool ReportTooLargeInstances(FunctionSymbol function)
-	{
-		var errorCount = Diagnostics.ErrorCount;
-		foreach (var (type, location) in _typePool.GenericSizeChecks.GetValueOrDefault(function) ?? [])
-		{
-			var instance = Substitute(type);
-			if (_reportedSizes.Add((instance, location)) && _typePool.IsTooLarge(instance, _pointerSize * 8))
-				Diagnostics.Add(new(DiagnosticSeverity.Error, location, $"'{instance.Name}' is too large"));
-		}
-		
-		return Diagnostics.ErrorCount > errorCount;
 	}
 	
 	private static Dictionary<ModuleState, string> GetFileNames(List<ModuleState> states) => states
@@ -641,158 +560,80 @@ public sealed unsafe partial class CodeGenerator : IDisposable
 		for (var function = module.FirstFunction; function.Handle != nint.Zero; function = function.NextFunction)
 		{
 			if (function.BasicBlocksCount > 0)
-				AddFunctionAttribute(function, "uwtable", asynchronous);
+				AddAttribute(function, FunctionIndex, "uwtable", asynchronous);
 		}
 	}
 	
-	private static void AddFunctionAttribute(LLVMValueRef function, string name, ulong value = 0)
+	private void BuildModule(InstantiatedModule module)
 	{
-		using var attributeName = new MarshaledString(name);
-		var attribute = LLVM.CreateEnumAttribute((LLVMOpaqueContext*)function.TypeOf.Context.Handle,
-			LLVM.GetEnumAttributeKindForName(attributeName, (nuint)attributeName.Length), value);
-		
-		LLVM.AddAttributeAtIndex((LLVMOpaqueValue*)function.Handle, LLVMAttributeIndex.LLVMAttributeFunctionIndex,
-			attribute);
-	}
-	
-	private void AddCAttributes(LLVMValueRef value, CSignature signature, bool isCall)
-	{
-		var first = signature.Return.Kind == CPassKind.Indirect ? 2 : 1;
-		if (signature.Return.Kind == CPassKind.Direct)
-			AddExtension(value, LLVMAttributeIndex.LLVMAttributeReturnIndex, signature.Return.Extension, isCall);
-		
-		for (var i = 0; i < signature.Parameters.Length; i++)
+		foreach (var file in module.Lowered.Files)
 		{
-			var parameter = signature.Parameters[i];
-			var index = (LLVMAttributeIndex)(first + i);
-			if (parameter.Kind == CPassKind.Direct)
-				AddExtension(value, index, parameter.Extension, isCall);
-			
-			if (!parameter.IsByValue)
-				continue;
-			
-			var alignment = Math.Max(8u, _targetData.ABIAlignmentOfType(parameter.Type));
-			AddAttribute(value, index, CreateTypeAttribute(value, "byval", parameter.Type), isCall);
-			AddAttribute(value, index, CreateEnumAttribute(value, "align", alignment), isCall);
-		}
-	}
-	
-	private static void AddExtension(LLVMValueRef value, LLVMAttributeIndex index, CExtension extension,
-		bool isCall)
-	{
-		if (extension != CExtension.None)
-			AddAttribute(value, index,
-				CreateEnumAttribute(value, extension == CExtension.Sign ? "signext" : "zeroext", 0), isCall);
-	}
-	
-	private static LLVMOpaqueAttributeRef* CreateEnumAttribute(LLVMValueRef value, string name, ulong argument)
-	{
-		using var marshaled = new MarshaledString(name);
-		return LLVM.CreateEnumAttribute((LLVMOpaqueContext*)value.TypeOf.Context.Handle,
-			LLVM.GetEnumAttributeKindForName(marshaled, (nuint)marshaled.Length), argument);
-	}
-	
-	private static LLVMOpaqueAttributeRef* CreateTypeAttribute(LLVMValueRef value, string name, LLVMTypeRef type)
-	{
-		using var marshaled = new MarshaledString(name);
-		return LLVM.CreateTypeAttribute((LLVMOpaqueContext*)value.TypeOf.Context.Handle,
-			LLVM.GetEnumAttributeKindForName(marshaled, (nuint)marshaled.Length), (LLVMOpaqueType*)type.Handle);
-	}
-	
-	private static void AddAttribute(LLVMValueRef value, LLVMAttributeIndex index, LLVMOpaqueAttributeRef* attribute,
-		bool isCall)
-	{
-		if (isCall)
-			LLVM.AddCallSiteAttribute((LLVMOpaqueValue*)value.Handle, index, attribute);
-		else
-			LLVM.AddAttributeAtIndex((LLVMOpaqueValue*)value.Handle, index, attribute);
-	}
-	
-	private void BuildModule(LoweredModule module)
-	{
-		foreach (var file in module.Files)
-		{
-			// Create and map external functions
 			foreach (var function in file.ExternalFunctions)
-			{
-				if (function.Origin is { } origin)
-					current.ExternalLibraries.Add(new(origin, function.Symbol));
-				
-				var llvmFunction = CreateFunction(current.Module, function).FunctionValue;
-				if (llvmFunction.IsAGlobalAlias.Handle != nint.Zero)
-					continue;
-				
-				llvmFunction.Linkage = LLVMLinkage.LLVMExternalLinkage;
-				llvmFunction.DLLStorageClass = LLVMDLLStorageClass.LLVMDLLImportStorageClass;
-				current.ExternalFunctions.Add(llvmFunction.Name);
-			}
-			
-			// Create and map imported functions
-			foreach (var function in file.ImportedFunctions.Where(static function =>
-				         !IsOpenGeneric(function) && FindDynDispatch(function) is null))
 				GetFunctionValue(function);
 			
-			// Create and map functions
-			foreach (var function in file.Functions.Where(static function => IsEmitted(function.Info)))
-			{
-				var info = CreateFunction(current.Module, function.Info);
-				var llvmFunction = info.FunctionValue;
-				if (function.Info.Symbol.IsWeak)
-				{
-					llvmFunction.Linkage = LLVMLinkage.LLVMExternalLinkage;
-					CreateWeakBody(function.Info);
-					continue;
-				}
-				
-				if (IsExported(function.Info.Symbol))
-				{
-					llvmFunction.DLLStorageClass = LLVMDLLStorageClass.LLVMDLLExportStorageClass;
-					llvmFunction.Linkage = LLVMLinkage.LLVMDLLExportLinkage;
-				}
-				else if (IsObjectLocal(function.Info.Symbol))
-				{
-					llvmFunction.Linkage = LLVMLinkage.LLVMInternalLinkage;
-				}
-				else
-				{
-					llvmFunction.Visibility = LLVMVisibility.LLVMHiddenVisibility;
-				}
-				
-				if (_inputs.Exports.Contains(function.Info.Symbol))
-					_exportNames.Add(new(llvmFunction.Name, false));
-				
-				if (function.Info.Symbol is { Syntax: FunctionNode, ExternalName: { } externalName } symbol)
-					AddExternalName(info.FunctionValue, info.FunctionType, externalName, false,
-						symbol.Visibility == Visibility.Public);
-				
-				if (_assemblySymbol.EntryPoint?.Symbol == function.Info.Symbol)
-					current.EntryPoint = info;
-			}
-			
-			foreach (var function in file.Functions.Where(function => IsEmitted(function.Info) &&
-			                                                          ExportsAdapter(function.Info)))
-				_exportNames.Add(new(GetExternalThunk(function.Info).Name, false));
+			foreach (var function in file.ImportedFunctions.Where(static function =>
+				         function is { IsCopy: false, IsOpen: false }))
+				GetFunctionValue(function);
 		}
 		
-		foreach (var file in module.Files)
-		{
-			var globals = file.Globals.Where(static global =>
-				global.Symbol.ContainingType is not NamedTypeSymbol { IsGenericDefinition: true } &&
-				global.Symbol is { Trait: null, Impl: null });
-			
-			foreach (var global in globals.Where(static global => !global.Symbol.IsImport))
-				DefineGlobal(global);
-		}
+		foreach (var function in module.Functions)
+			DeclareFunction(function);
 		
-		foreach (var file in module.Files)
-		{
-			// Build function bodies
-			foreach (var function in file.Functions.Where(static function => IsEmitted(function.Info)))
-				InCopy(function.Info.Symbol, () => BuildFunction(function, function.Info));
-		}
+		foreach (var function in module.Functions.Where(function => ExportsAdapter(function.Info)))
+			_exportNames.Add(new(GetExternalThunk(function.Info).Name, false));
+		
+		foreach (var global in module.Statics.Values)
+			DefineGlobal(global);
+		
+		foreach (var function in module.Functions)
+			BuildFunction(function);
 		
 		if (current.EntryPoint is { } entryPoint && _assemblySymbol.EntryPoint is { } entryInfo)
-			BuildEntryPoint(entryPoint, entryInfo.Signature, entryInfo.Symbol.Definition);
+			BuildEntryPoint(entryPoint, entryInfo);
+	}
+	
+	private void DeclareFunction(LoweredFunction function)
+	{
+		var (info, symbol) = (function.Info, function.Info.Symbol);
+		var declared = CreateFunction(current.Module, info, _program.CopyNames.GetValueOrDefault(info));
+		var value = declared.FunctionValue;
+		if (symbol.IsWeak)
+		{
+			value.Linkage = LLVMLinkage.LLVMExternalLinkage;
+			CreateWeakBody(info);
+			return;
+		}
+		
+		if (function.Generated != GeneratedKind.None ||
+		    IsObjectLocal(symbol) && (!info.IsCopy || _moduleStates.ContainsKey(info.File!.Module)))
+		{
+			value.Linkage = LLVMLinkage.LLVMInternalLinkage;
+		}
+		else if (info.IsCopy)
+		{
+			ShareDefinition(value, false);
+		}
+		else if (IsExported(symbol))
+		{
+			value.DLLStorageClass = LLVMDLLStorageClass.LLVMDLLExportStorageClass;
+			value.Linkage = LLVMLinkage.LLVMDLLExportLinkage;
+		}
+		else
+		{
+			value.Visibility = LLVMVisibility.LLVMHiddenVisibility;
+		}
+		
+		if (info.IsCopy || function.Generated != GeneratedKind.None)
+			return;
+		
+		if (_inputs.Exports.Contains(symbol))
+			_exportNames.Add(new(value.Name, false));
+		
+		if (symbol is { Syntax: FunctionNode, ExternalName: { } externalName })
+			AddExternalName(value, declared.FunctionType, externalName, false, symbol.Visibility == Visibility.Public);
+		
+		if (_assemblySymbol.EntryPoint?.Symbol == symbol)
+			current.EntryPoint = declared;
 	}
 	
 	public void Dispose()
@@ -835,9 +676,7 @@ public readonly struct CodeGenResult
 
 public sealed record CodeGenInputs
 {
-	public IEnumerable<LoweredFunction> GenericFunctions { get; init; } = [];
 	public IReadOnlySet<Symbol> Exports { get; init; } = ImmutableHashSet<Symbol>.Empty;
-	public IReadOnlySet<GlobalSymbol> LibraryStatics { get; init; } = ImmutableHashSet<GlobalSymbol>.Empty;
 	public IReadOnlySet<Symbol> StaticLibrarySymbols { get; init; } = ImmutableHashSet<Symbol>.Empty;
 	public IReadOnlySet<string> DynamicAssemblies { get; init; } = ImmutableHashSet<string>.Empty;
 	public ImmutableArray<string> HostedRegistries { get; init; } = [];

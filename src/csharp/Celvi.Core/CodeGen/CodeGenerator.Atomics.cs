@@ -16,7 +16,7 @@ public sealed unsafe partial class CodeGenerator
 		if (v.Pointer is not { } pointer)
 			return builder.BuildFence(ordering, false);
 		
-		var valueType = ((PointerType)Substitute(pointer.Type)).BaseType;
+		var valueType = ((PointerType)pointer.Type).BaseType;
 		var atomicType = GetAtomicType(valueType);
 		var address = EmitValue(pointer, builder);
 		switch (v.Access)

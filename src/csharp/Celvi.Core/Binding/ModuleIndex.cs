@@ -167,6 +167,11 @@ public sealed class ModuleIndex
 	
 	public string? FindAssembly(Symbol symbol) => _assemblies.GetValueOrDefault(symbol);
 	
+	public string GetQualifiedName(TypeSymbol type) =>
+		type is NamedTypeSymbol named && FindModule(named.Definition) is { } module
+			? $"{module.ModuleName.Text}.{type.Name}"
+			: type.Name;
+	
 	public string? FindPrivateFile(Symbol symbol) =>
 		GetVisibility(symbol) == Visibility.Private &&
 		(_files.GetValueOrDefault(symbol) ?? _dependencyFiles.GetValueOrDefault(symbol)) is { } file

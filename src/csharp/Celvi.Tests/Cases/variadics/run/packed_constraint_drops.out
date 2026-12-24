@@ -1,0 +1,9 @@
+packed 2
+drop 4
+drop 3
+direct 2
+packed 2
+drop 2
+drop 1
+generic 2
+[exit code 0]

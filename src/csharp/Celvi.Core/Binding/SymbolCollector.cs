@@ -219,6 +219,8 @@ public sealed class SymbolCollector : IDeclarationNodeVisitor<Symbol>
 	
 	public Symbol Visit(NativeFStrPartNode node) => throw new InvalidOperationException();
 	
+	public Symbol Visit(GeneratedNode node) => throw new InvalidOperationException();
+	
 	public Symbol Visit(ConstructorConstraintNode node) => throw new InvalidOperationException();
 	
 	public Symbol Visit(PropertyNode node)

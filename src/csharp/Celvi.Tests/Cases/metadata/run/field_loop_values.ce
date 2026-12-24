@@ -1,0 +1,165 @@
+mod test
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Loud: own rec
+{
+	id: i32
+
+	drop: op
+	{
+		printf("drop %d\n", self.id)
+	}
+}
+
+Number: trait
+{
+	amount: fun(self) -> i32
+}
+
+i32: impl Number
+{
+	amount: fun(self) -> i32 => self
+}
+
+i64: impl Number
+{
+	amount: fun(self) -> i32 => i32(self)
+}
+
+Point: rec
+{
+	x: i32
+	y: i64
+	z: i32
+}
+
+Slot[T]: own rec
+{
+	value: T
+	loud: Loud
+}
+
+View[T]: rec
+{
+	data: pvt imm[T]
+	length: pvt set usize
+
+	new: op(data: imm[T], length: usize)
+	{
+		self.data = data
+		self.length = length
+	}
+
+	[]: op(self, i: usize) -> imm[T] => @self.data[i]
+}
+
+array[T, const count: usize]: impl
+{
+	as: op(self) -> View[T] => View[T](@self, count)
+}
+
+take: fun(loud: Loud)
+{
+	printf("take %d\n", loud.id)
+}
+
+sum: fun(...values: View[i32]) -> i32
+{
+	var total = 0
+	for i in 0..values.length
+		total += values[i]
+
+	ret total
+}
+
+apply[F: fun[i32 -> i32]]: fun(f: F, value: i32) -> i32 => f(value)
+
+owned[T]: fun(value: T, moved: i32)
+{
+	val spare = Loud(50)
+	var last = Loud(60)
+	for field, i in typeOf(T).fields
+	{
+		if field.type: copy
+		{
+			val slot = Slot[field.type](field.of(value), Loud(i32(i)))
+			if i32(i) == moved
+				take(slot.loud)
+		}
+
+		last = Loud(70 + i32(i))
+		printf("size %d\n", i32(sizeOf(field.type)))
+	}
+
+	printf("last %d\n", last.id)
+	take(spare)
+}
+
+captured[T]: fun(value: T) -> i32
+{
+	var total = 0
+	for field, i in typeOf(T).fields
+	{
+		if field.type != i32 && field.type != i64
+			cont
+
+		var part = 0
+		if field.of(value) is Number number
+			part = number.amount()
+
+		val get = fun(factor: i32) -> i32 => part * factor + i32(i)
+		total += apply(get, 10)
+		total += apply(fun(factor: i32) -> i32 => factor + total + part, 1)
+		printf("%s %d\n", field.name, total)
+	}
+
+	ret total
+}
+
+spread[T]: fun(value: T) -> i32
+{
+	var total = 0
+	for field in typeOf(T).fields
+	{
+		var part = 0
+		if field.of(value) is Number number
+			part = number.amount()
+
+		total += sum(part, part + 1, total) + sum()
+		for other in typeOf(T).fields
+		{
+			if other.of(value) is Number number
+				total += sum(number.amount(), part)
+		}
+	}
+
+	ret total
+}
+
+fill[T: default]: fun(start: i32) -> T
+{
+	var made = T()
+	var next = start
+	for field in typeOf(T).fields
+	{
+		if field.isWritable && field.type: new(i32)
+		{
+			val text = [next, next + 1]
+			field.of(made) = field.type(text[1])
+			next *= 2
+		}
+	}
+
+	ret made
+}
+
+main: fun
+{
+	val point = Point(1, 2, 3)
+	owned(point, 1)
+	printf("captured %d\n", captured(point))
+	printf("spread %d\n", spread(point))
+	val made = fill[Point](5)
+	printf("made %d %d %d\n", made.x, i32(made.y), made.z)
+}

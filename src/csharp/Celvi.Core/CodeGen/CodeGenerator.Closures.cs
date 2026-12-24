@@ -9,12 +9,11 @@ public sealed partial class CodeGenerator
 {
 	private LLVMValueRef EmitFunctionReference(FunctionInfo function, TypeSymbol type)
 	{
-		function = SubstituteFunction(function);
-		if (type is FunctionType { IsExternal: false })
+		if (type is FunctionType { IsExternal: false } functionType)
 		{
 			var environment = LLVMValueRef.CreateConstNull(OpaquePointer);
 			return _context.GetConstStruct([
-				GetClosureThunk(function, (FunctionType)Substitute(type)),
+				GetClosureThunk(function, functionType),
 				environment
 			], false);
 		}
@@ -68,39 +67,27 @@ public sealed partial class CodeGenerator
 			? $"{target.FunctionValue.Name}$fun${Mangling.MangleTypeName(type, _modules)}"
 			: $"{target.FunctionValue.Name}$fun";
 		
-		var existing = current.Module.GetNamedFunction(name);
-		if (existing.Handle != nint.Zero)
-			return existing;
-		
 		var parameterTypes = adapts
 			? MapCallParameters(type).ToArray()
 			: actual.ParameterTypes.Select((parameter, i) => MapParameterType(parameter, actual.GetMode(i))).ToArray();
 		
 		var returnType = adapts ? type.ReturnType : actual.ReturnType;
-		var thunk = current.Module.AddFunction(name,
-			CreateInternalFunctionType(returnType, [OpaquePointer], parameterTypes));
-		
-		thunk.Linkage = LLVMLinkage.LLVMInternalLinkage;
-		using var builder = CreateGeneratedBuilder(thunk, GetAdapterName(function), function.Symbol.Definition);
-		var args = parameterTypes
-			.Select((_, i) => AdaptFunction(type.ParameterTypes[i], actual.ParameterTypes[i],
-				thunk.GetParam((uint)i + 1), builder))
-			.ToList();
-		
-		var result = target.CSignature is { } signature
-			? EmitCCall(signature, target.FunctionType, target.FunctionValue, actual.ParameterTypes, actual.ReturnType,
-				args, builder)
-			: BuildInternalCall(builder, target.FunctionType, target.FunctionValue, actual.ReturnType, [], args);
-		
-		EmitThunkReturn(thunk, returnType, actual.ReturnType,
-			AdaptFunction(actual.ReturnType, type.ReturnType, result, builder), builder);
-		
-		return thunk;
+		return GetThunk(name, CreateInternalFunctionType(returnType, [OpaquePointer], parameterTypes),
+			GetDisplayName(function, GeneratedKind.Adapter), function.Symbol.Definition, (thunk, builder) =>
+			{
+				var args = parameterTypes
+					.Select((_, i) => AdaptFunction(type.ParameterTypes[i], actual.ParameterTypes[i],
+						thunk.GetParam((uint)i + 1), builder))
+					.ToList();
+				
+				EmitThunkReturn(thunk, returnType, actual.ReturnType, AdaptFunction(actual.ReturnType, type.ReturnType,
+					BuildCall(target, actual, args, builder), builder), builder);
+			});
 	}
 	
 	private LLVMValueRef AdaptFunction(TypeSymbol from, TypeSymbol to, LLVMValueRef value, LLVMBuilderRef builder) =>
-		Substitute(from) is FunctionType source && Substitute(to) is var target && FunctionType.CanAdapt(source, target)
-			? BuildFunctionValue(MapTypeSymbol(target), GetExternalCallThunk(source, (FunctionType)target), value,
+		from is FunctionType source && to is FunctionType target && FunctionType.CanAdapt(source, target)
+			? BuildFunctionValue(MapTypeSymbol(target), GetExternalCallThunk(source, target), value,
 				builder)
 			: value;
 	
@@ -116,9 +103,6 @@ public sealed partial class CodeGenerator
 		var signature = ClassifyC(function.Signature.ParameterTypes, function.Signature.ReturnType);
 		var thunk = current.Module.AddFunction(name, signature.CreateFunctionType(false));
 		var isIndirect = signature.Return.Kind == CPassKind.Indirect;
-		if (isIndirect)
-			AddSretAttribute(thunk, signature.Return.Type, false);
-		
 		AddCAttributes(thunk, signature, false);
 		if (target.FunctionValue.DLLStorageClass == LLVMDLLStorageClass.LLVMDLLImportStorageClass)
 		{
@@ -127,7 +111,9 @@ public sealed partial class CodeGenerator
 		}
 		
 		ShareDefinition(thunk, IsExported(function.Symbol));
-		using var builder = CreateGeneratedBuilder(thunk, GetAdapterName(function), function.Symbol.Definition);
+		using var builder = CreateGeneratedBuilder(thunk, GetDisplayName(function, GeneratedKind.Adapter),
+			function.Symbol.Definition);
+		
 		var first = isIndirect ? 1u : 0u;
 		var args = function.Signature.ParameterTypes
 			.Select((type, i) => ReceiveCArgument(signature.Parameters[i], type, thunk.GetParam(first + (uint)i),
@@ -153,47 +139,9 @@ public sealed partial class CodeGenerator
 		return thunk;
 	}
 	
-	private LLVMValueRef GetFunctionValue(FunctionInfo function)
-	{
-		function = SubstituteFunction(function);
-		if (current.Functions.TryGetValue(function, out var existing))
-			return existing.FunctionValue;
-		
-		if (FindWitness(function) is { } witness)
-			return BuildWitness(function, witness);
-		
-		if (function.Symbol.Syntax is NativeConstructorNode native)
-			return BuildNativeConstructor(function, native);
-		
-		if (!function.TypeArguments.IsDefaultOrEmpty)
-			return Instantiate(function);
-		
-		var value = CreateFunction(current.Module, function).FunctionValue;
-		if (function.Symbol.Kind == FunctionKind.External)
-		{
-			if (function.Origin is { } origin)
-				current.ExternalLibraries.Add(new(origin, function.Symbol));
-			
-			value.Linkage = LLVMLinkage.LLVMExternalLinkage;
-			value.DLLStorageClass = LLVMDLLStorageClass.LLVMDLLImportStorageClass;
-			current.ExternalFunctions.Add(value.Name);
-		}
-		else if (!IsDefinedHere(function.Symbol))
-		{
-			Import(value, function.Symbol);
-		}
-		else if (function.Symbol.Visibility != Visibility.Public && !IsExported(function.Symbol))
-		{
-			value.Visibility = LLVMVisibility.LLVMHiddenVisibility;
-		}
-		
-		return value;
-	}
-	
 	private bool ExportsAdapter(FunctionInfo function) =>
-		_inputs.Exports.Contains(function.Symbol) &&
+		!function.IsCopy && _inputs.Exports.Contains(function.Symbol) &&
 		function.Symbol is { Kind: FunctionKind.Free, IsExternal: false, Captures.IsEmpty: true } &&
-		!IsOpenGeneric(function) &&
 		function.Signature.ParameterModes.All(static mode => mode == ParameterMode.Value) &&
 		function.Signature.ParameterTypes.Append(function.Signature.ReturnType).All(_typePool.IsExtCompatible);
 	

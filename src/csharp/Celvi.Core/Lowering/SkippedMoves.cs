@@ -30,7 +30,7 @@ public readonly record struct Branch(IBlockTerminator Terminator, BasicBlock Tar
 
 public sealed record SkippedMove(Value Place, IReadOnlyList<Branch> Guards);
 
-public sealed class SkippedMoves
+public sealed class SkippedMoves : ValueRebuilder
 {
 	private readonly TypePool _typePool;
 	private readonly EventLinearizer _linearizer;
@@ -98,7 +98,10 @@ public sealed class SkippedMoves
 		.All(register => IsUnchanged(register.Definition));
 	
 	private Value Unfold(Value value) =>
-		_registers.Contains(value) ? Unfold(value.Definition) : Operands.Rebuild(value, Unfold, Unfold);
+		_registers.Contains(value) ? Unfold(value.Definition) : Rebuild(value);
+	
+	protected override Value MapPlace(Value place) => Unfold(place);
+	protected override Value MapOperand(Value operand) => Unfold(operand);
 	
 	private bool IsChanged(VariableSymbol symbol) => _written.Contains(symbol) || _initializers.ContainsKey(symbol);
 	

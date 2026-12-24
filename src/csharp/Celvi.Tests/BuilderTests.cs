@@ -288,6 +288,45 @@ public sealed class BuilderTests : IDisposable
 	}
 	
 	[Fact]
+	public async Task PrintsInstantiatedFunctions()
+	{
+		await WriteProgramAsync("""
+		                        mod test
+		                        
+		                        Token: own rec
+		                        {
+		                        	id: i32
+		                        
+		                        	drop: op
+		                        	{
+		                        	}
+		                        }
+		                        
+		                        unused[T]: fun(value: T) -> i32 => 0
+		                        consume[T]: fun(value: T) -> i32 => 1
+		                        
+		                        main: fun -> i32 => consume(5) + consume(Token(7)) - 2
+		                        
+		                        """);
+		
+		var output = new RecordingOutput();
+		var builder = new Builder(
+			new BuildOptions { Target = TargetTriple.FromHost().WithDefaultAbi(), Verbose = true },
+			output);
+		
+		var result = await CompilerThread.Run(() => builder.BuildAsync(_directory, null, Token));
+		Assert.True(result.Succeeded, string.Join('\n', output.Diagnostics.Select(static d => d.Message)));
+		
+		var printed = Assert.Single(output.Lines, static line => line.Contains("test, instantiated"));
+		var names = printed.Split(Environment.NewLine)
+			.Where(static line => line.EndsWith(':') && !line.StartsWith(' '))
+			.Select(static line => line.TrimEnd(':'));
+		
+		Assert.Equal(["Token.drop", "main", "consume[i32]", "consume[Token]", "drop$Token"], names);
+		Assert.Contains("  drop $value", printed);
+	}
+	
+	[Fact]
 	public async Task ReportsNothingFromTheStandardLibrary()
 	{
 		Directory.CreateDirectory(Path.Combine(_directory, "app"));

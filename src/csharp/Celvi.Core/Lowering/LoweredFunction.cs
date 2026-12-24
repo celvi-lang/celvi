@@ -15,6 +15,14 @@ public sealed record StatementStart
 	StatementStart? Previous
 );
 
+public enum GeneratedKind
+{
+	None,
+	Drop,
+	Adapter,
+	Arguments
+}
+
 public sealed class LoweredFunction(FunctionInfo info)
 {
 	private int registerCount;
@@ -24,10 +32,13 @@ public sealed class LoweredFunction(FunctionInfo info)
 	public List<StatementStart> Statements { get; } = [];
 	public SourceLocation ExitLocation { get; set; } = SourceLocation.None;
 	public bool IsCheckOnly { get; init; }
+	public GeneratedKind Generated { get; init; }
 	public List<SourceLocation> SkippedCode { get; } = [];
 	public List<SourceLocation> InlinedBodies { get; } = [];
 	public List<SourceLocation> InlineReturns { get; } = [];
 	public List<MetadataLoopRegion> MetadataLoops { get; } = [];
+	
+	public BasicBlock AddBlock(string label) => Blocks.Add(new(label, Blocks));
 	
 	public RegisterValue CreateRegister(Value definition) => new(registerCount++, definition);
 	
@@ -45,7 +56,7 @@ public sealed class LoweredFunction(FunctionInfo info)
 		switch (Blocks.Count)
 		{
 			case 0:
-				Blocks.Add(new("entry", Blocks)).SetTerminator(ReturnTerminator.Void);
+				AddBlock("entry").SetTerminator(ReturnTerminator.Void);
 				break;
 			
 			default:

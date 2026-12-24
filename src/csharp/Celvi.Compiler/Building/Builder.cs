@@ -769,7 +769,6 @@ public sealed partial class Builder(BuildOptions options, IBuildOutput output)
 		public ImmutableArray<AssemblyInfo> Dependencies { get; init; } = [];
 		public ImmutableArray<LoweredFunction> GenericFunctions { get; init; } = [];
 		public RuntimeChecks Checks { get; init; }
-		public IReadOnlySet<GlobalSymbol> ExportedStatics { get; init; } = ImmutableHashSet<GlobalSymbol>.Empty;
 		public bool HasStaticDrops { get; init; }
 		public IReadOnlySet<Symbol> Exports { get; init; } = ImmutableHashSet<Symbol>.Empty;
 		public IReadOnlyList<ExportName> ExportNames { get; init; } = [];
@@ -860,8 +859,7 @@ public sealed partial class Builder(BuildOptions options, IBuildOutput output)
 	
 	private static IEnumerable<Symbol> GetLibrarySymbols(AssemblyInfo library) =>
 		library.AssemblySymbol.SignatureTable.Functions.Keys
-			.Concat<Symbol>(library.AssemblySymbol.SignatureTable.Globals.Keys)
-			.Concat(library.ExportedStatics);
+			.Concat<Symbol>(library.AssemblySymbol.SignatureTable.Globals.Keys);
 	
 	private static Dictionary<string, string> FindAliases(ProjectInfo project,
 		ImmutableArray<AssemblyInfo> dependencies)

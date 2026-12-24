@@ -61,6 +61,25 @@ public static class LoweredChecker
 		}
 	}
 	
+	[Conditional("DEBUG")]
+	public static void CheckCopy(LoweredFunction copy, TypePool typePool)
+	{
+		Check(copy, typePool);
+		foreach (var block in copy.Blocks)
+		{
+			foreach (var value in Operands.In(block))
+			{
+				if (value is MetadataValue or NewValue or ValueParameterValue or TypeConstantValue ||
+				    value.Type is GeneratedFieldsType || TypePool.ContainsTypeParameters(value.Type))
+					Fail(copy, block, value, $"still depends on the type arguments of '{copy.Info.Symbol.Name}'");
+				
+				if (value is CallValue { Function: { DynReceiver: null } called } &&
+				    typePool.FindWitness(called) is not null)
+					Fail(copy, block, value, "calls a trait's function instead of the implementation");
+			}
+		}
+	}
+	
 	private static IEnumerable<RegisterValue> GetDefinitions(BasicBlock block) => block.Instructions
 		.OfType<RegisterInstruction>()
 		.Select(static instruction => instruction.Register);

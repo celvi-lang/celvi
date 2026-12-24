@@ -1,0 +1,67 @@
+drop 0
+done name
+body count
+number 1
+drop 1
+done count
+drop 2
+done total
+body kind
+number 3
+drop 3
+done kind
+end
+end
+tried x
+drop 5
+tried y
+drop 5
+left find
+y
+tried x
+drop 9
+tried y
+drop 9
+tried z
+drop 9
+left find
+none
+drop 200
+x count
+drop 201
+drop 202
+x kind
+drop 203
+finished x
+drop 100
+drop 200
+drop 201
+drop 101
+drop 200
+z count
+drop 201
+drop 202
+z kind
+drop 203
+finished z
+drop 102
+4
+drop 200
+drop 201
+drop 202
+finished name
+drop 100
+count x
+drop 200
+drop 201
+drop 101
+drop 200
+drop 201
+drop 202
+finished total
+drop 102
+drop 200
+drop 103
+2
+10
+[exit code 0]

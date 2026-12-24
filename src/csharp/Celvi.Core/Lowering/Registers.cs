@@ -1,5 +1,3 @@
-using System.Collections.Immutable;
-using Celvi.Core.Binding.Nodes;
 using Celvi.Core.Binding.Operations;
 using Celvi.Core.Symbols;
 using Celvi.Core.Text;
@@ -35,7 +33,7 @@ public static class Operands
 		Op: UnaryOperation.AddressOf, Operand: var place
 	} && IsRootField(place);
 	
-	private static bool IsRootField(Value place) => place is VariableValue or GlobalValue ||
+	private static bool IsRootField(Value place) => place is VariableValue or GlobalValue or FoldedValue ||
 	                                                place is AccessValue { Member: FieldSymbol } v &&
 	                                                IsRootField(v.Target);
 	
@@ -49,7 +47,7 @@ public static class Operands
 		_ => false
 	};
 	
-	private static bool IsFlatBase(Value value) => IsFlatPlace(value) || IsOperand(value);
+	public static bool IsFlatBase(Value value) => IsFlatPlace(value) || IsOperand(value);
 	
 	public static bool IsFlat(Value operation) => IsOperand(operation) || IsFlatPlace(operation) || operation switch
 	{
@@ -103,55 +101,13 @@ public static class Operands
 		_ => []
 	};
 	
-	public static Value Rebuild(Value value, Func<Value, Value> place, Func<Value, Value> operand)
-	{
-		return value switch
-		{
-			MoveValue v => new MoveValue(place(v.Place)) { CopyWrite = v.CopyWrite },
-			IndexerValue v => new IndexerValue(v.Type,
-				v.Target.Type is StringType ? operand(v.Target) : place(v.Target),
-				operand(v.Index), v.SourceLocation),
-			AccessValue v => new AccessValue(v.Type, place(v.Target), v.Member, v.SourceLocation),
-			EnumPayloadValue v => new EnumPayloadValue(v.Type, place(v.Target), v.Case, v.Index, v.SourceLocation),
-			EnumTagValue { Type: IntegerType type } v => new EnumTagValue(type, place(v.Target), v.SourceLocation),
-			UnaryOpValue { Op: UnaryOperation.Dereference, Operand: VariableValue } => value,
-			UnaryOpValue v => new UnaryOpValue(v.Type, v.Op == UnaryOperation.AddressOf
-				? place(v.Operand)
-				: operand(v.Operand), v.Op, v.SourceLocation) { IsRaw = v.IsRaw },
-			MetadataValue { Subject: { } subject } v => v.WithSubject(v.Kind == MetadataKind.CaseTest
-				? place(subject)
-				: operand(subject)),
-			ConversionValue v => new ConversionValue(operand(v.Source), v.Conversion, v.SourceLocation),
-			CallValue v => new CallValue(v.Function, All(v.Arguments), v.SourceLocation)
-			{
-				IsPlaceOperator = v.IsPlaceOperator
-			},
-			IndirectCallValue v => new IndirectCallValue(operand(v.Target), All(v.Arguments), v.FunctionType,
-				v.SourceLocation),
-			ClosureValue { Type: ClosureType type } v => new ClosureValue(v.Function, All(v.Captures), type,
-				v.SourceLocation),
-			EnumValue { Type: EnumSymbol type } v => new EnumValue(type, v.Case, All(v.Payload), v.SourceLocation),
-			ArrayValue v => new ArrayValue(v.ArrayType, All(v.Elements), v.SourceLocation),
-			FStrValue { Type: FStrType type } v => new FStrValue(type, v.Texts, Maybe(v.Text), Maybe(v.Values), v.Holes,
-				v.SourceLocation),
-			FStrPartValue v => new FStrPartValue(v.Type, operand(v.Target), v.Part, operand(v.Index), v.SourceLocation),
-			AtomicValue v => new AtomicValue(v.Access, v.Ordering, Maybe(v.Pointer), v.Operation, Maybe(v.Expected),
-				Maybe(v.Operand), v.Type, v.SourceLocation) { IsDiscarded = v.IsDiscarded },
-			BinOpValue v => new BinOpValue(v.Type, operand(v.Left), operand(v.Right), v.Op, v.SourceLocation),
-			PointerOffsetValue { Type: PointerType type } v => new PointerOffsetValue(type, operand(v.Pointer),
-				operand(v.Offset), v.Op, v.SourceLocation),
-			PointerDifferenceValue v => new PointerDifferenceValue(operand(v.Left), operand(v.Right), v.PointerType,
-				v.SourceLocation),
-			_ => value
-		};
-		
-		Value? Maybe(Value? part) => part is null ? null : operand(part);
-		ImmutableArray<Value> All(ImmutableArray<Value> parts) => [..parts.Select(operand)];
-	}
+	public static IEnumerable<Value> In(BasicBlock block) =>
+		block.Instructions.SelectMany(Of).Concat(Of(block.Terminator)).SelectMany(FindParts);
 	
-	public static IEnumerable<RegisterValue> FindRegisters(IEnumerable<Value> values) => values.SelectMany(static
-		value =>
-		value is RegisterValue register ? [register] : FindRegisters(Of(value)));
+	public static IEnumerable<Value> FindParts(Value value) => Of(value).SelectMany(FindParts).Append(value);
+	
+	public static IEnumerable<RegisterValue> FindRegisters(IEnumerable<Value> values) =>
+		values.SelectMany(FindParts).OfType<RegisterValue>();
 	
 	public static VariableSymbol? FindRoot(Value place) => place switch
 	{

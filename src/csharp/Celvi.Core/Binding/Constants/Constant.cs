@@ -10,6 +10,19 @@ namespace Celvi.Core.Binding.Constants;
 public abstract class Constant(TypeSymbol type)
 {
 	public TypeSymbol Type { get; } = type;
+	
+	public ImmutableArray<Constant> Children => this switch
+	{
+		RecordConstant c => c.Fields,
+		ArrayConstant c => c.Elements,
+		EnumConstant c => c.Payload,
+		ReferenceConstant { Place.Root.Value: { } root } => [root],
+		_ => []
+	};
+	
+	public IEnumerable<FunctionConstant> FindFunctions() => this is FunctionConstant function
+		? [function]
+		: Children.SelectMany(static child => child.FindFunctions());
 }
 
 public sealed class InvalidConstant : Constant

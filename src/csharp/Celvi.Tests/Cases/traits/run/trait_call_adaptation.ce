@@ -1,0 +1,117 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+Loud: own rec
+{
+	id: i32
+
+	drop: op
+	{
+		printf("drop %d\n", self.id)
+	}
+}
+
+Amount: trait
+{
+	+: op(left: Self, right: Self) -> Self
+	-: op(own self) -> Self
+	+=: op(mut self, right: Self)
+	==: op(left: Self, right: Self) -> bool
+}
+
+i32: impl Amount
+f64: impl Amount
+
+Money: rec impl Amount
+{
+	cents: i32
+
+	+: op(left: Money, right: Money) -> Money => Money(left.cents + right.cents)
+	-: op(own self) -> Money => Money(-self.cents)
+	+=: op(mut self, right: Money) => self.cents += right.cents + 1
+	==: op(left: Money, right: Money) -> bool => left.cents == right.cents
+}
+
+Pair: rec
+{
+	left: i32
+	apply: fun[i32 -> i32]
+}
+
+Case: own rec
+{
+	item: Loud
+
+	new: op(item: Loud, id: i32 = 6)
+	{
+		self.item = Loud(item.id * 10 + id)
+	}
+}
+
+Wide: rec
+{
+	value: i64
+
+	new: op(value: i32)
+	{
+		self.value = i64(value) * 2
+	}
+
+	new: op(self) -> i32 => i32(self.value)
+}
+
+Kind: enum
+{
+	small = 0
+	large = 2
+}
+
+total[T: Amount]: fun(a: T, b: T) -> T
+{
+	var sum = a + b
+	sum += -a
+	sum += b
+	ret sum
+}
+
+ext
+{
+	abs: fun(value: i32) -> i32
+}
+
+join[T: new(i32, ext fun[i32 -> i32])]: fun(value: i32) -> T => T(value, abs)
+pack[T: new(Loud)]: fun(id: i32) -> T => T(Loud(id))
+convert[T: new(i32)]: fun(value: i32) -> T => T(value)
+adder[T: Amount]: fun -> fun[T, T -> bool] => fun(a: T, b: T) => a == b
+
+run[F: fun[i32]]: fun(work: F)
+{
+	work(1)
+	work(2)
+}
+
+runEach[F: fun[i32]]: fun(work: imm[F]) => (*work)(3)
+
+main: fun -> i32
+{
+	printf("%d %.1f %d\n", total(5, 7), total(1.5, 2.5), total(Money(5), Money(7)).cents)
+	printf("%d %d\n", i32(total(1, 2) == 4), i32(adder[f64]()(2.5, 2.5)))
+	{
+		val pair = join[Pair](4)
+		printf("pair %d %d\n", pair.left, pair.apply(-8))
+		val packed = pack[Case](7)
+		printf("packed %d\n", packed.item.id)
+	}
+
+	printf("%lld %d %d\n", convert[Wide](21).value, i32(convert[Kind](2) == Kind.large), i32(convert[u8](9)))
+	run(fun(n: i32) => Loud(n * 10))
+	val shift = 5
+	run(fun(n: i32) => Loud(n * 100 + shift))
+	val stored = fun(n: i32) -> Loud => Loud(n * 1000 + shift)
+	runEach(@stored)
+	ret 0
+}

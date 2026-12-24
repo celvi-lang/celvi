@@ -153,11 +153,8 @@ public sealed class ExportSurface
 		if (!_bodies.TryGetValue(info.Symbol, out var body))
 			return;
 		
-		foreach (var block in body.Blocks)
-		{
-			foreach (var value in block.Instructions.SelectMany(Operands.Of).Concat(Operands.Of(block.Terminator)))
-				WalkValue(value);
-		}
+		foreach (var value in body.Blocks.SelectMany(Operands.In))
+			ReachValue(value);
 	}
 	
 	private void ProcessType(NamedTypeSymbol type)
@@ -203,7 +200,7 @@ public sealed class ExportSurface
 	
 	private void ReachFunction(FunctionInfo info)
 	{
-		if (!CodeGenerator.IsActive(info.Symbol))
+		if (!info.Symbol.IsActive)
 			return;
 		
 		Reach(info.Symbol);
@@ -282,37 +279,14 @@ public sealed class ExportSurface
 	private void ReachConstant(Constant constant)
 	{
 		ReachType(constant.Type);
-		switch (constant)
-		{
-			case FunctionConstant function:
-				ReachFunction(function.Function);
-				break;
-			
-			case RecordConstant record:
-				foreach (var field in record.Fields)
-					ReachConstant(field);
-				
-				break;
-			
-			case ArrayConstant array:
-				foreach (var element in array.Elements)
-					ReachConstant(element);
-				
-				break;
-			
-			case EnumConstant enumConstant:
-				foreach (var value in enumConstant.Payload)
-					ReachConstant(value);
-				
-				break;
-			
-			case ReferenceConstant { Place.Root.Value: { } root }:
-				ReachConstant(root);
-				break;
-		}
+		if (constant is FunctionConstant function)
+			ReachFunction(function.Function);
+		
+		foreach (var child in constant.Children)
+			ReachConstant(child);
 	}
 	
-	private void WalkValue(Value value)
+	private void ReachValue(Value value)
 	{
 		ReachType(value.Type);
 		switch (value)
@@ -330,7 +304,7 @@ public sealed class ExportSurface
 				break;
 			
 			case ConversionValue conversion:
-				WalkConversion(conversion.Conversion);
+				ReachConversion(conversion.Conversion);
 				break;
 			
 			case CallValue call:
@@ -345,12 +319,9 @@ public sealed class ExportSurface
 				ReachFunction(closure.Function);
 				break;
 		}
-		
-		foreach (var operand in Operands.Of(value))
-			WalkValue(operand);
 	}
 	
-	private void WalkConversion(Conversion conversion)
+	private void ReachConversion(Conversion conversion)
 	{
 		switch (conversion)
 		{

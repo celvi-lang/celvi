@@ -1,5 +1,4 @@
 ﻿using System.Buffers.Binary;
-using System.Collections.Immutable;
 using System.Numerics;
 using System.Security.Cryptography;
 using System.Text;
@@ -14,12 +13,6 @@ namespace Celvi.Core.CodeGen;
 
 public sealed partial class CodeGenerator
 {
-	private static DynType? FindDynDispatch(FunctionInfo function) =>
-		function.Symbol.Trait is not null && !function.TypeArguments.IsDefaultOrEmpty &&
-		function.TypeArguments[0] is DynType dyn
-			? dyn
-			: null;
-	
 	private LLVMValueRef EmitDynCall(FunctionInfo info, DynType dyn, CallValue v, LLVMBuilderRef builder)
 	{
 		var args = v.Arguments.Select((argument, i) => i == 0 && CopiesReceiver(info)
@@ -83,58 +76,14 @@ public sealed partial class CodeGenerator
 		return builder.BuildLoad2(MapTypeSymbol(NativeSymbols.UIntSize), entry, "layout");
 	}
 	
-	private LLVMValueRef GetObjectDropGlue(TypeSymbol objectType)
-	{
-		if (_typePool.NeedsDrop(objectType))
-			return GetDropGlue(objectType);
-		
-		var existing = current.Module.GetNamedFunction("drop$");
-		if (existing.Handle != nint.Zero)
-			return existing;
-		
-		var glue = current.Module.AddFunction("drop$", DropGlueType);
-		glue.Linkage = LLVMLinkage.LLVMInternalLinkage;
-		using var builder = CreateGeneratedBuilder(glue, glue.Name, SourceLocation.None);
-		builder.BuildRetVoid();
-		return glue;
-	}
+	private LLVMValueRef GetObjectDropGlue(TypeSymbol objectType) => _typePool.NeedsDrop(objectType)
+		? GetDropGlue(objectType)
+		: GetThunk("drop$", DropGlueType, ["drop$"], SourceLocation.None,
+			static (_, builder) => builder.BuildRetVoid());
 	
 	private static DynType GetDynTarget(TypeSymbol type) => (DynType)((PointerType)type).BaseType;
 	
-	private LLVMValueRef GetDynTable(DynConversion conversion)
-	{
-		var target = GetDynTarget(Substitute(conversion.To));
-		var objectType = Substitute(conversion.ObjectType);
-		if (target.Function is { } function)
-			return GetFunctionDynTable(target, function, objectType);
-		
-		return GetDynTable(target.Instance!, objectType);
-	}
-	
 	private LLVMTypeRef FunctionDynTableType => _context.GetStructType([..DynTableHeader, OpaquePointer], false);
-	
-	private LLVMValueRef GetFunctionDynTable(DynType dyn, FunctionType function, TypeSymbol objectType)
-	{
-		var name = Mangling.MangleInstantiation($"?{Mangling.MangleTypeName(dyn, _modules)}", [objectType], _modules);
-		var existing = current.Module.GetNamedGlobal(name);
-		if (existing.Handle != nint.Zero)
-			return existing;
-		
-		var call = GetDynCallEntry(function, objectType);
-		var size = _typePool.SizeTable.GetSize(objectType);
-		var table = current.Module.AddGlobal(FunctionDynTableType, name);
-		table.Initializer = _context.GetConstStruct(
-		[
-			EmitTypeId(objectType), GetObjectDropGlue(objectType),
-			EmitSizeConstant((size.CountBits(_pointerSize * 8) + 7) / 8, true),
-			EmitSizeConstant(new BigInteger((size.CountAlignmentBits(_pointerSize * 8) + 7) / 8), true),
-			call
-		], false);
-		
-		table.IsGlobalConstant = true;
-		table.Linkage = LLVMLinkage.LLVMInternalLinkage;
-		return table;
-	}
 	
 	private LLVMValueRef GetDynCallEntry(FunctionType function, TypeSymbol objectType) => objectType switch
 	{
@@ -154,31 +103,29 @@ public sealed partial class CodeGenerator
 		              _typePool.GetDynRequirements(trait).Length + index);
 	}
 	
-	private ImmutableArray<FunctionInfo> GetDynMemberInfos(TraitType trait, TypeSymbol objectType) =>
-	[
-		.._typePool.GetDynMembers(trait).Select(member => _typePool.InstantiateFunction(member,
-			_typePool.GetWitnessArguments(objectType, member.Symbol, trait.Arguments, [])))
-	];
-	
-	private LLVMValueRef GetDynTable(TraitType trait, TypeSymbol objectType)
+	private LLVMValueRef GetDynTable(TypeSymbol target, TypeSymbol objectType)
 	{
-		var dyn = _typePool.GetDynType(trait);
-		var name = Mangling.MangleInstantiation($"?{Mangling.MangleTypeName(dyn, _modules)}", [objectType], _modules);
+		var name = Mangling.MangleInstantiation($"?dyn[{Mangling.MangleTypeName(target, _modules)}]", [objectType],
+			_modules);
+		
 		var existing = current.Module.GetNamedGlobal(name);
 		if (existing.Handle != nint.Zero)
 			return existing;
 		
+		var contents = current.Contents.DynTables[(target, objectType)];
 		LLVMValueRef[] entries =
 		[
-			..GetDynMemberInfos(trait, objectType).Select(GetDynEntry),
-			.._typePool.GetDynRequirements(trait).Select(required => required is null
+			..contents.Members.Select(GetDynEntry),
+			..contents.Requirements.Select(required => required is null
 				? LLVMValueRef.CreateConstNull(OpaquePointer)
 				: GetDynTable(required, objectType)),
-			.._typePool.GetDynCalls(trait).Select(function => GetDynCallEntry(function, objectType))
+			..contents.Calls.Select(function => GetDynCallEntry(function, objectType))
 		];
 		
 		var size = _typePool.SizeTable.GetSize(objectType);
-		var table = current.Module.AddGlobal(GetDynTableType(trait), name);
+		var table = current.Module.AddGlobal(target is TraitType trait ? GetDynTableType(trait) : FunctionDynTableType,
+			name);
+		
 		table.Initializer = _context.GetConstStruct(
 		[
 			EmitTypeId(objectType), GetObjectDropGlue(objectType),
@@ -202,21 +149,17 @@ public sealed partial class CodeGenerator
 			return function;
 		
 		var name = $"dyn${function.Name}";
-		var existing = current.Module.GetNamedFunction(name);
-		if (existing.Handle != nint.Zero)
-			return existing;
-		
 		var returnType = member.Signature.ReturnType;
 		var parameterTypes = MapParameterTypes(member);
 		parameterTypes[0] = OpaquePointer;
-		var thunk = current.Module.AddFunction(name, CreateInternalFunctionType(returnType, [], parameterTypes));
-		thunk.Linkage = LLVMLinkage.LLVMInternalLinkage;
-		using var builder = CreateGeneratedBuilder(thunk, name, SourceLocation.None);
-		var args = parameterTypes.Select((_, i) => thunk.GetParam((uint)i)).ToArray();
-		args[0] = LoadValue(builder, member.Signature.ParameterTypes[0], args[0], "self");
-		var result = BuildInternalCall(builder, current.Functions[member].FunctionType, function, returnType, [], args);
-		EmitThunkReturn(thunk, returnType, returnType, result, builder);
-		return thunk;
+		return GetThunk(name, CreateInternalFunctionType(returnType, [], parameterTypes), [name], SourceLocation.None,
+			(thunk, builder) =>
+			{
+				var args = parameterTypes.Select((_, i) => thunk.GetParam((uint)i)).ToList();
+				args[0] = LoadValue(builder, member.Signature.ParameterTypes[0], args[0], "self");
+				EmitThunkReturn(thunk, returnType, returnType,
+					BuildCall(current.Functions[member], member.Signature, args, builder), builder);
+			});
 	}
 	
 	private LLVMValueRef EmitTypeId(TypeSymbol type)
@@ -230,14 +173,16 @@ public sealed partial class CodeGenerator
 	{
 		var pointer = EmitValue(v.Source, builder);
 		var value = builder.BuildInsertValue(LLVMValueRef.CreateConstNull(FatPointerType), pointer, 0, "dyn");
-		return builder.BuildInsertValue(value, GetDynTable(conversion), 1, "dyn");
+		var type = GetDynTarget(conversion.To);
+		var table = GetDynTable(type.Function ?? (TypeSymbol)type.Instance!, conversion.ObjectType);
+		return builder.BuildInsertValue(value, table, 1, "dyn");
 	}
 	
 	private LLVMValueRef EmitDynUpcast(DynUpcastConversion conversion, ConversionValue v, LLVMBuilderRef builder)
 	{
 		var value = EmitValue(v.Source, builder);
-		var from = GetDynTarget(Substitute(conversion.From)).Instance!;
-		var to = GetDynTarget(Substitute(conversion.To)).Instance!;
+		var from = GetDynTarget(conversion.From).Instance!;
+		var to = GetDynTarget(conversion.To).Instance!;
 		var table = EmitDynPath(from, to, builder.BuildExtractValue(value, 1, "table"), builder);
 		return builder.BuildInsertValue(value, table, 1, "dyn");
 	}
@@ -246,6 +191,6 @@ public sealed partial class CodeGenerator
 	{
 		var table = builder.BuildExtractValue(EmitValue(v.Source, builder), 1, "table");
 		var id = builder.BuildLoad2(_context.GetIntType(128), table, "type");
-		return builder.BuildICmp(LLVMIntPredicate.LLVMIntEQ, id, EmitTypeId(Substitute(conversion.Tested)), "is");
+		return builder.BuildICmp(LLVMIntPredicate.LLVMIntEQ, id, EmitTypeId(conversion.Tested), "is");
 	}
 }

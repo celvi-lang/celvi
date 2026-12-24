@@ -1,0 +1,131 @@
+mod test
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Loud: own rec
+{
+	id: i32
+
+	drop: op
+	{
+		printf("drop %d\n", self.id)
+	}
+}
+
+Point: rec
+{
+	x: i32
+	y: i32
+	z: i32
+}
+
+Mixed: rec
+{
+	name: cstr
+	count: i32
+	total: i64
+	kind: i32
+}
+
+Empty: rec
+
+deferred[T]: fun
+{
+	for field, i in typeOf(T).fields
+	{
+		defer printf("done %s\n", field.name)
+		val kept = Loud(i32(i))
+		if field.type != i32
+			cont
+
+		defer printf("number %d\n", kept.id)
+		printf("body %s\n", field.name)
+	}
+
+	printf("end\n")
+}
+
+find[T]: fun(value: imm[T], wanted: i32) -> cstr
+{
+	defer printf("left find\n")
+	for field in typeOf(T).fields
+	{
+		val tried = Loud(wanted)
+		defer printf("tried %s\n", field.name)
+		if field.type == i32
+		{
+			if field.of(*value) == wanted
+				ret field.name
+		}
+	}
+
+	ret "none"
+}
+
+pairs[T, U]: fun(limit: i32) -> i32
+{
+	var seen = 0
+	outer: for left, i in typeOf(T).fields
+	{
+		val held = Loud(100 + i32(i))
+		for right, k in typeOf(U).fields
+		{
+			val inner = Loud(200 + i32(k))
+			if left.type != right.type
+				cont
+
+			if i == k
+				cont outer
+
+			seen += 1
+			if seen == limit
+				break outer
+
+			printf("%s %s\n", left.name, right.name)
+		}
+
+		printf("finished %s\n", left.name)
+	}
+
+	ret seen
+}
+
+counted[T]: fun(rounds: i32) -> i32
+{
+	var total = 0
+	for round in 0..rounds
+	{
+		for field, i in typeOf(T).fields
+		{
+			var step = 0
+			while true
+			{
+				step += 1
+				if step > i32(i)
+					break
+
+				if step == round
+					cont
+
+				total += step
+			}
+
+			if round == 2
+				break
+		}
+	}
+
+	ret total
+}
+
+main: fun
+{
+	deferred[Mixed]()
+	deferred[Empty]()
+	val point = Point(4, 5, 6)
+	printf("%s\n", find(@point, 5))
+	printf("%s\n", find(@point, 9))
+	printf("%d\n", pairs[Point, Mixed](10))
+	printf("%d\n", pairs[Mixed, Point](2))
+	printf("%d\n", counted[Point](4))
+}

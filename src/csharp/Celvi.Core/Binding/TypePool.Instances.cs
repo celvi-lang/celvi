@@ -727,24 +727,37 @@ public sealed partial class TypePool
 	public Constant SubstituteConstant(Constant constant, IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol> map) =>
 		map.Count == 0
 			? constant
-			: constant switch
-			{
-				FunctionConstant c => new FunctionConstant(SubstituteFunction(c.Function, map),
-					Substitute(c.Type, map)),
-				RecordConstant c => new RecordConstant(Substitute(c.Type, map),
-					c.Fields.Select(field => SubstituteConstant(field, map))),
-				ArrayConstant c => new ArrayConstant((ArrayType)Substitute(c.ArrayType, map),
-					c.Elements.Select(element => SubstituteConstant(element, map))),
-				EnumConstant c => new EnumConstant(Substitute(c.Type, map), c.Case,
-					c.Payload.Select(value => SubstituteConstant(value, map))),
-				IntegerConstant c => new IntegerConstant(Substitute(c.Type, map), c.Value),
-				FloatConstant c => new FloatConstant(Substitute(c.Type, map), c.Value),
-				NullConstant c => new NullConstant(Substitute(c.Type, map)),
-				StringConstant c => new StringConstant(Substitute(c.Type, map), c.Value),
-				EnumTagConstant c => new EnumTagConstant(Substitute(c.Type, map), c.Tag),
-				ZeroConstant c => new ZeroConstant(Substitute(c.Type, map)),
-				_ => constant
-			};
+			: MapConstant(constant, type => Substitute(type, map), function => SubstituteFunction(function, map));
+	
+	public static Constant MapConstant(Constant constant, Func<TypeSymbol, TypeSymbol> mapType,
+		Func<FunctionInfo, FunctionInfo> mapFunction)
+	{
+		var type = mapType(constant.Type);
+		var parts = constant is ReferenceConstant { IsStatic: false } ? [] : constant.Children;
+		ImmutableArray<Constant> mapped = [..parts.Select(part => MapConstant(part, mapType, mapFunction))];
+		if (constant is FunctionConstant function)
+			return new FunctionConstant(mapFunction(function.Function), type);
+		
+		if (type == constant.Type && mapped.SequenceEqual(parts))
+			return constant;
+		
+		return constant switch
+		{
+			RecordConstant => new RecordConstant(type, mapped),
+			ArrayConstant => new ArrayConstant((ArrayType)type, mapped),
+			EnumConstant c => new EnumConstant(type, c.Case, mapped),
+			ReferenceConstant { Place: var place } when mapped is [var root] => new ReferenceConstant(type,
+				place with { Root = new Cell(root) { IsStatic = true } }),
+			IntegerConstant c => new IntegerConstant(type, c.Value),
+			FloatConstant c => new FloatConstant(type, c.Value) { Bits = c.Bits },
+			NullConstant => new NullConstant(type),
+			StringConstant c => new StringConstant(type, c.Value),
+			EnumTagConstant c => new EnumTagConstant(type, c.Tag),
+			UnionConstant c => new UnionConstant(type, c.Bytes),
+			ZeroConstant => new ZeroConstant(type),
+			_ => constant
+		};
+	}
 	
 	public Func<IResolvedExpressionNode, IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol>, TemplateBinding?,
 		Constant?>? FoldParametric { get; set; }

@@ -21,6 +21,12 @@ public readonly record struct FunctionInfo
 	public FunctionSignature? Declared { get; init; }
 	public FunctionSignature DeclaredSignature => Declared ?? Signature;
 	public bool BindsDeclared { get; init; }
+	public bool IsCopy => !TypeArguments.IsDefaultOrEmpty;
+	
+	public bool IsOpen => !Symbol.TypeParameters.IsEmpty &&
+	                      (!IsCopy || TypeArguments.Any(TypePool.ContainsTypeParameters));
+	
+	public DynType? DynReceiver => Symbol.Trait is not null && IsCopy ? TypeArguments[0] as DynType : null;
 	
 	public bool Equals(FunctionInfo other) =>
 		MangledName == other.MangledName && Symbol == other.Symbol && Signature == other.Signature &&

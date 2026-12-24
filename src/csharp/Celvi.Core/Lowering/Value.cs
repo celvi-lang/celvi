@@ -291,6 +291,14 @@ public sealed class UnaryOpValue(TypeSymbol type, Value operand, UnaryOperation 
 	public Value Operand { get; } = operand;
 	public UnaryOperation Op { get; } = op;
 	public bool IsRaw { get; init; }
+	
+	public static UnaryOpValue AddressOf(Value place, TypePool typePool, SourceLocation location) =>
+		new(typePool.GetPointerType(place.Type), place, UnaryOperation.AddressOf, location);
+	
+	public static Value Dereference(Value pointer, SourceLocation location) =>
+		pointer is UnaryOpValue { Op: UnaryOperation.AddressOf, Operand: var place }
+			? place
+			: new UnaryOpValue(((PointerType)pointer.Type).BaseType, pointer, UnaryOperation.Dereference, location);
 }
 
 public sealed class BinOpValue

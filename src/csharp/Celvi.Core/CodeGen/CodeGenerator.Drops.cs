@@ -1,8 +1,6 @@
 ﻿using System.Numerics;
-using Celvi.Core.Collections;
 using Celvi.Core.Lowering;
 using Celvi.Core.Symbols;
-using Celvi.Core.Text;
 using LLVMSharp.Interop;
 
 namespace Celvi.Core.CodeGen;
@@ -17,177 +15,33 @@ public sealed partial class CodeGenerator
 			return;
 		}
 		
-		LLVMValueRef address;
-		if (IsAddressable(value))
-		{
-			address = EmitAddress(value, builder);
-		}
-		else
-		{
-			address = SpillValue(builder, value.Type, EmitValue(value, builder), "dropped");
-		}
-		
-		if (Substitute(value.Type) is GeneratedFieldsType generated)
-			EmitFieldDrops(generated.Owner,
-				_typePool.GetGeneratedFields(generated.Owner, generated.Fields, _activeItems), address, builder);
-		else
-			EmitDropCall(value.Type, address, builder);
+		EmitDropCall(value.Type, EmitSpilledAddress(value, "dropped", builder), builder);
 	}
 	
 	private void EmitDropCall(TypeSymbol type, LLVMValueRef address, LLVMBuilderRef builder)
 	{
-		type = Substitute(type);
 		if (_typePool.NeedsDrop(type))
 			builder.BuildCall2(DropGlueType, GetDropGlue(type), [address]);
 	}
 	
-	private LLVMValueRef GetDropGlue(TypeSymbol type)
-	{
-		if (current.DropGlue.TryGetValue(type, out var glue))
-			return glue;
-		
-		glue = current.Module.AddFunction($"drop${type.Name}", DropGlueType);
-		glue.Linkage = LLVMLinkage.LLVMInternalLinkage;
-		current.DropGlue[type] = glue;
-		
-		using var builder = CreateGeneratedBuilder(glue, DescribeDropGlue(type), type switch
-		{
-			RecordSymbol record => record.Node.Identifier.SourceLocation,
-			EnumSymbol enumType => enumType.Node.Identifier.SourceLocation,
-			_ => SourceLocation.None
-		});
-		
-		var address = glue.GetParam(0);
-		switch (type)
-		{
-			case RecordSymbol record:
-				EmitRecordDropGlue(record, address, builder);
-				break;
-			
-			case EnumSymbol enumType:
-				EmitEnumDropGlue(enumType, address, builder);
-				break;
-			
-			case ArrayType array:
-				EmitArrayDropGlue(array, address, builder);
-				break;
-			
-			case ClosureType closure:
-				EmitClosureDropGlue(closure, address, builder);
-				break;
-		}
-		
-		builder.BuildRetVoid();
-		return glue;
-	}
-	
-	private void EmitRecordDropGlue(RecordSymbol record, LLVMValueRef address, LLVMBuilderRef builder)
-	{
-		if (_typePool.GetDestructor(record) is { } destructor)
-		{
-			GetFunctionValue(destructor);
-			var function = current.Functions[destructor];
-			builder.BuildCall2(function.FunctionType, function.FunctionValue, [address]);
-			return;
-		}
-		
-		EmitFieldDrops(record, record.Members.OfType<FieldSymbol>(), address, builder);
-	}
-	
-	private void EmitFieldDrops(RecordSymbol record, IEnumerable<FieldSymbol> fields, LLVMValueRef address,
-		LLVMBuilderRef builder)
-	{
-		var recordType = MapTypeSymbol(record);
-		foreach (var field in fields.Reverse())
-		{
-			var fieldType = _typePool.GetTypeOfMember(field);
-			if (!_typePool.NeedsDrop(fieldType))
-				continue;
-			
-			var index = (uint)_typePool.GetFieldIndex(record, field);
-			EmitDropCall(fieldType, builder.BuildStructGEP2(recordType, address, index, field.Name), builder);
-		}
-	}
-	
-	private void EmitClosureDropGlue(ClosureType closure, LLVMValueRef address, LLVMBuilderRef builder)
-	{
-		var closureType = MapTypeSymbol(closure);
-		for (var i = closure.CaptureTypes.Length - 1; i >= 0; i--)
-		{
-			if (_typePool.NeedsDrop(closure.CaptureTypes[i]))
-				EmitDropCall(closure.CaptureTypes[i], builder.BuildStructGEP2(closureType, address, (uint)i, "capture"),
-					builder);
-		}
-	}
-	
-	private void EmitEnumDropGlue(EnumSymbol enumType, LLVMValueRef address, LLVMBuilderRef builder)
-	{
-		var glue = builder.InsertBlock.Parent;
-		var type = MapTypeSymbol(enumType);
-		var done = _context.AppendBasicBlock(glue, "done");
-		var droppedCases = enumType.Cases
-			.Where(enumCase => enumCase.Fields.Any(field => _typePool.NeedsDrop(_typePool.GetTypeOfMember(field))))
-			.FirstOfEach(enumCase => _typePool.GetCaseValue(enumType, enumCase))
-			.ToList();
-		
-		var tagAddress = builder.BuildStructGEP2(type, address, 0, "tag.addr");
-		var tag = builder.BuildLoad2(MapTypeSymbol(_typePool.GetTagType(enumType)), tagAddress, "tag");
-		var dispatch = builder.BuildSwitch(tag, done, (uint)droppedCases.Count);
-		foreach (var enumCase in droppedCases)
-		{
-			var block = _context.AppendBasicBlock(glue, enumCase.Name);
-			dispatch.AddCase(EmitCaseTag(enumType, enumCase), block);
-			builder.PositionAtEnd(block);
-			
-			var payload = builder.BuildStructGEP2(type, address, 1, "payload");
-			var payloadType = GetPayloadType(enumCase);
-			for (var i = enumCase.Fields.Length - 1; i >= 0; i--)
-			{
-				var field = enumCase.Fields[i];
-				var fieldType = _typePool.GetTypeOfMember(field);
-				if (_typePool.NeedsDrop(fieldType))
-					EmitDropCall(fieldType, builder.BuildStructGEP2(payloadType, payload, (uint)i, field.Name),
-						builder);
-			}
-			
-			builder.BuildBr(done);
-		}
-		
-		builder.PositionAtEnd(done);
-	}
-	
-	private void EmitArrayDropGlue(ArrayType array, LLVMValueRef address, LLVMBuilderRef builder) =>
-		EmitElementDrops(array, address, BigInteger.Zero, array.Length, builder);
+	private LLVMValueRef GetDropGlue(TypeSymbol type) =>
+		current.Functions[_program.DropFunctions[type].Info].FunctionValue;
 	
 	private void EmitElementDrops(DropElementsInstruction instruction, LLVMBuilderRef builder)
 	{
-		var array = (ArrayType)Substitute(instruction.Array.Type);
-		var available = BigInteger.Max(array.Length - instruction.Start, BigInteger.Zero);
-		var count = BigInteger.Min(instruction.Count ?? available, available);
-		if (count.IsZero)
-			return;
-		
-		LLVMValueRef address;
-		if (IsAddressable(instruction.Array))
-		{
-			address = EmitAddress(instruction.Array, builder);
-		}
-		else
-		{
-			address = SpillValue(builder, array, EmitValue(instruction.Array, builder), "dropped");
-		}
-		
+		var array = (ArrayType)instruction.Array.Type;
+		var address = EmitSpilledAddress(instruction.Array, "dropped", builder);
 		var flags = instruction.Flags is { } flagArray
-			? ((ArrayType)Substitute(flagArray.Type), EmitAddress(flagArray, builder))
+			? ((ArrayType)flagArray.Type, EmitAddress(flagArray, builder))
 			: ((ArrayType, LLVMValueRef)?)null;
 		
-		EmitElementDrops(array, address, instruction.Start, count, builder, flags);
+		EmitElementDrops(array, address, instruction.Start, instruction.Count!.Value, builder, flags);
 	}
 	
 	private void EmitElementDrops(ArrayType array, LLVMValueRef address, BigInteger start, BigInteger count,
 		LLVMBuilderRef builder, (ArrayType Type, LLVMValueRef Address)? flags = null)
 	{
-		if (count.IsZero || !_typePool.NeedsDrop(Substitute(array.ElementType)))
+		if (count.IsZero || !_typePool.NeedsDrop(array.ElementType))
 			return;
 		
 		var function = builder.InsertBlock.Parent;

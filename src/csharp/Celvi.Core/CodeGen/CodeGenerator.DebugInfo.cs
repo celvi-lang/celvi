@@ -133,18 +133,27 @@ public sealed unsafe partial class CodeGenerator
 		return builder;
 	}
 	
-	private void StartFunctionDebugInfo(LoweredFunction function, FunctionInfo info, LLVMValueRef value)
+	private void StartFunctionDebugInfo(LoweredFunction function, LLVMValueRef value, LLVMBuilderRef builder)
 	{
+		var info = function.Info;
 		var signature = info.Signature;
-		LLVMMetadataRef[] types =
-		[
-			GetDebugType(signature.ReturnType),
-			..signature.ParameterTypes.Select((_, i) => GetDebugType(signature.GetDeclaredType(i)))
-		];
+		var isGenerated = function.Generated != GeneratedKind.None;
+		LLVMMetadataRef[] types = isGenerated
+			? []
+			:
+			[
+				GetDebugType(signature.ReturnType),
+				..signature.ParameterTypes.Select((_, i) => GetDebugType(signature.GetDeclaredType(i)))
+			];
 		
-		var flags = signature.ReturnType is NeverType ? LLVMDIFlags.LLVMDIFlagNoReturn : LLVMDIFlags.LLVMDIFlagZero;
-		currentSubprogram = DescribeFunction(value, GetDisplayName(info), info.Symbol.Definition, flags, types);
+		var flags = isGenerated ? LLVMDIFlags.LLVMDIFlagArtificial
+			: signature.ReturnType is NeverType ? LLVMDIFlags.LLVMDIFlagNoReturn
+			: LLVMDIFlags.LLVMDIFlagZero;
+		
+		var location = info.Symbol.Definition;
+		currentSubprogram = DescribeFunction(value, GetDisplayName(info, function.Generated), location, flags, types);
 		currentScope = currentSubprogram;
+		SetDebugLocation(builder, GetLine(location), 0u, currentSubprogram);
 		_lexicalBlocks.Clear();
 		_declarations.Clear();
 		blockScopes = FindBlockScopes(function);
@@ -250,7 +259,7 @@ public sealed unsafe partial class CodeGenerator
 			var slot = BuildEntryAlloca(builder, storage.TypeOf, parameter.Name);
 			builder.BuildStore(storage, slot);
 			storage = slot;
-			type = Substitute(declared) is DynType
+			type = declared is DynType
 				? GetDebugType(_typePool.GetPointerType(declared))
 				: CreateReferenceType(type);
 		}
@@ -363,27 +372,27 @@ public sealed unsafe partial class CodeGenerator
 		if (function.Symbol.QualifiedName.IsDefaultOrEmpty)
 			return [function.MangledName ?? function.Symbol.Name];
 		
-		var map = function.TypeArguments.IsDefaultOrEmpty
-			? []
-			: TypePool.CreateMap(function.Symbol.TypeParameters, function.TypeArguments);
-		
+		var map = TemplateScope.CreateMap(function);
 		return [..function.Symbol.QualifiedName.Select(Describe)];
 		
 		string Describe(NamePart part) =>
 			!part.Combined.IsEmpty ? string.Join("+", part.Combined.Select(Describe))
 			: part.Arguments.IsEmpty ? part.Name
 			: $"{part.Name}[{string.Join(", ", part.Arguments.Select(argument =>
-				Substitute(_typePool.Substitute(argument, map)).Name))}]";
+				_typePool.Substitute(argument, map).Name))}]";
 	}
 	
-	private string[] GetAdapterName(FunctionInfo function) =>
-		GetDisplayName(function) is [.. var scopes, var name] ? [..scopes, $"{name} (adapter)"] : [];
-	
-	private string DescribeDropGlue(TypeSymbol type) => $"{GetDebugTypeName(type)} (drop)";
+	private string[] GetDisplayName(FunctionInfo function, GeneratedKind generated)
+	{
+		var name = GetDisplayName(function);
+		if (generated != GeneratedKind.None)
+			name[^1] += $" ({generated.ToString().ToLowerInvariant()})";
+		
+		return name;
+	}
 	
 	private LLVMMetadataRef GetDebugType(TypeSymbol type)
 	{
-		type = Substitute(type);
 		if (current.DebugTypes.TryGetValue(type, out var existing))
 			return existing;
 		
@@ -426,11 +435,6 @@ public sealed unsafe partial class CodeGenerator
 		RecordSymbol record => CreateRecordType(record, scope),
 		_ => CreateUnspecifiedType(type)
 	};
-	
-	private string GetDebugTypeName(TypeSymbol type) =>
-		type is NamedTypeSymbol named && _modules.FindModule(named.Definition) is { } module
-			? $"{module.ModuleName.Text}.{type.Name}"
-			: type.Name;
 	
 	private (LLVMMetadataRef File, uint Line) GetDeclarationSite(TypeSymbol type) => type switch
 	{
@@ -521,7 +525,7 @@ public sealed unsafe partial class CodeGenerator
 		LLVMMetadataRef[] members, string? name = null, string? identifier = null)
 	{
 		var (file, line) = GetDeclarationSite(type);
-		using var typeName = new MarshaledString(name ?? GetDebugTypeName(type));
+		using var typeName = new MarshaledString(name ?? _modules.GetQualifiedName(type));
 		using var uniqueId = new MarshaledString(identifier ?? Mangling.MangleTypeName(type, _modules));
 		fixed (LLVMMetadataRef* elements = members)
 		{
@@ -541,7 +545,7 @@ public sealed unsafe partial class CodeGenerator
 	{
 		var mapped = MapTypeSymbol(type);
 		var (file, line) = GetDeclarationSite(type);
-		using var typeName = new MarshaledString(GetDebugTypeName(type));
+		using var typeName = new MarshaledString(_modules.GetQualifiedName(type));
 		using var uniqueId = new MarshaledString(Mangling.MangleTypeName(type, _modules));
 		return LLVM.DIBuilderCreateReplaceableCompositeType(DiBuilder,
 			type is RecordSymbol { IsUnion: true } ? DwarfUnion : DwarfStructure, typeName, (nuint)typeName.Length,
@@ -565,11 +569,11 @@ public sealed unsafe partial class CodeGenerator
 		var tagType = _typePool.GetTagType(enumType);
 		var cases = enumType.Cases.Select(enumCase => (enumCase.Name, _typePool.GetCaseValue(enumType, enumCase)));
 		if (!enumType.HasPayload)
-			return CreateEnumerationType(enumType, GetDebugTypeName(enumType), tagType, cases);
+			return CreateEnumerationType(enumType, _modules.GetQualifiedName(enumType), tagType, cases);
 		
 		var mapped = MapTypeSymbol(enumType);
 		var payloadOffset = _targetData.OffsetOfElement(mapped, 1);
-		var tag = CreateEnumerationType(enumType, $"{GetDebugTypeName(enumType)}.case", tagType, cases);
+		var tag = CreateEnumerationType(enumType, $"{_modules.GetQualifiedName(enumType)}.case", tagType, cases);
 		return CreateCompositeType(enumType, DwarfStructure, mapped,
 		[
 			CreateMember(scope, "case", tag, MapTypeSymbol(tagType), 0),
@@ -586,7 +590,7 @@ public sealed unsafe partial class CodeGenerator
 			[
 				..enumCase.Fields.Select((field, i) => CreateMember(current.DebugFile, field.Name,
 					_typePool.GetTypeOfMember(field), _targetData.OffsetOfElement(mapped, (uint)i)))
-			], $"{GetDebugTypeName(enumType)}.{enumCase.Name}",
+			], $"{_modules.GetQualifiedName(enumType)}.{enumCase.Name}",
 			$"{Mangling.MangleTypeName(enumType, _modules)}.{enumCase.Name}");
 	}
 	
@@ -594,13 +598,13 @@ public sealed unsafe partial class CodeGenerator
 	{
 		var matched = _typePool.GetMatchedType(enumType);
 		if (matched is not IntegerStorageType integer)
-			return current.DiBuilder.CreateTypedef(GetDebugType(matched), GetDebugTypeName(enumType),
+			return current.DiBuilder.CreateTypedef(GetDebugType(matched), _modules.GetQualifiedName(enumType),
 				GetDeclarationSite(enumType).File, GetDeclarationSite(enumType).Line, current.DebugFile, 0);
 		
 		var cases = enumType.Cases.SelectMany(enumCase => _typePool.GetMatchValues(enumType, enumCase)
 			.Select(value => (enumCase.Name, value)));
 		
-		return CreateEnumerationType(enumType, GetDebugTypeName(enumType), integer, cases);
+		return CreateEnumerationType(enumType, _modules.GetQualifiedName(enumType), integer, cases);
 	}
 	
 	private LLVMMetadataRef CreateEnumerationType(EnumSymbol enumType, string name, IntegerStorageType tagType,

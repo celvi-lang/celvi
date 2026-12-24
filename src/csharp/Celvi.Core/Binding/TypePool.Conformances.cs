@@ -705,6 +705,24 @@ public sealed partial class TypePool
 			: FindCopyWitness(self, requirement, conformance) ?? written;
 	}
 	
+	public Witness? FindWitness(FunctionInfo function)
+	{
+		if (function.Symbol.Trait is null && function.Symbol.Syntax is not ConstructorConstraintNode ||
+		    function.TypeArguments.IsDefaultOrEmpty || ContainsTypeParameters(function.TypeArguments[0]))
+			return null;
+		
+		var self = function.TypeArguments[0];
+		var witness = function.Symbol.Trait is null
+			? FindConstructorWitness(self, function.Signature)
+			: FindWitness(self, function.Symbol, GetTraitArguments(function));
+		
+		if (function.Symbol.Trait is not null && witness is null or FunctionWitness { Function.Trait: not null } &&
+		    FindNativeWitness(function.Symbol, function.Signature, self) is { } native)
+			return native;
+		
+		return witness is FunctionWitness { Function: var target } && target == function.Symbol ? null : witness;
+	}
+	
 	public static bool IsTraitDefault(FunctionSymbol function) =>
 		function is { Trait: not null, Syntax: FunctionNode { Body: not null } };
 	

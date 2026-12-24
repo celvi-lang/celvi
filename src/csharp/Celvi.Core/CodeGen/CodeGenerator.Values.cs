@@ -1,7 +1,6 @@
 ﻿using System.Collections.Immutable;
 using System.Numerics;
 using System.Text;
-using Celvi.Core.Binding;
 using Celvi.Core.Binding.Constants;
 using Celvi.Core.Binding.Nodes;
 using Celvi.Core.Binding.Operations;
@@ -65,20 +64,9 @@ public sealed unsafe partial class CodeGenerator
 	
 	private LLVMValueRef EmitSizeOf(SizeOfValue v)
 	{
-		var bits = _typePool.SizeTable.GetSize(Substitute(v.Target)).CountBits(_pointerSize * 8);
+		var bits = _typePool.SizeTable.GetSize(v.Target).CountBits(_pointerSize * 8);
 		return EmitSizeConstant((bits + 7) / 8, true);
 	}
-	
-	private LLVMValueRef EmitValueParameter(ValueParameterValue v) => Substitute(v.Parameter) is ValueArgumentType value
-		? EmitIntegerConstant(new IntegerConstant(v.Type, value.Value))
-		: throw new InvalidOperationException($"Value parameter '{v.Parameter.Name}' has no value");
-	
-	private LLVMValueRef EmitTypeConstant(TypeConstantValue v, LLVMBuilderRef builder) =>
-		_typePool.TypeConstantValue?.Invoke(TypePool.FindConstantCopy(_typePool.Substitute(v.Use, substitution),
-				siblings, _activeItems)) is { } constant and
-			not InvalidConstant
-			? EmitFolded(v.Type, constant, builder)
-			: throw new InvalidOperationException($"Trait constant '{v.Use.Constant.Name}' has no value");
 	
 	private LLVMValueRef EmitFolded(TypeSymbol type, Constant constant, LLVMBuilderRef builder)
 	{
@@ -115,108 +103,8 @@ public sealed unsafe partial class CodeGenerator
 	
 	private LLVMValueRef EmitAlignOf(AlignOfValue v)
 	{
-		var bits = _typePool.SizeTable.GetSize(Substitute(v.Target)).CountAlignmentBits(_pointerSize * 8);
+		var bits = _typePool.SizeTable.GetSize(v.Target).CountAlignmentBits(_pointerSize * 8);
 		return EmitSizeConstant(new BigInteger((bits + 7) / 8), true);
-	}
-	
-	private LLVMValueRef EmitNew(NewValue v, LLVMBuilderRef builder)
-	{
-		var type = Substitute(v.Type);
-		if (_typePool.FindNewConstructor(type) is not { } constructor)
-			return EmitZeroed(builder, type, "new");
-		
-		var slot = SpillValue(builder, type, EmitZeroed(builder, type, "new"), "new");
-		var info = SubstituteFunction(constructor);
-		GetFunctionValue(info);
-		var function = current.Functions[info];
-		var cleanups = new List<Action>();
-		var args = EmitOmittedArguments(info.Signature, 1, [], cleanups, builder);
-		builder.BuildCall2(function.FunctionType, function.FunctionValue, [slot, ..args]);
-		foreach (var cleanup in cleanups)
-			cleanup();
-		
-		return IsLarge(type) ? slot : builder.BuildLoad2(MapTypeSymbol(type), slot, "new");
-	}
-	
-	private List<LLVMValueRef> EmitOmittedArguments(FunctionSignature signature, int given,
-		IReadOnlyList<LLVMValueRef> packed, List<Action> cleanups, LLVMBuilderRef builder)
-	{
-		var args = new List<LLVMValueRef>();
-		var firstDefault = signature.FixedCount - signature.Defaults.Length;
-		for (var i = given; i < signature.FixedCount; i++)
-		{
-			var type = Substitute(signature.GetDeclaredType(i));
-			var slot = SpillValue(builder, type, EmitFolded(type, signature.Defaults[i - firstDefault], builder),
-				"default");
-			
-			args.Add(PassOmittedArgument(signature, i, slot, cleanups, builder));
-		}
-		
-		if (signature.HasVariadicParameter)
-			args.Add(PassOmittedArgument(signature, signature.FixedCount,
-				EmitRun(Substitute(signature.GetDeclaredType(signature.FixedCount)), packed, builder), cleanups,
-				builder));
-		
-		return args;
-	}
-	
-	private LLVMValueRef PassOmittedArgument(FunctionSignature signature, int index, LLVMValueRef slot,
-		List<Action> cleanups, LLVMBuilderRef builder)
-	{
-		var type = Substitute(signature.GetDeclaredType(index));
-		var mode = signature.GetMode(index);
-		if (mode != ParameterMode.Value)
-			cleanups.Add(() => EmitDropCall(type, slot, builder));
-		
-		return TypePool.PassesByPointer(mode) ? slot : LoadValue(builder, type, slot, "argument");
-	}
-	
-	private LLVMValueRef EmitRun(TypeSymbol type, IReadOnlyList<LLVMValueRef> elements, LLVMBuilderRef builder)
-	{
-		var slot = SpillValue(builder, type, EmitZeroed(builder, type, "run"), "run");
-		var element = _typePool.FindVariadicElement(type)!;
-		var data = LLVMValueRef.CreateConstNull(OpaquePointer);
-		if (elements.Count > 0)
-		{
-			var elementType = MapTypeSymbol(element);
-			var arrayType = LLVMTypeRef.CreateArray(elementType, (uint)elements.Count);
-			data = BuildEntryAlloca(builder, arrayType, "values");
-			for (var i = 0; i < elements.Count; i++)
-			{
-				var index = LLVMValueRef.CreateConstInt(_context.Int32Type, (ulong)i);
-				StoreValue(builder, element, elements[i],
-					builder.BuildGEP2(arrayType, data, new[] { Int32Zero, index }, "value"));
-			}
-		}
-		
-		BuildRun(type, _typePool.FindRunWitness(type, element), slot, data,
-			EmitSizeConstant(new BigInteger(elements.Count), false), builder);
-		
-		return slot;
-	}
-	
-	private void BuildRun(TypeSymbol type, Witness? witness, LLVMValueRef slot, LLVMValueRef data, LLVMValueRef count,
-		LLVMBuilderRef builder)
-	{
-		switch (witness)
-		{
-			case FunctionWitness { Info: var constructor }:
-			{
-				var info = SubstituteFunction(constructor);
-				GetFunctionValue(info);
-				var function = current.Functions[info];
-				builder.BuildCall2(function.FunctionType, function.FunctionValue, [slot, data, count]);
-				break;
-			}
-			
-			case MemberwiseWitness:
-			{
-				var mapped = MapTypeSymbol(type);
-				builder.BuildStore(data, builder.BuildStructGEP2(mapped, slot, 0, "data"));
-				builder.BuildStore(count, builder.BuildStructGEP2(mapped, slot, 1, "length"));
-				break;
-			}
-		}
 	}
 	
 	private LLVMValueRef EmitIndexer(IndexerValue v, LLVMBuilderRef builder)
@@ -231,21 +119,12 @@ public sealed unsafe partial class CodeGenerator
 	{
 		var elemType = MapTypeSymbol(v.Type);
 		
-		switch (Substitute(v.Target.Type))
+		switch (v.Target.Type)
 		{
 			case ArrayType a:
 			{
 				var arrayType = MapTypeSymbol(a);
-				LLVMValueRef arrayPtr;
-				if (IsAddressable(v.Target))
-				{
-					arrayPtr = EmitAddress(v.Target, builder);
-				}
-				else
-				{
-					arrayPtr = SpillValue(builder, a, EmitValue(v.Target, builder), "array");
-				}
-				
+				var arrayPtr = EmitSpilledAddress(v.Target, "array", builder);
 				var index = EmitValue(v.Index, builder);
 				var zero = LLVMValueRef.CreateConstInt(_context.Int32Type, 0);
 				if (!checks.Bounds)
@@ -301,11 +180,8 @@ public sealed unsafe partial class CodeGenerator
 	
 	private LLVMValueRef EmitAccessAddress(AccessValue v, LLVMBuilderRef builder)
 	{
-		if (ExpandPayload(v) is { } payload)
-			return EmitEnumPayloadAddress(payload, builder);
-		
 		var targetPtr = EmitAddress(v.Target, builder);
-		if (v.Member is GeneratedFieldsSymbol || Substitute(v.Target.Type) is RecordSymbol { IsUnion: true })
+		if (v.Target.Type is RecordSymbol { IsUnion: true })
 			return targetPtr;
 		
 		var targetType = MapTypeSymbol(v.Target.Type);
@@ -320,15 +196,11 @@ public sealed unsafe partial class CodeGenerator
 			NativeMemberIntrinsic.FStrHoles => FStrHolesSlot,
 			_ => throw new InvalidOperationException()
 		}
-		: (uint)_typePool.GetFieldIndex(Substitute(v.Target.Type), v.Member switch
-		{
-			LoopFieldSymbol loopField => _activeItems[loopField.Loop].Field!,
-			_ => _typePool.FindFormCopy(Substitute(v.Target.Type), v.Member, _activeItems) as FieldSymbol ?? v.Member
-		});
+		: (uint)_typePool.GetFieldIndex(v.Target.Type, v.Member);
 	
 	private bool ReadsThroughUnion(Value value) => value switch
 	{
-		AccessValue access => Substitute(access.Target.Type) is RecordSymbol { IsUnion: true } ||
+		AccessValue access => access.Target.Type is RecordSymbol { IsUnion: true } ||
 		                      ReadsThroughUnion(access.Target),
 		IndexerValue indexer => ReadsThroughUnion(indexer.Target),
 		_ => false
@@ -337,7 +209,6 @@ public sealed unsafe partial class CodeGenerator
 	private LLVMValueRef? LoadFromUnion(TypeSymbol type, LLVMValueRef address, string name, SourceLocation location,
 		LLVMBuilderRef builder)
 	{
-		type = Substitute(type);
 		if (type == NativeSymbols.Bool)
 			return LoadUnionBool(address, name, builder);
 		
@@ -368,7 +239,7 @@ public sealed unsafe partial class CodeGenerator
 		return value;
 	}
 	
-	private bool HoldsUnionScalars(TypeSymbol type) => Substitute(type) switch
+	private bool HoldsUnionScalars(TypeSymbol type) => type switch
 	{
 		var scalar when scalar == NativeSymbols.Bool || scalar == NativeSymbols.Char => true,
 		ArrayType array => HoldsUnionScalars(array.ElementType),
@@ -380,7 +251,6 @@ public sealed unsafe partial class CodeGenerator
 	private void NormalizeUnionScalars(TypeSymbol type, LLVMValueRef address, SourceLocation location,
 		LLVMBuilderRef builder)
 	{
-		type = Substitute(type);
 		if (type == NativeSymbols.Bool)
 		{
 			var normalized = builder.BuildZExt(LoadUnionBool(address, "bool", builder), _context.Int8Type, "bool");
@@ -448,19 +318,13 @@ public sealed unsafe partial class CodeGenerator
 	
 	private LLVMValueRef EmitAccessValue(AccessValue v, LLVMBuilderRef builder)
 	{
-		if (ExpandPayload(v) is { } payload)
-			return EmitEnumPayload(payload, builder);
-		
-		if (v.Member is GeneratedFieldsSymbol)
-			return EmitValue(v.Target, builder);
-		
 		// Intrinsic properties
 		switch (v.Member)
 		{
 			case PropertySymbol { Getter: NativeAccessor getter }:
 				switch (getter.Intrinsic)
 				{
-					case NativeMemberIntrinsic.ArrayLength when Substitute(v.Target.Type) is ArrayType arrayType:
+					case NativeMemberIntrinsic.ArrayLength when v.Target.Type is ArrayType arrayType:
 						return EmitSizeConstant(arrayType.Length, true);
 				}
 				
@@ -471,15 +335,14 @@ public sealed unsafe partial class CodeGenerator
 		if (IsAddressable(v.Target))
 		{
 			var fieldAddress = EmitAccessAddress(v, builder);
-			var fieldType = _typePool.GetTypeOfMember((TypedMemberSymbol)v.Member);
 			return ReadsThroughUnion(v) &&
-			       LoadFromUnion(fieldType, fieldAddress, v.Member.Name, v.SourceLocation, builder) is { } loaded
+			       LoadFromUnion(v.Type, fieldAddress, v.Member.Name, v.SourceLocation, builder) is { } loaded
 				? loaded
-				: LoadValue(builder, fieldType, fieldAddress, v.Member.Name);
+				: LoadValue(builder, v.Type, fieldAddress, v.Member.Name);
 		}
 		
 		var target = EmitValue(v.Target, builder);
-		if (Substitute(v.Target.Type) is RecordSymbol { IsUnion: true } union)
+		if (v.Target.Type is RecordSymbol { IsUnion: true } union)
 		{
 			var stored = SpillValue(builder, union, target, "union");
 			return LoadFromUnion(v.Type, stored, v.Member.Name, v.SourceLocation, builder) ??
@@ -536,9 +399,14 @@ public sealed unsafe partial class CodeGenerator
 	private void EmitAssignment(Value target, Value value, LLVMBuilderRef builder) =>
 		StoreValue(builder, target.Type, EmitValue(value, builder), EmitAddress(target, builder));
 	
+	private LLVMValueRef EmitSpilledAddress(Value value, string name, LLVMBuilderRef builder) => IsAddressable(value)
+		? EmitAddress(value, builder)
+		: SpillValue(builder, value.Type, EmitValue(value, builder), name);
+	
 	private LLVMValueRef EmitAddress(Value value, LLVMBuilderRef builder) => value switch
 	{
-		VariableValue v => current.Variables[v.Variable],
+		VariableValue v => _variables[v.Variable.Symbol],
+		FoldedValue v => GetConstantStorage(v.Type, v.Constant),
 		GlobalValue v => EmitGlobalAddress(v.Global, builder),
 		IndexerValue v => EmitIndexerAddress(v, builder).Ptr,
 		AccessValue v => EmitAccessAddress(v, builder),

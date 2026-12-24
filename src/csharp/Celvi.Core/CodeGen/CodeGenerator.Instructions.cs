@@ -1,5 +1,4 @@
-﻿using System.Numerics;
-using Celvi.Core.Lowering;
+﻿using Celvi.Core.Lowering;
 using Celvi.Core.Symbols;
 using LLVMSharp.Interop;
 
@@ -7,12 +6,14 @@ namespace Celvi.Core.CodeGen;
 
 public sealed partial class CodeGenerator
 {
+	private readonly Dictionary<VariableSymbol, LLVMValueRef> _variables = [];
 	private readonly Dictionary<RegisterValue, LLVMValueRef> _registers = [];
 	private readonly Dictionary<RegisterValue, object?> _lastUses = [];
 	private readonly Dictionary<RegisterValue, int> _heldSlots = [];
 	
 	private void FindLastUses(List<BasicBlock> order)
 	{
+		_variables.Clear();
 		_registers.Clear();
 		_lastUses.Clear();
 		_heldSlots.Clear();
@@ -60,9 +61,6 @@ public sealed partial class CodeGenerator
 	
 	private void EmitInstruction(LLVMBuilderRef builder, IInstruction instruction)
 	{
-		if (instruction is MetadataLoopInstruction)
-			return;
-		
 		SetLocation(builder, instruction.SourceLocation);
 		switch (instruction)
 		{
@@ -76,7 +74,7 @@ public sealed partial class CodeGenerator
 			
 			case LocalVarInstruction i:
 			{
-				var storage = current.Variables[new(i.Symbol, i.Symbol.Type)];
+				var storage = _variables[i.Symbol];
 				DeclareLocal(i, storage);
 				if (IsStoredConstant(i))
 					break;
@@ -91,9 +89,7 @@ public sealed partial class CodeGenerator
 			}
 			
 			case RegisterInstruction { Register: var register }:
-				if (!IsLambdaConversion(register.Definition))
-					_registers[register] = EmitValue(register.Definition, builder);
-				
+				_registers[register] = EmitValue(register.Definition, builder);
 				break;
 			
 			case ExpressionInstruction i:
@@ -108,14 +104,8 @@ public sealed partial class CodeGenerator
 				EmitValue(i.Call, builder);
 				break;
 			
-			case DropInstruction i when IsMissingElement(i.Value):
-				break;
-			
 			case DropInstruction i:
 				EmitGuarded(i.Guard, () => EmitDrop(i.Value, builder), builder);
-				break;
-			
-			case DropElementsInstruction i when IsMissingElement(i.Array):
 				break;
 			
 			case DropElementsInstruction i:
@@ -145,16 +135,6 @@ public sealed partial class CodeGenerator
 		builder.PositionAtEnd(doneBlock);
 	}
 	
-	private bool IsMissingElement(Value value) => value switch
-	{
-		IndexerValue { Index: ConstantValue { Value: BigInteger index } } v
-			when Substitute(v.Target.Type) is ArrayType { Length.Sign: >= 0 } array && index >= array.Length => true,
-		IndexerValue v => IsMissingElement(v.Target),
-		AccessValue v => IsMissingElement(v.Target),
-		EnumPayloadValue v => IsMissingElement(v.Target),
-		_ => false
-	};
-	
 	private void EmitTerminator(LLVMBuilderRef builder, IBlockTerminator terminator,
 		Dictionary<BasicBlock, LLVMBasicBlockRef> blockMap)
 	{
@@ -171,10 +151,6 @@ public sealed partial class CodeGenerator
 			
 			case BranchTerminator term:
 				builder.BuildBr(blockMap[term.Target]);
-				break;
-			
-			case ConditionalBranchTerminator term when FoldMetadata(term.Condition) is { } folded:
-				builder.BuildBr(blockMap[folded ? term.TrueTarget : term.FalseTarget]);
 				break;
 			
 			case ConditionalBranchTerminator term:
@@ -237,12 +213,11 @@ public sealed partial class CodeGenerator
 	
 	private LLVMValueRef EmitValue(Value value, LLVMBuilderRef builder) => value switch
 	{
-		RegisterValue v => IsLambdaConversion(v.Definition) ? EmitValue(v.Definition, builder) : _registers[v],
-		_ when FoldMetadata(value) is { } folded => folded ? _true : _false,
+		RegisterValue v => _registers[v],
 		ConstantValue { Value: null } v when IsLarge(v.Type) => EmitZeroed(builder, v.Type, "zero"),
 		ConstantValue v => EmitConstant(v),
 		ZeroValue or DefaultValue => EmitZeroed(builder, value.Type, "zero"),
-		VariableValue v => LoadValue(builder, v.Type, current.Variables[v.Variable], v.Variable.Symbol.Name),
+		VariableValue v => LoadValue(builder, v.Type, _variables[v.Variable.Symbol], v.Variable.Symbol.Name),
 		GlobalValue v => EmitGlobalLoad(v.Global, builder),
 		MoveValue v => EmitValue(v.Place, builder),
 		BinOpValue v => EmitBinaryOp(v, builder),
@@ -264,11 +239,8 @@ public sealed partial class CodeGenerator
 		SizeOfValue v => EmitSizeOf(v),
 		NotRunValue => LLVMValueRef.CreateConstInt(_context.Int1Type, 0),
 		AlignOfValue v => EmitAlignOf(v),
-		ValueParameterValue v => EmitValueParameter(v),
-		TypeConstantValue v => EmitTypeConstant(v, builder),
-		MetadataValue v => EmitMetadata(v, builder),
 		FoldedValue v => EmitFolded(v.Type, v.Constant, builder),
-		NewValue v => EmitNew(v, builder),
+		UndefValue v => MapValueType(v.Type).Undef,
 		FStrValue v => EmitFStr(v, builder),
 		FStrPartValue v => EmitFStrPart(v, builder),
 		AtomicValue v => EmitAtomic(v, builder),

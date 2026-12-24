@@ -126,6 +126,9 @@ public sealed class FunctionSymbol
 	public bool IsExternal => Kind == FunctionKind.External || Syntax is FunctionNode { IsExternal: true };
 	public bool IsWeak => Syntax is FunctionNode { IsExternal: true, Weak: not null };
 	
+	public bool IsActive => Syntax is not FunctionNode { When.IsActive: false } &&
+	                        ContainingFunction?.Symbol.IsActive != false;
+	
 	public string? ExternalName => Syntax switch
 	{
 		ExternalFunctionNode node => node.ExternalName?.Text ?? Name,
@@ -1042,6 +1045,11 @@ public sealed class NativeConstructorNode(NativeMemberIntrinsic intrinsic) : IDe
 {
 	public NativeMemberIntrinsic Intrinsic { get; } = intrinsic;
 	public SourceLocation SourceLocation => SourceLocation.None;
+}
+
+public sealed class GeneratedNode(SourceLocation sourceLocation) : IDeclarationNode
+{
+	public SourceLocation SourceLocation { get; } = sourceLocation;
 }
 
 public sealed class NativeFStrPartNode(FStrPart part) : IDeclarationNode

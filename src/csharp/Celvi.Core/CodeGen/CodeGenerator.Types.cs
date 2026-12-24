@@ -1,6 +1,5 @@
 ﻿using Celvi.Core.Binding;
 using Celvi.Core.Symbols;
-using Celvi.Core.Syntax.Nodes;
 using LLVMSharp.Interop;
 
 namespace Celvi.Core.CodeGen;
@@ -35,162 +34,64 @@ public sealed partial class CodeGenerator
 		];
 	}
 	
-	private TypeSymbol Substitute(TypeSymbol type) => _typePool.Substitute(type, substitution);
-	
-	private TypeSymbol GetStorageType(TypeSymbol type) =>
-		Substitute(type) switch
-		{
-			GeneratedFieldsType generated => generated.Owner,
-			var stored => stored
-		};
-	
-	private static bool IsEmitted(FunctionInfo function) => !IsOpenGeneric(function) && IsActive(function.Symbol);
-	
-	internal static bool IsActive(FunctionSymbol function) =>
-		function.Syntax is not FunctionNode { When.IsActive: false } &&
-		(function.ContainingFunction is not { } containing || IsActive(containing.Symbol));
-	
-	private static bool IsOpenGeneric(FunctionInfo function) =>
-		!function.Symbol.TypeParameters.IsEmpty && (function.TypeArguments.IsDefaultOrEmpty ||
-		                                            function.TypeArguments.Any(TypePool.ContainsTypeParameters));
-	
-	private FunctionInfo SubstituteFunction(FunctionInfo function)
-	{
-		function = _typePool.FindFunctionCopy(function, siblings, _activeItems);
-		if (substitution.Count == 0 || function.Symbol.TypeParameters.IsEmpty)
-			return function;
-		
-		IEnumerable<TypeSymbol> arguments = function.TypeArguments.IsDefaultOrEmpty
-			? function.Symbol.TypeParameters
-			: function.TypeArguments;
-		
-		return _typePool.InstantiateFunction(function, [..arguments.Select(Substitute)]);
-	}
-	
 	private LLVMTypeRef MapTypeSymbol(TypeSymbol? symbol)
 	{
 		if (symbol is null)
 			return _context.VoidType;
 		
-		symbol = GetStorageType(symbol);
 		if (current.Types.TryGetValue(symbol, out var type))
 			return type;
 		
-		switch (symbol)
+		return current.Types[symbol] = symbol switch
 		{
-			case ArrayType arrayType:
-			{
-				var elementType = MapTypeSymbol(arrayType.ElementType);
-				var llvmArray = LLVMTypeRef.CreateArray2(elementType, (ulong)arrayType.Length);
-				current.Types[symbol] = llvmArray;
-				return llvmArray;
-			}
-			
-			case FunctionType functionType:
-			{
-				var llvmFunctionType = functionType.IsExternal
-					? OpaquePointer
-					: _context.GetStructType([OpaquePointer, OpaquePointer], false);
-				
-				current.Types[symbol] = llvmFunctionType;
-				return llvmFunctionType;
-			}
-			
-			case ClosureType closure:
-			{
-				var closureType = _context.GetStructType([..closure.CaptureTypes.Select(MapTypeSymbol)], false);
-				current.Types[symbol] = closureType;
-				return closureType;
-			}
-			
-			case PointerType:
-			{
-				var pointerType = TypePool.IsFatPointer(symbol) ? FatPointerType : OpaquePointer;
-				current.Types[symbol] = pointerType;
-				return pointerType;
-			}
-			
-			case FStrType:
-			{
-				var fstrType = _context.GetStructType(
-					[MapTypeSymbol(NativeSymbols.UIntSize), OpaquePointer, OpaquePointer], false);
-				
-				current.Types[symbol] = fstrType;
-				return fstrType;
-			}
-			
-			case DynType:
-				throw new InvalidOperationException($"'{symbol.Name}' has no size");
-			
-			case TypeParameterSymbol:
-				throw new InvalidOperationException($"Type parameter '{symbol.Name}' has no type argument");
-			
-			case EnumSymbol enumType:
-				return CreateEnumType(enumType);
-			
-			default:
-				return CreateType(symbol);
-		}
+			ArrayType array => LLVMTypeRef.CreateArray2(MapTypeSymbol(array.ElementType), (ulong)array.Length),
+			FunctionType { IsExternal: false } => FatPointerType,
+			FunctionType => OpaquePointer,
+			ClosureType closure => _context.GetStructType([..closure.CaptureTypes.Select(MapTypeSymbol)], false),
+			PointerType => TypePool.IsFatPointer(symbol) ? FatPointerType : OpaquePointer,
+			FStrType => _context.GetStructType([MapTypeSymbol(NativeSymbols.UIntSize), OpaquePointer, OpaquePointer],
+				false),
+			DynType => throw new InvalidOperationException($"'{symbol.Name}' has no size"),
+			TypeParameterSymbol => throw new InvalidOperationException(
+				$"Type parameter '{symbol.Name}' has no type argument"),
+			EnumSymbol { IsMatch: true } match => MapTypeSymbol(_typePool.GetMatchedType(match)),
+			EnumSymbol enumType => CreateEnumType(enumType),
+			_ => CreateRecordType(symbol)
+		};
 	}
 	
-	private LLVMTypeRef CreateType(TypeSymbol type)
+	private LLVMTypeRef CreateRecordType(TypeSymbol type)
 	{
-		if (current.Types.TryGetValue(type, out var existing))
-			return existing;
+		var created = _context.CreateNamedStruct(type.Name);
+		LLVMTypeRef[] fields =
+		[
+			.._typePool.GetMembers(type).OfType<FieldSymbol>().Select(_typePool.GetTypeOfMember).Select(MapTypeSymbol)
+		];
 		
-		var typeRef = _context.CreateNamedStruct(type.Name);
-		current.Types[type] = typeRef;
+		created.StructSetBody(type is RecordSymbol { IsUnion: true } && fields.Length > 0
+			? [CreateSharedStorage(fields)]
+			: fields, false);
 		
-		var fieldTypes = _typePool
-			.GetMembers(type)
-			.OfType<FieldSymbol>()
-			.Select(f => _typePool.GetTypeOfMember(f))
-			.Select(MapTypeSymbol)
-			.ToArray();
-		
-		if (type is RecordSymbol { IsUnion: true })
-		{
-			typeRef.StructSetBody(fieldTypes.Length == 0 ? [] : [CreateUnionStorage(fieldTypes)], false);
-			return typeRef;
-		}
-		
-		typeRef.StructSetBody(fieldTypes, false);
-		return typeRef;
-	}
-	
-	private LLVMTypeRef CreateUnionStorage(LLVMTypeRef[] memberTypes)
-	{
-		var alignment = memberTypes.Max(type => _targetData.ABIAlignmentOfType(type));
-		var size = memberTypes.Max(type => _targetData.ABISizeOfType(type));
-		var count = (uint)((size + alignment - 1) / alignment);
-		return LLVMTypeRef.CreateArray(_context.GetIntType(alignment * 8), count);
+		return created;
 	}
 	
 	private LLVMTypeRef CreateEnumType(EnumSymbol enumType)
 	{
-		if (enumType.IsMatch)
-		{
-			var matchedType = MapTypeSymbol(_typePool.GetMatchedType(enumType));
-			current.Types[enumType] = matchedType;
-			return matchedType;
-		}
-		
-		var typeRef = _context.CreateNamedStruct(enumType.Name);
-		current.Types[enumType] = typeRef;
-		
+		var created = _context.CreateNamedStruct(enumType.Name);
 		var tagType = MapTypeSymbol(_typePool.GetTagType(enumType));
-		var payloadTypes = enumType.Cases.Where(static c => c.Fields.Length > 0).Select(GetPayloadType).ToList();
-		if (payloadTypes.Count == 0)
-		{
-			typeRef.StructSetBody([tagType], false);
-			return typeRef;
-		}
+		LLVMTypeRef[] payloads =
+			[..enumType.Cases.Where(static enumCase => enumCase.Fields.Length > 0).Select(GetPayloadType)];
 		
-		var alignment = payloadTypes.Max(type => _targetData.ABIAlignmentOfType(type));
-		var size = payloadTypes.Max(type => _targetData.ABISizeOfType(type));
+		created.StructSetBody(payloads.Length == 0 ? [tagType] : [tagType, CreateSharedStorage(payloads)], false);
+		return created;
+	}
+	
+	private LLVMTypeRef CreateSharedStorage(LLVMTypeRef[] types)
+	{
+		var alignment = types.Max(type => _targetData.ABIAlignmentOfType(type));
+		var size = types.Max(type => _targetData.ABISizeOfType(type));
 		var count = (uint)((size + alignment - 1) / alignment);
-		typeRef.StructSetBody([tagType, LLVMTypeRef.CreateArray(_context.GetIntType(alignment * 8), count)], false);
-		return typeRef;
+		return LLVMTypeRef.CreateArray(_context.GetIntType(alignment * 8), count);
 	}
 	
 	private LLVMTypeRef GetPayloadType(EnumCaseSymbol enumCase) => _context.GetStructType(

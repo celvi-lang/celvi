@@ -1,0 +1,99 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+Loud: own rec
+{
+	id: i32
+
+	drop: op
+	{
+		printf("drop %d\n", self.id)
+	}
+}
+
+View[T]: own rec
+{
+	data: pvt ptr[T]
+	length: pvt set usize
+
+	new: op(data: ptr[T], length: usize)
+	{
+		self.data = data
+		self.length = length
+	}
+
+	drop: op
+	{
+		printf("drop view of %zu\n", self.length)
+	}
+}
+
+Large: rec
+{
+	first: i64
+	values: array[i64, 12]
+
+	new: op(first: i64 = 3)
+	{
+		self.first = first
+		self.values[11] = first * 2
+	}
+}
+
+Token: own rec
+{
+	inner: Loud
+	size: i32
+
+	new: op(size: i32 = 4, ...rest: View[i32])
+	{
+		self.inner = Loud(size * 10)
+		self.size = size + i32(rest.length)
+		printf("make %d\n", self.size)
+	}
+}
+
+Counter: rec
+{
+	count: i32
+
+	new: op
+	{
+		self.count += 1
+	}
+}
+
+make[T: new]: fun -> T => T()
+
+replace[T: new]: fun(replaced: ptr[T])
+{
+	*replaced = T()
+	printf("replaced\n")
+}
+
+keep[T]: fun(value: T, other: T)
+{
+	printf("kept\n")
+}
+
+main: fun -> i32
+{
+	var token = make[Token]()
+	printf("size %d\n", token.size)
+	replace(@token)
+	printf("size %d\n", token.size)
+	keep(make[Token](), Token(1, 2, 3))
+	for i in 0..2
+	{
+		val large = make[Large]()
+		val counter = make[Counter]()
+		printf("%d: %lld %lld %d\n", i, large.first, large.values[11], counter.count)
+	}
+
+	printf("%d\n", make[i32]())
+	ret 0
+}

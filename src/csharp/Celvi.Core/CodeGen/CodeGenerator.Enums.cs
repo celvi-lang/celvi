@@ -12,7 +12,7 @@ public sealed partial class CodeGenerator
 {
 	private LLVMValueRef EmitEnumValue(EnumValue v, LLVMBuilderRef builder)
 	{
-		if (Substitute(v.Type) is EnumSymbol { IsMatch: true } matchEnum)
+		if (v.Type is EnumSymbol { IsMatch: true } matchEnum)
 			return EmitMatchValue(matchEnum, v, builder);
 		
 		var enumType = MapTypeSymbol(v.Type);
@@ -114,8 +114,8 @@ public sealed partial class CodeGenerator
 	private LLVMValueRef EmitEnumConversion(EnumConversion c, ConversionValue v, LLVMBuilderRef builder)
 	{
 		var source = EmitValue(v.Source, builder);
-		var target = Substitute(c.To);
-		if (Substitute(c.From) is EnumSymbol from)
+		var target = c.To;
+		if (c.From is EnumSymbol from)
 		{
 			var tag = ExtractField(builder, from, source, 0, _typePool.GetTagType(from), "tag");
 			return ConvertInteger(tag, MapTypeSymbol(target), _typePool.GetTagType(from).IsSigned,
@@ -123,7 +123,7 @@ public sealed partial class CodeGenerator
 		}
 		
 		var to = (EnumSymbol)target;
-		var sourceType = (IntegerStorageType)Substitute(c.From);
+		var sourceType = (IntegerStorageType)c.From;
 		if (!to.IsExternal)
 			PanicIf(builder.BuildNot(IsCaseValue(to, source, sourceType, builder)),
 				$"'{to.Name}' has no case with this value", v.SourceLocation, builder);
@@ -171,10 +171,10 @@ public sealed partial class CodeGenerator
 	
 	private LLVMValueRef EmitEnumTag(EnumTagValue v, LLVMBuilderRef builder)
 	{
-		if (Substitute(v.Target.Type) is EnumSymbol { IsMatch: true } matchEnum)
+		if (v.Target.Type is EnumSymbol { IsMatch: true } matchEnum)
 			return EmitMatchTag(matchEnum, EmitValue(v.Target, builder), builder);
 		
-		var tagType = Substitute(v.Target.Type) is EnumSymbol target ? _typePool.GetTagType(target) : v.Type;
+		var tagType = v.Target.Type is EnumSymbol target ? _typePool.GetTagType(target) : v.Type;
 		if (!IsAddressable(v.Target))
 			return ExtractField(builder, v.Target.Type, EmitValue(v.Target, builder), 0, tagType, "tag");
 		
@@ -185,7 +185,7 @@ public sealed partial class CodeGenerator
 	
 	private LLVMValueRef EmitEnumPayload(EnumPayloadValue v, LLVMBuilderRef builder)
 	{
-		if (Substitute(v.Target.Type) is EnumSymbol { IsMatch: true })
+		if (v.Target.Type is EnumSymbol { IsMatch: true })
 			return EmitValue(v.Target, builder);
 		
 		var name = v.Case.Fields[v.Index].Name;
@@ -195,17 +195,8 @@ public sealed partial class CodeGenerator
 	private LLVMValueRef EmitEnumPayloadAddress(EnumPayloadValue v, LLVMBuilderRef builder)
 	{
 		var enumType = MapTypeSymbol(v.Target.Type);
-		LLVMValueRef address;
-		if (IsAddressable(v.Target))
-		{
-			address = EmitAddress(v.Target, builder);
-		}
-		else
-		{
-			address = SpillValue(builder, v.Target.Type, EmitValue(v.Target, builder), "scrutinee");
-		}
-		
-		if (Substitute(v.Target.Type) is EnumSymbol { IsMatch: true })
+		var address = EmitSpilledAddress(v.Target, "scrutinee", builder);
+		if (v.Target.Type is EnumSymbol { IsMatch: true })
 			return address;
 		
 		var name = v.Case.Fields[v.Index].Name;

@@ -9,7 +9,8 @@ namespace Celvi.Core.Lowering;
 
 public sealed partial class Lowerer
 {
-	private sealed partial class FunctionLowerer : IResolvedStatementNodeVisitor, IResolvedExpressionNodeVisitor<Value>
+	private sealed partial class FunctionLowerer : ValueRebuilder, IResolvedStatementNodeVisitor,
+		IResolvedExpressionNodeVisitor<Value>
 	{
 		private readonly LoweredFunction _function;
 		private readonly ErrorContainment _containment;

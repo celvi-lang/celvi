@@ -1,0 +1,98 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+	abs: fun(value: i32) -> i32
+}
+
+Scored: trait
+{
+	score: fun(self) -> i32
+	apply: fun(self, callback: ext fun[i32 -> i32]) -> i32
+	add: fun(mut self, amount: i32)
+	run: fun(callback: ext fun[i32 -> i32], value: i32) -> i32
+}
+
+Point: rec impl Scored
+{
+	x: i32
+
+	score: fun(own self) -> i32
+	{
+		self.x += 1
+		ret self.x
+	}
+
+	apply: fun(self, callback: fun[i32 -> i32]) -> i32 => callback(self.x)
+	add: fun(mut self, amount: i32) => self.x += amount
+	run: fun(callback: fun[i32 -> i32], value: i32) -> i32 => callback(value) + 1
+}
+
+Wide: rec impl Scored
+{
+	values: array[i64, 12]
+
+	score: fun(own self) -> i32
+	{
+		self.values[0] += 1
+		ret i32(self.values[0])
+	}
+
+	apply: fun(own self, callback: ext fun[i32 -> i32]) -> i32 => callback(i32(self.values[0]))
+	add: fun(mut self, amount: i32) => self.values[0] += i64(amount)
+	run: fun(callback: fun[i32 -> i32], value: i32) -> i32 => callback(value) + 2
+}
+
+Same: rec impl Scored
+{
+	x: i32
+
+	score: fun(self) -> i32 => self.x * 2
+	apply: fun(self, callback: ext fun[i32 -> i32]) -> i32 => callback(self.x * 2)
+	add: fun(mut self, amount: i32) => self.x += amount * 2
+	run: fun(callback: ext fun[i32 -> i32], value: i32) -> i32 => callback(value) + 3
+}
+
+Size: rec
+{
+	width: i32
+	height: i32
+
+	new: op(width: i32, height: i32 = 2)
+	{
+		self.width = width
+		self.height = height
+	}
+}
+
+call[T: Scored]: fun(value: imm[T]) -> i32 => value.score() * 100 + value.apply(abs)
+
+callDyn: fun(value: dyn[mut Scored]) -> i32
+{
+	value.add(1)
+	ret value.score() * 100 + value.apply(abs)
+}
+
+runOf[T: Scored]: fun -> fun[ext fun[i32 -> i32], i32 -> i32] => T.run
+make[T: new(i32)]: fun -> T => T(7)
+
+show[T: Scored]: fun(value: T)
+{
+	var copy = value
+	val run = runOf[T]()
+	printf("%d %d %d", call(@copy), callDyn(@copy), call(@copy))
+	printf(" %d %d\n", T.run(abs, -20), run(abs, -30))
+}
+
+main: fun -> i32
+{
+	show(Point(-4))
+	var wide: Wide
+	wide.values[0] = -9
+	show(wide)
+	show(Same(-6))
+	val size = make[Size]()
+	printf("%d %d\n", size.width, size.height)
+	ret 0
+}

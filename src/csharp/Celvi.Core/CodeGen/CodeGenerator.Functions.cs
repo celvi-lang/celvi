@@ -39,24 +39,18 @@ public sealed partial class CodeGenerator
 		var declared = isImport ? FindNamedFunction(llvmModule, name) : default;
 		var functionValue = declared.Handle != nint.Zero ? declared : llvmModule.AddFunction(name, functionType);
 		var isFunction = !isImport && functionValue.IsAFunction.Handle != nint.Zero;
-		if (isFunction && cSignature is { Return: { Kind: CPassKind.Indirect } sret })
-			AddSretAttribute(functionValue, sret.Type, false);
-		
 		if (isFunction && cSignature is { } attributedSignature)
 			AddCAttributes(functionValue, attributedSignature, false);
 		
 		if (isFunction && signature.ReturnType is NeverType)
-			AddFunctionAttribute(functionValue, "noreturn");
+			AddAttribute(functionValue, FunctionIndex, "noreturn");
 		
 		if (isFunction && cSignature is null)
 			MarkCopiedParameters(functionValue, function, leading);
 		
 		var resultParameter = cSignature is null && IsLarge(signature.ReturnType) ? (uint?)paramLlvmTypes.Length : null;
 		if (isFunction && resultParameter is { } result)
-		{
-			AddParameterAttribute(functionValue, (LLVMAttributeIndex)(result + 1), "noalias", 0);
-			AddParameterAttribute(functionValue, (LLVMAttributeIndex)(result + 1), "captures", 0);
-		}
+			MarkUnshared(functionValue, result);
 		
 		var functionInfo = new LLVMFunctionInfo(functionValue, functionType, returnType, cSignature, resultParameter);
 		
@@ -95,19 +89,12 @@ public sealed partial class CodeGenerator
 			body.Linkage = LLVMLinkage.LLVMExternalLinkage;
 		}
 		
-		if (forwarder.CSignature is { Return: { Kind: CPassKind.Indirect } sret })
-			AddSretAttribute(value, sret.Type, false);
-		
 		if (forwarder.CSignature is { } signature)
 			AddCAttributes(value, signature, false);
 		
 		using var builder = CreateGeneratedBuilder(value, function.Symbol.ExternalName!, function.Symbol.Definition);
 		var arguments = Enumerable.Range(0, (int)value.ParamsCount).Select(i => value.GetParam((uint)i)).ToArray();
 		var call = builder.BuildCall2(forwarder.FunctionType, body, arguments);
-		
-		if (forwarder.CSignature is { Return: { Kind: CPassKind.Indirect } callSret })
-			AddSretAttribute(call, callSret.Type, true);
-		
 		if (forwarder.CSignature is { } callSignature)
 			AddCAttributes(call, callSignature, true);
 		
@@ -119,8 +106,9 @@ public sealed partial class CodeGenerator
 			builder.BuildRet(call);
 	}
 	
-	private void BuildEntryPoint(LLVMFunctionInfo entryPoint, FunctionSignature signature, SourceLocation location)
+	private void BuildEntryPoint(LLVMFunctionInfo entryPoint, FunctionInfo function)
 	{
+		var signature = function.Signature;
 		var takesArguments = !signature.ParameterTypes.IsEmpty;
 		var isWide = takesArguments && IsWindows;
 		var main = current.Module.AddFunction(_config.StartFunction ?? (isWide ? "wmain" : "main"),
@@ -130,23 +118,28 @@ public sealed partial class CodeGenerator
 		if (_config.StartFunction is not null)
 			main.DLLStorageClass = LLVMDLLStorageClass.LLVMDLLExportStorageClass;
 		
-		using var builder = CreateGeneratedBuilder(main, main.Name, location);
+		using var builder = CreateGeneratedBuilder(main, main.Name, function.Symbol.Definition);
 		
 		LLVMValueRef[] arguments = [];
-		Action? cleanup = null;
 		if (takesArguments)
 		{
 			var (strings, count) = EmitArguments(main, isWide, builder);
-			if (signature.ParameterTypes.Length == 2)
-				arguments = [strings, count];
-			else
-				arguments = [EmitArgumentsValue(signature, strings, count, builder, out cleanup)];
+			arguments = [strings, count];
+			if (signature.ParameterTypes is [var type])
+			{
+				var create = current.Functions[current.Contents.Functions
+					.First(static function => function.Generated == GeneratedKind.Arguments).Info];
+				
+				arguments =
+				[
+					BuildInternalCall(builder, create.FunctionType, create.FunctionValue, type, [], arguments)
+				];
+			}
 		}
 		
 		var result = builder.BuildCall2(entryPoint.FunctionType, entryPoint.FunctionValue, arguments);
-		cleanup?.Invoke();
-		entryDropsCall = builder.BuildCall2(DropsType, GetStaticDrops(_assemblySymbol.Name),
-			Array.Empty<LLVMValueRef>());
+		if (HasStaticDrops)
+			builder.BuildCall2(DropsType, GetStaticDrops(_assemblySymbol.Name), Array.Empty<LLVMValueRef>());
 		
 		foreach (var assembly in _inputs.LoadedAssemblies)
 			builder.BuildCall2(DropsType, GetStaticDrops(assembly), Array.Empty<LLVMValueRef>());
@@ -193,7 +186,8 @@ public sealed partial class CodeGenerator
 	{
 		var sizeType = MapTypeSymbol(NativeSymbols.UIntSize);
 		var lengthType = LLVMTypeRef.CreateFunction(sizeType, [OpaquePointer]);
-		return (source, builder.BuildCall2(lengthType, GetCFunction("strlen", lengthType), new[] { source }, "length"));
+		return (source,
+			builder.BuildCall2(lengthType, GetNamedFunction("strlen", lengthType), new[] { source }, "length"));
 	}
 	
 	private (LLVMValueRef Data, LLVMValueRef Length) EmitUtf8Argument(LLVMValueRef source, LLVMBuilderRef builder)
@@ -202,7 +196,7 @@ public sealed partial class CodeGenerator
 		var convertType = LLVMTypeRef.CreateFunction(int32,
 			[int32, int32, OpaquePointer, int32, OpaquePointer, int32, OpaquePointer, OpaquePointer]);
 		
-		var convert = GetCFunction("WideCharToMultiByte", convertType);
+		var convert = GetNamedFunction("WideCharToMultiByte", convertType);
 		var utf8 = LLVMValueRef.CreateConstInt(int32, 65001);
 		var zero = LLVMValueRef.CreateConstInt(int32, 0);
 		var terminated = LLVMValueRef.CreateConstInt(int32, unchecked((ulong)-1), true);
@@ -216,94 +210,88 @@ public sealed partial class CodeGenerator
 		return (data, builder.BuildZExt(length, MapTypeSymbol(NativeSymbols.UIntSize), "length"));
 	}
 	
-	private LLVMValueRef EmitArgumentsValue(FunctionSignature signature, LLVMValueRef strings, LLVMValueRef count,
-		LLVMBuilderRef builder, out Action? cleanup)
+	private LLVMValueRef GetFunctionValue(FunctionInfo function)
 	{
-		var type = signature.GetDeclaredType(0);
-		var mode = signature.GetMode(0);
-		var slot = SpillValue(builder, type, EmitZeroed(builder, type, "arguments"), "arguments");
-		BuildRun(type, _typePool.FindArgumentsWitness(type), slot, strings, count, builder);
-		cleanup = mode == ParameterMode.Value ? null : () => EmitDropCall(type, slot, builder);
-		return TypePool.PassesByPointer(mode) ? slot : LoadValue(builder, type, slot, "arguments");
+		if (current.Functions.TryGetValue(function, out var existing))
+			return existing.FunctionValue;
+		
+		if (function.Symbol.Syntax is NativeConstructorNode native)
+			return BuildNativeConstructor(function, native);
+		
+		var name = function.IsCopy ? _program.CopyNames[function] : null;
+		var value = CreateFunction(current.Module, function, name).FunctionValue;
+		if (function.IsCopy)
+		{
+			value.Visibility = LLVMVisibility.LLVMHiddenVisibility;
+		}
+		else if (function.Symbol.Kind == FunctionKind.External)
+		{
+			if (function.Origin is { } origin)
+				current.ExternalLibraries.Add(new(origin, function.Symbol));
+			
+			value.Linkage = LLVMLinkage.LLVMExternalLinkage;
+			value.DLLStorageClass = LLVMDLLStorageClass.LLVMDLLImportStorageClass;
+			current.ExternalFunctions.Add(value.Name);
+		}
+		else if (!IsDefinedHere(function.Symbol))
+		{
+			Import(value, function.Symbol);
+		}
+		else if (function.Symbol.Visibility != Visibility.Public && !IsExported(function.Symbol))
+		{
+			value.Visibility = LLVMVisibility.LLVMHiddenVisibility;
+		}
+		
+		return value;
 	}
 	
-	private void BuildFunction(LoweredFunction function, FunctionInfo info)
+	private LLVMValueRef BuildNativeConstructor(FunctionInfo function, NativeConstructorNode native)
 	{
+		var value = CreateFunction(current.Module, function).FunctionValue;
+		value.Linkage = LLVMLinkage.LLVMInternalLinkage;
+		using var builder = CreateGeneratedBuilder(value, GetDisplayName(function), SourceLocation.None);
+		var result = native.Intrinsic switch
+		{
+			NativeMemberIntrinsic.StrNew => builder.BuildInsertValue(
+				builder.BuildInsertValue(MapTypeSymbol(NativeSymbols.Str).Undef, value.GetParam(2), StrLengthSlot,
+					"str"), value.GetParam(1), StrDataSlot, "str"),
+			_ => throw new InvalidOperationException()
+		};
+		
+		builder.BuildStore(result, value.GetParam(0));
+		builder.BuildRetVoid();
+		return value;
+	}
+	
+	private void BuildFunction(LoweredFunction function)
+	{
+		var info = function.Info;
 		currentFunction = _weakBodies.TryGetValue(info, out var weakBody) ? weakBody : current.Functions[info];
 		checks = _inputs.ForeignChecks.GetValueOrDefault(info.Symbol, _config.Checks);
 		var functionValue = currentFunction.FunctionValue;
-		if (_config.DebugInfo)
-			StartFunctionDebugInfo(function, info, functionValue);
-		
-		var order = GetEmissionOrder(function);
+		var order = CfgUtils.GetReversePostorder(function);
 		FindLastUses(order);
 		var allocaBlock = _context.AppendBasicBlock(functionValue, "allocas");
+		var blockMap = function.Blocks.ToDictionary(static block => block,
+			block => _context.AppendBasicBlock(functionValue, block.Label));
 		
-		// Create blocks
-		var regions = FindOutermostRegions(function.MetadataLoops);
-		var regionBlocks = regions.SelectMany(static region => region.Blocks).ToHashSet();
-		var blockMap = new Dictionary<BasicBlock, LLVMBasicBlockRef>();
-		foreach (var block in function.Blocks.Where(block =>
-			         !regionBlocks.Contains(block) || regions.Any(region => region.Head == block)))
-			blockMap.Add(block, _context.AppendBasicBlock(functionValue, block.Label));
-		
-		// Build blocks
 		using var builder = current.Module.Context.CreateBuilder();
 		builder.PositionAtEnd(allocaBlock);
-		var reachable = FindReachable(function.Blocks[0], null);
-		AllocateLocals(function.Blocks.Where(block => !regionBlocks.Contains(block) && reachable.Contains(block)),
-			builder);
+		if (_config.DebugInfo)
+			StartFunctionDebugInfo(function, functionValue, builder);
+		
+		foreach (var local in function.Blocks.SelectMany(static block => block.Instructions)
+			         .OfType<LocalVarInstruction>())
+			_variables[local.Symbol] = IsStoredConstant(local)
+				? GetConstantStorage(local.Symbol.Type, ((FoldedValue)local.Initializer).Constant)
+				: BuildEntryAlloca(builder, MapTypeSymbol(local.Symbol.Type), local.Symbol.Name);
 		
 		foreach (var block in order)
 		{
-			var isHead = regions.Any(region => region.Head == block);
-			if (regionBlocks.Contains(block) && !isHead)
-				continue;
-			
-			var llvmBlock = blockMap[block];
-			builder.PositionAtEnd(llvmBlock);
-			if (!reachable.Contains(block))
-			{
-				builder.BuildUnreachable();
-				continue;
-			}
-			
-			if (isHead)
-			{
-				EmitMetadataLoop(function, regions.First(region => region.Head == block), blockMap, builder);
-				continue;
-			}
-			
+			builder.PositionAtEnd(blockMap[block]);
 			EnterBlock(block);
-			
-			// First block allocates stack variables for parameters
 			if (block == order[0])
-			{
-				SetLocation(builder, info.Symbol.Definition);
-				var parameters = function.Info.Symbol.Parameters;
-				var signature = currentFunction.CSignature;
-				var firstParameter = (signature?.Return.Kind == CPassKind.Indirect ? 1u : 0u) +
-				                     (function.Info.Symbol.Captures.IsEmpty ? 0u : 1u);
-				
-				for (var p = 0; p < parameters.Length; p++)
-				{
-					var paramSymbol = parameters[p];
-					var paramType = function.Info.Signature.ParameterTypes[p];
-					var paramInfo = new VariableInfo(paramSymbol, paramType);
-					
-					var paramLlvmValue = functionValue.GetParam(firstParameter + (uint)p);
-					if (!TypePool.PassesByPointer(function.Info, p))
-					{
-						if (signature is { Parameters: var passes })
-							paramLlvmValue = ReceiveCArgument(passes[p], paramType, paramLlvmValue, builder);
-						
-						paramLlvmValue = SpillValue(builder, paramType, paramLlvmValue, paramSymbol.Name);
-					}
-					
-					current.Variables[paramInfo] = paramLlvmValue;
-					DeclareParameter(paramSymbol, p, function.Info.Signature, paramLlvmValue, builder);
-				}
-			}
+				StoreParameters(info, function.Generated == GeneratedKind.None, builder);
 			
 			EmitBody(block, blockMap, builder);
 		}
@@ -311,17 +299,37 @@ public sealed partial class CodeGenerator
 		builder.PositionAtEnd(allocaBlock);
 		currentScope = currentSubprogram;
 		SetLocation(builder, info.Symbol.Definition);
-		var entryBranch = builder.BuildBr(blockMap[function.Blocks[0]]);
+		var entryBranch = builder.BuildBr(blockMap[order[0]]);
 		if (_config.DebugInfo)
 			FinishFunctionDebugInfo(entryBranch);
 		
 		checks = _config.Checks;
 	}
 	
-	private static List<BasicBlock> GetEmissionOrder(LoweredFunction function)
+	private void StoreParameters(FunctionInfo info, bool isDeclared, LLVMBuilderRef builder)
 	{
-		var order = CfgUtils.GetReversePostorder(function);
-		return [..order, ..function.Blocks.Except(order)];
+		SetLocation(builder, info.Symbol.Definition);
+		var signature = currentFunction.CSignature;
+		var first = (signature?.Return.Kind == CPassKind.Indirect ? 1u : 0u) +
+		            (info.Symbol.Captures.IsEmpty ? 0u : 1u);
+		
+		for (var i = 0; i < info.Symbol.Parameters.Length; i++)
+		{
+			var parameter = info.Symbol.Parameters[i];
+			var type = info.Signature.ParameterTypes[i];
+			var value = currentFunction.FunctionValue.GetParam(first + (uint)i);
+			if (!TypePool.PassesByPointer(info, i))
+			{
+				if (signature is { Parameters: var passes })
+					value = ReceiveCArgument(passes[i], type, value, builder);
+				
+				value = SpillValue(builder, type, value, parameter.Name);
+			}
+			
+			_variables[parameter] = value;
+			if (isDeclared)
+				DeclareParameter(parameter, i, info.Signature, value, builder);
+		}
 	}
 	
 	private static LLVMValueRef BuildEntryAlloca(LLVMBuilderRef builder, LLVMTypeRef type, string name)
@@ -341,7 +349,6 @@ public sealed partial class CodeGenerator
 	
 	private bool IsLarge(TypeSymbol type)
 	{
-		type = GetStorageType(type);
 		if (_largeTypes.TryGetValue(type, out var isLarge))
 			return isLarge;
 		
@@ -360,24 +367,11 @@ public sealed partial class CodeGenerator
 	{
 		for (var i = 0; i < info.Signature.ParameterTypes.Length; i++)
 		{
-			if (info.DeclaredSignature.GetMode(i) != ParameterMode.Value ||
-			    !IsLarge(info.Signature.ParameterTypes[i]) ||
-			    _typePool.NeedsDrop(info.Signature.ParameterTypes[i]))
-				continue;
-			
-			var index = (LLVMAttributeIndex)(leading + i + 1);
-			AddParameterAttribute(function, index, "noalias", 0);
-			AddParameterAttribute(function, index, "captures", 0);
+			if (info.DeclaredSignature.GetMode(i) == ParameterMode.Value &&
+			    IsLarge(info.Signature.ParameterTypes[i]) &&
+			    !_typePool.NeedsDrop(info.Signature.ParameterTypes[i]))
+				MarkUnshared(function, (uint)(leading + i));
 		}
-	}
-	
-	private static unsafe void AddParameterAttribute(LLVMValueRef function, LLVMAttributeIndex index, string name,
-		ulong value)
-	{
-		using var attributeName = new MarshaledString(name);
-		var kind = LLVM.GetEnumAttributeKindForName(attributeName, (nuint)attributeName.Length);
-		var attribute = LLVM.CreateEnumAttribute((LLVMOpaqueContext*)function.TypeOf.Context.Handle, kind, value);
-		LLVM.AddAttributeAtIndex((LLVMOpaqueValue*)function.Handle, index, attribute);
 	}
 	
 	private LLVMValueRef LoadValue(LLVMBuilderRef builder, TypeSymbol type, LLVMValueRef address, string name)
@@ -477,7 +471,6 @@ public sealed partial class CodeGenerator
 	
 	private void DropDiscarded(TypeSymbol type, LLVMValueRef result, LLVMBuilderRef builder)
 	{
-		type = Substitute(type);
 		if (type == NativeSymbols.Void || type is NeverType || !_typePool.NeedsDrop(type))
 			return;
 		

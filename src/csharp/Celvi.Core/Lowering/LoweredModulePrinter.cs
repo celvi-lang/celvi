@@ -1,6 +1,8 @@
 ﻿using System.Text;
+using Celvi.Core.Binding;
 using Celvi.Core.Binding.Constants;
 using Celvi.Core.Binding.Operations;
+using Celvi.Core.Instantiation;
 using Celvi.Core.Symbols;
 
 namespace Celvi.Core.Lowering;
@@ -10,16 +12,7 @@ public static class LoweredModulePrinter
 	public static string Print(LoweredModule module)
 	{
 		var sb = new StringBuilder();
-		
-		const int moduleHeaderSize = 30;
-		sb.Append('=', moduleHeaderSize).AppendLine();
-		
-		var moduleName = module.Symbol.Name;
-		var moduleNamePadding = moduleHeaderSize - 2 - moduleName.Length;
-		
-		sb.Append(' ', moduleNamePadding / 2).Append(moduleName).Append(' ', (moduleNamePadding + 1) / 2).AppendLine();
-		sb.Append('=', moduleHeaderSize).AppendLine();
-		
+		PrintHeader(sb, module.Symbol.Name);
 		foreach (var file in module.Files)
 		{
 			sb.Append('[').Append(file.Symbol.Name).Append(']').AppendLine();
@@ -51,7 +44,7 @@ public static class LoweredModulePrinter
 			}
 			
 			foreach (var global in file.Globals)
-				sb.Append('@').Append(global.Symbol.Name).Append(": ").Append(global.Type.Name).AppendLine();
+				PrintGlobal(sb, global);
 			
 			foreach (var function in file.Functions)
 				PrintFunction(sb, function);
@@ -60,9 +53,38 @@ public static class LoweredModulePrinter
 		return sb.ToString();
 	}
 	
+	public static string Print(InstantiatedModule module)
+	{
+		var sb = new StringBuilder();
+		PrintHeader(sb, $"{module.Lowered.Symbol.Name}, instantiated");
+		foreach (var global in module.Statics.Values)
+			PrintGlobal(sb, global);
+		
+		foreach (var ((target, objectType), table) in module.DynTables)
+			sb.Append("dyn[").Append(target.Name).Append("] for ").Append(objectType.Name).Append(": ")
+				.AppendJoin(", ", table.Members.Select(DescribeName)).AppendLine();
+		
+		foreach (var function in module.Functions)
+			PrintFunction(sb, function);
+		
+		return sb.ToString();
+	}
+	
+	private static void PrintHeader(StringBuilder sb, string name)
+	{
+		const int headerSize = 30;
+		var padding = Math.Max(headerSize - 2 - name.Length, 0);
+		sb.Append('=', headerSize).AppendLine();
+		sb.Append(' ', padding / 2).Append(name).Append(' ', (padding + 1) / 2).AppendLine();
+		sb.Append('=', headerSize).AppendLine();
+	}
+	
+	private static void PrintGlobal(StringBuilder sb, GlobalInfo global) =>
+		sb.Append('@').Append(global.Symbol.Name).Append(": ").Append(global.Type.Name).AppendLine();
+	
 	private static void PrintFunction(StringBuilder sb, LoweredFunction function)
 	{
-		sb.Append(function.Info.Symbol.Name).Append(':').AppendLine();
+		sb.Append(DescribeName(function.Info)).Append(':').AppendLine();
 		foreach (var block in function.Blocks)
 		{
 			sb.Append("  ").Append(block.Label).Append(':').AppendLine();
@@ -122,7 +144,7 @@ public static class LoweredModulePrinter
 		TypeConstantValue v => $"{v.Use.Owner.Name}.{v.Use.Constant.Name}",
 		FoldedValue v => ConstantText.Describe(v.Constant) ?? v.Type.Name,
 		MetadataValue v => $"{v.Kind}{DescribeSuffix(" of ", v.Subject)}",
-		FunctionReferenceValue v => v.Function.Symbol.Name,
+		FunctionReferenceValue v => DescribeName(v.Function),
 		RegisterValue v => $"%{v.Number}",
 		MoveValue v => $"move {Describe(v.Place)}",
 		VariableValue v => $"${v.Variable.Symbol.Name}",
@@ -138,9 +160,9 @@ public static class LoweredModulePrinter
 		PointerOffsetValue v => Describe(v.Pointer) + DescribeOperator(v.Op) + Describe(v.Offset),
 		PointerDifferenceValue v => $"{Describe(v.Left)} - {Describe(v.Right)}",
 		ConversionValue v => $"{v.Type.Name}({Describe(v.Source)})",
-		CallValue v => $"{v.Function.Symbol.Name}({DescribeAll(v.Arguments)})",
+		CallValue v => $"{DescribeName(v.Function)}({DescribeAll(v.Arguments)})",
 		IndirectCallValue v => $"({Describe(v.Target)})({DescribeAll(v.Arguments)})",
-		ClosureValue v => $"{v.Function.Symbol.Name}[{DescribeAll(v.Captures)}]",
+		ClosureValue v => $"{DescribeName(v.Function)}[{DescribeAll(v.Captures)}]",
 		EnumValue { Payload.IsEmpty: true } v => $"{v.Type.Name}.{v.Case.Name}",
 		EnumValue v => $"{v.Type.Name}.{v.Case.Name}({DescribeAll(v.Payload)})",
 		ArrayValue v => $"[{DescribeAll(v.Elements)}]",
@@ -151,6 +173,10 @@ public static class LoweredModulePrinter
 		AtomicValue v => $"atomic {v.Access} {v.Ordering}".ToLowerInvariant() + $"({DescribeAll(Operands.Of(v))})",
 		_ => throw new InvalidOperationException()
 	};
+	
+	private static string DescribeName(FunctionInfo function) => function.IsCopy
+		? $"{function.Symbol.Name}[{string.Join(", ", function.TypeArguments.Select(static type => type.Name))}]"
+		: function.Symbol.Name;
 	
 	private static string DescribeAll(IEnumerable<Value> values) => string.Join(", ", values.Select(Describe));
 	

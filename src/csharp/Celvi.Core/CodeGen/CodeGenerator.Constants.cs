@@ -1,5 +1,4 @@
-﻿using System.Buffers.Binary;
-using System.Numerics;
+﻿using System.Numerics;
 using Celvi.Core.Binding.Constants;
 using Celvi.Core.Lowering;
 using Celvi.Core.Symbols;
@@ -105,7 +104,7 @@ public sealed unsafe partial class CodeGenerator
 	
 	private LLVMValueRef EmitEnumConstant(EnumConstant constant)
 	{
-		if (Substitute(constant.Type) is EnumSymbol { IsMatch: true } matchEnum)
+		if (constant.Type is EnumSymbol { IsMatch: true } matchEnum)
 			return constant.Payload is [var value]
 				? EmitStaticConstant(value)
 				: EmitMatchConstant(matchEnum, _typePool.GetMatchValues(matchEnum, constant.Case)[0]);
@@ -128,7 +127,7 @@ public sealed unsafe partial class CodeGenerator
 	
 	private LLVMValueRef EmitEnumTagConstant(EnumTagConstant constant)
 	{
-		if (Substitute(constant.Type) is EnumSymbol { IsMatch: true } matchEnum)
+		if (constant.Type is EnumSymbol { IsMatch: true } matchEnum)
 			return EmitMatchConstant(matchEnum, constant.Tag);
 		
 		var enumType = (EnumSymbol)constant.Type;
@@ -165,11 +164,8 @@ public sealed unsafe partial class CodeGenerator
 		var byteValues = bytes.Select(b => LLVMValueRef.CreateConstInt(byteType, b));
 		var arrayValue = LLVMValueRef.CreateConstArray(byteType, [..byteValues]);
 		
-		var global = current.Module.AddGlobal(arrayValue.TypeOf, string.Empty);
-		global.Initializer = arrayValue;
-		global.IsGlobalConstant = true;
+		var global = AddPrivateGlobal(arrayValue, string.Empty);
 		global.Linkage = LLVMLinkage.LLVMLinkerPrivateLinkage;
-		global.HasUnnamedAddr = true;
 		
 		var ptr = LLVMValueRef.CreateConstInBoundsGEP2(byteType, global,
 			[LLVMValueRef.CreateConstInt(_context.Int32Type, 0)]);
@@ -178,55 +174,8 @@ public sealed unsafe partial class CodeGenerator
 		return ptr;
 	}
 	
-	private LLVMValueRef EmitSizeConstant(BigInteger value, bool isUnsigned)
-	{
-		var usizeType = MapTypeSymbol(isUnsigned ? NativeSymbols.UIntSize : NativeSymbols.IntSize);
-		var ptrBits = (int)(_pointerSize * 8);
-		var wordCount = GetWordCount(ptrBits);
-		Span<ulong> words = stackalloc ulong[wordCount];
-		BigIntegerToWords(value, ptrBits, isUnsigned, words);
-		return LLVMValueRef.CreateConstIntOfArbitraryPrecision(usizeType, words);
-	}
-	
-	private static void BigIntegerToWords(BigInteger value, int maxBitCount, bool isUnsigned, Span<ulong> words)
-	{
-		switch (maxBitCount)
-		{
-			case < 0:
-				throw new ArgumentException($"{nameof(maxBitCount)} must be non‑negative.", nameof(maxBitCount));
-			
-			case 0:
-				return;
-		}
-		
-		var maxByteSize = (value.GetByteCount() + 7) & ~7;
-		Span<byte> bytes = stackalloc byte[maxByteSize];
-		value.TryWriteBytes(bytes, out var bytesWritten, isUnsigned);
-		
-		for (var i = 0; i < words.Length; i++)
-		{
-			var offset = i * 8;
-			var word = BinaryPrimitives.ReadUInt64LittleEndian(bytes.Slice(offset, 8));
-			
-			// The last word may contain padding bytes, need to sign-extend if signed
-			if (!isUnsigned && i == words.Length - 1)
-			{
-				var lastWordBytes = bytesWritten & 7;
-				if (lastWordBytes == 0)
-					lastWordBytes = 8;
-				
-				if (lastWordBytes < 8)
-				{
-					// If highest bit is set, sign-extend padding bytes
-					var msb = bytes[offset + lastWordBytes - 1];
-					if ((msb & 0x80) != 0)
-						word |= ulong.MaxValue << (lastWordBytes * 8);
-				}
-			}
-			
-			words[i] = word;
-		}
-	}
+	private LLVMValueRef EmitSizeConstant(BigInteger value, bool isUnsigned) =>
+		EmitIntegerPattern(value, MapTypeSymbol(isUnsigned ? NativeSymbols.UIntSize : NativeSymbols.IntSize));
 	
 	private const int BitsPerWord = sizeof(ulong) * 8;
 	

@@ -1,0 +1,47 @@
+mod test
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Loud: own rec
+{
+	id: i32
+
+	drop: op
+	{
+		printf("drop %d\n", self.id)
+	}
+}
+
+Point: rec
+{
+	x: i32
+	y: i64
+}
+
+accepts: fun(loud: imm[Loud]) -> bool => loud.id > 1
+
+show[T]: fun
+{
+	for field, i in typeOf(T).fields
+	{
+		if field.type == i64 && accepts(@Loud(i32(i) + 1))
+			printf("yes %s\n", field.name)
+		else
+			printf("no %s\n", field.name)
+	}
+}
+
+one[T]: fun
+{
+	if T: copy && accepts(@Loud(5))
+		printf("copy\n")
+	else
+		printf("not copy\n")
+}
+
+main: fun
+{
+	show[Point]()
+	one[i32]()
+	one[Loud]()
+}

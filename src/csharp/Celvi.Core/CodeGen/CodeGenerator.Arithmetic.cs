@@ -39,7 +39,7 @@ public sealed partial class CodeGenerator
 		if (v.PointerType.BaseType == NativeSymbols.Void)
 			return byteDiff;
 		
-		var element = Substitute(v.PointerType.BaseType);
+		var element = v.PointerType.BaseType;
 		var elementBits = _typePool.SizeTable.GetSize(element).CountBits(_pointerSize * 8);
 		var elementBytes = (elementBits + 7) / 8;
 		
@@ -65,12 +65,12 @@ public sealed partial class CodeGenerator
 			return EmitFloatBinaryOp(v, builder);
 		
 		if (v.Op is BinaryOperation.Addition or BinaryOperation.Subtraction &&
-		    (Substitute(v.Left.Type) == NativeSymbols.Char || Substitute(v.Right.Type) == NativeSymbols.Char))
+		    (v.Left.Type == NativeSymbols.Char || v.Right.Type == NativeSymbols.Char))
 			return EmitCharArithmetic(v, builder);
 		
 		var left = EmitValue(v.Left, builder);
 		var right = EmitValue(v.Right, builder);
-		if (Substitute(v.Left.Type) is EnumSymbol { IsMatch: true } matchEnum)
+		if (v.Left.Type is EnumSymbol { IsMatch: true } matchEnum)
 		{
 			left = EmitMatchTag(matchEnum, left, builder);
 			right = EmitMatchTag(matchEnum, right, builder);
@@ -159,7 +159,7 @@ public sealed partial class CodeGenerator
 			? builder.BuildAdd(left, right, "char.add")
 			: builder.BuildSub(left, right, "char.sub");
 		
-		if (Substitute(v.Type) == NativeSymbols.Char && checks.Overflow)
+		if (v.Type == NativeSymbols.Char && checks.Overflow)
 			PanicIf(builder.BuildNot(IsScalarValue(result, builder), "invalid"), "char overflow", v.SourceLocation,
 				builder);
 		
@@ -169,7 +169,7 @@ public sealed partial class CodeGenerator
 	private LLVMValueRef WidenCharOperand(Value operand, LLVMBuilderRef builder)
 	{
 		var value = EmitValue(operand, builder);
-		return Substitute(operand.Type) is IntegerType { IsSigned: true }
+		return operand.Type is IntegerType { IsSigned: true }
 			? builder.BuildSExt(value, _context.Int64Type, "wide")
 			: builder.BuildZExt(value, _context.Int64Type, "wide");
 	}
@@ -200,7 +200,9 @@ public sealed partial class CodeGenerator
 		
 		var resultType = _context.GetStructType([type, _context.Int1Type], false);
 		var functionType = LLVMTypeRef.CreateFunction(resultType, [type, type]);
-		var intrinsic = GetIntrinsic($"llvm.{(signed ? 's' : 'u')}{name}.with.overflow.i{type.IntWidth}", functionType);
+		var intrinsic = GetNamedFunction($"llvm.{(signed ? 's' : 'u')}{name}.with.overflow.i{type.IntWidth}",
+			functionType);
+		
 		var result = builder.BuildCall2(functionType, intrinsic, [left, right]);
 		PanicIf(builder.BuildExtractValue(result, 1), message, location, builder);
 		return builder.BuildExtractValue(result, 0);
@@ -274,23 +276,12 @@ public sealed partial class CodeGenerator
 		builder.PositionAtEnd(continueBlock);
 	}
 	
-	private LLVMValueRef GetTrapFunction() => GetIntrinsic("llvm.trap", TrapType);
+	private LLVMValueRef GetTrapFunction() => GetNamedFunction("llvm.trap", TrapType);
 	
 	private static ConstantValue CreateStr(string text)
 	{
 		var bytes = Encoding.UTF8.GetBytes(text);
 		return new ConstantValue(NativeSymbols.Str, new StrValue((ulong)bytes.Length, bytes));
-	}
-	
-	private LLVMValueRef GetCFunction(string name, LLVMTypeRef type)
-	{
-		var function = current.Module.GetNamedFunction(name);
-		if (function.Handle != nint.Zero)
-			return function;
-		
-		function = current.Module.AddFunction(name, type);
-		function.Linkage = LLVMLinkage.LLVMExternalLinkage;
-		return function;
 	}
 	
 	private LLVMValueRef EmitFloatBinaryOp(BinOpValue v, LLVMBuilderRef builder)

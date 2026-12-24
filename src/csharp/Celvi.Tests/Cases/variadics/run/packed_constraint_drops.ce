@@ -1,0 +1,44 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+Loud: own rec
+{
+	id: i32
+
+	drop: op
+	{
+		printf("drop %d\n", self.id)
+	}
+}
+
+View[T]: rec
+{
+	data: ptr[T]
+	length: usize
+}
+
+Packed: rec
+{
+	count: i32
+
+	new: op(...values: View[Loud])
+	{
+		self.count = i32(values.length)
+		printf("packed %d\n", self.count)
+	}
+}
+
+pack[T: new(Loud, Loud)]: fun -> T => T(Loud(1), Loud(2))
+
+main: fun -> i32
+{
+	val direct = Packed(Loud(3), Loud(4))
+	printf("direct %d\n", direct.count)
+	val generic = pack[Packed]()
+	printf("generic %d\n", generic.count)
+	ret 0
+}
