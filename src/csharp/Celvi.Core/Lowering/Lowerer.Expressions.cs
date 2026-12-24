@@ -21,7 +21,7 @@ public sealed partial class Lowerer
 			var bodyBlock = CreateBlock($"while{id}_body");
 			var exitBlock = CreateBlock($"while{id}_exit");
 			
-			GetOrMakeBlock().SetTerminator(new BranchTerminator(condBlock, node.Syntax.SourceLocation));
+			End(new BranchTerminator(condBlock, node.Syntax.SourceLocation));
 			
 			// Condition
 			currentBlock = condBlock;
@@ -224,13 +224,7 @@ public sealed partial class Lowerer
 			if (node.Target.Type is not ArrayType || !IsPlaceValue(target))
 				return new IndexerValue(node.Type, Operand(target), Operand(VisitNode(node.Index)), location);
 			
-			var defers = HasAccessWork(target);
-			if (defers || MayEmit(node.Index))
-				target = StabilizeOperandsBase(target);
-			
-			var index = VisitNode(node.Index);
-			return new IndexerValue(node.Type, target, defers ? CaptureAsAtomic(index, "index") : Operand(index),
-				location);
+			return new IndexerValue(node.Type, target, Operand(VisitNode(node.Index)), location);
 		}
 		
 		public Value Visit(ResolvedInvalidExpressionNode node) =>
@@ -272,8 +266,7 @@ public sealed partial class Lowerer
 			var skippedBlock = CreateBlock("skipped");
 			var afterBlock = CreateBlock("after_erased");
 			var blockCount = _function.Blocks.Count;
-			GetOrMakeBlock().SetTerminator(
-				new ConditionalBranchTerminator(NotRunValue.Instance, erasedBlock, skippedBlock, location));
+			End(new ConditionalBranchTerminator(NotRunValue.Instance, erasedBlock, skippedBlock, location));
 			
 			currentBlock = erasedBlock;
 			BeginScope(location, ScopeKind.Statement);
@@ -313,14 +306,13 @@ public sealed partial class Lowerer
 			if (keptBlock is null)
 				return;
 			
-			GetOrMakeBlock().SetTerminator(new BranchTerminator(keptBlock, location));
+			End(new BranchTerminator(keptBlock, location));
 			currentBlock = keptBlock;
 		}
 		
 		public Value Visit(ResolvedTrapExpressionNode node)
 		{
-			GetOrMakeBlock().SetTerminator(new UnreachableTerminator(node.Syntax.SourceLocation) { Traps = true });
-			currentBlock = null;
+			End(new UnreachableTerminator(node.Syntax.SourceLocation) { Traps = true });
 			return new UndefValue(node.Type);
 		}
 		
@@ -343,12 +335,12 @@ public sealed partial class Lowerer
 			Declare(resultSymbol, new UndefValue(node.Type), location, CurrentScopeId);
 			
 			var index = StoreTemporary(MakeConstant(NativeSymbols.UIntSize, BigInteger.Zero), "index", location);
-			var length = CaptureAsAtomic(VisitNode(node.Length), "length");
+			var length = Operand(VisitNode(node.Length));
 			var result = new VariableValue(new(resultSymbol, node.Type), location);
 			var condBlock = CreateBlock($"build{id}_cond");
 			var bodyBlock = CreateBlock($"build{id}_body");
 			var doneBlock = CreateBlock($"build{id}_done");
-			GetOrMakeBlock().SetTerminator(new BranchTerminator(condBlock, location));
+			End(new BranchTerminator(condBlock, location));
 			currentBlock = condBlock;
 			Branch(new BinOpValue(NativeSymbols.Bool, index, length, BinaryOperation.Less, location), bodyBlock,
 				doneBlock, location);
@@ -423,6 +415,10 @@ public sealed partial class Lowerer
 		{
 			var isAddress = node.Operation?.Op == TokenType.OpAt;
 			var operand = isAddress ? VisitPlace(node.Operand) : VisitNode(node.Operand);
+			if (node.Operation?.Op == TokenType.OpStar &&
+			    operand is not (VariableValue { Type: PointerType } or CallValue { IsPlaceOperator: true }))
+				operand = Operand(operand);
+			
 			return Diverge(LowerUnaryOp(operand, node.Operation, isAddress));
 		}
 		

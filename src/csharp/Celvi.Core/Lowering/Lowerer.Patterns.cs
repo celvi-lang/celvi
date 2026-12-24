@@ -40,7 +40,7 @@ public sealed partial class Lowerer
 					nextBlocks[i] = nextBlock;
 					if (arms[i].Patterns.IsEmpty)
 					{
-						GetOrMakeBlock().SetTerminator(new BranchTerminator(armBlocks[i], location));
+						End(new BranchTerminator(armBlocks[i], location));
 						break;
 					}
 					
@@ -232,8 +232,7 @@ public sealed partial class Lowerer
 			
 			if (elements.Count == 0)
 			{
-				GetOrMakeBlock().SetTerminator(new BranchTerminator(success, record.SourceLocation));
-				currentBlock = null;
+				End(new BranchTerminator(success, record.SourceLocation));
 				return;
 			}
 			
@@ -277,8 +276,12 @@ public sealed partial class Lowerer
 		private Value LowerDynAddress(IResolvedExpressionNode node)
 		{
 			var place = LowerScrutinee(node);
-			return CaptureAsAtomic(new UnaryOpValue(_typePool.GetPointerType(place.Type), place,
-				UnaryOperation.AddressOf, place.SourceLocation), "dyn");
+			var address = Operand(new UnaryOpValue(_typePool.GetPointerType(place.Type), place,
+				UnaryOperation.AddressOf,
+				place.SourceLocation));
+			
+			PlaceOperands([address], place.SourceLocation);
+			return address;
 		}
 		
 		private static ConversionValue TestDyn(Value address, ResolvedPattern pattern) =>
@@ -338,8 +341,7 @@ public sealed partial class Lowerer
 						if (node.OwnsValue)
 							ReleaseScrutinee(scrutinee, node.Pattern, false);
 						
-						GetOrMakeBlock().SetTerminator(new BranchTerminator(trueBlock, location));
-						currentBlock = null;
+						End(new BranchTerminator(trueBlock, location));
 						return;
 					}
 				}
@@ -370,8 +372,9 @@ public sealed partial class Lowerer
 			var value = VisitNode(node);
 			return value is VariableValue or GlobalValue or AccessValue or IndexerValue
 				or UnaryOpValue { Op: UnaryOperation.Dereference }
-				? StabilizeStorage(value)
-				: IsStable(value)
+				? Flatten(value)
+				: value.IsConstant || value is FoldedValue or SizeOfValue or AlignOfValue or ValueParameterValue
+					or TypeConstantValue
 					? value
 					: StoreTemporary(value, "scrutinee");
 		}

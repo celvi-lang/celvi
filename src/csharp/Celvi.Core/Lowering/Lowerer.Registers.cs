@@ -8,7 +8,10 @@ public sealed partial class Lowerer
 {
 	private sealed partial class FunctionLowerer
 	{
-		private readonly Dictionary<RegisterValue, RegisterInstruction> _unplacedRegisters = [];
+		private readonly record struct PendingMove(List<Value> Operands, int Index, int ScopeId);
+		
+		private readonly OrderedDictionary<RegisterValue, RegisterInstruction> _unplacedRegisters = [];
+		private readonly List<PendingMove> _pendingMoves = [];
 		private int nextRegister;
 		
 		private void Declare(LocalVariableSymbol symbol, Value value, SourceLocation location, int scopeId = 0)
@@ -27,7 +30,7 @@ public sealed partial class Lowerer
 		private void Assign(Value target, Value value, SourceLocation location)
 		{
 			GetOrMakeBlock();
-			value = Operands.IsFlat(target) ? Flatten(value) : Operand(value);
+			value = Operands.IsFlat(target) ? Flatten(value) : Consume(Hold(value, "assigned"));
 			Append(new ExpressionInstruction(new AssignValue(target.Type, Flatten(target), value, location)));
 		}
 		
@@ -54,34 +57,49 @@ public sealed partial class Lowerer
 		
 		private void End(IBlockTerminator terminator)
 		{
-			PlaceRegisters(terminator.SourceLocation);
+			SettleMoves();
+			PlaceRegisters(Operands.Of(terminator), terminator.SourceLocation);
 			GetOrMakeBlock().SetTerminator(terminator);
 			currentBlock = null;
 		}
 		
 		private void Append(IInstruction instruction)
 		{
-			PlaceRegisters(instruction.SourceLocation);
+			SettleMoves();
+			PlaceRegisters(Operands.Of(instruction), instruction.SourceLocation);
 			GetOrMakeBlock().Instructions.Add(instruction);
 		}
 		
-		private void PlaceRegisters(SourceLocation location)
+		private void SettleMoves()
 		{
-			foreach (var register in _unplacedRegisters.Values)
-				register.SourceLocation = location;
-			
-			_unplacedRegisters.Clear();
+			var moves = _pendingMoves.ToList();
+			_pendingMoves.Clear();
+			foreach (var (operands, index, scopeId) in moves)
+			{
+				var move = operands[index];
+				operands[index] = Consume(StoreTemporary(move, "operand", move.SourceLocation, scopeId));
+			}
 		}
 		
-		private void PlaceRegisters(Value value, SourceLocation location)
+		private void PlaceRegisters(IEnumerable<Value> operations, SourceLocation location)
 		{
-			foreach (var register in Operands.FindRegisters([value]))
+			PlaceOperands(operations, location);
+			while (_unplacedRegisters.Count > 0)
+			{
+				var register = _unplacedRegisters.GetAt(_unplacedRegisters.Count - 1).Key;
+				PlaceOperands([register], register.SourceLocation);
+			}
+		}
+		
+		private void PlaceOperands(IEnumerable<Value> operations, SourceLocation location)
+		{
+			foreach (var register in Operands.FindRegisters(operations))
 			{
 				if (!_unplacedRegisters.Remove(register, out var instruction))
 					continue;
 				
 				instruction.SourceLocation = location;
-				PlaceRegisters(register.Definition, location);
+				PlaceOperands([register.Definition], location);
 			}
 		}
 		
@@ -100,6 +118,11 @@ public sealed partial class Lowerer
 		{
 			if (currentBlock is null)
 				return new UndefValue(operation.Type);
+			
+			if (Operands.HasEffects(operation) || _pendingMoves.Any(move =>
+				    Operands.FindRoot(((MoveValue)move.Operands[move.Index]).Place) is { } root &&
+				    Operands.Mentions(operation, root)))
+				SettleMoves();
 			
 			var instruction = new RegisterInstruction(new RegisterValue(nextRegister++, operation));
 			currentBlock.Instructions.Add(instruction);

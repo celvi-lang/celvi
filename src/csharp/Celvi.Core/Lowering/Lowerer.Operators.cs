@@ -35,29 +35,26 @@ public sealed partial class Lowerer
 	
 	private sealed partial class FunctionLowerer
 	{
-		private Value LowerAssignment(ResolvedAssignmentExpressionNode node, bool isValue)
+		private Value LowerAssignment(ResolvedAssignmentExpressionNode node)
 		{
-			var left = StabilizeOperands(VisitPlace(node.Left));
+			var left = VisitPlace(node.Left);
 			var dropsOld = !node.IsOwnStore && _typePool.NeedsDrop(node.Type);
 			var right = Consume(VisitNode(node.Right));
 			if (currentBlock is null)
 				return left;
 			
-			if (node.Operation is not null || dropsOld || isValue && AccessesThroughOperator(left))
+			if (node.Operation is not null || dropsOld || !Operands.IsFlat(left))
 			{
-				right = CaptureAsAtomic(right, "assigned");
-				left = StabilizeStorage(left);
+				right = Hold(right, "assigned");
+				left = Flatten(left);
 			}
 			
 			var value = node.Operation is null
-				? right
+				? Consume(right)
 				: LowerBinOp(left, node.Operation, right, node.Syntax.SourceLocation);
 			
 			if (dropsOld)
-			{
-				value = Consume(value);
 				Drop(left, node.Op.SourceLocation, isReassignment: true);
-			}
 			
 			Assign(left, value, node.Op.SourceLocation);
 			return left;
@@ -75,17 +72,14 @@ public sealed partial class Lowerer
 			var result = new VariableValue(new(resultSymbol, NativeSymbols.Bool), node.Syntax.SourceLocation);
 			
 			var mergeBlock = CreateBlock("chain_merge");
-			var left = VisitNode(node.Operands[0]);
-			GetOrMakeBlock();
+			var left = HoldChainOperand(node.Operands[0]);
 			
 			for (var i = 0; i < node.Links.Length; i++)
 			{
 				var op = node.Links[i].Operation!;
-				var rightNode = node.Operands[i + 1];
 				var isLast = i == node.Links.Length - 1;
 				
-				left = CaptureAsAtomic(left, "chain_left");
-				var right = CaptureAsAtomic(VisitNode(rightNode), "chain_right");
+				var right = HoldChainOperand(node.Operands[i + 1]);
 				var comparison = LowerBinOp(left, op, right, node.Syntax.SourceLocation);
 				
 				if (isLast)
@@ -182,19 +176,14 @@ public sealed partial class Lowerer
 		private Value HoldConvertedOperand(Value converted)
 		{
 			GetOrMakeBlock();
-			return _typePool.IsCopy(converted.Type)
-				? CaptureAsAtomic(converted, "chain_converted")
-				: StoreTemporary(converted, "chain_converted");
+			return Hold(converted, "chain_converted");
 		}
 		
 		private Value HoldChainOperand(IResolvedExpressionNode operand)
 		{
 			var value = VisitNode(operand);
 			GetOrMakeBlock();
-			if (_typePool.IsCopy(value.Type))
-				return CaptureAsAtomic(value, "chain_operand");
-			
-			return IsPlaceValue(value) ? value : StoreTemporary(value, "chain_operand");
+			return !_typePool.IsCopy(value.Type) && IsPlaceValue(value) ? value : Hold(value, "chain_operand");
 		}
 		
 		private Value ConvertChainOperand(Value operand, Conversion? conversion) => conversion switch
@@ -254,93 +243,16 @@ public sealed partial class Lowerer
 			return new(source, range);
 		}
 		
-		private Value StabilizeStorage(Value value) => value switch
+		private bool MovesTemporary(MoveValue move) =>
+			move.Place is VariableValue { Variable.Symbol: LocalVariableSymbol symbol } &&
+			_temporaries.Contains(symbol);
+		
+		private Value Hold(Value value, string hint) => value switch
 		{
-			IndexerValue v => new IndexerValue(v.Type, StabilizeStorageBase(v.Target),
-				CaptureAsAtomic(v.Index, "index"), v.SourceLocation),
-			AccessValue v => new AccessValue(v.Type, StabilizeStorageBase(v.Target), v.Member, v.SourceLocation),
-			UnaryOpValue { Op: UnaryOperation.Dereference, Operand: VariableValue { Type: PointerType } } => value,
-			UnaryOpValue { Op: UnaryOperation.Dereference } v => new UnaryOpValue(v.Type,
-				CaptureAsAtomic(v.Operand, "addr"), UnaryOperation.Dereference, v.SourceLocation),
-			_ => value
+			MoveValue move when MovesTemporary(move) => value,
+			_ when _typePool.IsCopy(value.Type) => Operand(value),
+			_ => StoreTemporary(value, hint)
 		};
-		
-		private Value StabilizeStorageBase(Value value) => value switch
-		{
-			VariableValue or GlobalValue => value,
-			IndexerValue or AccessValue or UnaryOpValue { Op: UnaryOperation.Dereference } => StabilizeStorage(value),
-			_ => CaptureAsAtomic(value, "target")
-		};
-		
-		private Value StabilizeOperands(Value value) => value switch
-		{
-			IndexerValue v => new IndexerValue(v.Type, StabilizeOperandsBase(v.Target),
-				CaptureAsAtomic(v.Index, "index"), v.SourceLocation),
-			AccessValue v => new AccessValue(v.Type, StabilizeOperandsBase(v.Target), v.Member, v.SourceLocation),
-			UnaryOpValue { Op: UnaryOperation.Dereference, Operand: CallValue { IsPlaceOperator: true } call } v =>
-				new UnaryOpValue(v.Type, StabilizeOperatorCall(call), UnaryOperation.Dereference, v.SourceLocation),
-			_ => StabilizeStorage(value)
-		};
-		
-		private Value StabilizeOperandsBase(Value value) => value switch
-		{
-			VariableValue or GlobalValue => value,
-			IndexerValue or AccessValue or UnaryOpValue { Op: UnaryOperation.Dereference } => StabilizeOperands(value),
-			_ => CaptureAsAtomic(value, "target")
-		};
-		
-		private CallValue StabilizeOperatorCall(CallValue call)
-		{
-			var passing = GetArgumentPassing(call.Function, 0);
-			return new CallValue(call.Function, call.Arguments.Select((argument, i) => SettleOperand(argument,
-				passing(i), i == 0 || passing(i) == Passing.Place || argument is UnaryOpValue
-				{
-					Op: UnaryOperation.AddressOf
-				})), call.SourceLocation) { IsPlaceOperator = call.IsPlaceOperator };
-		}
-		
-		private Value SettleOperand(Value operand, Passing passing, bool defersAccess)
-		{
-			if (defersAccess && operand is UnaryOpValue { Op: UnaryOperation.AddressOf } address)
-				return new UnaryOpValue(address.Type, StabilizeOperandsBase(address.Operand), UnaryOperation.AddressOf,
-					address.SourceLocation) { IsRaw = address.IsRaw };
-			
-			if (defersAccess && IsPlaceValue(operand))
-				return StabilizeOperandsBase(operand);
-			
-			var captured = CaptureAsAtomic(operand, "operand");
-			return passing == Passing.Consume ? Consume(captured) : captured;
-		}
-		
-		private bool HasAccessWork(Value value) => value switch
-		{
-			UnaryOpValue { Op: UnaryOperation.AddressOf } v => HasAccessWork(v.Operand),
-			IndexerValue => true,
-			AccessValue v => HasAccessWork(v.Target),
-			UnaryOpValue { Op: UnaryOperation.Dereference } v => !IsStable(v.Operand),
-			_ => false
-		};
-		
-		private static bool AccessesThroughOperator(Value place) => place switch
-		{
-			UnaryOpValue { Op: UnaryOperation.Dereference, Operand: CallValue call } => call.IsPlaceOperator,
-			IndexerValue v => AccessesThroughOperator(v.Target),
-			AccessValue v => AccessesThroughOperator(v.Target),
-			_ => false
-		};
-		
-		private Value CaptureAsAtomic(Value value, string hint)
-		{
-			if (value is not RegisterValue && IsStable(value))
-				return value;
-			
-			if (!_typePool.IsCopy(value.Type))
-				return StoreTemporary(value, hint);
-			
-			var operand = Operand(value);
-			PlaceRegisters(operand, value.SourceLocation);
-			return operand;
-		}
 		
 		private VariableValue StoreTemporary(Value value, string hint) =>
 			StoreTemporary(value, hint, value.SourceLocation);
@@ -361,17 +273,5 @@ public sealed partial class Lowerer
 			Declare(symbol, value, location, scopeId);
 			return new VariableValue(new(symbol, value.Type), location);
 		}
-		
-		private bool IsStable(Value value) => value switch
-		{
-			ConstantValue or ZeroValue or DefaultValue or UndefValue or FunctionReferenceValue or SizeOfValue
-				or AlignOfValue or ValueParameterValue or TypeConstantValue or FoldedValue or RegisterValue => true,
-			VariableValue { Variable.Symbol: LocalVariableSymbol symbol } =>
-				!symbol.IsMutable && !symbol.IsDeferred || _temporaries.Contains(symbol),
-			VariableValue { Variable.Symbol: ParameterSymbol { Mode: ParameterMode.Mut } } => true,
-			MoveValue { Place: VariableValue { Variable.Symbol: LocalVariableSymbol symbol } } =>
-				_temporaries.Contains(symbol),
-			_ => false
-		};
 	}
 }

@@ -69,61 +69,34 @@ public sealed partial class Lowerer
 			Func<int, Passing>? passing = null, bool isPlaceOperator = false, Func<Value, Value>? read = null)
 		{
 			var values = new List<Value>(operands.Count);
-			var passings = new List<Passing>(operands.Count);
-			var deferred = new List<bool>(operands.Count);
 			for (var i = 0; i < operands.Count; i++)
 			{
-				var operand = operands[i];
-				passings.Add(passing?.Invoke(i) ?? Passing.Read);
-				deferred.Add(DefersAccess(operand, passings[i], i == 0 && isPlaceOperator));
-				if (MayEmit(operand) || passings[i] == Passing.Place && !IsPlace(operand))
-					SettleOperands(values, passings, deferred);
-				
-				var (block, start) = (currentBlock, currentBlock?.Instructions.Count ?? 0);
-				var value = passings[i] switch
+				var mode = passing?.Invoke(i) ?? Passing.Read;
+				var value = mode switch
 				{
-					Passing.Place => LowerAddress(operand),
-					Passing.Consume => Consume(VisitNode(operand)),
-					_ => VisitNode(operand)
+					Passing.Place => LowerAddress(operands[i]),
+					Passing.Consume => Consume(VisitNode(operands[i])),
+					_ => VisitNode(operands[i])
 				};
 				
-				values.Add(deferred[i] || value is MoveValue ? value : Operand(read?.Invoke(value) ?? value));
-				if (block is not null)
-					SettleMoves(values, block, start);
-			}
-			
-			if (values.Count > 1 &&
-			    Enumerable.Range(0, values.Count - 1).Any(i => deferred[i] && HasAccessWork(values[i])))
-				SettleOperands(values, passings, deferred);
-			
-			return values;
-		}
-		
-		private void SettleMoves(List<Value> values, BasicBlock block, int start)
-		{
-			for (var i = 0; i < values.Count - 1; i++)
-			{
-				if (values[i] is not MoveValue move || Operands.FindRoot(move.Place) is not { } root ||
-				    root is LocalVariableSymbol local && _temporaries.Contains(local) ||
-				    !block.Instructions.Skip(start).Any(instruction => Operands.Mentions(instruction, root)))
+				var isPending = mode == Passing.Place || operands[i] is ResolvedMutArgumentExpressionNode ||
+				                i == 0 && isPlaceOperator && IsPlaceValue(value);
+				
+				values.Add(isPending ? value : Operand(read?.Invoke(value) ?? value));
+				if (values[i] is not MoveValue move || MovesTemporary(move))
 					continue;
 				
-				var symbol = CreateTempSymbol(move.Type, "operand");
-				block.Instructions.Insert(start++, new LocalVarInstruction(symbol, move, move.SourceLocation,
-					CurrentScopeId));
-				
-				TrackDrop(symbol, CurrentScopeId);
-				values[i] = Consume(new VariableValue(new(symbol, move.Type), move.SourceLocation));
+				if (isPlaceOperator)
+					values[i] = Consume(StoreTemporary(move, "operand"));
+				else
+					_pendingMoves.Add(new(values, i, CurrentScopeId));
 			}
-		}
-		
-		private static bool DefersAccess(IResolvedExpressionNode operand, Passing passing, bool isReceiver) =>
-			isReceiver || passing == Passing.Place || operand is ResolvedMutArgumentExpressionNode;
-		
-		private void SettleOperands(List<Value> values, List<Passing> passings, List<bool> deferred)
-		{
-			for (var i = 0; i < values.Count; i++)
-				values[i] = SettleOperand(values[i], passings[i], deferred[i]);
+			
+			for (var i = 0; i < values.Count && !isPlaceOperator; i++)
+				values[i] = Operand(values[i]);
+			
+			_pendingMoves.RemoveAll(move => move.Operands == values);
+			return values;
 		}
 		
 		private List<Value> LowerArguments(IReadOnlyList<IResolvedExpressionNode> arguments, FunctionInfo function,
@@ -174,62 +147,7 @@ public sealed partial class Lowerer
 			return new UnaryOpValue(_typePool.GetPointerType(argument.Type), value, UnaryOperation.AddressOf, location);
 		}
 		
-		private static bool IsPlace(IResolvedExpressionNode node) => node switch
-		{
-			ResolvedVarExpressionNode => true,
-			ResolvedAccessExpressionNode { Member: FieldSymbol } n => IsPlace(n.Target),
-			ResolvedIndexerExpressionNode { Target.Type: StringType } => true,
-			ResolvedIndexerExpressionNode n => IsPlace(n.Target),
-			ResolvedUnaryOpExpressionNode { Operation.Op: TokenType.OpStar } => true,
-			_ => false
-		};
-		
-		private bool MayEmit(IResolvedExpressionNode node) => node switch
-		{
-			{ Type: NeverType } => true,
-			ResolvedLiteralExpressionNode or ResolvedVarExpressionNode or ResolvedGlobalExpressionNode
-				or ResolvedFunctionReferenceExpressionNode or ResolvedUndefExpressionNode
-				or ResolvedSizeOfExpressionNode or ResolvedAlignOfExpressionNode
-				or ResolvedValueParameterExpressionNode or ResolvedTypeConstantExpressionNode => false,
-			ResolvedConversionExpressionNode n => MayEmit(n.Source),
-			ResolvedAccessExpressionNode n => IsMaterialized(n.Target) || MayEmit(n.Target),
-			ResolvedIndexerExpressionNode n => IsMaterialized(n.Target) || MayEmit(n.Target) || MayEmit(n.Index) ||
-			                                   n.Target.Type is ArrayType && HasPlaceAccess(n.Target),
-			ResolvedUnaryOpExpressionNode n => MayEmit(n.Operand),
-			ResolvedMutArgumentExpressionNode n => MayEmit(n.Place),
-			ResolvedImplicitAddressExpressionNode n => !IsPlace(n.Place) || MayEmit(n.Place),
-			ResolvedOwnExpressionNode n => MayEmit(n.Value),
-			ResolvedBinaryOpExpressionNode n => IsShortCircuitOp(n.Operation) || MayEmit(n.Left) || MayEmit(n.Right),
-			ResolvedFunctionCallExpressionNode n => MayEmitOperands(n.Arguments, GetArgumentPassing(n.Function, 0),
-				n.PlaceOperator is not null),
-			ResolvedIndirectCallExpressionNode n => MayEmitOperands([n.Target, ..n.Arguments],
-				GetOperandPassing(n.FunctionType)),
-			ResolvedArrayExpressionNode n => n.Values.Any(MayEmit),
-			ResolvedFStrExpressionNode n => !n.Values.IsEmpty ||
-			                                n.Text is { } text && (!IsPlace(text) || MayEmit(text)),
-			ResolvedEnumCaseExpressionNode n => n.Payload.Any(MayEmit),
-			_ => true
-		};
-		
-		private bool MayEmitOperands(IReadOnlyList<IResolvedExpressionNode> operands, Func<int, Passing> passing,
-			bool isPlaceOperator = false) => operands.Where((operand, i) =>
-			passing(i) == Passing.Place && !IsPlace(operand) || MayEmit(operand) ||
-			i < operands.Count - 1 && DefersAccess(operand, passing(i), i == 0 && isPlaceOperator) &&
-			HasPlaceAccess(operand)).Any();
-		
-		private static bool HasPlaceAccess(IResolvedExpressionNode node) => node switch
-		{
-			ResolvedMutArgumentExpressionNode n => HasPlaceAccess(n.Place),
-			ResolvedIndexerExpressionNode => true,
-			ResolvedAccessExpressionNode n => HasPlaceAccess(n.Target),
-			ResolvedUnaryOpExpressionNode { Operation.Op: TokenType.OpStar } => true,
-			_ => false
-		};
-		
-		private bool IsMaterialized(IResolvedExpressionNode target) =>
-			!IsPlace(target) && _typePool.NeedsDrop(target.Type);
-		
-		public Value Visit(ResolvedAssignmentExpressionNode node) => LowerAssignment(node, true);
+		public Value Visit(ResolvedAssignmentExpressionNode node) => LowerAssignment(node);
 		
 		public Value Visit(ResolvedPropertyExpressionNode node) => throw new InvalidOperationException();
 		
@@ -240,12 +158,11 @@ public sealed partial class Lowerer
 			if (node.Compound is { } compound)
 			{
 				var valueIndex = node.Setter.DeclaredSignature.ParameterTypes.Length - 1;
-				var passing = GetArgumentPassing(compound, 1);
 				var args = LowerArguments([node.Right], compound, 1)
-					.Select((value, i) => SettleOperand(value, passing(i), passing(i) == Passing.Place))
+					.Select(value => value is MoveValue ? Consume(Hold(value, "operand")) : value)
 					.ToList();
 				
-				receiver = receiver is null ? null : StabilizeStorage(receiver);
+				receiver = receiver is null ? null : Flatten(receiver);
 				var place = StoreTemporary(new CallValue(node.Getter, PassReceiver(node.Getter, receiver), location),
 					"current");
 				
@@ -258,8 +175,8 @@ public sealed partial class Lowerer
 					location);
 			}
 			
-			var right = CaptureAsAtomic(Consume(VisitNode(node.Right)), "operand");
-			receiver = receiver is null ? null : StabilizeStorage(receiver);
+			var right = Hold(Consume(VisitNode(node.Right)), "operand");
+			receiver = receiver is null ? null : Flatten(receiver);
 			var current = new CallValue(node.Getter, PassReceiver(node.Getter, receiver), location);
 			var value = LowerBinOp(current, node.Operation!, right, location);
 			return new CallValue(node.Setter, [..PassReceiver(node.Setter, receiver), value], location);
@@ -268,7 +185,7 @@ public sealed partial class Lowerer
 		private Value LowerReceiver(IResolvedExpressionNode node)
 		{
 			var value = VisitPlace(node);
-			return IsPlaceValue(value) ? StabilizeOperands(value) : StoreTemporary(value, "receiver");
+			return IsPlaceValue(value) ? value : StoreTemporary(value, "receiver");
 		}
 		
 		private List<Value> PassReceiver(FunctionInfo accessor, Value? receiver)

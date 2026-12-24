@@ -1,0 +1,13 @@
+make1 make2 drop2 drop1 = 90
+make1 make2 make3 drop3 drop2 drop1 = 91
+make1 make2 three1,2,7 drop2 drop1 = 7
+make1 drop1 = 5
+make1 drop1 make2 take2,20 drop2 ; make3 drop3 = 3
+make1 make2 poke8 poke9 pair1,2,17 make3 make4 poke7 shape3,4,7 make5 poke6 make6 list5,6 drop6 drop5 drop4 drop3 drop2 drop1 
+make1 make2 make3 poke1 [1] drop2 make5 [0] drop1 [0] [1] shelf5,1 drop1 drop5 = 0
+make1 make2 make3 poke1 [1] drop2 drop1 drop1 = 4
+make1 poke2 trace1,2 drop1 make3 trace3,2 drop3 = 0
+make1 poke2 trace1,2 drop1 make3 drop3 = 1
+make1 take1,4 drop1 = 1
+make1 drop1 = 0
+[exit code 0]

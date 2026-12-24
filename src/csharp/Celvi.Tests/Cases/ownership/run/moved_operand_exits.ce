@@ -1,0 +1,160 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+Buffer: own rec
+{
+	id: i32
+
+	drop: op
+	{
+		printf("drop%d ", self.id)
+	}
+}
+
+Pair: own rec
+{
+	first: Buffer
+	second: Buffer
+	total: i32
+}
+
+Shape: own enum
+{
+	none
+	pair(first: Buffer, second: Buffer, total: i32)
+}
+
+Shelf: own rec
+{
+	items: array[Buffer, 2]
+
+	[]: op(mut self, index: i32) -> ptr[Buffer]
+	{
+		printf("[%d] ", index)
+		ret @self.items[usize(index)]
+	}
+}
+
+make: fun(id: i32) -> Buffer
+{
+	printf("make%d ", id)
+	ret Buffer(id)
+}
+
+poke: fun(target: ptr[i32], value: i32) -> i32
+{
+	*target = value
+	printf("poke%d ", value)
+	ret value
+}
+
+take: fun(buffer: Buffer, value: i32) -> i32
+{
+	printf("take%d,%d ", buffer.id, value)
+	ret value
+}
+
+three: fun(a: Buffer, b: Buffer, value: i32) -> i32
+{
+	printf("three%d,%d,%d ", a.id, b.id, value)
+	ret value
+}
+
+trace: fun(buffer: Buffer, value: i32) when release
+{
+	printf("trace%d,%d ", buffer.id, value)
+}
+
+leave: fun(mode: i32) -> i32
+{
+	val a = make(1)
+	val b = make(2)
+	ret three(a, b, match mode { 0 => ret 90, 1 => take(make(3), match mode { 1 => ret 91, else => 5 }), else => 7 })
+}
+
+always: fun -> i32
+{
+	val a = make(1)
+	ret take(a, ret 5)
+}
+
+loops: fun -> i32
+{
+	var i = 0
+	while true
+	{
+		i += 1
+		val a = make(i)
+		take(a, match i { 1 => cont, 3 => break, else => i * 10 })
+		printf("; ")
+	}
+	ret i
+}
+
+aggregates: fun
+{
+	var a = make(1)
+	var b = make(2)
+	val p = @a.id
+	val q = @b.id
+	val pair = Pair(a, b, poke(p, 8) + poke(q, 9))
+	printf("pair%d,%d,%d ", pair.first.id, pair.second.id, pair.total)
+	var c = make(3)
+	val e = make(4)
+	val r = @c.id
+	val shape = Shape.pair(c, e, poke(r, 7))
+	if shape is pair(@x, @y, val total)
+		printf("shape%d,%d,%d ", x.id, y.id, total)
+	var f = make(5)
+	val s = @f.id
+	val list = [f, make(poke(s, 6))]
+	printf("list%d,%d ", list[0].id, list[1].id)
+}
+
+stores: fun(stop: bool) -> i32
+{
+	var shelf = Shelf([make(1), make(2)])
+	var a = make(3)
+	val p = @a.id
+	shelf[poke(p, 1)] = a
+	shelf[0] = match stop { true => ret 4, false => make(5) }
+	printf("shelf%d,%d ", shelf[0].id, shelf[1].id)
+	ret 0
+}
+
+erased: fun(stop: bool) -> i32
+{
+	var a = make(1)
+	val p = @a.id
+	trace(a, poke(p, 2))
+	val b = make(3)
+	trace(b, match stop { true => ret 1, false => 2 })
+	ret 0
+}
+
+short: fun(on: bool) -> bool
+{
+	val a = make(1)
+	ret on && take(a, match on { true => 4, false => 5 }) == 4
+}
+
+main: fun -> i32
+{
+	for mode in 0..3
+		printf("= %d\n", leave(mode))
+	printf("= %d\n", always())
+	printf("= %d\n", loops())
+	aggregates()
+	printf("\n")
+	printf("= %d\n", stores(false))
+	printf("= %d\n", stores(true))
+	printf("= %d\n", erased(false))
+	printf("= %d\n", erased(true))
+	printf("= %d\n", i32(short(true)))
+	printf("= %d\n", i32(short(false)))
+	ret 0
+}

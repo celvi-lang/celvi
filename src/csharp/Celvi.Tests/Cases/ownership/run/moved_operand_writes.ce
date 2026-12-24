@@ -1,0 +1,134 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+Buffer: own rec
+{
+	id: i32
+
+	drop: op
+	{
+		printf("drop%d ", self.id)
+	}
+}
+
+Wide: own rec
+{
+	id: i32
+	rest: array[i32, 12]
+
+	drop: op
+	{
+		printf("wide%d ", self.id)
+	}
+}
+
+Small: rec
+{
+	values: ptr[i32]
+
+	[]: op(self, index: i32) -> ptr[i32]
+	{
+		printf("[%d] ", index)
+		ret self.values + index
+	}
+}
+
+Bag: rec
+{
+	values: ptr[i32]
+
+	[]: op(self, key: Buffer) -> ptr[i32]
+	{
+		printf("bag%d ", key.id)
+		ret self.values + key.id
+	}
+}
+
+poke: fun(target: ptr[i32], value: i32) -> i32
+{
+	*target = value
+	printf("poke%d ", value)
+	ret value
+}
+
+take: fun(buffer: Buffer, value: i32) => printf("take %d %d ", buffer.id, value)
+
+takeWide: fun(wide: Wide, value: i32) => printf("take %d %d ", wide.id, value)
+
+both: fun(a: Buffer, b: Buffer, c: i32) => printf("both %d %d %d ", a.id, b.id, c)
+
+small: fun(values: ptr[i32]) -> Small
+{
+	printf("small ")
+	ret Small(values)
+}
+
+index: fun(value: i32) -> i32
+{
+	printf("index ")
+	ret value
+}
+
+moved: fun
+{
+	var b = Buffer(1)
+	val p = @b.id
+	take(b, poke(p, 9))
+}
+
+movedWide: fun
+{
+	var w: Wide = Wide(1, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+	val p = @w.id
+	takeWide(w, poke(p, 9))
+}
+
+movedTwice: fun
+{
+	var a = Buffer(1)
+	var b = Buffer(2)
+	val p = @a.id
+	val q = @b.id
+	both(a, b, poke(p, 8) + poke(q, 9))
+}
+
+keys: fun
+{
+	var storage = [10, 11, 12, 13]
+	val bag = Bag(@storage[0])
+	var k = Buffer(2)
+	val p = @k.id
+	bag[k] = poke(p, 3)
+	printf("%d %d ", storage[2], storage[3])
+}
+
+assigned: fun
+{
+	var storage = [10, 11, 12, 13]
+	val s = Small(@storage[0])
+	s[index(1)] = index(5) + s[2]
+	s[1] += s[index(3)]
+	printf("%d ", small(@storage[0])[index(1)])
+	var i = 0
+	s[i] = poke(@i, 2)
+	printf("%d %d ", storage[0], storage[2])
+}
+
+main: fun -> i32
+{
+	moved()
+	printf("| moved\n")
+	movedWide()
+	printf("| moved wide\n")
+	movedTwice()
+	printf("| moved twice\n")
+	keys()
+	printf("| keys\n")
+	assigned()
+	printf("| assigned\n")
+	ret 0
+}

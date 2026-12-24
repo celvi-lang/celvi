@@ -47,10 +47,8 @@ public sealed partial class Lowerer
 			}
 			
 			EmitScopeEndsToDepth(0);
-			GetOrMakeBlock().SetTerminator(ReturnTerminator.FromValue(value,
+			End(ReturnTerminator.FromValue(value,
 				_function.ExitLocation == SourceLocation.None ? location : _function.ExitLocation));
-			
-			currentBlock = null;
 		}
 		
 		public void Visit(ResolvedVarStatementNode node)
@@ -99,7 +97,7 @@ public sealed partial class Lowerer
 			var condBlock = CreateBlock($"dowhile{id}_cond");
 			var exitBlock = CreateBlock($"dowhile{id}_exit");
 			
-			GetOrMakeBlock().SetTerminator(new BranchTerminator(bodyBlock, node.Syntax.SourceLocation));
+			End(new BranchTerminator(bodyBlock, node.Syntax.SourceLocation));
 			
 			// Body
 			currentBlock = bodyBlock;
@@ -125,7 +123,7 @@ public sealed partial class Lowerer
 			var bodyBlock = CreateBlock($"loop{id}_body");
 			var exitBlock = CreateBlock($"loop{id}_exit");
 			
-			GetOrMakeBlock().SetTerminator(new BranchTerminator(bodyBlock, node.Syntax.SourceLocation));
+			End(new BranchTerminator(bodyBlock, node.Syntax.SourceLocation));
 			
 			// Body
 			currentBlock = bodyBlock;
@@ -155,7 +153,7 @@ public sealed partial class Lowerer
 			var start = VisitNode(node.Start);
 			Declare(node.Counter, start, location, scope.Id);
 			DeclareIndex(node.Index, location, scope.Id);
-			var end = CaptureAsAtomic(VisitNode(node.End), "end");
+			var end = Operand(VisitNode(node.End));
 			
 			var condBlock = CreateBlock($"for{id}_cond");
 			var bodyBlock = CreateBlock($"for{id}_body");
@@ -163,7 +161,7 @@ public sealed partial class Lowerer
 			var doneBlock = CreateBlock($"for{id}_done");
 			var exitBlock = CreateBlock($"for{id}_exit");
 			
-			GetOrMakeBlock().SetTerminator(new BranchTerminator(condBlock, location));
+			End(new BranchTerminator(condBlock, location));
 			currentBlock = condBlock;
 			Branch(new BinOpValue(NativeSymbols.Bool, counter, end,
 					node.IsInclusive ? BinaryOperation.LessEqual : BinaryOperation.Less, location), bodyBlock,
@@ -265,7 +263,7 @@ public sealed partial class Lowerer
 			var doneBlock = CreateBlock($"for{id}_done");
 			var exitBlock = CreateBlock($"for{id}_exit");
 			
-			GetOrMakeBlock().SetTerminator(new BranchTerminator(condBlock, location));
+			End(new BranchTerminator(condBlock, location));
 			currentBlock = condBlock;
 			LowerBranch(node.Step, bodyBlock, doneBlock);
 			

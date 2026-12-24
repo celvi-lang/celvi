@@ -166,10 +166,10 @@ public static class Operands
 		_ => null
 	};
 	
-	public static bool Mentions(IInstruction instruction, VariableSymbol symbol) =>
-		Of(instruction).Any(value => Mentions(value, symbol));
+	public static bool HasEffects(Value operation) =>
+		operation is CallValue or IndirectCallValue or AtomicValue or NewValue;
 	
-	private static bool Mentions(Value value, VariableSymbol symbol) =>
+	public static bool Mentions(Value value, VariableSymbol symbol) =>
 		value is VariableValue variable && variable.Variable.Symbol == symbol ||
 		Of(value).Any(operand => Mentions(operand, symbol));
 }

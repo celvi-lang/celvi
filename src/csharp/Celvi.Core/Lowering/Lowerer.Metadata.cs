@@ -22,7 +22,7 @@ public sealed partial class Lowerer
 			var latchBlock = CreateBlock($"fields{id}_latch");
 			
 			Mark(GetOrMakeBlock(), MetadataLoopStep.Settle);
-			GetOrMakeBlock().SetTerminator(new BranchTerminator(headBlock, location));
+			End(new BranchTerminator(headBlock, location));
 			headBlock.SetTerminator(new ConditionalBranchTerminator(
 				new MetadataValue(MetadataKind.HasItem, NativeSymbols.Bool, location) { Loop = node.Loop }, bodyBlock,
 				doneBlock, location));

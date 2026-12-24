@@ -312,7 +312,7 @@ public sealed partial class Lowerer
 		private ActiveScope BeginScope(SourceLocation location, ScopeKind kind = ScopeKind.Block)
 		{
 			var scope = new ActiveScope(++nextScopeId, location, kind);
-			GetOrMakeBlock().Instructions.Add(new BeginScopeInstruction(scope.Id, location));
+			Append(new BeginScopeInstruction(scope.Id, location));
 			_activeScopes.Push(scope);
 			_scopeExits[scope.Id] = [];
 			if (kind is ScopeKind.Body or ScopeKind.Condition or ScopeKind.Statement)
@@ -329,6 +329,7 @@ public sealed partial class Lowerer
 		
 		private void EndScope(BasicBlock block, ActiveScope scope)
 		{
+			SettleMoves();
 			var location = scope.Location.End;
 			foreach (var exit in Enumerable.Reverse(_scopeExits[scope.Id]).ToList())
 			{
@@ -416,8 +417,7 @@ public sealed partial class Lowerer
 		{
 			var context = GetLoopContext(node.Label);
 			EmitScopeEndsToDepth(context.BreakDepth);
-			GetOrMakeBlock().SetTerminator(new BranchTerminator(context.BreakTarget, node.Syntax.SourceLocation));
-			currentBlock = null;
+			End(new BranchTerminator(context.BreakTarget, node.Syntax.SourceLocation));
 			return new UndefValue(node.Type);
 		}
 		
@@ -425,8 +425,7 @@ public sealed partial class Lowerer
 		{
 			var context = GetLoopContext(node.Label);
 			EmitScopeEndsToDepth(context.ContinueDepth);
-			GetOrMakeBlock().SetTerminator(new BranchTerminator(context.ContinueTarget, node.Syntax.SourceLocation));
-			currentBlock = null;
+			End(new BranchTerminator(context.ContinueTarget, node.Syntax.SourceLocation));
 			return new UndefValue(node.Type);
 		}
 		
@@ -441,7 +440,7 @@ public sealed partial class Lowerer
 			BeginScope(node.Syntax.SourceLocation, ScopeKind.Statement);
 			var expression = node.Expression switch
 			{
-				ResolvedAssignmentExpressionNode assignment => LowerAssignment(assignment, false),
+				ResolvedAssignmentExpressionNode assignment => LowerAssignment(assignment),
 				ResolvedAtomicExpressionNode atomic => LowerAtomic(atomic, true),
 				_ => VisitNode(node.Expression)
 			};
