@@ -19,4 +19,7 @@ internal sealed class EvaluationFault(FaultKind kind, string message, SourceLoca
 	public string? Detail { get; init; }
 }
 
-internal sealed class AbortedEvaluation : Exception;
+internal sealed class AbortedEvaluation(StaticFault? fault = null) : Exception
+{
+	public StaticFault? Fault { get; } = fault;
+}

@@ -24,6 +24,7 @@ internal sealed partial class Interpreter
 		RegisterValue v => frame.Registers[v.Number],
 		ConstantValue v => v.ToConstant(),
 		FoldedValue v => FindStored(v.Constant),
+		DefaultArgumentValue v => Take(typePool.GetDefault(v.Function, v.Index)),
 		ZeroValue or DefaultValue when TypePool.ContainsTypeParameters(value.Type) => null,
 		ZeroValue or DefaultValue => Constant.Zero(value.Type),
 		NotRunValue => BoolConstant.False,
@@ -50,7 +51,7 @@ internal sealed partial class Interpreter
 		SizeOfValue v => MeasureLayout(v.Target, false),
 		AlignOfValue v => MeasureLayout(v.Target, true),
 		FunctionReferenceValue v => evaluator.ReferenceFunction(v.Function, v.Type),
-		TypeConstantValue v => FindStored(typePool.TypeConstantValue?.Invoke(v.Use)),
+		TypeConstantValue v => Take(typePool.TypeConstantValue?.Invoke(v.Use) ?? default),
 		FStrValue v => new TemplateConstant(v.Type, v.Texts, v.Text is null ? null : Evaluate(v.Text),
 			v.Values is null ? null : Evaluate(v.Values)),
 		CallValue v => Call(v),
@@ -75,10 +76,17 @@ internal sealed partial class Interpreter
 			return null;
 		
 		var global = findGlobal(value.Global.Symbol);
-		if (global?.Fault is not { } fault)
-			return global?.Value is ParametricConstant ? null : global?.Value ?? InvalidConstant.Instance;
+		return Take(new(global?.Value ?? InvalidConstant.Instance, global?.Fault));
+	}
+	
+	private Constant? Take(InstanceValue instance)
+	{
+		if (instance.Fault is not { } fault || evaluator.Wraps)
+			return instance.Fold(evaluator.Wraps);
 		
-		return evaluator.Wraps ? fault.Wrapped : throw Stop(FaultKind.Panic, fault.Message, fault.Location);
+		throw fault.IsReported
+			? new AbortedEvaluation(fault)
+			: Stop(FaultKind.Panic, fault.Message, fault.Location);
 	}
 	
 	private IntegerConstant? MeasureLayout(TypeSymbol type, bool isAlignment) =>

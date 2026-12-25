@@ -69,7 +69,7 @@ Each parameter is `name: Type`, and two parameters cannot share a name. `_` name
 
 A parameter holds its own copy of the argument, or the argument itself, moved in, when its type cannot be copied. The body can change it, and the caller's value stays as it was. To work on the caller's variable, a function takes a [`ptr[T]` or an `imm[T]`](ptr.md).
 
-`= value` after a parameter's type is its default, and a call can leave out trailing parameters that have one. A default must be a constant, such as a literal, a named constant, an enum case, `null`, a function's name, or a call to a constant function. Every parameter after one with a default needs one too.
+`= value` after a parameter's type is its default, and a call can leave out trailing parameters that have one. A default must be a constant, such as a literal, a named constant, an enum case, `null`, a function's name, or a call to a constant function. In a generic function it can use the type parameters, as in `size: usize = sizeOf(T)`. Every parameter after one with a default needs one too.
 
 ```celvi
 ~ mod example
@@ -195,6 +195,7 @@ A program starts in `main`, which can be in any module. A program has exactly on
 | Redundant '()' | A function without parameters has empty parentheses. This is a hint. |
 | Parameter 'a' is declared more than once | Two parameters share a name. |
 | The default value of 'high' must be a constant | A default is not a constant. |
+| The default value of 'size' has no constant value | A call's type arguments make the default fail, such as `100 / parts` with 0. |
 | Cannot take parameters without defaults after parameters with defaults | A parameter without a default follows one with a default. |
 | Not all paths return a value | A path of a function with a result ends without `ret`. |
 | 'answer' must return a value | A `ret` in a function with a result has no value. |

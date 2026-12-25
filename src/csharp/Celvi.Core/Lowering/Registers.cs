@@ -21,7 +21,7 @@ public static class Operands
 {
 	public static bool IsOperand(Value value) => value switch
 	{
-		RegisterValue or SizeOfValue or AlignOfValue or ValueParameterValue or TypeConstantValue or FoldedValue
+		RegisterValue or SizeOfValue or AlignOfValue or ValueParameterValue or FoldedValue { Fault: null }
 			or NotRunValue => true,
 		MetadataValue v => v.Subject is null || IsOperand(v.Subject) || IsRootAddress(v.Subject),
 		MoveValue v => IsFlatPlace(v.Place),

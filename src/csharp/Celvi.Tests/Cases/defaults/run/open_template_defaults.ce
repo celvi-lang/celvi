@@ -1,0 +1,71 @@
+mod labels
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+Traced: rec
+Counted: rec
+
+Point: rec
+{
+	x: u8
+	y: u32
+}
+
+Info[T]: rec
+{
+	for field, i in typeOf(T).fields
+	{
+		"size{field.name}" measure: fun(size: usize = sizeOf(field.type), index: usize = usize(i)) -> usize => size * 10 + index
+		"both{field.name}": fun(size: usize = sizeOf(field.type) + sizeOf(T)) -> usize => size
+		"name{field.name}": fun(name: cstr = field.name) -> cstr => name
+		"again{field.name}": fun -> usize => measure() + 100
+	}
+}
+
+Twice[T]: rec
+{
+	size: const usize = sizeOf(T) * 2
+}
+
+keep[T: copy]: fun(value: T) -> T => value
+
+#Traced
+size[T: copy]: fun(value: T, bytes: usize = sizeOf(T), twice: usize = Twice[T].size) -> usize => bytes * 10 + twice
+
+#Traced
+same[T: copy]: fun(value: T, pass: fun[T -> T] = keep[T]) -> T => pass(value)
+
+#Counted
+plain: fun -> u16 => 3
+
+for f in modOf(labels).functions
+	if f is #Traced && f.isGeneric
+		"traced{f.name}"[...f.typeParameters ps]: fun(...f.parameters args) -> f.result => f.value[...ps](...args)
+
+for f in modOf(labels).functions
+	if f is #Counted
+	{
+		"measure{f.name}" measure: fun(size: usize = sizeOf(f.result)) -> usize => size
+		"next{f.name}": fun -> usize => measure() + 1
+	}
+
+show[T: copy]: fun(value: T)
+{
+	printf("%zu %zu %zu %zu %s\n", Info[Point].sizex(), Info[Point].sizey(), Info[Point].bothx(), Info[Point].bothy(),
+		Info[Point].namey())
+	printf("%zu %zu %d\n", Info[Point].againx(), tracedsize(value), i32(tracedsame(sizeOf(T))))
+}
+
+main: fun -> i32
+{
+	printf("%zu %zu %zu %zu %s\n", Info[Point].sizex(), Info[Point].sizey(), Info[Point].bothx(), Info[Point].bothy(),
+		Info[Point].namey())
+	printf("%zu %zu\n", Info[Point].againx(), Info[Point].againy())
+	printf("%zu %zu %d\n", tracedsize(1u8), tracedsize(1u32), tracedsame(7))
+	printf("%zu %zu\n", measureplain(), nextplain())
+	show(1u16)
+	ret 0
+}

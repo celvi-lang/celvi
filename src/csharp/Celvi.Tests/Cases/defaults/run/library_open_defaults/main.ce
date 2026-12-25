@@ -1,0 +1,19 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+relay[T, const n: u8]: fun
+{
+	printf("%zu %zu %d\n", lib.measure[T](), lib.hidden[T](), i32(lib.over[n]()))
+}
+
+main: fun -> i32
+{
+	printf("%zu %zu %d\n", lib.measure[u32](), lib.hidden[u32](), i32(lib.over[5]()))
+	relay[u16, 5]()
+	relay[u16, 250]()
+	ret 0
+}

@@ -212,6 +212,7 @@ a b c d = 11
 | 'greet' takes 0 to 2 arguments | The same, for a function with defaults. |
 | Cannot convert type 'string literal' to 'i32' | An argument does not convert to its parameter's type. |
 | The default value of 'high' must be a constant | A default is not a constant. |
+| The default value of 'size' has no constant value | The call's type arguments make the default fail, such as `100 / parts` with 0. |
 | Cannot take parameters without defaults after parameters with defaults | A parameter without a default follows one with a default. |
 | Call to 'pick' is ambiguous | The best overloads tie. A note names each candidate. |
 | No overload of 'scale' accepts these arguments | No overload fits the arguments. |

@@ -250,7 +250,7 @@ public sealed partial class TypePool
 		if (ContainsTypeParameters(substituted))
 			return substituted == use ? parameter : GetConstantProjection(substituted);
 		
-		return TypeConstantValue?.Invoke(substituted) is Constants.IntegerConstant { Value: var value }
+		return TypeConstantValue?.Invoke(substituted).Value is Constants.IntegerConstant { Value: var value }
 			? GetValueArgument(value)
 			: NativeSymbols.Invalid;
 	}

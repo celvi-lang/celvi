@@ -501,55 +501,35 @@ public sealed partial class Resolver
 	private void CompleteArguments(List<IResolvedExpressionNode> args, FunctionInfo info, CallForm form,
 		CallExpressionNode node)
 	{
-		var map = info.TypeArguments.IsDefaultOrEmpty
-			? []
-			: TypePool.CreateMap(info.Symbol.TypeParameters, info.TypeArguments);
-		
+		var omitted = Enumerable.Range(info.Signature.Defaults.Length - form.Omitted, form.Omitted);
 		CompleteArguments(args, info.Signature.ParameterTypes,
-		[
-			..info.Signature.Defaults.Select(value => value is ParametricConstant parametric
-				? new ParametricConstant(SubstituteParametric(parametric.Value, map))
-				: _typePool.SubstituteConstant(value, map))
-		], form, node);
+			[..omitted.Select(index => ResolveDefault(info, index, node))], form, node);
 	}
 	
-	private IResolvedExpressionNode SubstituteParametric(IResolvedExpressionNode node,
-		IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol> map) => node switch
+	private IResolvedExpressionNode ResolveDefault(FunctionInfo info, int index, CallExpressionNode node)
 	{
-		ResolvedSizeOfExpressionNode n => new ResolvedSizeOfExpressionNode(_typePool.Substitute(n.Target, map),
-			n.Syntax),
-		ResolvedAlignOfExpressionNode n =>
-			new ResolvedAlignOfExpressionNode(_typePool.Substitute(n.Target, map), n.Syntax),
-		ResolvedValueParameterExpressionNode n => _typePool.SubstituteParameter(n.Parameter, map) switch
-		{
-			ValueArgumentType { Value: var value } when n.Type is IntegerStorageType type =>
-				MaterializeLiteral(n.Syntax, type, value),
-			TypeParameterSymbol parameter when parameter != n.Parameter =>
-				new ResolvedValueParameterExpressionNode(parameter, n.Syntax),
-			_ => n
-		},
-		ResolvedGlobalExpressionNode n when _typePool.SubstituteStatic(n.Symbol, map,
-				new Dictionary<MetadataLoop, MetadataItem>()) is var symbol =>
-			new ResolvedGlobalExpressionNode(symbol, _signatures.GetGlobalType(symbol), n.Syntax),
-		ResolvedUnaryOpExpressionNode n =>
-			new ResolvedUnaryOpExpressionNode(SubstituteParametric(n.Operand, map), n.Operation, n.Syntax),
-		ResolvedBinaryOpExpressionNode n => new ResolvedBinaryOpExpressionNode(SubstituteParametric(n.Left, map),
-			SubstituteParametric(n.Right, map), n.Operation, n.Syntax),
-		ResolvedConversionExpressionNode n =>
-			new ResolvedConversionExpressionNode(SubstituteParametric(n.Source, map), n.Conversion, n.Syntax),
-		_ => node
-	};
+		var signature = info.Signature;
+		var position = signature.RequiredCount + index;
+		var type = signature.ParameterTypes[position];
+		var (value, fault) = _typePool.GetDefault(info, index);
+		if (fault is { } failure)
+			return Error(node, new Diagnostic(DiagnosticSeverity.Error, node.SourceLocation,
+				$"The default value of '{info.Symbol.Parameters[position].Name}' has no constant value")
+			{
+				Hints = [ConstantEvaluator.DescribeFault(failure, node.SourceLocation)]
+			}, type);
+		
+		return value is ParametricConstant
+			? new ResolvedDefaultArgumentExpressionNode(info, index, value.Type, node)
+			: MaterializeConstant(value!, type, node);
+	}
 	
 	private void CompleteArguments(List<IResolvedExpressionNode> args, ImmutableArray<TypeSymbol> parameterTypes,
-		ImmutableArray<Constant> defaults, CallForm form, CallExpressionNode node)
+		ImmutableArray<IResolvedExpressionNode> defaults, CallForm form, CallExpressionNode node)
 	{
 		var packed = args.GetRange(args.Count - form.Packed, form.Packed);
 		args.RemoveRange(args.Count - form.Packed, form.Packed);
-		
-		var fixedCount = parameterTypes.Length - (form.Element is null ? 0 : 1);
-		var firstDefault = fixedCount - defaults.Length;
-		for (var i = fixedCount - form.Omitted; i < fixedCount; i++)
-			args.Add(MaterializeConstant(defaults[i - firstDefault], parameterTypes[i], node));
+		args.AddRange(defaults);
 		
 		if (form.Element is { } element)
 			args.Add(CreatePack(parameterTypes[^1], element, packed, packed is [var first, ..] ? first.Syntax : node));
@@ -559,9 +539,6 @@ public sealed partial class Resolver
 	{
 		switch (constant)
 		{
-			case ParametricConstant c:
-				return c.Value;
-			
 			case IntegerConstant c when type is IntegerStorageType integer:
 				return MaterializeLiteral(syntax, integer, c.Value);
 			

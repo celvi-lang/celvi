@@ -17,10 +17,12 @@ show[T, const n: u8]: fun(more: u8 = Slots[T, n].more)
 	printf("%d\n", i32(Slots[T, n].more))
 }
 
+relay[T, const n: u8]: fun => show[T, n]()
+
 main: fun -> i32
 {
-	show[u16, 4]()
-	show[u16, 250]()
+	relay[u16, 4]()
+	relay[u16, 250]()
 	ret 0
 }
 

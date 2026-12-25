@@ -1,0 +1,50 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+Handler: rec
+{
+	run: fun[usize -> usize]
+	size: usize
+}
+
+grow[T]: fun(size: usize) -> usize => size + sizeOf(T)
+
+Buffer[T]: rec
+{
+	handler: const Handler = Handler(grow[T], sizeOf(T))
+}
+
+plain[T]: fun(run: fun[usize -> usize] = grow[T]) -> usize => run(1)
+both[T]: fun(handler: Handler = Handler(grow[T], sizeOf(T))) -> usize => handler.run(handler.size)
+
+Holder[T]: rec
+{
+	result: usize
+
+	new: op(size: i32, run: fun[usize -> usize] = grow[T])
+	{
+		self.result = run(usize(size))
+	}
+}
+
+make[H: new(i32)]: fun -> H => H(5)
+
+relay[T]: fun
+{
+	val handler = Buffer[T].handler
+	printf("%zu %zu %zu\n", handler.run(handler.size), plain[T](), both[T]())
+}
+
+main: fun -> i32
+{
+	val handler = Buffer[u32].handler
+	printf("%zu %zu %zu\n", handler.run(handler.size), plain[u32](), both[u32]())
+	relay[u32]()
+	relay[u8]()
+	printf("%zu %zu\n", Holder[u32](5).result, make[Holder[u16]]().result)
+	ret 0
+}

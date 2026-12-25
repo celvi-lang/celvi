@@ -149,7 +149,7 @@ public sealed partial class FunctionCopier : ValueRebuilder
 			
 			case RegisterInstruction { Register: var register } i:
 				var definition = Copy(register.Definition);
-				_registers[register] = definition is ConstantValue or FoldedValue or UndefValue ||
+				_registers[register] = definition is ConstantValue or FoldedValue { Fault: null } or UndefValue ||
 				                       definition is ConversionValue && FindKnownLambda(definition) is not null
 					? definition
 					: AddRegister(definition, i.SourceLocation);

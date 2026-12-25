@@ -1,0 +1,125 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+Sized: trait
+{
+	bits: const usize
+}
+
+u8: impl Sized
+{
+	bits: const usize = 8
+}
+
+u32: impl Sized
+{
+	bits: const usize = 32
+}
+
+Point: rec
+{
+	x: i32
+	y: i32
+}
+
+Point: impl Sized
+{
+	bits: const usize = 64
+}
+
+Pair: rec
+{
+	first: usize
+	second: usize
+}
+
+Built: rec
+{
+	size: usize
+	next: usize
+
+	new: const op(size: usize)
+	{
+		self.size = size
+		self.next = size + 1
+	}
+}
+
+Maybe: enum
+{
+	none
+	some(value: usize)
+}
+
+Buffer[T]: rec
+{
+	size: const usize = sizeOf(T) + 6
+	pair: const Pair = Pair(sizeOf(T), 9)
+}
+
+measure[T]: const fun -> usize => sizeOf(T) * 100
+nested[T]: const fun(size: usize = measure[T]()) -> usize => size + 1
+
+countFields[T]: fun(count: usize = typeOf(T).fields.length) -> usize => count
+getName[T]: fun(name: cstr = typeOf(T).name) -> cstr => name
+getBits[T: Sized]: fun(bits: usize = T.bits + 1) -> usize => bits
+getMeasure[T]: fun(size: usize = measure[T]()) -> usize => size
+getNested[T]: fun(size: usize = nested[T]() * 2) -> usize => size
+getPair[T]: fun(pair: Pair = Pair(sizeOf(T), 7)) -> usize => pair.first * 10 + pair.second
+getBuilt[T]: fun(built: Built = Built(sizeOf(T))) -> usize => built.size * 10 + built.next
+getField[T]: fun(size: usize = Pair(5, sizeOf(T)).second) -> usize => size
+getCells[T]: fun(cells: array[usize, 2] = [sizeOf(T), 3]) -> usize => cells[0] * 10 + cells[1]
+getStatic[T]: fun(size: usize = Buffer[T].size, first: usize = Buffer[T].pair.first) -> usize => size * 10 + first
+getLayout[T, const n: usize]: fun(size: usize = (sizeOf(T) + alignOf(T)) * n) -> usize => size
+
+getCase[T]: fun(value: Maybe = Maybe.some(sizeOf(T))) -> usize => match value
+{
+	Maybe.none => 0
+	Maybe.some(val size) => size
+}
+
+Box[T]: rec
+{
+	value: usize
+
+	new: op(size: usize = measure[T]())
+	{
+		self.value = size
+	}
+
+	grow: fun(self, by: usize = typeOf(T).fields.length, more: usize = measure[T]()) -> usize => self.value + by + more
+}
+
+show[T: Sized]: fun
+{
+	printf("%zu %s %zu %zu %zu\n", countFields[T](), getName[T](), getBits[T](), getMeasure[T](), getNested[T]())
+	printf("%zu %zu %zu %zu %zu\n", getPair[T](), getBuilt[T](), getField[T](), getCells[T](), getCase[T]())
+	printf("%zu %zu %zu\n", getStatic[T](), getLayout[T, 3](), Box[T]().grow())
+}
+
+forward[U: Sized]: fun => show[U]()
+
+total: const usize = nested[Point]() + nested[u8]()
+
+Total[T]: rec
+{
+	value: const usize = nested[T]() + nested[array[T, 2]]()
+}
+
+main: fun -> i32
+{
+	printf("%zu %s %zu %zu %zu\n", countFields[Point](), getName[Point](), getBits[Point](), getMeasure[Point](),
+		getNested[Point]())
+	printf("%zu %zu %zu %zu %zu\n", getPair[Point](), getBuilt[Point](), getField[Point](), getCells[Point](),
+		getCase[Point]())
+	printf("%zu %zu %zu\n", getStatic[Point](), getLayout[Point, 3](), Box[Point]().grow())
+	show[Point]()
+	forward[u8]()
+	forward[u32]()
+	printf("%zu %zu %zu\n", total, Total[u8].value, countFields[u8](5))
+	ret 0
+}

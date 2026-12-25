@@ -1,0 +1,77 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+Sized: trait
+{
+	bits: const u8
+}
+
+Box[const n: u8]: rec
+
+Box[const n: u8]: impl Sized
+{
+	bits: const u8 = n + 10
+}
+
+mark: fun(tag: i32) -> u8
+{
+	printf("mark %d\n", tag)
+	ret 1
+}
+
+add: fun(a: u8, b: u8, c: u8) => printf("%d\n", i32(a) + i32(b) + i32(c))
+
+show[T: Sized]: fun(runs: bool)
+{
+	if runs
+		add(mark(1), T.bits, mark(2))
+	else
+		printf("skipped\n")
+}
+
+main: fun -> i32
+{
+	show[Box[5]](true)
+	show[Box[250]](false)
+	show[Box[250]](true)
+	ret 0
+}
+
+ext
+{
+	fflush: fun(stream: ptr) -> i32
+	exit: fun(code: i32) -> never
+}
+
+when windows
+{
+	ext
+	{
+		write: ext("_write") fun(fd: i32, data: imm, count: u32) -> i32
+	}
+}
+else
+{
+	ext
+	{
+		write: fun(fd: i32, data: imm, count: u32) -> i32
+	}
+}
+
+panic: op(message: str, location: str) -> never
+{
+	val prefix = "Panic at "
+	val separator = ": "
+	val newline = "\n"
+	fflush(null)
+	write(2, prefix.data, u32(prefix.byteLength))
+	write(2, location.data, u32(location.byteLength))
+	write(2, separator.data, u32(separator.byteLength))
+	write(2, message.data, u32(message.byteLength))
+	write(2, newline.data, u32(newline.byteLength))
+	exit(101)
+}

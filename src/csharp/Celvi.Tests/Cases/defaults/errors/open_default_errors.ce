@@ -1,0 +1,44 @@
+mod test
+
+divide: const fun(count: usize) -> usize => 100 / count
+
+plain[T, const n: usize]: fun(size: usize = 100 / n) -> usize => size
+called[const n: usize]: fun(size: usize = divide(n)) -> usize => size
+over[const n: u8]: fun(size: u8 = n + 10) -> u8 => size
+
+grow[T]: const fun(size: usize = next[T]()) -> usize => size + 1
+next[T]: const fun -> usize => grow[array[T, 2]]()
+
+Box[const n: usize]: rec
+{
+	size: usize
+
+	new: op(size: usize = 100 / n)
+	{
+		self.size = size
+	}
+}
+
+Sized: trait
+{
+	share: const usize
+}
+
+Slots[const n: usize]: rec
+
+Slots[const n: usize]: impl Sized
+{
+	share: const usize = 100 / n
+}
+
+main: fun -> i32
+{
+	val a = plain[u8, 0]()
+	val b = called[0]()
+	val c = over[250]()
+	val d = grow[u8]()
+	val e = Box[0]()
+	val f = Slots[0].share
+	val g = plain[u8, 0](5)
+	ret 0
+}

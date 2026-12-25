@@ -314,7 +314,7 @@ public sealed partial class SignatureCollector
 	private TypeSymbol[]? FindArgumentTypes(FunctionSignature signature, int count)
 	{
 		var fixedCount = signature.FixedCount;
-		if (count < fixedCount - signature.Defaults.Length || count > fixedCount && !signature.HasVariadicParameter)
+		if (count < signature.RequiredCount || count > fixedCount && !signature.HasVariadicParameter)
 			return null;
 		
 		var element = signature.HasVariadicParameter

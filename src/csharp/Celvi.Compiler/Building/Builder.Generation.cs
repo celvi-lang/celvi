@@ -129,7 +129,9 @@ public sealed partial class Builder
 			ForeignChecks = allDependencies
 				.SelectMany(static d => d.GenericFunctions.Select(f => (f.Info.Symbol, d.Checks)))
 				.ToDictionary(static pair => pair.Symbol, static pair => pair.Checks),
-			AssemblyChecks = allDependencies.ToDictionary(static d => d.Name, static d => d.Checks),
+			ModuleChecks = allDependencies
+				.SelectMany(static d => d.AssemblySymbol.SymbolTable.ModuleSymbols.Values.Select(m => (m, d.Checks)))
+				.ToDictionary(static pair => pair.m, static pair => pair.Checks),
 			Exports = exports,
 			PanicAdapters = compiled.PanicAdapters,
 			WeakFallbacks = weakFallbacks,

@@ -69,7 +69,8 @@ public static class LoweredChecker
 		{
 			foreach (var value in Operands.In(block))
 			{
-				if (value is MetadataValue or NewValue or ValueParameterValue or TypeConstantValue ||
+				if (value is MetadataValue or NewValue or ValueParameterValue or TypeConstantValue
+					    or DefaultArgumentValue ||
 				    value.Type is GeneratedFieldsType || TypePool.ContainsTypeParameters(value.Type))
 					Fail(copy, block, value, $"still depends on the type arguments of '{copy.Info.Symbol.Name}'");
 				

@@ -15,7 +15,7 @@ internal sealed partial class Interpreter
 	ConstantEvaluator evaluator,
 	TypePool typePool,
 	Func<GlobalSymbol, GlobalInfo?> findGlobal,
-	Action<EvaluationFault, FunctionInfo, SourceLocation> report
+	Func<EvaluationFault, FunctionInfo, SourceLocation, StaticFault> report
 )
 {
 	private const int StepLimit = 16_000_000;
@@ -45,9 +45,9 @@ internal sealed partial class Interpreter
 		{
 			return exception.Outcome;
 		}
-		catch (AbortedEvaluation)
+		catch (AbortedEvaluation aborted)
 		{
-			return new Outcome(InvalidConstant.Instance);
+			return new Outcome(InvalidConstant.Instance, Fault: aborted.Fault);
 		}
 	}, wraps);
 	
@@ -85,8 +85,7 @@ internal sealed partial class Interpreter
 		}
 		catch (EvaluationFault fault)
 		{
-			report(fault, function, location);
-			throw new AbortedEvaluation();
+			throw new AbortedEvaluation(report(fault, function, location));
 		}
 		finally
 		{

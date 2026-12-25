@@ -148,7 +148,8 @@ public sealed partial class SignatureCollector
 			{ ReportFault = Diagnostics.Add };
 		
 		typePool.FoldParametric =
-			(node, map, copy) => Evaluator.InCopy(copy, () => Evaluator.EvaluateInstance(node, map));
+			(node, map, copy) => Evaluator.Isolate(() =>
+				Evaluator.InCopy(copy, () => Evaluator.EvaluateInstance(node, map)));
 		
 		typePool.ResolveAttributes = EvaluateAttributes;
 		typePool.FoldAttribute = FoldAttribute;
@@ -157,7 +158,8 @@ public sealed partial class SignatureCollector
 		typePool.TypeConstantValue = EvaluateTypeConstant;
 		typePool.GlobalTypeOf = GetGlobalType;
 		typePool.FindParametricFault =
-			(node, map, copy) => Evaluator.InCopy(copy, () => Evaluator.FindInstanceFault(node, map));
+			(node, map, copy) => Evaluator.Isolate(() =>
+				Evaluator.InCopy(copy, () => Evaluator.FindInstanceFault(node, map)));
 		
 		typePool.IntegerFits = Evaluator.Arithmetic.Fits;
 		typePool.MeasureLayout = Evaluator.MeasureLayout;
@@ -433,10 +435,10 @@ public sealed partial class SignatureCollector
 		return type;
 	}
 	
-	public Constant? EvaluateTypeConstant(TypeConstantUse use)
+	public InstanceValue EvaluateTypeConstant(TypeConstantUse use)
 	{
 		if (TypePool.ContainsTypeParameters(use) || FindTypeConstantSource(use) is not var (declared, map))
-			return null;
+			return default;
 		
 		var index = _typeConstantsInProgress.FindIndex(entry => entry.Use == use);
 		if (index >= 0)
@@ -446,18 +448,18 @@ public sealed partial class SignatureCollector
 					Diagnostics.Add(new(DiagnosticSeverity.Error, member.Syntax.Identifier.SourceLocation,
 						$"'{member.Name}' depends on its own value"));
 			
-			return InvalidConstant.Instance;
+			return new(InvalidConstant.Instance);
 		}
 		
 		_typeConstantsInProgress.Add((use, declared));
 		try
 		{
-			return GetGlobalInfo(declared)?.Value switch
-			{
-				ParametricConstant parametric => Evaluator.InCopy(declared.Copy,
-					() => Evaluator.EvaluateInstance(parametric.Value, map)),
-				var value => value
-			};
+			var instance = GetGlobalInfo(declared) is { } info
+				? _typePool.FindInstanceValue(info.Value, _typePool.Substitute(info.Type, map), map, declared.Copy,
+					info.File, false)
+				: default;
+			
+			return _cyclic.Contains(declared) ? new(InvalidConstant.Instance) : instance;
 		}
 		finally
 		{
@@ -467,7 +469,7 @@ public sealed partial class SignatureCollector
 	
 	public (GlobalSymbol Declared, Constant? Value)? DescribeTypeConstant(TypeConstantUse use) =>
 		!TypePool.ContainsTypeParameters(use) && FindTypeConstantSource(use) is var (declared, _)
-			? (declared, EvaluateTypeConstant(use))
+			? (declared, EvaluateTypeConstant(use).Fold(false))
 			: null;
 	
 	private (GlobalSymbol Declared, Dictionary<TypeParameterSymbol, TypeSymbol> Map)? FindTypeConstantSource(

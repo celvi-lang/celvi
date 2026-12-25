@@ -4,6 +4,7 @@ using Celvi.Core.Binding.Conversions;
 using Celvi.Core.Binding.Nodes;
 using Celvi.Core.Lowering;
 using Celvi.Core.Symbols;
+using Celvi.Core.Text;
 
 namespace Celvi.Core.Instantiation;
 
@@ -40,7 +41,10 @@ public sealed partial class FunctionCopier
 			ValueParameterValue v when MapType(v.Parameter) is ValueArgumentType { Value: var argument } =>
 				CreateInteger(v, argument),
 			TypeConstantValue v when KeepsNames => new TypeConstantValue(MapUse(v.Use), MapType(v.Type), location),
-			TypeConstantValue v => new FoldedValue(FindTypeConstant(v.Use), location),
+			TypeConstantValue v => Fold(_typePool.TypeConstantValue!(MapUse(v.Use)), location),
+			DefaultArgumentValue v when KeepsNames => new DefaultArgumentValue(MapFunction(v.Function), v.Index,
+				MapType(v.Type), location),
+			DefaultArgumentValue v => Fold(_typePool.GetDefault(MapFunction(v.Function), v.Index), location),
 			FoldedValue v => new FoldedValue(MapConstant(v.Constant), location),
 			MetadataValue v when !IsOpen(v) => CopyMetadata(v),
 			VariableValue { Variable: var (symbol, type) } => new VariableValue(
@@ -122,10 +126,10 @@ public sealed partial class FunctionCopier
 	private TypeConstantUse MapUse(TypeConstantUse use) =>
 		TypePool.FindConstantCopy(_typePool.Substitute(use, types), _siblings, items);
 	
-	private Constant FindTypeConstant(TypeConstantUse use) => _typePool.TypeConstantValue?.Invoke(MapUse(use)) is
-		{ } constant and not InvalidConstant
-		? constant
-		: throw new InvalidOperationException($"Trait constant '{use.Constant.Name}' has no value");
+	private FoldedValue Fold(InstanceValue instance, SourceLocation location) =>
+		instance is { Value: { } value and not (InvalidConstant or ParametricConstant), Fault: var fault }
+			? new(fault?.Wrapped ?? MapConstant(value), location) { Fault = fault }
+			: throw new InvalidOperationException("A constant has no value");
 	
 	protected override Conversion MapConversion(Conversion conversion)
 	{

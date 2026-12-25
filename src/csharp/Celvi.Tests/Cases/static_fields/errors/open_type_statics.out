@@ -23,12 +23,6 @@ Error at open_type_statics.ce:33:22
 33 │     size: const usize = measure[array[T, 2]]()
                              ╘════════════════════╛ Evaluating 'measure' recurses too deeply
 
-Error at open_type_statics.ce:33:22
-32 │ {
-33 │     size: const usize = measure[array[T, 2]]()
-                             ╘════════════════════╛ Panic in 'measure': constant overflow
-                                                  | On line 33
-
 Error at open_type_statics.ce:38:21
 37 │ half: const u8 = divide[2]()
 38 │ nothing: const u8 = divide[0]()

@@ -1,0 +1,8 @@
+mark 1
+mark 2
+17
+skipped
+mark 1
+[stderr]
+Panic at open_constant_faults.ce:17:19: addition overflow
+[exit code 101]

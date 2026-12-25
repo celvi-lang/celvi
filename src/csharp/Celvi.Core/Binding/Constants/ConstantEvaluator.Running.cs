@@ -87,11 +87,8 @@ public sealed partial class ConstantEvaluator
 			ReportFault?.Invoke(diagnostic);
 	}
 	
-	private void Report(EvaluationFault fault, FunctionInfo function, SourceLocation callSite)
+	private StaticFault Report(EvaluationFault fault, FunctionInfo function, SourceLocation callSite)
 	{
-		if (fault.IsChecked || Wraps)
-			return;
-		
 		var name = fault.Function ?? function.Symbol.Name;
 		var message = fault.Kind switch
 		{
@@ -108,8 +105,15 @@ public sealed partial class ConstantEvaluator
 				? ImmutableArray<string>.Empty
 				: [DescribeFaultLocation(fault.Location, callSite)];
 		
-		ReportOnce(new Diagnostic(DiagnosticSeverity.Error, callSite, message) { Hints = hints });
+		if (!fault.IsChecked && !Wraps)
+			ReportOnce(new Diagnostic(DiagnosticSeverity.Error, callSite, message) { Hints = hints });
+		
+		var (reason, location) = fault.Message.Length == 0 ? (message, callSite) : (fault.Message, fault.Location);
+		return new(reason, location) { IsReported = true };
 	}
+	
+	public static string DescribeFault(StaticFault fault, SourceLocation callSite) =>
+		$"{DescribeFaultLocation(fault.Location, callSite)}: {fault.Message}";
 	
 	private static string DescribeFaultLocation(SourceLocation location, SourceLocation callSite)
 	{

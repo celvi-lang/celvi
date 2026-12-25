@@ -1,0 +1,4 @@
+15
+[stderr]
+Panic at open_default_faults.ce:8:38: addition overflow
+[exit code 101]

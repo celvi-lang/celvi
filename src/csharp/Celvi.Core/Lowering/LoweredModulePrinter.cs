@@ -142,6 +142,9 @@ public static class LoweredModulePrinter
 		AlignOfValue v => $"alignOf({v.Target.Name})",
 		ValueParameterValue v => v.Parameter.Name,
 		TypeConstantValue v => $"{v.Use.Owner.Name}.{v.Use.Constant.Name}",
+		DefaultArgumentValue { Function: var function } v =>
+			$"{DescribeName(function)}.{function.Symbol.Parameters[function.Signature.RequiredCount + v.Index].Name}",
+		FoldedValue { Fault: { } fault } => $"panic \"{fault.Message}\"",
 		FoldedValue v => ConstantText.Describe(v.Constant) ?? v.Type.Name,
 		MetadataValue v => $"{v.Kind}{DescribeSuffix(" of ", v.Subject)}",
 		FunctionReferenceValue v => DescribeName(v.Function),

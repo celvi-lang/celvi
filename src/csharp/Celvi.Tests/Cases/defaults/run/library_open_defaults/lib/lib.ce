@@ -1,0 +1,13 @@
+mod lib
+
+double[T]: const fun -> usize => sizeOf(T) * 2
+
+Hidden[T]: rec
+{
+	size: const usize = sizeOf(T) + 100
+	slots: var usize = 0
+}
+
+measure[T]: pub fun(size: usize = double[T]()) -> usize => size
+hidden[T]: pub fun(size: usize = Hidden[T].size) -> usize => size
+over[const n: u8]: pub fun(size: u8 = n + 10) -> u8 => size

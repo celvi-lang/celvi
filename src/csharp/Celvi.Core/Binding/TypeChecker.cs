@@ -1367,6 +1367,10 @@ public sealed class TypeChecker
 	{
 	}
 	
+	public void Visit(ResolvedDefaultArgumentExpressionNode node)
+	{
+	}
+	
 	public void Visit(ResolvedAlignOfExpressionNode node)
 	{
 	}

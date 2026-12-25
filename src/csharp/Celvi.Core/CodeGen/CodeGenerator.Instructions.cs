@@ -239,7 +239,7 @@ public sealed partial class CodeGenerator
 		SizeOfValue v => EmitSizeOf(v),
 		NotRunValue => LLVMValueRef.CreateConstInt(_context.Int1Type, 0),
 		AlignOfValue v => EmitAlignOf(v),
-		FoldedValue v => EmitFolded(v.Type, v.Constant, builder),
+		FoldedValue v => EmitFolded(v, builder),
 		UndefValue v => MapValueType(v.Type).Undef,
 		FStrValue v => EmitFStr(v, builder),
 		FStrPartValue v => EmitFStrPart(v, builder),

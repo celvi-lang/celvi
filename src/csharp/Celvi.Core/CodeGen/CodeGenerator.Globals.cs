@@ -134,9 +134,7 @@ public sealed unsafe partial class CodeGenerator
 	
 	private LLVMValueRef EmitGlobalAddress(GlobalInfo info, LLVMBuilderRef builder)
 	{
-		if (info.Fault is { } fault && (fault.Wrapped is null || GetDeclaringChecks(info).Overflow))
-			PanicIf(_true, fault.Message, fault.Location, builder);
-		
+		EmitFault(info.Fault, builder);
 		if (!current.Contents.RegisteredStatics.TryGetValue(info.Symbol, out var assembly))
 			return GetGlobal(info);
 		
@@ -145,15 +143,17 @@ public sealed unsafe partial class CodeGenerator
 			info.Symbol.Name);
 	}
 	
-	private Constant GetStoredValue(GlobalInfo info) =>
-		info.Fault is { Wrapped: { } wrapped } && !GetDeclaringChecks(info).Overflow ? wrapped : info.Value!;
+	private void EmitFault(StaticFault? fault, LLVMBuilderRef builder)
+	{
+		if (fault is { } failure && Panics(failure))
+			PanicIf(_true, failure.Message, failure.Location, builder);
+	}
 	
-	private RuntimeChecks GetDeclaringChecks(GlobalInfo info) =>
-		info.Symbol.ContainingType is NamedTypeSymbol { IsGenericInstance: true } instance &&
-		_modules.FindAssembly(instance.Definition) is { } assembly &&
-		_inputs.AssemblyChecks.TryGetValue(assembly, out var declaring)
-			? declaring
-			: _config.Checks;
+	private bool Panics(StaticFault fault) =>
+		fault.Wrapped is null || _inputs.ModuleChecks.GetValueOrDefault(fault.File!.Module, _config.Checks).Overflow;
+	
+	private Constant GetStoredValue(GlobalInfo info) =>
+		info.Fault is { Wrapped: { } wrapped } fault && !Panics(fault) ? wrapped : info.Value!;
 	
 	private LLVMTypeRef RegistryType => LLVMTypeRef.CreateFunction(OpaquePointer, [OpaquePointer]);
 	

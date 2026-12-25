@@ -24,6 +24,9 @@ public sealed partial class Lowerer
 		public Value Visit(ResolvedTypeConstantExpressionNode node) =>
 			new TypeConstantValue(node.Use, node.Type, node.Syntax.SourceLocation);
 		
+		public Value Visit(ResolvedDefaultArgumentExpressionNode node) =>
+			new DefaultArgumentValue(node.Function, node.Index, node.Type, node.Syntax.SourceLocation);
+		
 		public Value Visit(ResolvedUndefExpressionNode node) =>
 			new UndefValue(node.Type);
 		

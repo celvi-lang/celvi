@@ -69,6 +69,7 @@ public sealed class FoldedValue(Constant constant, SourceLocation sourceLocation
 	: Value(constant.Type, false, sourceLocation)
 {
 	public Constant Constant { get; } = constant;
+	public StaticFault? Fault { get; init; }
 }
 
 public sealed class MetadataValue(MetadataKind kind, TypeSymbol type, SourceLocation sourceLocation)
@@ -103,6 +104,18 @@ public sealed class TypeConstantValue(TypeConstantUse use, TypeSymbol type, Sour
 	: Value(type, false, sourceLocation)
 {
 	public TypeConstantUse Use { get; } = use;
+}
+
+public sealed class DefaultArgumentValue
+(
+	FunctionInfo function,
+	int index,
+	TypeSymbol type,
+	SourceLocation sourceLocation
+) : Value(type, false, sourceLocation)
+{
+	public FunctionInfo Function { get; } = function;
+	public int Index { get; } = index;
 }
 
 public sealed class AlignOfValue(TypeSymbol target, SourceLocation sourceLocation)

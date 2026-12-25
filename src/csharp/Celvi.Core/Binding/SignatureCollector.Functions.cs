@@ -375,14 +375,18 @@ public sealed partial class SignatureCollector
 		return defaults;
 	}
 	
-	private static Constant? FindSplicedDefault(ResolutionContext context, SpliceGroup group, int index)
+	private Constant? FindSplicedDefault(ResolutionContext context, SpliceGroup group, int index)
 	{
 		if (context.FindSplicedFunction(group.Source) is not var (function, offset))
 			return null;
 		
-		var signature = function.Signature;
-		var position = offset + index - (signature.ParameterTypes.Length - signature.Defaults.Length);
-		return position >= 0 ? signature.Defaults[position] : null;
+		var position = offset + index - function.Signature.RequiredCount;
+		if (position < 0 || position >= function.Signature.Defaults.Length)
+			return null;
+		
+		IEnumerable<TypeSymbol> arguments = function.IsCopy ? function.TypeArguments : function.Symbol.TypeParameters;
+		return _typePool.GetDefault(_typePool.InstantiateFunction(function, [..arguments.Select(context.Narrow)]),
+			position).Value;
 	}
 	
 	public void RegisterCopy(FunctionSymbol copy, IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol> map)
@@ -410,7 +414,8 @@ public sealed partial class SignatureCollector
 			}
 		} => true,
 		ResolvedAccessExpressionNode n => IsParametric(n.Target),
-		ResolvedSizeOfExpressionNode or ResolvedAlignOfExpressionNode or ResolvedValueParameterExpressionNode => true,
+		ResolvedSizeOfExpressionNode or ResolvedAlignOfExpressionNode or ResolvedValueParameterExpressionNode
+			or ResolvedDefaultArgumentExpressionNode => true,
 		ResolvedMetadataExpressionNode
 		{
 			Kind: MetadataKind.TypeName or MetadataKind.ModulePath or MetadataKind.ListLength or MetadataKind.ItemName

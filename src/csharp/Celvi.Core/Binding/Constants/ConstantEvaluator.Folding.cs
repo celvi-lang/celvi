@@ -38,6 +38,8 @@ public sealed partial class ConstantEvaluator
 		ResolvedVarExpressionNode { Symbol: LocalVariableSymbol { ConstantValue: { } value } } => FoldStored(value),
 		ResolvedGlobalExpressionNode { Symbol: { IsConstant: true } global } => FoldGlobal(global),
 		ResolvedTypeConstantExpressionNode n => FoldTypeConstant(n),
+		ResolvedDefaultArgumentExpressionNode n =>
+			typePool.GetDefault(SubstituteFunction(n.Function), n.Index).Fold(Wraps),
 		ResolvedValueParameterExpressionNode n when scope.Types is not null &&
 		                                            typePool.SubstituteParameter(n.Parameter, scope.Types) is
 			                                            ValueArgumentType { Value: var value } => new IntegerConstant(
@@ -63,7 +65,8 @@ public sealed partial class ConstantEvaluator
 		ResolvedNewExpressionNode n when SubstituteType(n.Type) is var type &&
 		                                 !TypePool.ContainsTypeParameters(type) &&
 		                                 typePool.FindNewConstructor(type) is null => Constant.Zero(type),
-		ResolvedFunctionReferenceExpressionNode n => ReferenceFunction(n.Function, n.Type),
+		ResolvedFunctionReferenceExpressionNode n => ReferenceFunction(SubstituteFunction(n.Function),
+			SubstituteType(n.Type)),
 		ResolvedEnumCaseExpressionNode n =>
 			FoldAll(n.Payload, values => Arithmetic.BuildCase(SubstituteType(n.Type), n.Case, [..values])),
 		ResolvedMetadataExpressionNode n => FoldMetadata(n),
@@ -121,7 +124,7 @@ public sealed partial class ConstantEvaluator
 			? node.Use
 			: typePool.Substitute(node.Use, scope.Types), scope.Siblings, scope.Items);
 		
-		return TypePool.ContainsTypeParameters(use) ? null : typePool.TypeConstantValue?.Invoke(use);
+		return typePool.TypeConstantValue?.Invoke(use).Fold(Wraps);
 	}
 	
 	private Constant? FoldGlobal(GlobalSymbol global)
@@ -148,6 +151,12 @@ public sealed partial class ConstantEvaluator
 	
 	private TypeSymbol SubstituteType(TypeSymbol type) =>
 		scope.Types is null ? typePool.SubstituteKnown(type) : typePool.Substitute(type, scope.Types);
+	
+	private FunctionInfo SubstituteFunction(FunctionInfo function)
+	{
+		function = typePool.FindFunctionCopy(function, scope.Siblings, scope.Items);
+		return scope.Types is null ? function : typePool.SubstituteFunction(function, scope.Types);
+	}
 	
 	private IntegerConstant? FoldLayout(TypeSymbol target, bool isAlignment) =>
 		MeasureLayout(typePool.Substitute(target, scope.Types!), isAlignment) is { } bytes

@@ -1,0 +1,4 @@
+20
+[stderr]
+Panic at open_default_panics.ce:8:45: division by zero
+[exit code 101]

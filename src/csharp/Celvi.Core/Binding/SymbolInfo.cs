@@ -60,6 +60,19 @@ public readonly record struct VariableInfo(VariableSymbol Symbol, TypeSymbol Typ
 public readonly record struct StaticFault(string Message, SourceLocation Location)
 {
 	public Constant? Wrapped { get; init; }
+	public FileSymbol? File { get; init; }
+	public bool IsReported { get; init; }
+}
+
+public readonly record struct InstanceValue(Constant? Value, StaticFault? Fault = null)
+{
+	public Constant? Fold(bool wraps)
+	{
+		if (Fault is { } fault)
+			return wraps ? fault.Wrapped : null;
+		
+		return Value is ParametricConstant ? null : Value;
+	}
 }
 
 public readonly record struct GlobalInfo

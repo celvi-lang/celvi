@@ -144,7 +144,7 @@ public sealed partial class TypePool
 		
 		var given = expected.ParameterTypes.Length;
 		var fixedCount = candidate.FixedCount;
-		var required = fixedCount - candidate.Defaults.Length;
+		var required = candidate.RequiredCount;
 		if (given < required || given > fixedCount && !candidate.HasVariadicParameter)
 			return false;
 		

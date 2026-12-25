@@ -201,6 +201,9 @@ public sealed partial class Resolver
 		    FindGenericCaller(CurrentResolutionContext) is { } caller)
 			AddTypeConstantUse(caller, use);
 		
+		if (_typePool.TypeConstantValue?.Invoke(use).Fault is not null)
+			return Error(node, $"'{use.Owner.Name}.{use.Constant.Name}' has no constant value", CurrentTargetType);
+		
 		return new ResolvedTypeConstantExpressionNode(use, _typePool.GetTypeConstantType(use), node);
 	}
 	

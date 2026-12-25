@@ -63,7 +63,7 @@ public sealed partial class TypePool
 	private readonly List<Conformance> _arrayConformances = [];
 	private readonly List<Conformance> _pointerConformances = [];
 	private readonly List<Conformance> _blanketConformances = [];
-	public Func<TypeConstantUse, Constants.Constant?>? TypeConstantValue { get; set; }
+	public Func<TypeConstantUse, InstanceValue>? TypeConstantValue { get; set; }
 	public Func<GlobalSymbol, TypeSymbol>? GlobalTypeOf { get; set; }
 	
 	private readonly Dictionary<TypeConstantUse, TypeParameterSymbol> _constantProjections = [];

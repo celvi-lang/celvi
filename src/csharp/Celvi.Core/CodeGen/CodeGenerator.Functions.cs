@@ -345,7 +345,8 @@ public sealed partial class CodeGenerator
 	}
 	
 	private bool IsStoredConstant(LocalVarInstruction local) =>
-		local is { Symbol.IsConstant: true, Initializer: FoldedValue } && IsLarge(local.Symbol.Type);
+		local is { Symbol.IsConstant: true, Initializer: FoldedValue { Fault: null } } &&
+		IsLarge(local.Symbol.Type);
 	
 	private bool IsLarge(TypeSymbol type)
 	{

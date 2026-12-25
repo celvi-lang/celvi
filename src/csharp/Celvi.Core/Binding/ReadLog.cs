@@ -21,6 +21,7 @@ public enum AnswerKind
 	Signature,
 	Constant,
 	Global,
+	DefaultArgument,
 	ConstantBody,
 	ConstantSteps,
 	FoldedFunction,

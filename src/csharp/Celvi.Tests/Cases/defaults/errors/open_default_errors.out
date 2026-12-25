@@ -1,0 +1,47 @@
+Error at open_default_errors.ce:6:43
+5 │ plain[T, const n: usize]: fun(size: usize = 100 / n) -> usize => size
+6 │ called[const n: usize]: fun(size: usize = divide(n)) -> usize => size
+                                              ╘═══════╛ Panic in 'divide': division by zero
+                                                      | On line 3
+
+Error at open_default_errors.ce:9:34
+8 │ 
+9 │ grow[T]: const fun(size: usize = next[T]()) -> usize => size + 1
+                                     ╘═══════╛ Evaluating 'next' recurses too deeply
+
+Error at open_default_errors.ce:36:10
+35 │ {
+36 │     val a = plain[u8, 0]()
+                 ╘════════════╛ The default value of 'size' has no constant value
+                              | On line 5: division by zero
+
+Error at open_default_errors.ce:37:10
+36 │ val a = plain[u8, 0]()
+37 │ val b = called[0]()
+             ╘═════════╛ The default value of 'size' has no constant value
+                       | On line 3: division by zero
+
+Error at open_default_errors.ce:38:10
+37 │ val b = called[0]()
+38 │ val c = over[250]()
+             ╘═════════╛ The default value of 'size' has no constant value
+                       | On line 7: addition overflow
+
+Error at open_default_errors.ce:39:10
+38 │ val c = over[250]()
+39 │ val d = grow[u8]()
+             ╘════════╛ The default value of 'size' has no constant value
+                      | On line 9: Evaluating 'next' recurses too deeply
+
+Error at open_default_errors.ce:40:10
+39 │ val d = grow[u8]()
+40 │ val e = Box[0]()
+             ╘══════╛ The default value of 'size' has no constant value
+                    | On line 16: division by zero
+
+Error at open_default_errors.ce:41:10
+40 │ val e = Box[0]()
+41 │ val f = Slots[0].share
+             ╘════════════╛ 'Slots[0].share' has no constant value
+
+[compilation failed]

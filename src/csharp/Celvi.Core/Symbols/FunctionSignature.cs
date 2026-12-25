@@ -20,6 +20,7 @@ public sealed class FunctionSignature
 	public bool HasVariadicParameter { get; } = hasVariadicParameter;
 	public ImmutableArray<Constant> Defaults { get; } = defaults?.ToImmutableArray() ?? [];
 	public int FixedCount => ParameterTypes.Length - (HasVariadicParameter ? 1 : 0);
+	public int RequiredCount => FixedCount - Defaults.Length;
 	public ImmutableArray<ParameterMode> ParameterModes { get; } = parameterModes?.ToImmutableArray() ?? [];
 	
 	public ParameterMode GetMode(int index) =>

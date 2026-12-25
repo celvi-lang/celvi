@@ -119,6 +119,53 @@ Cannot convert type 'integer literal' to 'bool'
 'make' takes one generic argument
 ```
 
+A parameter's default value can use the type parameters too. Each copy of the function gets its own value:
+
+```celvi
+~ mod example
+~
+~ ext
+~ {
+~ 	printf: fun(format: cstr, ...) -> i32
+~ }
+~
+describe[T]: fun(name: cstr = typeOf(T).name, size: usize = sizeOf(T)) => printf("%s: %zu bytes\n", name, size)
+
+main: fun
+{
+	describe[i32]()
+	describe[f64]()
+	describe[f64]("double")
+}
+```
+
+```output
+i32: 4 bytes
+f64: 8 bytes
+double: 8 bytes
+```
+
+A call is an error when the default it needs has no value for its arguments:
+
+```celvi error
+~ mod example
+~
+share[const parts: i32]: fun(size: i32 = 100 / parts) -> i32 => size
+
+main: fun
+{
+	val a = share[4]()
+	val b = share[0]()
+	val c = share[0](5)
+}
+```
+
+```errors
+The default value of 'size' has no constant value
+```
+
+Here `share[0](5)` is fine, since it doesn't need the default. When the arguments come from another generic function, the same mistake panics at run time instead, like a division by zero in a body.
+
 ## How generic bodies are checked
 
 A generic body is checked once, where it's declared, against what every possible `T` allows, so its errors show up there and not at the calls. Without constraints, that means generic code can move a `T`, store it in fields and arrays, take its address and ask for `sizeOf(T)`, but it can't call methods or operators on it:

@@ -785,7 +785,9 @@ public sealed partial class TypePool
 		var definition = _genericGlobals[global.Definition!];
 		var map = global.Copy?.Substitution ?? CreateMap(instance.Definition.TypeParameters, instance.TypeArguments);
 		var type = Substitute(definition.Type, map);
-		var (value, fault) = FindInstanceValue(definition.Value, type, map, global.Copy);
+		var (value, fault) = FindInstanceValue(definition.Value, type, map, global.Copy, definition.File,
+			ContainsTypeParameters(instance));
+		
 		var mangledBase = global.Copy is null ? definition.MangledName : $"{definition.MangledName}.{global.Name}";
 		var instantiated = definition with
 		{
@@ -800,21 +802,21 @@ public sealed partial class TypePool
 		return instantiated;
 	}
 	
-	private (Constant? Value, StaticFault? Fault) FindInstanceValue(Constant? value, TypeSymbol type,
-		IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol> map, TemplateBinding? copy)
+	public InstanceValue FindInstanceValue(Constant? value, TypeSymbol type,
+		IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol> map, TemplateBinding? copy, FileSymbol? file, bool isOpen)
 	{
 		if (value is not ParametricConstant { Value: var expression })
-			return (value is null ? null : SubstituteConstant(value, map), null);
+			return new(value is null ? null : SubstituteConstant(value, map));
 		
 		if (FoldParametric?.Invoke(expression, map, copy) is { } folded and not InvalidConstant)
-			return (folded, null);
+			return new(folded);
 		
 		var fault = FindParametricFault?.Invoke(expression, map, copy);
-		if (fault is null && map.Values.Any(ContainsTypeParameters))
-			return (value, null);
+		if (fault is null && isOpen)
+			return new(value);
 		
-		return (new ZeroConstant(type),
-			fault ?? new StaticFault(PanicMessages.ConstantOverflow, expression.Syntax.SourceLocation));
+		fault ??= new StaticFault(PanicMessages.ConstantOverflow, expression.Syntax.SourceLocation);
+		return new(new ZeroConstant(type), fault.Value with { File = file });
 	}
 	
 	public GlobalSymbol SubstituteStatic(GlobalSymbol global, IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol> map,

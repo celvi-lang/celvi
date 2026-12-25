@@ -92,6 +92,7 @@ public sealed partial class TypePool
 		snapshot.Save(_genericFunctions);
 		snapshot.Save(_genericGlobals);
 		snapshot.Save(_globalInstances);
+		snapshot.Save(_defaultArguments);
 		snapshot.Save(_allConformances);
 		snapshot.Save(_conformances);
 		snapshot.SaveNested(_conformancesByTarget);

@@ -1,0 +1,9 @@
+Hint at lib\lib.ce:8:2
+7 │ size: const usize = sizeOf(T) + 100
+8 │ slots: var usize = 0
+    ╘═══╛ 'slots' is never used
+
+8 104 15
+4 102 15
+4 102 4
+[exit code 0]

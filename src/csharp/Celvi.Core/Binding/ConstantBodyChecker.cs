@@ -430,6 +430,10 @@ public sealed class ConstantBodyChecker(TypePool typePool, DiagnosticList diagno
 	{
 	}
 	
+	public void Visit(ResolvedDefaultArgumentExpressionNode node)
+	{
+	}
+	
 	public void Visit(ResolvedUnaryOpExpressionNode node) => VisitNode(node.Operand);
 	
 	public void Visit(ResolvedUndefExpressionNode node) =>

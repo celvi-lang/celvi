@@ -69,14 +69,17 @@ public sealed unsafe partial class CodeGenerator
 		return EmitSizeConstant((bits + 7) / 8, true);
 	}
 	
-	private LLVMValueRef EmitFolded(TypeSymbol type, Constant constant, LLVMBuilderRef builder)
+	private LLVMValueRef EmitFolded(FoldedValue value, LLVMBuilderRef builder)
 	{
-		if (!IsLarge(type))
-			return EmitStaticConstant(constant);
+		EmitFault(value.Fault, builder);
+		var (type, constant) = (value.Type, value.Constant);
+		if (IsLarge(type) && constant is ZeroConstant)
+			return EmitZeroed(builder, type, "folded");
 		
-		return constant is ZeroConstant
-			? EmitZeroed(builder, type, "folded")
-			: LoadValue(builder, type, GetConstantStorage(type, constant), "folded");
+		if (!IsLarge(type) && EmitStaticConstant(constant) is var folded && folded.TypeOf == MapTypeSymbol(type))
+			return folded;
+		
+		return LoadValue(builder, type, GetConstantStorage(type, constant), "folded");
 	}
 	
 	private LLVMValueRef GetConstantStorage(TypeSymbol type, Constant constant)
