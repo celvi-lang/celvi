@@ -1,5 +1,4 @@
-﻿using System.Numerics;
-using Celvi.Core.Binding.Conversions;
+﻿using Celvi.Core.Binding.Conversions;
 using Celvi.Core.Binding.Nodes;
 using Celvi.Core.Binding.Operations;
 using Celvi.Core.Symbols;
@@ -13,8 +12,7 @@ public sealed partial class ConstantEvaluator
 {
 	public Diagnostic? FindConstantError(IResolvedExpressionNode node)
 	{
-		if (node is ResolvedBinaryOpExpressionNode binary && StopsEarly(binary) &&
-		    Decides(Evaluate(binary.Left), binary))
+		if (node is ResolvedBinaryOpExpressionNode binary && Decides(Evaluate(binary.Left), binary))
 			return FindConstantError(binary.Left);
 		
 		foreach (var operand in GetOperands(node))
@@ -41,6 +39,8 @@ public sealed partial class ConstantEvaluator
 			DescribeNegationError(Evaluate(n.Operand), n.Type, n.Syntax.SourceLocation),
 		ResolvedConversionExpressionNode n => DescribeError(n.Conversion, Evaluate(n.Source), n.Syntax.SourceLocation,
 			(n.Syntax is CallExpressionNode { Arguments: [var argument] } ? argument : n.Source.Syntax).SourceLocation),
+		ResolvedEnumCaseExpressionNode { Payload: [var payload] } n =>
+			DescribeCaseError(n.Type, n.Case, Evaluate(payload), payload.Syntax.SourceLocation),
 		_ => null
 	};
 	
@@ -57,26 +57,40 @@ public sealed partial class ConstantEvaluator
 		    DescribeZeroDivisor(right, divisor) is { } error)
 			return error;
 		
-		if (type is not IntegerStorageType integer || left is not IntegerConstant { Value: var a } ||
-		    right is not IntegerConstant { Value: var b })
-			return null;
-		
-		return operation switch
-		{
-			BinaryOperation.Addition when !Fits(a + b, integer) => DescribeOverflow("Addition", type, location),
-			BinaryOperation.Subtraction when !Fits(a - b, integer) => DescribeOverflow("Subtraction", type, location),
-			BinaryOperation.Multiplication when !Fits(a * b, integer) =>
-				DescribeOverflow("Multiplication", type, location),
-			BinaryOperation.Division when !Fits(BigInteger.Divide(a, b), integer) =>
-				DescribeOverflow("Division", type, location),
-			_ => null
-		};
+		return type is IntegerStorageType && left is IntegerConstant && right is IntegerConstant &&
+		       Arithmetic.Apply(operation, left, right, type) is null
+			? Error(location, $"{NameOverflow(operation)} overflows '{type.Name}'")
+			: null;
 	}
 	
+	private static string NameOverflow(BinaryOperation operation) => operation switch
+	{
+		BinaryOperation.Addition => "Addition",
+		BinaryOperation.Subtraction => "Subtraction",
+		BinaryOperation.Multiplication => "Multiplication",
+		_ => "Division"
+	};
+	
 	internal Diagnostic? DescribeNegationError(Constant? operand, TypeSymbol type, SourceLocation location) =>
-		type is IntegerType integer && operand is IntegerConstant { Value: var value } && !Fits(-value, integer)
-			? DescribeOverflow("Negation", type, location)
+		operand is IntegerConstant && Arithmetic.Apply(UnaryOperation.Negation, operand, type) is null
+			? Error(location, $"Negation overflows '{type.Name}'")
 			: null;
+	
+	internal Diagnostic? DescribeCaseError(TypeSymbol type, EnumCaseSymbol enumCase, Constant? value,
+		SourceLocation written) =>
+		type is EnumSymbol { IsMatch: true } enumType && value is not (null or InvalidConstant) &&
+		!Arithmetic.CanHold(enumType, enumCase, value)
+			? Error(written, $"'{type.Name}.{enumCase.Name}' can't hold {DescribeMatchValue(value)}")
+			: null;
+	
+	private static string DescribeMatchValue(Constant constant) => constant switch
+	{
+		IntegerConstant integer => integer.Value.ToString(),
+		BoolConstant flag => flag.Value ? "true" : "false",
+		ZeroConstant { Type: IntegerType } => "0",
+		ZeroConstant { Type: var type } when type == NativeSymbols.Bool => "false",
+		_ => "null"
+	};
 	
 	internal Diagnostic? DescribeError(Conversion conversion, Constant? source, SourceLocation location,
 		SourceLocation written)
@@ -94,11 +108,10 @@ public sealed partial class ConstantEvaluator
 		var lost = source switch
 		{
 			FloatConstant { Value: var value } when !FitsNumber(value, target ?? type) => written.GetText().ToString(),
-			IntegerConstant { Value: var value } when target is not null && !Fits(value, target) => value.ToString(),
-			EnumConstant { Type: EnumSymbol from, Case: var enumCase } when target is not null &&
-			                                                                typePool.GetCaseValue(from,
-				                                                                enumCase) is var tag &&
-			                                                                !Fits(tag, target) => tag.ToString(),
+			IntegerConstant { Value: var value } when target is not null &&
+			                                          !Arithmetic.Fits(value, target) => value.ToString(),
+			EnumConstant constant when target is not null && Arithmetic.GetTag(constant) is { } tag &&
+			                           !Arithmetic.Fits(tag, target) => tag.ToString(),
 			_ => null
 		};
 		
@@ -106,11 +119,8 @@ public sealed partial class ConstantEvaluator
 	}
 	
 	private bool FitsNumber(double value, TypeSymbol type) => type is IntegerStorageType integer
-		? FitsInteger(value, integer)
+		? Arithmetic.FitsTruncated(value, integer)
 		: type != NativeSymbols.Float32 || !double.IsFinite(value) || float.IsFinite((float)value);
-	
-	private static Diagnostic DescribeOverflow(string operation, TypeSymbol type, SourceLocation location) =>
-		Error(location, $"{operation} overflows '{type.Name}'");
 	
 	private static Diagnostic Error(SourceLocation location, string message) =>
 		new(DiagnosticSeverity.Error, location, message);

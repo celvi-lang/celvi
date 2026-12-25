@@ -1,0 +1,75 @@
+Error at constant_value_checks.ce:43:20
+42 │ 
+43 │ past: const char = next(top, 1)
+                        ╘══════════╛ Panic in 'next': char overflow
+                                   | On line 30
+
+Error at constant_value_checks.ce:44:25
+43 │ past: const char = next(top, 1)
+44 │ surrogate: const char = next(char(0xD7FF), 1)
+                             ╘═══════════════════╛ Panic in 'next': char overflow
+                                                 | On line 30
+
+Error at constant_value_checks.ce:45:20
+44 │ surrogate: const char = next(char(0xD7FF), 1)
+45 │ back: const char = next(char(0xE000), -1)
+                        ╘════════════════════╛ Panic in 'next': char overflow
+                                             | On line 30
+
+Error at constant_value_checks.ce:46:22
+45 │ back: const char = next(char(0xE000), -1)
+46 │ broken: const char = letter(0xD800)
+                          ╘════════════╛ Panic in 'letter': invalid char
+                                       | On line 35
+
+Error at constant_value_checks.ce:47:25
+46 │ broken: const char = letter(0xD800)
+47 │ paleZero: const Shade = makePale(0)
+                             ╘═════════╛ Panic in 'makePale': 'Shade.pale' can't hold this value
+                                       | On line 38
+
+Error at constant_value_checks.ce:48:26
+47 │ paleZero: const Shade = makePale(0)
+48 │ paleThree: const Shade = makePale(3)
+                              ╘═════════╛ Panic in 'makePale': 'Shade.pale' can't hold this value
+                                        | On line 38
+
+Error at constant_value_checks.ce:49:25
+48 │ paleThree: const Shade = makePale(3)
+49 │ otherOne: const Shade = makeOther(1)
+                             ╘══════════╛ Panic in 'makeOther': 'Shade.other' can't hold this value
+                                        | On line 39
+
+Hint at constant_value_checks.ce:50:1
+49 │ otherOne: const Shade = makeOther(1)
+50 │ otherDirect: const Shade = Shade.other(2)
+     ╘═════════╛ 'otherDirect' is never used
+
+Error at constant_value_checks.ce:50:40
+49 │ otherOne: const Shade = makeOther(1)
+50 │ otherDirect: const Shade = Shade.other(2)
+                                            ^ 'Shade.other' can't hold 2
+
+Error at constant_value_checks.ce:51:28
+50 │ otherDirect: const Shade = Shade.other(2)
+51 │ noPointer: const Pointer = pointer(null)
+                                ╘═══════════╛ Panic in 'pointer': 'Pointer.some' can't hold this value
+                                            | On line 40
+
+Hint at constant_value_checks.ce:52:1
+51 │ noPointer: const Pointer = pointer(null)
+52 │ blue: const Color = Color(2)
+     ╘══╛ 'blue' is never used
+
+Error at constant_value_checks.ce:52:27
+51 │ noPointer: const Pointer = pointer(null)
+52 │ blue: const Color = Color(2)
+                               ^ 'Color' has no case with the value 2
+
+Error at constant_value_checks.ce:53:21
+52 │ blue: const Color = Color(2)
+53 │ gray: const Color = tone(3)
+                         ╘═════╛ Panic in 'tone': 'Color' has no case with this value
+                               | On line 41
+
+[compilation failed]

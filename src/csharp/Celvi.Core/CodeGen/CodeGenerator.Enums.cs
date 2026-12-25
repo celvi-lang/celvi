@@ -2,6 +2,7 @@
 using Celvi.Core.Binding;
 using Celvi.Core.Binding.Constants;
 using Celvi.Core.Binding.Conversions;
+using Celvi.Core.Binding.Operations;
 using Celvi.Core.Lowering;
 using Celvi.Core.Symbols;
 using LLVMSharp.Interop;
@@ -50,7 +51,7 @@ public sealed partial class CodeGenerator
 		var value = EmitValue(v.Payload[0], builder);
 		var isElse = enumCase.Node.Else is not null;
 		var listed = EmitIsListed(enumType, value, isElse ? enumType.Cases : [enumCase], builder);
-		PanicIf(isElse ? listed : builder.BuildNot(listed), $"'{enumType.Name}.{enumCase.Name}' can't hold this value",
+		PanicIf(isElse ? listed : builder.BuildNot(listed), PanicMessages.DescribeCase(enumType, enumCase),
 			v.SourceLocation, builder);
 		
 		return value;
@@ -126,7 +127,7 @@ public sealed partial class CodeGenerator
 		var sourceType = (IntegerStorageType)c.From;
 		if (!to.IsExternal)
 			PanicIf(builder.BuildNot(IsCaseValue(to, source, sourceType, builder)),
-				$"'{to.Name}' has no case with this value", v.SourceLocation, builder);
+				PanicMessages.Describe(c), v.SourceLocation, builder);
 		
 		var tagType = _typePool.GetTagType(to);
 		var resized = to.IsExternal
@@ -140,12 +141,9 @@ public sealed partial class CodeGenerator
 	private LLVMValueRef IsCaseValue(EnumSymbol enumType, LLVMValueRef value, IntegerStorageType type,
 		LLVMBuilderRef builder)
 	{
-		var bits = (int)value.TypeOf.IntWidth;
-		var minimum = type.IsSigned ? -(BigInteger.One << (bits - 1)) : BigInteger.Zero;
-		var maximum = type.IsSigned ? (BigInteger.One << (bits - 1)) - 1 : (BigInteger.One << bits) - 1;
 		var values = enumType.Cases
 			.Select(enumCase => _typePool.GetCaseValue(enumType, enumCase))
-			.Where(caseValue => caseValue >= minimum && caseValue <= maximum)
+			.Where(caseValue => _arithmetic.Fits(caseValue, type))
 			.Distinct()
 			.Order()
 			.ToList();

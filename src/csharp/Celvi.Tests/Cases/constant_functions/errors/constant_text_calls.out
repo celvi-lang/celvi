@@ -1,0 +1,17 @@
+Error at constant_text_calls.ce:11:32
+10 │ 
+11 │ faulted: const cstr = "divide {divide(0)}"
+                                    ╘═══════╛ Panic in 'divide': division by zero
+                                            | On line 8
+
+Error at constant_text_calls.ce:16:17
+15 │ val count = 3
+16 │ printf("plain {plain(3)}\n")
+                    ╘══════╛ 'plain(3)' isn't a constant
+
+Error at constant_text_calls.ce:17:17
+16 │ printf("plain {plain(3)}\n")
+17 │ printf("local {divide(count)}\n")
+                    ╘═══════════╛ 'divide(count)' isn't a constant
+
+[compilation failed]

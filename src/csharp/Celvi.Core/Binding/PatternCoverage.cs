@@ -116,7 +116,7 @@ public sealed class PatternCoverage(TypePool typePool, ConstantEvaluator evaluat
 	
 	private (BigInteger Min, BigInteger Max)? FindLimits(TypeSymbol type) => type switch
 	{
-		IntegerStorageType integer => evaluator.GetLimits(integer),
+		IntegerStorageType integer => evaluator.Arithmetic.GetLimits(integer),
 		_ when type == NativeSymbols.Bool => (BigInteger.Zero, BigInteger.One),
 		_ => null
 	};

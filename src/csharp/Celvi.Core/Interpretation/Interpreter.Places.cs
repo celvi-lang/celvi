@@ -7,8 +7,6 @@ namespace Celvi.Core.Interpretation;
 
 internal sealed partial class Interpreter
 {
-	private const string IndexOutOfBounds = "index out of bounds";
-	
 	private Place FindPlace(Value value) => value switch
 	{
 		VariableValue v when frame.Variables.TryGetValue(v.Variable.Symbol, out var place) => place,
@@ -27,9 +25,15 @@ internal sealed partial class Interpreter
 	private Constant Read(Value value)
 	{
 		var place = FindPlace(value);
-		return place.Root.Value is null
-			? throw new AbortedEvaluation()
-			: evaluator.Read(place) ?? throw Stop(FaultKind.Unsupported, "", value.SourceLocation);
+		if (place.Root.Value is null)
+			throw new AbortedEvaluation();
+		
+		return evaluator.Read(place) ?? throw (value is AccessValue
+		{
+			Type: CharType, Target.Type: RecordSymbol { IsUnion: true }
+		}
+			? Stop(FaultKind.Panic, PanicMessages.InvalidChar, value.SourceLocation)
+			: Stop(FaultKind.Unsupported, "", value.SourceLocation));
 	}
 	
 	private Place CreateStatic(Constant? constant, Value value) => constant switch
@@ -45,7 +49,7 @@ internal sealed partial class Interpreter
 			throw Fail(value);
 		
 		if (place.IsPastEnd)
-			throw Stop(FaultKind.Panic, IndexOutOfBounds, value.SourceLocation);
+			throw Stop(FaultKind.Panic, PanicMessages.IndexOutOfBounds, value.SourceLocation);
 		
 		return place;
 	}

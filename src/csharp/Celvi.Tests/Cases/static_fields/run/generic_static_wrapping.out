@@ -1,0 +1,4 @@
+253 254 126 1253
+[stderr]
+Panic at generic_static_wrapping.ce:13:19: addition overflow
+[exit code 101]

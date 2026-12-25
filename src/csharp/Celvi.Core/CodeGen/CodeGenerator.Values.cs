@@ -41,7 +41,8 @@ public sealed unsafe partial class CodeGenerator
 		{
 			var holes = builder.BuildExtractValue(template, 0, "holes");
 			var predicate = v.Part == FStrPart.Piece ? LLVMIntPredicate.LLVMIntUGT : LLVMIntPredicate.LLVMIntUGE;
-			PanicIf(builder.BuildICmp(predicate, index, holes), "index out of bounds", v.SourceLocation, builder);
+			PanicIf(builder.BuildICmp(predicate, index, holes), PanicMessages.IndexOutOfBounds, v.SourceLocation,
+				builder);
 		}
 		
 		if (v.Part == FStrPart.Value)
@@ -131,7 +132,7 @@ public sealed unsafe partial class CodeGenerator
 					return (builder.BuildGEP2(arrayType, arrayPtr, new[] { zero, index }, "elemptr"), elemType);
 				
 				var length = LLVMValueRef.CreateConstInt(index.TypeOf, (ulong)a.Length);
-				PanicIf(builder.BuildICmp(LLVMIntPredicate.LLVMIntUGE, index, length), "index out of bounds",
+				PanicIf(builder.BuildICmp(LLVMIntPredicate.LLVMIntUGE, index, length), PanicMessages.IndexOutOfBounds,
 					v.SourceLocation, builder);
 				
 				return (builder.BuildInBoundsGEP2(arrayType, arrayPtr, new[] { zero, index }, "elemptr"), elemType);
@@ -144,7 +145,7 @@ public sealed unsafe partial class CodeGenerator
 				if (!checks.Bounds)
 					return (builder.BuildGEP2(_context.Int8Type, data, new[] { index }, "byteptr"), elemType);
 				
-				PanicIf(builder.BuildICmp(LLVMIntPredicate.LLVMIntUGE, index, length), "index out of bounds",
+				PanicIf(builder.BuildICmp(LLVMIntPredicate.LLVMIntUGE, index, length), PanicMessages.IndexOutOfBounds,
 					v.SourceLocation, builder);
 				
 				return (builder.BuildInBoundsGEP2(_context.Int8Type, data, new[] { index }, "byteptr"), elemType);
@@ -234,7 +235,8 @@ public sealed unsafe partial class CodeGenerator
 	{
 		var value = builder.BuildLoad2(_context.Int32Type, address, name);
 		if (checks.Overflow)
-			PanicIf(builder.BuildNot(IsScalarValue(value, builder), "invalid"), "invalid char", location, builder);
+			PanicIf(builder.BuildNot(IsScalarValue(value, builder), "invalid"), PanicMessages.InvalidChar, location,
+				builder);
 		
 		return value;
 	}

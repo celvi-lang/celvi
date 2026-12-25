@@ -148,8 +148,8 @@ public sealed partial class CodeGenerator
 			: source;
 		
 		if (checks.Overflow)
-			PanicIf(builder.BuildNot(IsScalarValue(wide, builder), "invalid"), "conversion overflow", location,
-				builder);
+			PanicIf(builder.BuildNot(IsScalarValue(wide, builder), "invalid"), PanicMessages.ConversionOverflow,
+				location, builder);
 		
 		return ResizeInteger(source, _context.Int32Type, fromSigned, builder);
 	}
@@ -172,7 +172,7 @@ public sealed partial class CodeGenerator
 			lost = builder.BuildOr(lost, negative, "lost");
 		}
 		
-		PanicIf(lost, "conversion overflow", location, builder);
+		PanicIf(lost, PanicMessages.ConversionOverflow, location, builder);
 		return result;
 	}
 	
@@ -211,8 +211,8 @@ public sealed partial class CodeGenerator
 		SourceLocation location, LLVMBuilderRef builder)
 	{
 		if (checks.Overflow)
-			PanicIf(builder.BuildNot(FitsInteger(source, destType.IntWidth, isSigned, builder)), "conversion overflow",
-				location, builder);
+			PanicIf(builder.BuildNot(FitsInteger(source, destType.IntWidth, isSigned, builder)),
+				PanicMessages.ConversionOverflow, location, builder);
 		
 		return BuildSaturatingFloatToInt(source, destType, isSigned, builder);
 	}
@@ -245,6 +245,5 @@ public sealed partial class CodeGenerator
 		return builder.BuildCall2(functionType, GetNamedFunction(name, functionType), [source]);
 	}
 	
-	private uint CountBits(TypeSymbol type) =>
-		(uint)_typePool.SizeTable.GetSize(type).CountBits(_pointerSize * 8);
+	private uint CountBits(TypeSymbol type) => _arithmetic.CountBits(type);
 }

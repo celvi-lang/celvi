@@ -14,7 +14,7 @@ internal sealed partial class Interpreter
 (
 	ConstantEvaluator evaluator,
 	TypePool typePool,
-	Func<GlobalSymbol, Constant?> getGlobalValue,
+	Func<GlobalSymbol, GlobalInfo?> findGlobal,
 	Action<EvaluationFault, FunctionInfo, SourceLocation> report
 )
 {
@@ -28,8 +28,8 @@ internal sealed partial class Interpreter
 	private int steps;
 	private int depth;
 	
-	public (Constant? Value, Diagnostic? Error) EvaluateExpression(IResolvedExpressionNode node, CopyScope scope,
-		IReadOnlyDictionary<LocalVariableSymbol, Constant> bindings) => evaluator.Isolate(() =>
+	public Outcome EvaluateExpression(IResolvedExpressionNode node, CopyScope scope,
+		IReadOnlyDictionary<LocalVariableSymbol, Constant> bindings, bool wraps) => evaluator.Isolate(() =>
 	{
 		var expression = new Frame(_runnable.OfExpression(node, scope), scope.Types) { IsExpression = true };
 		foreach (var (symbol, value) in bindings)
@@ -39,17 +39,17 @@ internal sealed partial class Interpreter
 		
 		try
 		{
-			return (Run(expression), null);
+			return new Outcome(Run(expression));
 		}
 		catch (NotConstantException exception)
 		{
-			return ((Constant?)null, exception.Error);
+			return exception.Outcome;
 		}
 		catch (AbortedEvaluation)
 		{
-			return (InvalidConstant.Instance, null);
+			return new Outcome(InvalidConstant.Instance);
 		}
-	});
+	}, wraps);
 	
 	public Constant? EvaluateFunction(FunctionInfo function, SourceLocation location) => evaluator.Isolate(() =>
 	{
@@ -185,7 +185,7 @@ internal sealed partial class Interpreter
 	
 	private BasicBlock SelectTarget(SwitchTerminator branch)
 	{
-		var value = ConstantEvaluator.GetMatchValue(Evaluate(branch.Value)) ?? throw Fail(branch.Value);
+		var value = ConstantArithmetic.GetMatchValue(Evaluate(branch.Value)) ?? throw Fail(branch.Value);
 		foreach (var (listed, target) in branch.Cases)
 		{
 			if (listed == value)
@@ -246,7 +246,7 @@ internal sealed partial class Interpreter
 	}
 	
 	private Exception Stop(FaultKind kind, string message, SourceLocation location) => frame.IsExpression
-		? new NotConstantException(null)
+		? new NotConstantException(null, kind == FaultKind.Panic ? new StaticFault(message, location) : null)
 		: new EvaluationFault(kind, message, location) { Function = frame.Name };
 	
 	private sealed class Frame(LoweredFunction function, IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol> types)
@@ -273,8 +273,8 @@ internal sealed partial class Interpreter
 		}
 	}
 	
-	private sealed class NotConstantException(Diagnostic? error) : Exception
+	private sealed class NotConstantException(Diagnostic? error = null, StaticFault? fault = null) : Exception
 	{
-		public Diagnostic? Error { get; } = error;
+		public Outcome Outcome { get; } = new(null, error, fault);
 	}
 }

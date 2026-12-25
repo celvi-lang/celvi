@@ -1,0 +1,57 @@
+mod test
+
+Bits: union
+{
+	number: u32
+	letter: char
+}
+
+Shade: enum match u8
+{
+	black = 0
+	pale(level) = 1, 2
+	other(level) = else
+}
+
+Pointer: enum match ptr[i32]
+{
+	missing = null
+	some(value) = else
+}
+
+Color: enum
+{
+	red
+	green
+}
+
+top: const char = char(0x10FFFF)
+
+next: const fun(c: char, by: i32) -> char => c + by
+letter: const fun(number: u32) -> char
+{
+	var bits: Bits
+	bits.number = number
+	ret bits.letter
+}
+
+makePale: const fun(level: u8) -> Shade => pale(level)
+makeOther: const fun(level: u8) -> Shade => other(level)
+pointer: const fun(value: ptr[i32]) -> Pointer => some(value)
+tone: const fun(value: i32) -> Color => Color(value)
+
+past: const char = next(top, 1)
+surrogate: const char = next(char(0xD7FF), 1)
+back: const char = next(char(0xE000), -1)
+broken: const char = letter(0xD800)
+paleZero: const Shade = makePale(0)
+paleThree: const Shade = makePale(3)
+otherOne: const Shade = makeOther(1)
+otherDirect: const Shade = Shade.other(2)
+noPointer: const Pointer = pointer(null)
+blue: const Color = Color(2)
+gray: const Color = tone(3)
+
+main: fun
+{
+}

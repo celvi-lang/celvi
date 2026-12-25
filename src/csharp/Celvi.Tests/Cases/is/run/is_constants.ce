@@ -1,0 +1,65 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+Color: enum
+{
+	red
+	green
+	custom(value: i32)
+}
+
+Point: rec
+{
+	x: i32
+	y: i32
+}
+
+System: enum
+{
+	windows
+	linux
+}
+
+favorite: const Color = Color.custom(3)
+origin: const Point = Point(0, 4)
+system: const System = System.linux
+
+isGreen: const bool = favorite is Color.green
+isCustom: const bool = favorite is Color.custom(3)
+isOther: const bool = favorite is Color.custom(4)
+isSmall: const bool = 5 is 1..=9
+isLarge: const bool = 5 is >= 9
+onAxis: const bool = origin is Point(x: 0)
+atTop: const bool = origin is Point(x: 0, y: 0)
+
+missing: fun
+{
+	printf("never\n")
+}
+
+name: fun -> cstr
+{
+	if system is System.windows
+	{
+		missing()
+		ret "windows"
+	}
+
+	ret match system
+	{
+		windows => "windows"
+		linux => "linux"
+	}
+}
+
+main: fun -> i32
+{
+	printf("%d %d %d\n", i32(isGreen), i32(isCustom), i32(isOther))
+	printf("%d %d %d %d\n", i32(isSmall), i32(isLarge), i32(onAxis), i32(atTop))
+	printf("%s\n", name())
+	ret 0
+}

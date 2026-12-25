@@ -1,7 +1,6 @@
 ﻿using System.Collections.Immutable;
 using System.Numerics;
 using Celvi.Core.Binding.Nodes;
-using Celvi.Core.Instantiation;
 using Celvi.Core.Interpretation;
 using Celvi.Core.Symbols;
 using Celvi.Core.Text;
@@ -11,50 +10,23 @@ namespace Celvi.Core.Binding.Constants;
 
 public sealed partial class ConstantEvaluator
 {
-	public const int MaxBytes = 16 << 20;
-	public const string TooLarge = "Constant exceeds 16 MiB";
-	
-	private readonly HashSet<(SourceLocation, string)> _reportedFaults = [];
-	private readonly HashSet<FunctionSymbol> _foldingFunctions = [];
-	private readonly HashSet<FunctionSymbol> _functionValues = [];
-	
-	private Interpreter Interpreter => field ??= new(this, typePool, getGlobalValue, Report);
-	
-	public Func<FunctionSymbol, ConstantBody?>? ResolveBody { get; set; }
-	public Action<Diagnostic>? ReportFault { get; init; }
-	
-	public IReadOnlySet<FunctionSymbol> FunctionValues => _functionValues;
-	
-	internal FunctionConstant ReferenceFunction(FunctionInfo function, TypeSymbol type)
-	{
-		_functionValues.Add(function.Symbol);
-		return new FunctionConstant(function, type);
-	}
-	
-	public Constant? EvaluateRequired(IResolvedExpressionNode node)
-	{
-		var (value, error) = Run(node);
-		if (error is null)
-			return value;
-		
-		ReportOnce(error);
-		return InvalidConstant.Instance;
-	}
-	
 	private (Constant? Value, Diagnostic? Error) Run(IResolvedExpressionNode node)
 	{
 		var location = node.Syntax.SourceLocation;
 		if (!MustRun(node))
 			return (Settle(Evaluate(node), location), null);
 		
-		var scope = new CopyScope(substitution ?? new Dictionary<TypeParameterSymbol, TypeSymbol>(), activeItems,
-			siblings) { MayBeOpen = true };
-		
-		var (value, error) = Interpreter.EvaluateExpression(node, scope, bindings);
+		var (value, error, _) = Interpret(node);
 		return error is not null && FindConstantError(node) is not null
 			? (null, null)
 			: (Settle(value, location), error);
 	}
+	
+	private Outcome Interpret(IResolvedExpressionNode node) => Interpreter.EvaluateExpression(node,
+		new(scope.Types ?? new Dictionary<TypeParameterSymbol, TypeSymbol>(), scope.Items, scope.Siblings)
+		{
+			MayBeOpen = true
+		}, scope.Bindings, Wraps);
 	
 	private bool MustRun(IResolvedExpressionNode node) => node switch
 	{
@@ -68,32 +40,10 @@ public sealed partial class ConstantEvaluator
 		_ => GetOperands(node).Any(MustRun)
 	};
 	
-	public Constant? FoldFunction(FunctionSymbol function)
+	internal FunctionConstant ReferenceFunction(FunctionInfo function, TypeSymbol type)
 	{
-		if (typePool.TryGetFoldedFunction(function, out var folded))
-		{
-			typePool.Reads?.Recall((AnswerKind.FoldedFunction, function));
-			return folded;
-		}
-		
-		if (!_foldingFunctions.Add(function))
-			return null;
-		
-		try
-		{
-			var value = typePool.Track((AnswerKind.FoldedFunction, function), () =>
-				ResolveBody?.Invoke(function) is { } body
-					? Settle(Interpreter.EvaluateFunction(body.Node.FunctionInfo, function.Definition),
-						function.Definition)
-					: null);
-			
-			typePool.RegisterFoldedFunction(function, value);
-			return value;
-		}
-		finally
-		{
-			_foldingFunctions.Remove(function);
-		}
+		_functionValues.Add(function.Symbol);
+		return new FunctionConstant(function, type);
 	}
 	
 	private Constant? Settle(Constant? value, SourceLocation location)
@@ -115,7 +65,7 @@ public sealed partial class ConstantEvaluator
 		ArrayConstant array => array.Parts.Aggregate(BigInteger.Zero,
 			(total, part) => total + part.Count * CountStoredBytes(part.Value)),
 		UnionConstant union => union.Bytes.Length,
-		IntegerConstant or FloatConstant when value.Type is not UntypedType => CountBits(value.Type) / 8,
+		IntegerConstant or FloatConstant when value.Type is not UntypedType => Arithmetic.CountBits(value.Type) / 8,
 		_ => BigInteger.One
 	};
 	
@@ -139,7 +89,7 @@ public sealed partial class ConstantEvaluator
 	
 	private void Report(EvaluationFault fault, FunctionInfo function, SourceLocation callSite)
 	{
-		if (fault.IsChecked)
+		if (fault.IsChecked || Wraps)
 			return;
 		
 		var name = fault.Function ?? function.Symbol.Name;
@@ -165,26 +115,5 @@ public sealed partial class ConstantEvaluator
 	{
 		var (line, _) = location.GetLineColumn();
 		return location.Source == callSite.Source ? $"On line {line}" : $"In '{location.Source.Name}' on line {line}";
-	}
-	
-	public void Isolate(Action evaluate) => Isolate(() =>
-	{
-		evaluate();
-		return true;
-	});
-	
-	public T Isolate<T>(Func<T> evaluate)
-	{
-		var outer = (substitution, stopsEarly, wrapsChecked, bindings, patternBindings, activeItems, pairedLoops);
-		(substitution, stopsEarly, wrapsChecked) = (null, false, false);
-		(bindings, patternBindings, activeItems, pairedLoops) = ([], [], [], []);
-		try
-		{
-			return evaluate();
-		}
-		finally
-		{
-			(substitution, stopsEarly, wrapsChecked, bindings, patternBindings, activeItems, pairedLoops) = outer;
-		}
 	}
 }

@@ -15,6 +15,12 @@ internal sealed record Place(Cell Root, ImmutableArray<PlaceStep> Path)
 	public bool IsPastEnd { get; init; }
 	
 	public Place Then(PlaceStep step) => this with { Path = Path.Add(step) };
+	
+	public bool SharesRoot(Place other) => Root == other.Root ||
+	                                       Root.IsStatic && other.Root.IsStatic &&
+	                                       ReferenceEquals(Root.Value, other.Root.Value);
+	
+	public bool IsSame(Place other) => SharesRoot(other) && Path.SequenceEqual(other.Path);
 }
 
 internal abstract record PlaceStep;

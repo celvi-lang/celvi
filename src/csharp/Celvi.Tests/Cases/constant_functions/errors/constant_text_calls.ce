@@ -1,0 +1,20 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+divide: const fun(x: i32) -> i32 => 10 / x
+plain: fun(x: i32) -> i32 => x
+
+faulted: const cstr = "divide {divide(0)}"
+
+main: fun -> i32
+{
+	val count = 3
+	printf("plain {plain(3)}\n")
+	printf("local {divide(count)}\n")
+	printf(faulted)
+	ret 0
+}

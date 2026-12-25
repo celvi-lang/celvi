@@ -1,5 +1,4 @@
 ﻿using System.Collections.Immutable;
-using System.Numerics;
 using System.Runtime.CompilerServices;
 using Celvi.Core.Binding.Constants;
 using Celvi.Core.Binding.Conversions;
@@ -43,6 +42,7 @@ public sealed partial class Resolver : IStatementNodeVisitor<IResolvedStatementN
 	private readonly SymbolTable _symbolTable;
 	private readonly SignatureCollector _signatures;
 	private readonly ConstantEvaluator _evaluator;
+	private readonly ConstantArithmetic _arithmetic;
 	private readonly PatternCoverage _coverage;
 	private readonly TypePool _typePool;
 	private readonly ConstraintLists _constraintLists;
@@ -54,10 +54,6 @@ public sealed partial class Resolver : IStatementNodeVisitor<IResolvedStatementN
 	private readonly ConversionTable _conversionTable;
 	private readonly OperatorRegistry _operatorRegistry;
 	private readonly uint _pointerBitSize;
-	private readonly BigInteger _isizeMinValue;
-	private readonly BigInteger _isizeMaxValue;
-	private readonly BigInteger _usizeMinValue;
-	private readonly BigInteger _usizeMaxValue;
 	private readonly OrderedDictionary<FunctionSymbol, FunctionInfo> _importedFunctions = [];
 	private readonly Stack<UnaryOpJob> _unaryOpJobs = [];
 	private readonly Stack<Expectation> _expectations = [];
@@ -106,18 +102,13 @@ public sealed partial class Resolver : IStatementNodeVisitor<IResolvedStatementN
 		_symbolTable = symbolTable;
 		_signatures = signatures;
 		_evaluator = signatures.Evaluator;
+		_arithmetic = _evaluator.Arithmetic;
 		typePool.ConstantBodies = ResolveConstantBody;
 		_evaluator.ResolveBody = function =>
 			ResolveConstantBody(function) ?? typePool.ConstantBodies?.Invoke(function);
 		
 		typePool.AddExpander(this);
 		_coverage = new PatternCoverage(typePool, _evaluator);
-		
-		var ptrBits = (int)pointerBitSize;
-		_isizeMinValue = -BigInteger.Pow(2, ptrBits - 1);
-		_isizeMaxValue = BigInteger.Pow(2, ptrBits - 1) - 1;
-		_usizeMinValue = BigInteger.Zero;
-		_usizeMaxValue = BigInteger.Pow(2, ptrBits) - 1;
 	}
 	
 	public ResolvedFileNode Resolve(FileNode root) => (ResolvedFileNode)Visit(root);

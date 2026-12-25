@@ -30,6 +30,17 @@ public sealed class ConstantValue(TypeSymbol type, object? value) : Value(type, 
 	
 	public object? Value { get; } = value;
 	public ulong? FloatBits { get; init; }
+	
+	public Constant? ToConstant() => Value switch
+	{
+		null => new NullConstant(Type),
+		bool flag => BoolConstant.From(flag),
+		double number => new FloatConstant(Type, number) { Bits = FloatBits },
+		StrValue or byte[] or string => new StringConstant(Type, Value),
+		_ => Type is IntegerStorageType or UntypedIntegerType && IntegerConstant.Unbox(Value) is { } number
+			? new IntegerConstant(Type, number)
+			: null
+	};
 }
 
 // Used to zero-initialize memory

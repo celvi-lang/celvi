@@ -79,7 +79,7 @@ public static class ConstantText
 	
 	private static string? DescribeChar(System.Numerics.BigInteger value)
 	{
-		if (value < 0 || value > 0x10FFFF || !Rune.IsValid((int)value))
+		if (!ConstantArithmetic.IsScalarValue(value))
 			return null;
 		
 		var rune = new Rune((int)value);

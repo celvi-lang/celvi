@@ -1,0 +1,48 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+Mixed: union
+{
+	numbers: array[u32, 2]
+	letters: array[char, 2]
+	bytes: array[u8, 8]
+}
+
+keepSecond: const fun(first: u32, second: u32) -> u32
+{
+	var mixed: Mixed
+	mixed.numbers = [first, second]
+	mixed.bytes[0] = 7
+	ret mixed.numbers[0] + mixed.numbers[1]
+}
+
+keepInvalid: const fun(first: u32, second: u32) -> u32
+{
+	var mixed: Mixed
+	mixed.numbers = [first, second]
+	mixed.letters[0] = 'a'
+	ret mixed.numbers[1]
+}
+
+readLetter: const fun(number: u32) -> char
+{
+	var mixed: Mixed
+	mixed.numbers = [number, number]
+	ret mixed.letters[1]
+}
+
+second: const u32 = keepSecond(256, 512)
+invalid: const u32 = keepInvalid(5, 0xD800)
+letter: const char = readLetter(65)
+
+main: fun -> i32
+{
+	printf("%u %u\n", second, keepSecond(256, 512))
+	printf("%u %u\n", invalid, keepInvalid(5, 0xD800))
+	printf("%d %d\n", i32(letter), i32(readLetter(65)))
+	ret 0
+}

@@ -1,5 +1,6 @@
 ﻿using System.Collections.Immutable;
 using System.Numerics;
+using Celvi.Core.Binding.Constants;
 using Celvi.Core.Symbols;
 using Celvi.Core.Syntax.Nodes;
 using Celvi.Core.Text;
@@ -16,21 +17,7 @@ public sealed class ResolvedLiteralExpressionNode(TypeSymbol type, object? value
 	public LiteralFold? Fold { get; init; }
 	public ImmutableArray<IResolvedExpressionNode> Parts { get; init; } = [];
 	
-	public BigInteger? IntegerValue => Value switch
-	{
-		sbyte integer => integer,
-		short integer => integer,
-		int integer => integer,
-		long integer => integer,
-		Int128 integer => integer,
-		byte integer => integer,
-		ushort integer => integer,
-		uint integer => integer,
-		ulong integer => integer,
-		UInt128 integer => integer,
-		BigInteger integer => integer,
-		_ => null
-	};
+	public BigInteger? IntegerValue => IntegerConstant.Unbox(Value);
 }
 
 public sealed class LiteralFold(TokenType op, ImmutableArray<ResolvedLiteralExpressionNode> operands)

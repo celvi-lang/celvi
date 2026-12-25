@@ -87,7 +87,6 @@ public sealed partial class SignatureCollector
 	private readonly HashSet<Symbol> _conflictingDeclarations = [];
 	private readonly ExtSignatureTypes _extSignatureTypes;
 	private readonly CopiedParameters _copiedParameters;
-	private readonly uint _pointerBitSize;
 	private readonly List<ImplSymbol> _impls = [];
 	private readonly Dictionary<ImplSymbol, TypeSymbol> _implTargets = [];
 	private readonly List<(ImplSymbol, ImplNode, TypeSymbol, ResolutionContext, bool)> _derivedTargets = [];
@@ -140,13 +139,14 @@ public sealed partial class SignatureCollector
 		_constraintLists = new(typePool, Diagnostics);
 		_extSignatureTypes = new(typePool);
 		_copiedParameters = new(typePool);
-		_pointerBitSize = pointerBitSize;
 		var dependencyList = dependencies.ToImmutableArray();
 		var indirectList = indirectDependencies.ToImmutableArray();
 		_dependencyTable = SignatureTable.Combine(dependencyList.Concat(indirectList)
 			.Select(static a => a.SignatureTable));
 		
-		Evaluator = new ConstantEvaluator(typePool, pointerBitSize, GetGlobalValue) { ReportFault = Diagnostics.Add };
+		Evaluator = new ConstantEvaluator(typePool, pointerBitSize, FindDeclaredGlobal)
+			{ ReportFault = Diagnostics.Add };
+		
 		typePool.FoldParametric =
 			(node, map, copy) => Evaluator.InCopy(copy, () => Evaluator.EvaluateInstance(node, map));
 		
@@ -159,7 +159,7 @@ public sealed partial class SignatureCollector
 		typePool.FindParametricFault =
 			(node, map, copy) => Evaluator.InCopy(copy, () => Evaluator.FindInstanceFault(node, map));
 		
-		typePool.IntegerFits = Evaluator.Fits;
+		typePool.IntegerFits = Evaluator.Arithmetic.Fits;
 		typePool.MeasureLayout = Evaluator.MeasureLayout;
 		Modules = new ModuleIndex(assemblyName, symbolTable, dependencyList, indirectList, aliases);
 		typePool.EnterProject(Modules.ProjectFiles);
@@ -537,7 +537,7 @@ public sealed partial class SignatureCollector
 				? InvalidConstant.Instance
 				: resolved is null
 					? null
-					: Evaluator.EvaluateStandalone(resolved) ??
+					: Evaluator.EvaluateRequired(resolved) ??
 					  ((global.ContainingType is NamedTypeSymbol { IsGenericDefinition: true } ||
 					    global.Trait is not null ||
 					    global.Impl is not null) && IsParametric(resolved)
@@ -584,11 +584,8 @@ public sealed partial class SignatureCollector
 		};
 	}
 	
-	private Constant GetGlobalValue(GlobalSymbol global)
-	{
-		var info = Declares(global) ? GetGlobalInfo(global) : _typePool.GlobalInfos?.Invoke(global);
-		return info?.Value ?? InvalidConstant.Instance;
-	}
+	private GlobalInfo? FindDeclaredGlobal(GlobalSymbol global) =>
+		Declares(global) ? GetGlobalInfo(global) : _typePool.GlobalInfos?.Invoke(global);
 	
 	private bool Declares(GlobalSymbol global) => global.Definition is { } definition
 		? Declares(definition)

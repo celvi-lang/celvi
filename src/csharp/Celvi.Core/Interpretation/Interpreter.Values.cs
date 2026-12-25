@@ -1,5 +1,4 @@
 using System.Text;
-using Celvi.Core.Analysis;
 using Celvi.Core.Binding;
 using Celvi.Core.Binding.Constants;
 using Celvi.Core.Binding.Conversions;
@@ -23,10 +22,10 @@ internal sealed partial class Interpreter
 	private Constant? Find(Value value) => value switch
 	{
 		RegisterValue v => frame.Registers[v.Number],
-		ConstantValue v => ToConstant(v),
+		ConstantValue v => v.ToConstant(),
 		FoldedValue v => FindStored(v.Constant),
 		ZeroValue or DefaultValue when TypePool.ContainsTypeParameters(value.Type) => null,
-		ZeroValue or DefaultValue => ConstantEvaluator.Zero(value.Type),
+		ZeroValue or DefaultValue => Constant.Zero(value.Type),
 		NotRunValue => BoolConstant.False,
 		MoveValue v => Evaluate(v.Place),
 		GlobalValue v => FindGlobal(v),
@@ -36,16 +35,18 @@ internal sealed partial class Interpreter
 		IndexerValue => Read(value),
 		AccessValue v => FindProperty(v),
 		UnaryOpValue { Op: UnaryOperation.AddressOf } v => PointTo(v),
-		UnaryOpValue v => evaluator.Apply(v.Op, Evaluate(v.Operand), v.Type),
-		BinOpValue v => evaluator.Apply(v.Op, Evaluate(v.Left), Evaluate(v.Right), v.Type),
+		UnaryOpValue v => evaluator.ActiveArithmetic.Apply(v.Op, Evaluate(v.Operand), v.Type),
+		BinOpValue v => evaluator.ActiveArithmetic.Apply(v.Op, Evaluate(v.Left), Evaluate(v.Right), v.Type),
 		PointerOffsetValue v => evaluator.MovePointer(Evaluate(v.Pointer), Evaluate(v.Offset),
 			v.Op == BinaryOperation.Subtraction),
 		PointerDifferenceValue v => ConstantEvaluator.MeasureDistance(Evaluate(v.Left), Evaluate(v.Right), v.Type),
 		ConversionValue { Conversion: DynConversion } v => new DynConstant(v.Type, Evaluate(v.Source)),
-		ConversionValue v => evaluator.Convert(Evaluate(v.Source), v.Conversion),
+		ConversionValue v => evaluator.ActiveArithmetic.Convert(Evaluate(v.Source), v.Conversion),
 		ArrayValue v => new ArrayConstant(v.ArrayType, v.Elements.Select(Evaluate)),
-		EnumValue v => new EnumConstant(v.Type, v.Case, v.Payload.Select(Evaluate)),
-		EnumTagValue v => evaluator.GetTag(Evaluate(v.Target)) is { } tag ? new IntegerConstant(v.Type, tag) : null,
+		EnumValue v => evaluator.Arithmetic.BuildCase(v.Type, v.Case, [..v.Payload.Select(Evaluate)]),
+		EnumTagValue v => evaluator.Arithmetic.GetTag(Evaluate(v.Target)) is { } tag
+			? new IntegerConstant(v.Type, tag)
+			: null,
 		SizeOfValue v => MeasureLayout(v.Target, false),
 		AlignOfValue v => MeasureLayout(v.Target, true),
 		FunctionReferenceValue v => evaluator.ReferenceFunction(v.Function, v.Type),
@@ -57,24 +58,28 @@ internal sealed partial class Interpreter
 		_ => null
 	};
 	
-	private static Constant? ToConstant(ConstantValue value) => value switch
+	private Constant? FindStored(Constant? constant)
 	{
-		{ Type: IntegerStorageType } when ValueEvaluator.ToInteger(value.Value) is { } number =>
-			new IntegerConstant(value.Type, number),
-		{ Value: bool flag } => BoolConstant.From(flag),
-		{ Value: double number } => new FloatConstant(value.Type, number) { Bits = value.FloatBits },
-		{ Value: null } => new NullConstant(value.Type),
-		{ Value: StrValue or byte[] or string } => new StringConstant(value.Type, value.Value),
-		_ => null
-	};
+		if (constant is not ParametricConstant { Value: var node })
+			return constant;
+		
+		if (evaluator.EvaluateInstance(node, frame.Types) is { } value)
+			return value;
+		
+		return frame.IsExpression ? throw new NotConstantException(null, evaluator.FindFault(node, frame.Types)) : null;
+	}
 	
-	private Constant? FindStored(Constant? constant) => constant is ParametricConstant { Value: var node }
-		? typePool.FoldParametric?.Invoke(node, frame.Types, null)
-		: constant;
-	
-	private Constant? FindGlobal(GlobalValue value) => value.Global.Symbol is { IsConstant: true } symbol
-		? FindStored(getGlobalValue(symbol))
-		: null;
+	private Constant? FindGlobal(GlobalValue value)
+	{
+		if (!value.Global.Symbol.IsConstant)
+			return null;
+		
+		var global = findGlobal(value.Global.Symbol);
+		if (global?.Fault is not { } fault)
+			return FindStored(global?.Value ?? InvalidConstant.Instance);
+		
+		return evaluator.Wraps ? fault.Wrapped : throw Stop(FaultKind.Panic, fault.Message, fault.Location);
+	}
 	
 	private IntegerConstant? MeasureLayout(TypeSymbol type, bool isAlignment) =>
 		evaluator.MeasureLayout(type, isAlignment) is { } bytes
@@ -106,7 +111,7 @@ internal sealed partial class Interpreter
 		var arguments = call.Arguments.Select(Evaluate).ToArray();
 		if (!typePool.IsConstantCall(function))
 			throw frame.IsExpression
-				? new NotConstantException(null)
+				? new NotConstantException()
 				: new EvaluationFault(FaultKind.Unsupported, "", call.SourceLocation)
 				{
 					Function = frame.Name, Detail = DescribeMissingConformance(function)
@@ -157,10 +162,11 @@ internal sealed partial class Interpreter
 	
 	private Exception Fail(Value value)
 	{
-		if (frame.IsExpression)
-			return new NotConstantException(DescribeError(value));
-		
 		var message = DescribeFailure(value);
+		if (frame.IsExpression)
+			return new NotConstantException(DescribeError(value),
+				message is null ? null : new StaticFault(message, value.SourceLocation));
+		
 		return new EvaluationFault(message is null ? FaultKind.Unsupported : FaultKind.Panic, message ?? "",
 			value.SourceLocation)
 		{
@@ -176,6 +182,8 @@ internal sealed partial class Interpreter
 			evaluator.DescribeNegationError(Evaluate(v.Operand), v.Type, v.SourceLocation),
 		ConversionValue v => evaluator.DescribeError(v.Conversion, Evaluate(v.Source), v.SourceLocation,
 			Locate(v.Source, v)),
+		EnumValue { Payload: [var payload] } v =>
+			evaluator.DescribeCaseError(v.Type, v.Case, Evaluate(payload), Locate(payload, v)),
 		_ => null
 	};
 	
@@ -184,17 +192,12 @@ internal sealed partial class Interpreter
 	
 	private string? DescribeFailure(Value value) => value switch
 	{
-		IndexerValue => IndexOutOfBounds,
-		ConversionValue { Conversion: EnumConversion { To: EnumSymbol { IsExternal: false } type } } =>
-			$"'{type.Name}' has no case with this value",
-		ConversionValue => "conversion overflow",
-		BinOpValue { Op: BinaryOperation.Division or BinaryOperation.Modulo } v =>
-			Evaluate(v.Right) is IntegerConstant { Value.IsZero: true } ? "division by zero" : "division overflow",
-		BinOpValue { Op: BinaryOperation.Addition } => "addition overflow",
-		BinOpValue { Op: BinaryOperation.Subtraction } => "subtraction overflow",
-		BinOpValue { Op: BinaryOperation.Multiplication } => "multiplication overflow",
-		UnaryOpValue { Op: UnaryOperation.Negation } => "negation overflow",
-		BinOpValue or UnaryOpValue or PointerOffsetValue or PointerDifferenceValue => "constant overflow",
+		IndexerValue => PanicMessages.IndexOutOfBounds,
+		ConversionValue v => PanicMessages.Describe(v.Conversion),
+		EnumValue v => PanicMessages.DescribeCase(v.Type, v.Case),
+		BinOpValue v => PanicMessages.Describe(v.Op, Evaluate(v.Right), v.Type),
+		UnaryOpValue { Op: UnaryOperation.Negation } => PanicMessages.NegationOverflow,
+		UnaryOpValue or PointerOffsetValue or PointerDifferenceValue => PanicMessages.ConstantOverflow,
 		_ => null
 	};
 	

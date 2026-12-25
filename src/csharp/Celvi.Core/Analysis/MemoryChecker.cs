@@ -28,7 +28,7 @@ public sealed class MemoryChecker(TypePool typePool, ConstantEvaluator evaluator
 	);
 	
 	private readonly ShapeLayout _layout = new(typePool);
-	private readonly ValueEvaluator _values = new(evaluator);
+	private readonly ValueEvaluator _values = new(evaluator.Arithmetic);
 	
 	private LoweredFunction currentFunction = null!;
 	private ParameterSymbol? destructorSelf;

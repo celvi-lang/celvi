@@ -1,0 +1,4 @@
+1
+[stderr]
+Panic at generic_static_enum_case.ce:17:23: 'Color' has no case with this value
+[exit code 101]

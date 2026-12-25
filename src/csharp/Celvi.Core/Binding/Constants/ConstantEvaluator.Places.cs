@@ -1,67 +1,11 @@
 ﻿using System.Collections.Immutable;
 using System.Numerics;
-using Celvi.Core.Binding.Nodes;
 using Celvi.Core.Symbols;
-using Celvi.Core.Text;
 
 namespace Celvi.Core.Binding.Constants;
 
 public sealed partial class ConstantEvaluator
 {
-	private ReferenceConstant? FoldAddress(ResolvedUnaryOpExpressionNode node)
-	{
-		if (bindings.Count > 0 || FindPlace(node.Operand) is not { } place)
-			return null;
-		
-		place.Root.IsStatic = true;
-		return new ReferenceConstant(node.Type, place);
-	}
-	
-	private Place? FindPlace(IResolvedExpressionNode node)
-	{
-		switch (node)
-		{
-			case ResolvedAccessExpressionNode { Member: FieldSymbol field } access:
-				return FindTarget(access.Target)?.Then(field is LoopFieldSymbol loopField
-					? FindLoopStep(loopField)
-					: new FieldStep(field));
-			
-			case ResolvedIndexerExpressionNode indexer when indexer.Target.Type is not StringType:
-				return FindElement(indexer);
-			
-			case ResolvedUnaryOpExpressionNode { Operation.Op: TokenType.OpStar } dereference:
-				return Evaluate(dereference.Operand) is ReferenceConstant pointer ? pointer.Place : null;
-			
-			case ResolvedOwnExpressionNode owned:
-				return FindPlace(owned.Value);
-			
-			default:
-				return Evaluate(node) is { } value and not InvalidConstant ? new Place(new Cell(value), []) : null;
-		}
-	}
-	
-	private Place? FindTarget(IResolvedExpressionNode node)
-	{
-		var place = FindPlace(node);
-		return place is not null && node.Type is PointerType && Read(place) is ReferenceConstant pointer
-			? pointer.Place
-			: place;
-	}
-	
-	private Place? FindElement(ResolvedIndexerExpressionNode node)
-	{
-		if (Evaluate(node.Index) is not IntegerConstant { Value: var index })
-			return null;
-		
-		if (node.Target.Type is PointerType { BaseType: not ArrayType })
-			return Evaluate(node.Target) is ReferenceConstant pointer ? Offset(pointer.Place, index) : null;
-		
-		var type = node.Target.Type is PointerType { BaseType: var pointee } ? pointee : node.Target.Type;
-		return SubstituteType(type) is ArrayType { Length: var length } && index.Sign >= 0 && index < length
-			? FindTarget(node.Target)?.Then(new ElementStep(index))
-			: null;
-	}
-	
 	private Place? Offset(Place place, BigInteger offset)
 	{
 		if (offset.IsZero)
@@ -78,6 +22,22 @@ public sealed partial class ConstantEvaluator
 			IsPastEnd = position + offset == length
 		};
 	}
+	
+	internal ReferenceConstant? MovePointer(Constant pointer, Constant offset, bool isBackward) =>
+		pointer is ReferenceConstant reference && offset is IntegerConstant { Value: var distance } &&
+		Offset(reference.Place, isBackward ? -distance : distance) is { } moved
+			? new ReferenceConstant(reference.Type, moved)
+			: null;
+	
+	internal static IntegerConstant? MeasureDistance(Constant left, Constant right, TypeSymbol type) =>
+		left is ReferenceConstant { Place: { Path: [.. var leftArray, ElementStep { Position: var end }] } last } &&
+		right is ReferenceConstant
+		{
+			Place: { Path: [.. var rightArray, ElementStep { Position: var start }] } first
+		} &&
+		last.SharesRoot(first) && leftArray.SequenceEqual(rightArray)
+			? new IntegerConstant(type, end - start)
+			: null;
 	
 	internal Constant? Read(Place place)
 	{
@@ -97,6 +57,56 @@ public sealed partial class ConstantEvaluator
 		return value;
 	}
 	
+	private Constant? Dereference(Constant value) =>
+		value is ReferenceConstant reference ? Read(reference.Place) : value;
+	
+	internal Constant? Index(Constant target, Constant index)
+	{
+		if (target is ReferenceConstant { Type: PointerType { BaseType: not ArrayType } } pointer)
+			return index is IntegerConstant { Value: var offset } && Offset(pointer.Place, offset) is { } element
+				? Read(element)
+				: null;
+		
+		if (target is ReferenceConstant reference && Read(reference.Place) is { } pointee)
+			target = pointee;
+		
+		if (index is not IntegerConstant { Value: var position } || position.Sign < 0)
+			return null;
+		
+		if (target is StringConstant { Value: var text })
+			return GetBytes(text) is { } bytes && position < bytes.Length
+				? new IntegerConstant(NativeSymbols.UInt8, bytes[(int)position])
+				: null;
+		
+		return target.Type is ArrayType array && position < array.Length ? GetElement(target, position) : null;
+	}
+	
+	private static Constant? GetElement(Constant target, BigInteger index) => target switch
+	{
+		ArrayConstant array when index.Sign >= 0 && index < array.ArrayType.Length => array[index],
+		ZeroConstant { Type: ArrayType array } => Constant.Zero(array.ElementType),
+		_ => null
+	};
+	
+	public static byte[]? GetBytes(object text) => text switch
+	{
+		StrValue str => str.Bytes,
+		byte[] bytes => bytes,
+		_ => null
+	};
+	
+	private Constant? GetField(Constant value, FieldSymbol field) => value switch
+	{
+		RecordConstant record => record.Fields[typePool.GetFieldIndex(value.Type, field)],
+		UnionConstant union => ReadUnion(union, typePool.GetTypeOfMember(field)),
+		ZeroConstant => Constant.Zero(typePool.GetTypeOfMember(field)),
+		_ => null
+	};
+	
+	private Constant GetPayload(Constant value, EnumCaseSymbol enumCase, int index) => value is EnumConstant constant
+		? constant.Payload[index]
+		: Constant.Zero(typePool.GetPayloadTypes((EnumSymbol)value.Type, enumCase)[index]);
+	
 	internal bool Write(Place place, Constant value)
 	{
 		if (Replace(place.Root.Value, place.Path, 0, value) is not { } written)
@@ -114,12 +124,11 @@ public sealed partial class ConstantEvaluator
 		switch (path[depth])
 		{
 			case FieldStep { Field: var field } when current is { Type: RecordSymbol { IsUnion: true } }:
-				var member = typePool.GetTypeOfMember(FindField(current.Type, field));
-				var existing = current is UnionConstant union ? ReadUnion(union, member) ?? Zero(member) : Zero(member);
-				return Replace(existing, path, depth + 1, value) is { } changed ? WriteUnion(current, changed) : null;
+				return WriteUnion(current, typePool.GetTypeOfMember(field), path[(depth + 1)..], value);
 			
 			case FieldStep { Field: var field } when current is RecordConstant or ZeroConstant:
-				return ReplacePart(GetFields(current), GetFieldIndex(current.Type, field), path, depth, value) is
+				return ReplacePart(GetFields(current), typePool.GetFieldIndex(current.Type, field), path, depth,
+						value) is
 					{ } fields
 					? new RecordConstant(current.Type, fields)
 					: null;
@@ -130,7 +139,7 @@ public sealed partial class ConstantEvaluator
 			case PayloadStep { Case: var enumCase, Position: var index } when current is not null:
 				var parts = current is EnumConstant { Case: var stored } enumValue && stored == enumCase
 					? enumValue.Payload
-					: [..typePool.GetPayloadTypes((EnumSymbol)current.Type, enumCase).Select(Zero)];
+					: [..typePool.GetPayloadTypes((EnumSymbol)current.Type, enumCase).Select(Constant.Zero)];
 				
 				return ReplacePart(parts, index, path, depth, value) is { } payload
 					? new EnumConstant(current.Type, enumCase, payload)
@@ -150,25 +159,13 @@ public sealed partial class ConstantEvaluator
 		:
 		[
 			..typePool.GetMembers(value.Type).OfType<TypedMemberSymbol>()
-				.Select(member => Zero(typePool.GetTypeOfMember(member)))
+				.Select(member => Constant.Zero(typePool.GetTypeOfMember(member)))
 		];
 	
 	private static ArrayConstant? ToArray(Constant? value) => value switch
 	{
 		ArrayConstant array => array,
-		ZeroConstant { Type: ArrayType type } => new ArrayConstant(type, Zero(type.ElementType)),
+		ZeroConstant { Type: ArrayType type } => new ArrayConstant(type, Constant.Zero(type.ElementType)),
 		_ => null
 	};
-	
-	private UnionConstant? WriteUnion(Constant current, Constant member)
-	{
-		if (ToBytes(member) is not { } written)
-			return null;
-		
-		if (current is not UnionConstant union || union.Bytes.Length <= written.Length)
-			return new UnionConstant(current.Type, written);
-		
-		Interpreter.StepOver(union.Bytes.Length);
-		return new UnionConstant(current.Type, [..written, ..union.Bytes[written.Length..]]);
-	}
 }

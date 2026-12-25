@@ -18,6 +18,17 @@ public abstract class Conversion(TypeSymbol from, TypeSymbol to, ConversionKind 
 	public int Cost { get; } = cost;
 	public int Distance { get; init; }
 	public bool IsConstant { get; } = isConstant;
+	
+	public Conversion WithTypes(TypeSymbol from, TypeSymbol to) => this switch
+	{
+		NativeConversion => new NativeConversion(from, to, Kind, Cost),
+		FreeConversion => new FreeConversion(from, to, Kind),
+		EnumConversion => new EnumConversion(from, to),
+		MatchConversion => new MatchConversion(from, to),
+		NeverConversion => new NeverConversion(to),
+		IdentityConversion => new IdentityConversion(to),
+		_ => this
+	};
 }
 
 public sealed class NativeConversion(TypeSymbol from, TypeSymbol to, ConversionKind kind, int cost)

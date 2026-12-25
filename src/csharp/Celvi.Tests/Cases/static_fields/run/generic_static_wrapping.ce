@@ -1,0 +1,71 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+same: const fun(x: u8) -> u8 => x
+
+Slots[const n: u8]: rec
+{
+	count: i32
+	base: const u8 = 250u8 + n
+	copied: const u8 = same(base)
+	next: const u8 = base + 1
+	half: const u8 = (250u8 + n) / 2
+	wide: const i32 = i32(250u8 + n) + 1000
+
+	getCopied: fun(self) -> u8 => copied
+	getNext: fun(self) -> u8 => next
+	getHalf: fun(self) -> u8 => half
+	getWide: fun(self) -> i32 => wide
+}
+
+main: fun -> i32
+{
+	val fitting = Slots[3](1)
+	printf("%d %d %d %d\n", i32(fitting.getCopied()), i32(fitting.getNext()), i32(fitting.getHalf()), fitting.getWide())
+	val n: u8 = 10
+	val wrapped = Slots[10](1)
+	printf("%d %d\n", i32(wrapped.getCopied()), i32(250u8 + n))
+	printf("%d %d\n", i32(wrapped.getNext()), i32(250u8 + n + 1))
+	printf("%d %d\n", i32(wrapped.getHalf()), i32((250u8 + n) / 2))
+	printf("%d %d\n", wrapped.getWide(), i32(250u8 + n) + 1000)
+	ret 0
+}
+
+ext
+{
+	fflush: fun(stream: ptr) -> i32
+	exit: fun(code: i32) -> never
+}
+
+when windows
+{
+	ext
+	{
+		write: ext("_write") fun(fd: i32, data: imm, count: u32) -> i32
+	}
+}
+else
+{
+	ext
+	{
+		write: fun(fd: i32, data: imm, count: u32) -> i32
+	}
+}
+
+panic: op(message: str, location: str) -> never
+{
+	val prefix = "Panic at "
+	val separator = ": "
+	val newline = "\n"
+	fflush(null)
+	write(2, prefix.data, u32(prefix.byteLength))
+	write(2, location.data, u32(location.byteLength))
+	write(2, separator.data, u32(separator.byteLength))
+	write(2, message.data, u32(message.byteLength))
+	write(2, newline.data, u32(newline.byteLength))
+	exit(101)
+}

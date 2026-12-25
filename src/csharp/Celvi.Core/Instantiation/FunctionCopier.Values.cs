@@ -138,12 +138,6 @@ public sealed partial class FunctionCopier
 		var (from, to) = (MapType(conversion.From), MapType(conversion.To));
 		return conversion switch
 		{
-			NativeConversion c => new NativeConversion(from, to, c.Kind, c.Cost),
-			FreeConversion c => new FreeConversion(from, to, c.Kind),
-			EnumConversion => new EnumConversion(from, to),
-			MatchConversion => new MatchConversion(from, to),
-			NeverConversion => new NeverConversion(to),
-			IdentityConversion => new IdentityConversion(to),
 			DynConversion c => new DynConversion(from, to, MapType(c.ObjectType), [..c.Members.Select(MapFunction)]),
 			DynUpcastConversion => new DynUpcastConversion(from, to),
 			DynTestConversion c => new DynTestConversion(from, MapType(c.Tested)),
@@ -153,7 +147,7 @@ public sealed partial class FunctionCopier
 			ExternalFunctionConversion => new ExternalFunctionConversion((FunctionType)from, (FunctionType)to),
 			DiscardConversion => new DiscardConversion((FunctionType)from, (FunctionType)to),
 			FunctionConversion c => new FunctionConversion(MapFunction(c.Function), c.Kind, c.Cost),
-			_ => conversion
+			_ => conversion.WithTypes(from, to)
 		};
 	}
 }

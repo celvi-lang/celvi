@@ -3,6 +3,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using Celvi.Core.Binding.Constants;
 using Celvi.Core.Binding.Nodes;
+using Celvi.Core.Binding.Operations;
 using Celvi.Core.Collections;
 using Celvi.Core.Symbols;
 using Celvi.Core.Syntax.Nodes;
@@ -804,7 +805,7 @@ public sealed partial class TypePool
 			},
 			Fault = definition.Value is ParametricConstant { Value: var expression } && folded is null
 				? FindParametricFault?.Invoke(expression, map, global.Copy) ??
-				  new StaticFault("constant overflow", expression.Syntax.SourceLocation)
+				  new StaticFault(PanicMessages.ConstantOverflow, expression.Syntax.SourceLocation)
 				: null
 		};
 		

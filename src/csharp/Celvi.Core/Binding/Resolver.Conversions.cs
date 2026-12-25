@@ -125,19 +125,9 @@ public sealed partial class Resolver
 		return null;
 	}
 	
-	private IntegerType? SmallestFittingType(BigInteger value)
-	{
-		if (value >= int.MinValue && value <= int.MaxValue)
-			return NativeSymbols.Int32;
-		
-		if (value >= long.MinValue && value <= long.MaxValue)
-			return NativeSymbols.Int64;
-		
-		if (value >= Int128.MinValue && value <= Int128.MaxValue)
-			return NativeSymbols.Int128;
-		
-		return null;
-	}
+	private IntegerType? SmallestFittingType(BigInteger value) =>
+		new[] { NativeSymbols.Int32, NativeSymbols.Int64, NativeSymbols.Int128 }
+			.FirstOrDefault(type => _arithmetic.Fits(value, type));
 	
 	private static bool IsMixedSignComparison(TokenType op, TypeSymbol left, TypeSymbol right) =>
 		op is TokenType.OpLess or TokenType.OpLessEqual or TokenType.OpGreater or TokenType.OpGreaterEqual

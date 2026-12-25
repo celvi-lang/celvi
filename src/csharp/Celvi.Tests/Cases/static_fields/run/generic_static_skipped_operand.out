@@ -1,0 +1,3 @@
+[stderr]
+Panic at generic_static_skipped_operand.ce:11:47: addition overflow
+[exit code 101]

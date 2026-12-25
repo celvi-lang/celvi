@@ -3,6 +3,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Celvi.Core.Binding;
+using Celvi.Core.Binding.Constants;
 using Celvi.Core.CodeGen.Extensions;
 using Celvi.Core.Collections;
 using Celvi.Core.Instantiation;
@@ -71,6 +72,7 @@ public sealed unsafe partial class CodeGenerator : IDisposable
 	
 	private readonly AssemblySymbol _assemblySymbol;
 	private readonly TypePool _typePool;
+	private readonly ConstantArithmetic _arithmetic;
 	private readonly CodeGenConfig _config;
 	private readonly string _dataLayoutStr;
 	private readonly LLVMTargetMachineRef _targetMachine;
@@ -114,6 +116,7 @@ public sealed unsafe partial class CodeGenerator : IDisposable
 		_config = config;
 		checks = config.Checks;
 		(_dataLayoutStr, TargetTriple, _targetMachine, _pointerSize) = config.GetDataLayout();
+		_arithmetic = new ConstantArithmetic(typePool, _pointerSize * 8);
 		_targetData = LLVMTargetDataRef.FromStringRepresentation(_dataLayoutStr);
 		_cAbi = new CAbi(_targetData, config.TargetConfig);
 		_sharedFunctions = assemblySymbol.SignatureTable.Globals.Values

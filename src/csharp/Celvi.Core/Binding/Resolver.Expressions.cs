@@ -383,7 +383,7 @@ public sealed partial class Resolver
 			return null;
 		}
 		
-		switch (_evaluator.Evaluate(value))
+		switch (_evaluator.EvaluateRequired(value))
 		{
 			case InvalidConstant:
 				return null;

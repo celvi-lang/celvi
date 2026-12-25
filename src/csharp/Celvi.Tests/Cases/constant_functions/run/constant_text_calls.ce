@@ -1,0 +1,29 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+Level: enum
+{
+	low
+	high
+}
+
+next: const fun(x: i32) -> i32 => x + 1
+rank: const fun(level: Level) -> i32 => match level { low => 1, high => 2 }
+
+three: const i32 = 3
+called: const cstr = "next {next(three)}"
+matched: const cstr = "rank {rank(Level.high)} of {match Level.high { low => 1, high => 2 }}"
+tested: const cstr = "high {Level.high is Level.high}"
+large: const cstr = "large {match three { 3 => 100_000_000_000, else => 2 }}"
+placed: const cstr = "text {match three { 3 => "three", else => "other" }}"
+
+main: fun -> i32
+{
+	printf("%s\n%s\n%s\n%s\n%s\n", called, matched, tested, large, placed)
+	printf("inline {next(41)}\n")
+	ret 0
+}

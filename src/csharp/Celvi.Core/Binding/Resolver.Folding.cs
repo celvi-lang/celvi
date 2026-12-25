@@ -1,6 +1,8 @@
 ﻿using System.Collections.Immutable;
 using System.Numerics;
+using Celvi.Core.Binding.Constants;
 using Celvi.Core.Binding.Nodes;
+using Celvi.Core.Binding.Operations;
 using Celvi.Core.Symbols;
 using Celvi.Core.Syntax.Nodes;
 using Celvi.Core.Text;
@@ -58,7 +60,7 @@ public sealed partial class Resolver
 		}
 		
 		return ToDouble(leftLiteral) is { } leftNumber && ToDouble(rightLiteral) is { } rightNumber &&
-		       FoldFloats(op, leftNumber, rightNumber) is { } number
+		       ConstantArithmetic.Compute(OperationMapping.ToBinaryOperation(op), leftNumber, rightNumber) is { } number
 			? CreateFold(node, op, NativeSymbols.UntypedFloat, number, [leftLiteral, rightLiteral])
 			: null;
 	}
@@ -80,36 +82,18 @@ public sealed partial class Resolver
 	
 	private BigInteger? FoldIntegers(TokenType op, BigInteger left, BigInteger right) => op switch
 	{
-		TokenType.OpPlus or TokenType.OpPlusPercent => left + right,
-		TokenType.OpMinus or TokenType.OpMinusPercent => left - right,
-		TokenType.OpStar or TokenType.OpStarPercent => left * right,
-		TokenType.OpSlash when !right.IsZero => BigInteger.Divide(left, right),
-		TokenType.OpPercent when !right.IsZero => BigInteger.Remainder(left, right),
-		TokenType.OpAmpersand => left & right,
-		TokenType.OpBar => left | right,
-		TokenType.OpHat => left ^ right,
 		TokenType.OpLessLess when IsFoldableShift(right) => left << (int)right,
 		TokenType.OpGreaterGreater when IsFoldableShift(right) => left >> (int)right,
-		_ => null
+		_ => _arithmetic.Compute(OperationMapping.ToBinaryOperation(op), left, right, null)
 	};
 	
 	private BigInteger? FoldRotation(TokenType op, ResolvedLiteralExpressionNode value, BigInteger amount) =>
 		FindDefaultIntegerType(value) is { } type
-			? _evaluator.Rotate(DefaultIntegerValue(value), amount, type, op == TokenType.OpLessLessLess)
+			? _arithmetic.Compute(OperationMapping.ToBinaryOperation(op), DefaultIntegerValue(value), amount, type)
 			: null;
 	
 	private bool IsFoldableShift(BigInteger amount) =>
 		amount.Sign >= 0 && amount < CountBits(NativeSymbols.UInt128);
-	
-	private static double? FoldFloats(TokenType op, double left, double right) => op switch
-	{
-		TokenType.OpPlus => left + right,
-		TokenType.OpMinus => left - right,
-		TokenType.OpStar => left * right,
-		TokenType.OpSlash => left / right,
-		TokenType.OpPercent => left % right,
-		_ => null
-	};
 	
 	private double? ToDouble(ResolvedLiteralExpressionNode literal) => literal.Type switch
 	{
@@ -122,7 +106,7 @@ public sealed partial class Resolver
 	private BigInteger? EvaluateIn(ResolvedLiteralExpressionNode literal, IntegerType type)
 	{
 		if (literal.Fold is not { } fold)
-			return literal.Value is BigInteger value && FitsInType(value, type) ? value : null;
+			return literal.Value is BigInteger value && _arithmetic.Fits(value, type) ? value : null;
 		
 		if (!fold.Values.TryGetValue(type, out var folded))
 			fold.Values[type] = folded = EvaluateIn(fold, type);
@@ -135,47 +119,19 @@ public sealed partial class Resolver
 		if (EvaluateIn(fold.Operands[0], type) is not { } left)
 			return null;
 		
-		if (fold.Operands.Length == 1)
-			return fold.Op switch
-			{
-				TokenType.OpMinus => IfFits(-left, type),
-				TokenType.OpTilde => _evaluator.Wrap(~left, type),
-				_ => left
-			};
+		if (fold.Operands is not [_, var second])
+			return _arithmetic.Compute(OperationMapping.ToUnaryOperation(fold.Op), left, type);
 		
-		if (fold.Op is TokenType.OpLessLess or TokenType.OpGreaterGreater)
-		{
-			if (fold.Operands[1].Value is not BigInteger amount || amount.Sign < 0 || amount >= CountBits(type))
-				return null;
-			
-			return fold.Op == TokenType.OpLessLess ? _evaluator.Wrap(left << (int)amount, type) : left >> (int)amount;
-		}
-		
-		if (fold.Op is TokenType.OpLessLessLess or TokenType.OpGreaterGreaterGreater)
-			return _evaluator.Rotate(left, (BigInteger)fold.Operands[1].Value!, type,
-				fold.Op == TokenType.OpLessLessLess);
-		
-		if (EvaluateIn(fold.Operands[1], type) is not { } right)
+		var right = IsShiftOrRotate(fold.Op) ? second.IntegerValue : EvaluateIn(second, type);
+		if (right is not { } value ||
+		    fold.Op is TokenType.OpLessLess or TokenType.OpGreaterGreater &&
+		    (value.Sign < 0 || value >= CountBits(type)))
 			return null;
 		
-		return fold.Op switch
-		{
-			TokenType.OpPlus => IfFits(left + right, type),
-			TokenType.OpMinus => IfFits(left - right, type),
-			TokenType.OpStar => IfFits(left * right, type),
-			TokenType.OpPlusPercent => _evaluator.Wrap(left + right, type),
-			TokenType.OpMinusPercent => _evaluator.Wrap(left - right, type),
-			TokenType.OpStarPercent => _evaluator.Wrap(left * right, type),
-			TokenType.OpSlash when !right.IsZero => IfFits(BigInteger.Divide(left, right), type),
-			TokenType.OpPercent when !right.IsZero => BigInteger.Remainder(left, right),
-			TokenType.OpAmpersand => left & right,
-			TokenType.OpBar => left | right,
-			TokenType.OpHat => left ^ right,
-			_ => null
-		};
+		return _arithmetic.Compute(OperationMapping.ToBinaryOperation(fold.Op), left, value, type);
 	}
 	
-	private BigInteger? IfFits(BigInteger value, IntegerType type) => FitsInType(value, type) ? value : null;
+	private BigInteger? IfFits(BigInteger value, IntegerType type) => _arithmetic.Fits(value, type) ? value : null;
 	
 	private BigInteger? IntegerValueIn(ResolvedLiteralExpressionNode literal, IntegerType type) =>
 		EvaluateIn(literal, type) ?? IfFits((BigInteger)literal.Value!, type);

@@ -2,7 +2,6 @@
 using System.Globalization;
 using System.Numerics;
 using System.Text;
-using Celvi.Core.Binding.Constants;
 using Celvi.Core.Binding.Conversions;
 using Celvi.Core.Binding.Nodes;
 using Celvi.Core.Symbols;
@@ -83,7 +82,7 @@ public sealed partial class Resolver
 	private IResolvedExpressionNode ResolveSuffixedInteger(LiteralExpressionNode node, IntegerType type)
 	{
 		var text = type.IsSigned ? ConsumeNegation(node.Token.AsSpan()) : node.Token.Text;
-		return Scanner.TryParseInteger(text, out var value) && _evaluator.Fits(value, type)
+		return Scanner.TryParseInteger(text, out var value) && _arithmetic.Fits(value, type)
 			? new ResolvedLiteralExpressionNode(type, value, node)
 			: Error(node, $"'{text}' doesn't fit in '{type.Name}'", CurrentTargetType);
 	}
@@ -100,7 +99,7 @@ public sealed partial class Resolver
 	private IResolvedExpressionNode ResolveSuffixedChar(LiteralExpressionNode node, IntegerType type)
 	{
 		var (_, code) = ParseChar(node.Token.AsSpan());
-		return _evaluator.Fits(code, type)
+		return _arithmetic.Fits(code, type)
 			? new ResolvedLiteralExpressionNode(type, new BigInteger(code), node)
 			: Error(node, $"'{node.Token.Text}' doesn't fit in '{type.Name}'", CurrentTargetType);
 	}
@@ -266,30 +265,12 @@ public sealed partial class Resolver
 		_ => throw new InvalidOperationException()
 	};
 	
-	private bool FitsInType(BigInteger value, IntegerType type) => type.Kind switch
-	{
-		PrimitiveTypeKind.Int8 => value >= sbyte.MinValue && value <= sbyte.MaxValue,
-		PrimitiveTypeKind.Int16 => value >= short.MinValue && value <= short.MaxValue,
-		PrimitiveTypeKind.Int32 => value >= int.MinValue && value <= int.MaxValue,
-		PrimitiveTypeKind.Int64 => value >= long.MinValue && value <= long.MaxValue,
-		PrimitiveTypeKind.Int128 => value >= Int128.MinValue && value <= Int128.MaxValue,
-		PrimitiveTypeKind.IntSize => value >= _isizeMinValue && value <= _isizeMaxValue,
-		PrimitiveTypeKind.UInt8 => value >= byte.MinValue && value <= byte.MaxValue,
-		PrimitiveTypeKind.UInt16 => value >= ushort.MinValue && value <= ushort.MaxValue,
-		PrimitiveTypeKind.UInt32 => value >= uint.MinValue && value <= uint.MaxValue,
-		PrimitiveTypeKind.UInt64 => value >= ulong.MinValue && value <= ulong.MaxValue,
-		PrimitiveTypeKind.UInt128 => value >= UInt128.MinValue && value <= UInt128.MaxValue,
-		PrimitiveTypeKind.UIntSize => value >= _usizeMinValue && value <= _usizeMaxValue,
-		PrimitiveTypeKind.Char => ConstantEvaluator.IsScalarValue(value),
-		_ => false
-	};
-	
 	private TypeSymbol? FindLiteralConformer(ResolvedLiteralExpressionNode literal, DynType dyn) =>
 		literal.Type is UntypedType untyped
 			? NativeSymbols.PrimitiveTypes
 				.Where(type => untyped.MaterializationCost(type, MaterializationMode.Overload) != int.MaxValue &&
 				               (type is not IntegerType integer || literal.IntegerValue is not { } value ||
-				                FitsInType(value, integer)) &&
+				                _arithmetic.Fits(value, integer)) &&
 				               _typePool.Conforms(type, dyn))
 				.OrderBy(type => untyped.MaterializationCost(type, MaterializationMode.Overload))
 				.FirstOrDefault()

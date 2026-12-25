@@ -20,6 +20,15 @@ public abstract class Constant(TypeSymbol type)
 		_ => []
 	};
 	
+	public static Constant Zero(TypeSymbol type) => type switch
+	{
+		IntegerStorageType => new IntegerConstant(type, BigInteger.Zero),
+		FloatType => new FloatConstant(type, 0),
+		PrimitiveType { Kind: PrimitiveTypeKind.Bool } => BoolConstant.False,
+		PointerType or FunctionType or PrimitiveType { Kind: PrimitiveTypeKind.CStr } => new NullConstant(type),
+		_ => new ZeroConstant(type)
+	};
+	
 	public IEnumerable<FunctionConstant> FindFunctions() => this is FunctionConstant function
 		? [function]
 		: Children.SelectMany(static child => child.FindFunctions());
@@ -37,6 +46,22 @@ public sealed class InvalidConstant : Constant
 public sealed class IntegerConstant(TypeSymbol type, BigInteger value) : Constant(type)
 {
 	public BigInteger Value { get; } = value;
+	
+	public static BigInteger? Unbox(object? value) => value switch
+	{
+		BigInteger number => number,
+		sbyte number => number,
+		short number => number,
+		int number => number,
+		long number => number,
+		Int128 number => number,
+		byte number => number,
+		ushort number => number,
+		uint number => number,
+		ulong number => number,
+		UInt128 number => number,
+		_ => null
+	};
 }
 
 public sealed class FloatConstant(TypeSymbol type, double value) : Constant(type)

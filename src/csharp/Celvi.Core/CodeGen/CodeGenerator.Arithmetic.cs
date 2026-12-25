@@ -1,4 +1,5 @@
 ﻿using System.Text;
+using Celvi.Core.Binding.Constants;
 using Celvi.Core.Binding.Operations;
 using Celvi.Core.Lowering;
 using Celvi.Core.Symbols;
@@ -160,8 +161,8 @@ public sealed partial class CodeGenerator
 			: builder.BuildSub(left, right, "char.sub");
 		
 		if (v.Type == NativeSymbols.Char && checks.Overflow)
-			PanicIf(builder.BuildNot(IsScalarValue(result, builder), "invalid"), "char overflow", v.SourceLocation,
-				builder);
+			PanicIf(builder.BuildNot(IsScalarValue(result, builder), "invalid"), PanicMessages.CharOverflow,
+				v.SourceLocation, builder);
 		
 		return builder.BuildTrunc(result, _context.Int32Type, "char");
 	}
@@ -178,10 +179,13 @@ public sealed partial class CodeGenerator
 	{
 		var type = value.TypeOf;
 		var inRange = builder.BuildICmp(LLVMIntPredicate.LLVMIntULE, value,
-			LLVMValueRef.CreateConstInt(type, 0x10FFFF), "in.range");
+			LLVMValueRef.CreateConstInt(type, ConstantArithmetic.MaxScalarValue), "in.range");
 		
-		var offset = builder.BuildSub(value, LLVMValueRef.CreateConstInt(type, 0xD800), "surrogate.offset");
-		var outside = builder.BuildICmp(LLVMIntPredicate.LLVMIntUGT, offset, LLVMValueRef.CreateConstInt(type, 0x7FF),
+		var offset = builder.BuildSub(value, LLVMValueRef.CreateConstInt(type, ConstantArithmetic.FirstSurrogate),
+			"surrogate.offset");
+		
+		var outside = builder.BuildICmp(LLVMIntPredicate.LLVMIntUGT, offset,
+			LLVMValueRef.CreateConstInt(type, ConstantArithmetic.LastSurrogate - ConstantArithmetic.FirstSurrogate),
 			"not.surrogate");
 		
 		return builder.BuildAnd(inRange, outside, "scalar");
@@ -191,11 +195,11 @@ public sealed partial class CodeGenerator
 		SourceLocation location, LLVMBuilderRef builder)
 	{
 		var type = left.TypeOf;
-		var (name, message) = op switch
+		var name = op switch
 		{
-			BinaryOperation.Addition => ("add", "addition overflow"),
-			BinaryOperation.Subtraction => ("sub", "subtraction overflow"),
-			_ => ("mul", "multiplication overflow")
+			BinaryOperation.Addition => "add",
+			BinaryOperation.Subtraction => "sub",
+			_ => "mul"
 		};
 		
 		var resultType = _context.GetStructType([type, _context.Int1Type], false);
@@ -204,7 +208,7 @@ public sealed partial class CodeGenerator
 			functionType);
 		
 		var result = builder.BuildCall2(functionType, intrinsic, [left, right]);
-		PanicIf(builder.BuildExtractValue(result, 1), message, location, builder);
+		PanicIf(builder.BuildExtractValue(result, 1), PanicMessages.DescribeOverflow(op), location, builder);
 		return builder.BuildExtractValue(result, 0);
 	}
 	
@@ -215,8 +219,8 @@ public sealed partial class CodeGenerator
 		var minimum = builder.BuildShl(LLVMValueRef.CreateConstInt(type, 1),
 			LLVMValueRef.CreateConstInt(type, type.IntWidth - 1));
 		
-		PanicIf(builder.BuildICmp(LLVMIntPredicate.LLVMIntEQ, operand, minimum), "negation overflow", v.SourceLocation,
-			builder);
+		PanicIf(builder.BuildICmp(LLVMIntPredicate.LLVMIntEQ, operand, minimum), PanicMessages.NegationOverflow,
+			v.SourceLocation, builder);
 		
 		return builder.BuildNeg(operand);
 	}
@@ -227,7 +231,7 @@ public sealed partial class CodeGenerator
 		var type = left.TypeOf;
 		var one = LLVMValueRef.CreateConstInt(type, 1);
 		PanicIf(builder.BuildICmp(LLVMIntPredicate.LLVMIntEQ, right, LLVMValueRef.CreateConstNull(type)),
-			"division by zero", location, builder);
+			PanicMessages.DivisionByZero, location, builder);
 		
 		if (!signed)
 		{
@@ -249,7 +253,7 @@ public sealed partial class CodeGenerator
 		
 		var minimum = builder.BuildShl(one, LLVMValueRef.CreateConstInt(type, type.IntWidth - 1));
 		PanicIf(builder.BuildAnd(isMinusOne, builder.BuildICmp(LLVMIntPredicate.LLVMIntEQ, left, minimum)),
-			"division overflow", location, builder);
+			PanicMessages.DescribeOverflow(op), location, builder);
 		
 		return builder.BuildSDiv(left, right);
 	}

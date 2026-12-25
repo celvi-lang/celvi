@@ -311,7 +311,7 @@ public sealed partial class SignatureCollector
 			switch (Evaluator.InCopy(binding, () => Evaluator.EvaluateInstance(node, binding.Substitution)))
 			{
 				case IntegerConstant constant when matchedType is not IntegerStorageType storage ||
-				                                   Evaluator.Fits(constant.Value, storage):
+				                                   Evaluator.Arithmetic.Fits(constant.Value, storage):
 					values.Add(constant.Value);
 					break;
 				
@@ -365,8 +365,7 @@ public sealed partial class SignatureCollector
 	
 	private bool CoversEveryValue(TypeSymbol matchedType, IReadOnlySet<BigInteger> values) => matchedType switch
 	{
-		IntegerStorageType => values.Count == BigInteger.One << (int)_typePool.SizeTable.GetSize(matchedType)
-			.CountBits(_pointerBitSize),
+		IntegerStorageType => values.Count == BigInteger.One << (int)Evaluator.Arithmetic.CountBits(matchedType),
 		_ when matchedType == NativeSymbols.Bool => values.Count == 2,
 		_ => false
 	};
@@ -444,7 +443,7 @@ public sealed partial class SignatureCollector
 		
 		for (var i = 0; i < values.Count; i++)
 		{
-			if (Evaluator.Fits(values[i], tagType))
+			if (Evaluator.Arithmetic.Fits(values[i], tagType))
 				continue;
 			
 			var enumCase = enumType.Cases[i];

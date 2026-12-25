@@ -98,7 +98,8 @@ public sealed unsafe partial class CodeGenerator
 			? builder.BuildAdd(current, delta, "char.add")
 			: builder.BuildSub(current, delta, "char.sub");
 		
-		PanicIf(builder.BuildNot(IsScalarValue(result, builder), "invalid"), "char overflow", location, builder);
+		PanicIf(builder.BuildNot(IsScalarValue(result, builder), "invalid"), PanicMessages.CharOverflow, location,
+			builder);
 	}
 	
 	private LLVMTypeRef GetAtomicType(TypeSymbol type) => type switch

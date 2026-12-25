@@ -1,6 +1,5 @@
 ﻿using System.Numerics;
 using Celvi.Core.Binding.Constants;
-using Celvi.Core.Binding.Conversions;
 using Celvi.Core.Binding.Operations;
 using Celvi.Core.Lowering;
 using Celvi.Core.Symbols;
@@ -91,111 +90,39 @@ public sealed class KnownValues : IEquatable<KnownValues>
 	};
 }
 
-public sealed class ValueEvaluator(ConstantEvaluator evaluator)
+public sealed class ValueEvaluator(ConstantArithmetic arithmetic)
 {
-	public Constant? Evaluate(Value value, KnownValues known) => value switch
+	public Constant? Evaluate(Value value, KnownValues known) =>
+		Find(value, known) is var found and (IntegerConstant or BoolConstant) ? found : null;
+	
+	private Constant? Find(Value value, KnownValues known) => value switch
 	{
-		ConstantValue { Type: IntegerStorageType type } constant when ToInteger(constant.Value) is { } number =>
-			new IntegerConstant(type, number),
-		ConstantValue { Value: bool flag } => BoolConstant.From(flag),
+		ConstantValue v => v.ToConstant(),
 		VariableValue { Variable.Symbol: LocalVariableSymbol local } => known.Get(local),
 		RegisterValue v => known.Get(v),
-		BinOpValue v => EvaluateBinary(v, known),
-		UnaryOpValue v => EvaluateUnary(v, known),
-		ConversionValue v => Evaluate(v.Source, known) is { } source ? Convert(source, v.Conversion) : null,
+		BinOpValue v => FindResult(v, Evaluate(v.Left, known), Evaluate(v.Right, known)),
+		UnaryOpValue { Op: not (UnaryOperation.AddressOf or UnaryOperation.Dereference) } v
+			when Evaluate(v.Operand, known) is { } operand => arithmetic.Apply(v.Op, operand, v.Type),
+		ConversionValue v when Evaluate(v.Source, known) is { } source => arithmetic.Convert(source, v.Conversion),
 		_ => null
 	};
+	
+	private Constant? FindResult(BinOpValue value, Constant? left, Constant? right)
+	{
+		if (left is not null && right is not null)
+			return arithmetic.Apply(value.Op, left, right, value.Type);
+		
+		var known = left ?? right;
+		return (value.Op, known) is (BinaryOperation.LogicalAnd, BoolConstant { Value: false })
+			or (BinaryOperation.LogicalOr, BoolConstant { Value: true })
+				? known
+				: null;
+	}
 	
 	public BigInteger? EvaluateInteger(Value value, KnownValues known) =>
 		Evaluate(value, known) is IntegerConstant integer ? integer.Value : null;
 	
-	public IntegerConstant? Advance(IntegerConstant value, BigInteger delta, bool wraps) =>
-		value.Type is not IntegerStorageType type ? null
-		: wraps ? new IntegerConstant(type, evaluator.Wrap(value.Value + delta, type))
-		: evaluator.Fits(value.Value + delta, type) ? new IntegerConstant(type, value.Value + delta)
-		: null;
-	
-	internal static BigInteger? ToInteger(object? value) => value switch
-	{
-		BigInteger number => number,
-		sbyte number => number,
-		short number => number,
-		int number => number,
-		long number => number,
-		Int128 number => (BigInteger)number,
-		byte number => number,
-		ushort number => number,
-		uint number => number,
-		ulong number => number,
-		UInt128 number => (BigInteger)number,
-		_ => null
-	};
-	
-	private Constant? EvaluateBinary(BinOpValue value, KnownValues known)
-	{
-		var left = Evaluate(value.Left, known);
-		if (value.Op is BinaryOperation.LogicalAnd or BinaryOperation.LogicalOr)
-		{
-			var deciding = value.Op == BinaryOperation.LogicalOr;
-			if (left is BoolConstant decided && decided.Value == deciding)
-				return decided;
-			
-			var right = Evaluate(value.Right, known);
-			if (right is BoolConstant { Value: var flag } && flag == deciding)
-				return right;
-			
-			return left is null || right is null ? null : evaluator.Apply(value.Op, left, right, value.Type);
-		}
-		
-		if (left is null || Evaluate(value.Right, known) is not { } other)
-			return null;
-		
-		if (left is IntegerConstant a && other is IntegerConstant b && value.Type is IntegerStorageType type &&
-		    value.Op is BinaryOperation.Addition or BinaryOperation.Subtraction or BinaryOperation.Multiplication)
-		{
-			var exact = value.Op switch
-			{
-				BinaryOperation.Addition => a.Value + b.Value,
-				BinaryOperation.Subtraction => a.Value - b.Value,
-				_ => a.Value * b.Value
-			};
-			
-			return evaluator.Fits(exact, type) ? new IntegerConstant(type, exact) : null;
-		}
-		
-		return evaluator.Apply(value.Op, left, other, value.Type);
-	}
-	
-	private Constant? EvaluateUnary(UnaryOpValue value, KnownValues known)
-	{
-		if (value.Op is UnaryOperation.AddressOf or UnaryOperation.Dereference ||
-		    Evaluate(value.Operand, known) is not { } operand)
-			return null;
-		
-		return (value.Op, operand, value.Type) switch
-		{
-			(UnaryOperation.Identity, _, _) => operand,
-			(UnaryOperation.LogicalNot, BoolConstant flag, _) => BoolConstant.From(!flag.Value),
-			(UnaryOperation.Negation, IntegerConstant integer, IntegerType type) when evaluator.Fits(-integer.Value,
-					type) =>
-				new IntegerConstant(type, -integer.Value),
-			(UnaryOperation.BitwiseNot, IntegerConstant integer, IntegerType type) =>
-				new IntegerConstant(type, evaluator.Wrap(~integer.Value, type)),
-			(UnaryOperation.BitwiseNot, BoolConstant flag, _) => BoolConstant.From(!flag.Value),
-			_ => null
-		};
-	}
-	
-	private Constant? Convert(Constant source, Conversion conversion) => (conversion, source) switch
-	{
-		(IdentityConversion, _) => source,
-		(IntegerConversion { To: IntegerStorageType to }, IntegerConstant integer) => evaluator.Fits(integer.Value, to)
-			? new IntegerConstant(to, integer.Value)
-			: null,
-		(_, IntegerConstant or BoolConstant) => evaluator.Convert(source, conversion) is var converted and
-			(IntegerConstant or BoolConstant)
-			? converted
-			: null,
-		_ => null
-	};
+	public Constant? Advance(IntegerConstant value, BigInteger delta, bool wraps) => arithmetic.Apply(
+		wraps ? BinaryOperation.WrappingAddition : BinaryOperation.Addition, value,
+		new IntegerConstant(value.Type, delta), value.Type);
 }

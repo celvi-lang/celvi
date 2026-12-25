@@ -520,7 +520,8 @@ public sealed partial class TypePool
 		return substitution;
 	}
 	
-	public MetadataItem? FindIndexedItem(MetadataLoop loop, Dictionary<MetadataLoop, MetadataItem> active,
+	public MetadataItem? FindIndexedItem(MetadataLoop loop,
+		IReadOnlyDictionary<MetadataLoop, MetadataItem> active,
 		IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol>? substitution)
 	{
 		var index = loop.FixedIndex ??

@@ -1,0 +1,45 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+Shade: enum match u8
+{
+	black = 0
+	pale(level) = 1, 2
+	other(level) = else
+}
+
+Known: enum match bool
+{
+	off = false
+	on(value) = true
+}
+
+makePale: const fun(level: u8) -> Shade => pale(level)
+makeOther: const fun(level: u8) -> Shade => other(level)
+makeOn: const fun(value: bool) -> Known => on(value)
+
+describe: const fun(shade: Shade) -> i32 => match shade
+{
+	black => 0
+	pale(val level) => 100 + i32(level)
+	other(val level) => 200 + i32(level)
+}
+
+paleTwo: const Shade = makePale(2)
+otherThree: const Shade = makeOther(3)
+direct: const Shade = Shade.other(9)
+lit: const Known = makeOn(true)
+described: const i32 = describe(makeOther(4)) + describe(makePale(1)) + describe(Shade(0))
+
+main: fun -> i32
+{
+	val level: u8 = 2
+	printf("%d %d\n", describe(paleTwo), describe(makePale(level)))
+	printf("%d %d %d\n", describe(otherThree), describe(direct), described)
+	printf("%d %d\n", i32(bool(lit)), i32(bool(makeOn(level == 2))))
+	ret 0
+}

@@ -213,7 +213,7 @@ public sealed partial class Resolver
 	private bool LiteralAccepts(ResolvedLiteralExpressionNode literal, TypeSymbol type) =>
 		(literal.Type as UntypedType ?? literal.UntypedSource) is { } untyped &&
 		untyped.MaterializationCost(type, MaterializationMode.Overload) < int.MaxValue &&
-		(type is not IntegerType integer || literal.IntegerValue is not { } value || FitsInType(value, integer));
+		(type is not IntegerType integer || literal.IntegerValue is not { } value || _arithmetic.Fits(value, integer));
 	
 	private void RecordGenericUses(IReadOnlyList<IResolvedExpressionNode> args, ICallable instantiated)
 	{

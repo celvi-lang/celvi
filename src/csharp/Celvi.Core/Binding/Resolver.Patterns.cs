@@ -351,7 +351,7 @@ public sealed partial class Resolver
 	
 	private (BigInteger Min, BigInteger Max)? FindLimits(TypeSymbol type) => type switch
 	{
-		IntegerStorageType integer => _evaluator.GetLimits(integer),
+		IntegerStorageType integer => _arithmetic.GetLimits(integer),
 		_ when type == NativeSymbols.Bool => (BigInteger.Zero, BigInteger.One),
 		_ => null
 	};

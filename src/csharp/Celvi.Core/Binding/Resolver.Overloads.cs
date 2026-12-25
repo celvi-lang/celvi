@@ -239,7 +239,7 @@ public sealed partial class Resolver
 		}
 	}
 	
-	private uint CountBits(TypeSymbol type) => (uint)_typePool.SizeTable.GetSize(type).CountBits(_pointerBitSize);
+	private uint CountBits(TypeSymbol type) => _arithmetic.CountBits(type);
 	
 	private IResolvedExpressionNode ApplyResultResolution(IResolvedExpressionNode node,
 		CallableResolution resolution) => resolution.ResultConversion switch
