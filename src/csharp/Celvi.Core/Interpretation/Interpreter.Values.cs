@@ -76,7 +76,7 @@ internal sealed partial class Interpreter
 		
 		var global = findGlobal(value.Global.Symbol);
 		if (global?.Fault is not { } fault)
-			return FindStored(global?.Value ?? InvalidConstant.Instance);
+			return global?.Value is ParametricConstant ? null : global?.Value ?? InvalidConstant.Instance;
 		
 		return evaluator.Wraps ? fault.Wrapped : throw Stop(FaultKind.Panic, fault.Message, fault.Location);
 	}

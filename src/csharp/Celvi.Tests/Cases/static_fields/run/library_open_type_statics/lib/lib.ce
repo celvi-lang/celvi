@@ -1,0 +1,25 @@
+mod lib
+
+Buffer[T]: pub rec
+{
+	size: const usize = sizeOf(T) + 6
+	count: var i32 = 0
+}
+
+Hidden[T]: rec
+{
+	twice: const usize = Buffer[T].size * 2
+	uses: var i32 = 10
+}
+
+count[T]: pub fun -> i32
+{
+	Buffer[T].count += 1
+	Hidden[T].uses += Buffer[T].count
+	ret Hidden[T].uses
+}
+
+measure[T]: pub const fun -> usize => Buffer[T].size + Hidden[T].twice
+getSpan[T]: pub fun(size: usize = Buffer[T].size) -> usize => size
+
+countBytes: pub fun -> i32 => count[u8]()

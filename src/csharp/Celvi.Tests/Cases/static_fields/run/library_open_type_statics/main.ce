@@ -1,0 +1,29 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+Mine: rec
+{
+	x: i32
+	y: i32
+}
+
+total: const usize = lib.measure[Mine]()
+
+relay[T]: fun
+{
+	lib.count[T]()
+	printf("%d %zu %zu %zu\n", lib.Buffer[T].count, lib.Buffer[T].size, lib.measure[T](), lib.getSpan[T]())
+}
+
+main: fun -> i32
+{
+	printf("%d %d\n", lib.countBytes(), lib.count[u8]())
+	relay[u8]()
+	relay[Mine]()
+	printf("%zu\n", total)
+	ret 0
+}

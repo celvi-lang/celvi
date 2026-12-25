@@ -785,32 +785,48 @@ public sealed partial class TypePool
 		var definition = _genericGlobals[global.Definition!];
 		var map = global.Copy?.Substitution ?? CreateMap(instance.Definition.TypeParameters, instance.TypeArguments);
 		var type = Substitute(definition.Type, map);
-		var folded = definition.Value is ParametricConstant parametric
-			? FoldParametric?.Invoke(parametric.Value, map, global.Copy) is { } result and not InvalidConstant
-				? result
-				: null
-			: null;
-		
+		var (value, fault) = FindInstanceValue(definition.Value, type, map, global.Copy);
 		var mangledBase = global.Copy is null ? definition.MangledName : $"{definition.MangledName}.{global.Name}";
 		var instantiated = definition with
 		{
 			MangledName = Mangling.MangleInstantiation(mangledBase, instance.TypeArguments, modules),
 			Symbol = global,
 			Type = type,
-			Value = definition.Value switch
-			{
-				ParametricConstant => folded ?? new ZeroConstant(type),
-				{ } value => SubstituteConstant(value, map),
-				null => null
-			},
-			Fault = definition.Value is ParametricConstant { Value: var expression } && folded is null
-				? FindParametricFault?.Invoke(expression, map, global.Copy) ??
-				  new StaticFault(PanicMessages.ConstantOverflow, expression.Syntax.SourceLocation)
-				: null
+			Value = value,
+			Fault = fault
 		};
 		
 		_globalInstances[global] = instantiated;
 		return instantiated;
+	}
+	
+	private (Constant? Value, StaticFault? Fault) FindInstanceValue(Constant? value, TypeSymbol type,
+		IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol> map, TemplateBinding? copy)
+	{
+		if (value is not ParametricConstant { Value: var expression })
+			return (value is null ? null : SubstituteConstant(value, map), null);
+		
+		if (FoldParametric?.Invoke(expression, map, copy) is { } folded and not InvalidConstant)
+			return (folded, null);
+		
+		var fault = FindParametricFault?.Invoke(expression, map, copy);
+		if (fault is null && map.Values.Any(ContainsTypeParameters))
+			return (value, null);
+		
+		return (new ZeroConstant(type),
+			fault ?? new StaticFault(PanicMessages.ConstantOverflow, expression.Syntax.SourceLocation));
+	}
+	
+	public GlobalSymbol SubstituteStatic(GlobalSymbol global, IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol> map,
+		IReadOnlyDictionary<MetadataLoop, MetadataItem> items)
+	{
+		if (global.ContainingType is not NamedTypeSymbol owner || !ContainsTypeParameters(owner) ||
+		    Substitute(owner, map) is not NamedTypeSymbol instance || instance == owner)
+			return global;
+		
+		var declared = global.Definition ?? global;
+		return FindFormCopy(instance, declared, items) as GlobalSymbol ??
+		       instance.StaticFields.First(field => field.Definition == declared);
 	}
 	
 	public bool TryGetTypeOfMember(MemberSymbol member, [NotNullWhen(true)] out TypeSymbol? type)

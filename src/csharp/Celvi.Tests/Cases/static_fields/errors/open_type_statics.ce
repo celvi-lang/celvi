@@ -1,0 +1,48 @@
+mod test
+
+Slots[T, const n: u8]: rec
+{
+	per: const u8 = 10 / n
+	size: const usize = sizeOf(T) + 6
+}
+
+Loop[T]: rec
+{
+	size: const usize = Loop[T].size + 1
+}
+
+Growing[T]: rec
+{
+	size: const usize = Growing[array[T, 2]].size
+}
+
+Left[T]: rec
+{
+	size: const usize = Right[array[T, 2]].size
+}
+
+Right[T]: rec
+{
+	size: const usize = Left[T].size
+}
+
+measure[T]: const fun -> usize => Deep[T].size
+
+Deep[T]: rec
+{
+	size: const usize = measure[array[T, 2]]()
+}
+
+divide[const n: u8]: const fun -> u8 => Slots[u8, n].per
+half: const u8 = divide[2]()
+nothing: const u8 = divide[0]()
+
+show[T]: fun -> usize
+{
+	val none = Slots[T, 0].per
+	var text: array[u8, Slots[T, 1].size]
+	Slots[T, 1].size = 2
+	ret Deep[u8].size + usize(half) + usize(none) + text.length
+}
+
+main: fun -> i32 => i32(show[u8]())

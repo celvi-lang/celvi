@@ -1,0 +1,60 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+Slots[T, const n: u8]: rec
+{
+	more: const u8 = n + 6
+	bytes: const usize = usize(n) * sizeOf(T)
+}
+
+show[T, const n: u8]: fun(more: u8 = Slots[T, n].more)
+{
+	printf("%zu %d\n", Slots[T, n].bytes, i32(more))
+	printf("%d\n", i32(Slots[T, n].more))
+}
+
+main: fun -> i32
+{
+	show[u16, 4]()
+	show[u16, 250]()
+	ret 0
+}
+
+ext
+{
+	fflush: fun(stream: ptr) -> i32
+	exit: fun(code: i32) -> never
+}
+
+when windows
+{
+	ext
+	{
+		write: ext("_write") fun(fd: i32, data: imm, count: u32) -> i32
+	}
+}
+else
+{
+	ext
+	{
+		write: fun(fd: i32, data: imm, count: u32) -> i32
+	}
+}
+
+panic: op(message: str, location: str) -> never
+{
+	val prefix = "Panic at "
+	val separator = ": "
+	val newline = "\n"
+	fflush(null)
+	write(2, prefix.data, u32(prefix.byteLength))
+	write(2, location.data, u32(location.byteLength))
+	write(2, separator.data, u32(separator.byteLength))
+	write(2, message.data, u32(message.byteLength))
+	write(2, newline.data, u32(newline.byteLength))
+	exit(101)
+}

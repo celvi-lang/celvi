@@ -1,0 +1,5 @@
+8 10
+10
+[stderr]
+Panic at open_type_static_faults.ce:10:19: addition overflow
+[exit code 101]

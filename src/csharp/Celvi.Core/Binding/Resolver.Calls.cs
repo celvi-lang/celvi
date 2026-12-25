@@ -528,6 +528,9 @@ public sealed partial class Resolver
 				new ResolvedValueParameterExpressionNode(parameter, n.Syntax),
 			_ => n
 		},
+		ResolvedGlobalExpressionNode n when _typePool.SubstituteStatic(n.Symbol, map,
+				new Dictionary<MetadataLoop, MetadataItem>()) is var symbol =>
+			new ResolvedGlobalExpressionNode(symbol, _signatures.GetGlobalType(symbol), n.Syntax),
 		ResolvedUnaryOpExpressionNode n =>
 			new ResolvedUnaryOpExpressionNode(SubstituteParametric(n.Operand, map), n.Operation, n.Syntax),
 		ResolvedBinaryOpExpressionNode n => new ResolvedBinaryOpExpressionNode(SubstituteParametric(n.Left, map),

@@ -106,15 +106,9 @@ public sealed partial class FunctionCopier
 	
 	private GlobalInfo MapGlobal(GlobalInfo global)
 	{
-		if (global.Symbol.ContainingType is not NamedTypeSymbol owner || !TypePool.ContainsTypeParameters(owner))
+		var symbol = _typePool.SubstituteStatic(global.Symbol, types, items);
+		if (symbol == global.Symbol)
 			return global;
-		
-		var instance = (NamedTypeSymbol)MapType(owner);
-		if (KeepsNames && TypePool.ContainsTypeParameters(instance))
-			return global;
-		
-		var symbol = _typePool.FindFormCopy(instance, global.Symbol, items) as GlobalSymbol ??
-		             instance.StaticFields.First(field => field.Definition == global.Symbol);
 		
 		return KeepsNames
 			? global with { Symbol = symbol, Type = MapType(global.Type) }

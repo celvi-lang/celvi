@@ -124,12 +124,20 @@ public sealed partial class ConstantEvaluator
 		return TypePool.ContainsTypeParameters(use) ? null : typePool.TypeConstantValue?.Invoke(use);
 	}
 	
-	private Constant? FoldGlobal(GlobalSymbol global) => findGlobal(global) switch
+	private Constant? FoldGlobal(GlobalSymbol global)
 	{
-		{ Fault: { } fault } => Wraps ? fault.Wrapped : null,
-		{ Value: { } value } => FoldStored(value),
-		_ => InvalidConstant.Instance
-	};
+		var isInstance = global is { ContainingType: NamedTypeSymbol { IsGenericInstance: true } };
+		if (isInstance && scope.Types is not null)
+			global = typePool.SubstituteStatic(global, scope.Types, scope.Items);
+		
+		return findGlobal(global) switch
+		{
+			{ Fault: { } fault } => Wraps ? fault.Wrapped : null,
+			{ Value: ParametricConstant } when isInstance => null,
+			{ Value: { } value } => FoldStored(value),
+			_ => InvalidConstant.Instance
+		};
+	}
 	
 	private Constant? FoldStored(Constant? value) => value switch
 	{

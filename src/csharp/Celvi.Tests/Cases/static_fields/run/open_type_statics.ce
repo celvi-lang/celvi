@@ -1,0 +1,128 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+Pair: rec
+{
+	first: usize
+	second: usize
+}
+
+Buffer[T]: rec
+{
+	size: const usize = sizeOf(T) + 6
+	sizes: const Pair = Pair(sizeOf(T), 2)
+	limit: val usize = sizeOf(T) * 100
+	plain: val usize = 9
+	count: var i32 = 0
+
+	getSize: fun -> usize => size
+	getSpan: fun(span: usize = size * 2) -> usize => span
+}
+
+Ring[T, const n: usize]: rec
+{
+	capacity: const usize = n
+	bytes: const usize = capacity * sizeOf(T)
+}
+
+Two[A, B]: rec
+{
+	first: const usize = sizeOf(A)
+	swapped: const usize = Two[B, A].first
+	both: const usize = first * 10 + swapped
+}
+
+Nest[T]: rec
+{
+	bytes: const usize = sizeOf(T)
+	twice: const usize = Nest[array[T, 2]].bytes
+	deeper: const usize = Nest[array[T, 3]].twice
+}
+
+Outer[T]: rec
+{
+	total: const usize = Buffer[T].size * 2
+	stored: val usize = Buffer[T].size + Ring[T, 4].bytes
+
+	add: fun(self) -> usize => Buffer[T].size + total
+}
+
+Measured: trait
+{
+	getBytes: fun(self) -> usize => Buffer[Self].size
+}
+
+u16: impl Measured { }
+i64: impl Measured { }
+
+Box[T]: rec
+{
+	value: T
+}
+
+Box[T: copy]: impl
+{
+	getInner: fun(self) -> usize => Buffer[T].size
+}
+
+measure[T]: const fun -> usize => Buffer[T].size + Ring[T, 2].capacity
+total: const usize = measure[u8]() + Outer[u16].total
+
+show[T]: fun
+{
+	const local = Buffer[T].size + 1
+	printf("%zu %zu %zu %zu", Buffer[T].size, Buffer[T].sizes.first, local, Buffer[T].getSize())
+	printf(" %zu %zu %zu\n", Ring[T, 3].bytes, Ring[array[T, 2], 3].bytes, measure[T]())
+}
+
+count[T]: fun
+{
+	Buffer[T].count += 1
+	val pointer = @Buffer[T].count
+	*pointer *= 2
+	printf("%d %zu %zu\n", Buffer[T].count, Buffer[T].limit, Buffer[T].plain)
+}
+
+capacity[const n: usize]: fun -> usize => Ring[u32, n].bytes
+
+swap[B, A]: fun -> usize => Two[A, B].both
+
+span[T]: fun(size: usize = Buffer[T].size, next: usize = Buffer[array[T, 2]].size) -> usize => size * 100 + next
+
+forward[U]: fun
+{
+	val get = fun -> usize => Buffer[U].size
+	printf("%zu %zu %zu\n", span[U](), Buffer[U].getSpan(), get())
+}
+
+name[T]: fun -> cstr
+{
+	if Buffer[T].size > 10
+		ret "big"
+	
+	ret match Buffer[T].size { 7 => "smallest", else => "small" }
+}
+
+main: fun -> i32
+{
+	show[u8]()
+	show[i64]()
+	count[u8]()
+	count[u8]()
+	count[u16]()
+	printf("%d %d %d\n", Buffer[u8].count, Buffer[u16].count, Buffer[u32].count)
+	printf("%zu %zu\n", capacity[5](), swap[u8, i32]())
+	printf("%zu %zu %zu\n", Nest[u16].twice, Nest[u16].deeper, Two[u8, i64].both)
+	printf("%zu %zu %zu\n", Outer[i32].total, Outer[i32].stored, Outer[i32]().add())
+	printf("%zu\n", total)
+	printf("%zu %zu\n", span[u8](), span[i32]())
+	forward[u8]()
+	forward[i32]()
+	printf("%s %s %s\n", name[u8](), name[u16](), name[i64]())
+	printf("%zu %zu %zu\n", 1u16.getBytes(), 1i64.getBytes(), Box(1i32).getInner())
+	ret 0
+}

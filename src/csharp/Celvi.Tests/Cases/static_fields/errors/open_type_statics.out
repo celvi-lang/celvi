@@ -1,0 +1,58 @@
+Error at open_type_statics.ce:11:2
+10 │ {
+11 │     size: const usize = Loop[T].size + 1
+         ╘══╛ 'size' depends on its own value
+
+Error at open_type_statics.ce:16:2
+15 │ {
+16 │     size: const usize = Growing[array[T, 2]].size
+         ╘══╛ 'size' depends on its own value
+
+Error at open_type_statics.ce:21:2
+20 │ {
+21 │     size: const usize = Right[array[T, 2]].size
+         ╘══╛ 'size' depends on its own value
+
+Error at open_type_statics.ce:26:2
+25 │ {
+26 │     size: const usize = Left[T].size
+         ╘══╛ 'size' depends on its own value
+
+Error at open_type_statics.ce:33:22
+32 │ {
+33 │     size: const usize = measure[array[T, 2]]()
+                             ╘════════════════════╛ Evaluating 'measure' recurses too deeply
+
+Error at open_type_statics.ce:33:22
+32 │ {
+33 │     size: const usize = measure[array[T, 2]]()
+                             ╘════════════════════╛ Panic in 'measure': constant overflow
+                                                  | On line 33
+
+Error at open_type_statics.ce:38:21
+37 │ half: const u8 = divide[2]()
+38 │ nothing: const u8 = divide[0]()
+                         ╘═════════╛ Panic in 'divide': division by zero
+                                   | On line 5
+
+Error at open_type_statics.ce:42:13
+41 │ {
+42 │     val none = Slots[T, 0].per
+                    ╘═════════════╛ 'Slots[T, 0].per' has no constant value
+
+Error at open_type_statics.ce:43:22
+42 │ val none = Slots[T, 0].per
+43 │ var text: array[u8, Slots[T, 1].size]
+                         ╘══════════════╛ 'Slots[T, 1].size' is not a constant
+
+Error at open_type_statics.ce:44:2
+43 │ var text: array[u8, Slots[T, 1].size]
+44 │ Slots[T, 1].size = 2
+     ╘══════════════╛ Cannot reassign values
+
+Error at open_type_statics.ce:45:6
+44 │ Slots[T, 1].size = 2
+45 │ ret Deep[u8].size + usize(half) + usize(none) + text.length
+         ╘═══════════╛ 'Deep[u8].size' has no constant value
+
+[compilation failed]
