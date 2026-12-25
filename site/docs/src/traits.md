@@ -275,7 +275,7 @@ Operator '+' between 'i32' and 'i32' is built in
 
 ### Constructors
 
-A constructor requirement lets generic code build a `T` with `T(...)`. A type meets it the way it meets a [`new(...)` constraint](generics.md#new): with a declared constructor that takes the same parameters, or, when it declares none, with its field-by-field constructor. Built-in conversions count, so `u64` meets `new: op(capacity: usize)` with its conversion from `usize`:
+A constructor requirement lets generic code build a `T` with `T(...)`. A type meets it much as it meets a [`new(...)` constraint](generics.md#new): with a declared constructor that has exactly the same parameters, or, when it declares none, with its field-by-field constructor. Built-in conversions count, so `u64` meets `new: op(capacity: usize)` with its conversion from `usize`:
 
 ```celvi
 ~ mod example

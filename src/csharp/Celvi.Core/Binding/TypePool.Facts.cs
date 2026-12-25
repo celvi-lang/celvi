@@ -1,6 +1,5 @@
 ﻿using System.Collections.Immutable;
 using System.Numerics;
-using Celvi.Core.Binding.Constants;
 using Celvi.Core.Binding.Conversions;
 using Celvi.Core.Collections;
 using Celvi.Core.Symbols;
@@ -151,12 +150,6 @@ public sealed partial class TypePool
 		for (var i = 0; i < Math.Min(given, fixedCount); i++)
 		{
 			if (!ParameterMatches(candidate.GetMode(i), candidate.ParameterTypes[i], expected, i, allowsStandIns))
-				return false;
-		}
-		
-		for (var i = given; i < fixedCount; i++)
-		{
-			if (candidate.Defaults[i - required] is ParametricConstant)
 				return false;
 		}
 		

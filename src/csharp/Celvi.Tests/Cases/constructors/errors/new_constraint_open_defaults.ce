@@ -1,0 +1,36 @@
+mod test
+
+Hidden[T]: rec
+{
+	total: usize
+
+	new: pvt op(count: i32, size: usize = sizeOf(T))
+	{
+		self.total = usize(count) * size
+	}
+}
+
+Buffer[T, const parts: i32]: rec
+{
+	total: usize
+
+	new: op(count: i32, size: usize = sizeOf(T), share: i32 = 100 / parts)
+	{
+		self.total = usize(count * share) * size
+	}
+}
+
+make[C: new(i32)]: fun -> C => C(10)
+create[C: new]: fun -> C => C()
+pair[C: new(i32, i32)]: fun -> C => C(1, 2)
+
+main: fun -> i32
+{
+	val a = make[Hidden[u8]]()
+	val b = create[Buffer[u8, 4]]()
+	val c = pair[Buffer[u8, 4]]()
+	val d = Buffer[u8, 0](10)
+	val e = Buffer[u8, 0](10, 1, 1)
+	val f = make[Buffer[u8, 4]]()
+	ret 0
+}

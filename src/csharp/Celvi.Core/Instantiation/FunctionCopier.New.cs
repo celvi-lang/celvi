@@ -38,7 +38,7 @@ public sealed partial class FunctionCopier
 		var signature = constructor.Signature;
 		var given = args.Count;
 		for (var i = given; i < signature.FixedCount; i++)
-			args.Add(Fold(_typePool.GetDefault(constructor, i - signature.RequiredCount), location));
+			args.Add(Operand(Fold(_typePool.GetDefault(constructor, i - signature.RequiredCount), location)));
 		
 		VariableValue? values = null;
 		if (signature.HasVariadicParameter && given <= signature.FixedCount)

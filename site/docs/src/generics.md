@@ -672,7 +672,7 @@ Cannot use uninitialized values
 
 ### new
 
-`T: new` asks for a constructor without parameters, and `T: new(usize)` for one that takes a `usize`; the generic code then calls it as `T()` or `T(64)`. A type meets it with a declared constructor that takes exactly those parameter types, or, when it declares no constructor, with its field-by-field constructor or, for `new`, with `T()`. Built-in conversions count too, so `f64` meets `new(usize)`:
+`T: new` asks for a constructor without parameters, and `T: new(usize)` for one that takes a `usize`; the generic code then calls it as `T()` or `T(64)`. A type meets it with a declared constructor that takes exactly those parameter types, followed by any parameters that have defaults, or, when it declares no constructor, with its field-by-field constructor or, for `new`, with `T()`. Built-in conversions count too, so `f64` meets `new(usize)`:
 
 ```celvi
 ~ mod example
@@ -697,6 +697,16 @@ Buffer: rec
 	}
 }
 
+Grid[T]: rec
+{
+	bytes: usize
+
+	new: op(count: usize, size: usize = sizeOf(T))
+	{
+		self.bytes = count * size
+	}
+}
+
 Point: rec
 {
 	x: i32
@@ -711,14 +721,15 @@ main: fun
 {
 	val a = make[Buffer]()
 	val b = sized[Buffer]()
+	val g = sized[Grid[f32]]()
 	val p = make[Point]()
 	val c = sized[f64]()
-	printf("%zu %zu %d %.1f\n", a.size, b.size, p.x, c)
+	printf("%zu %zu %zu %d %.1f\n", a.size, b.size, g.bytes, p.x, c)
 }
 ```
 
 ```output
-16 64 0 64.0
+16 64 256 0 64.0
 ```
 
 The parameter list can name several types, pointers included, as in `new(i32, i32)` or `new(imm[T], usize)`. A type that has no such constructor doesn't meet the constraint:

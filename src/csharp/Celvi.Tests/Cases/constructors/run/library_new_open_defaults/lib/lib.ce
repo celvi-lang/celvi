@@ -1,0 +1,15 @@
+mod lib
+
+double[T]: const fun -> usize => sizeOf(T) * 2
+
+Buffer[T]: pub rec
+{
+	total: usize
+
+	new: op(count: i32, size: usize = double[T]())
+	{
+		self.total = usize(count) * size
+	}
+}
+
+make[C: new(i32)]: pub fun -> C => C(10)

@@ -1,0 +1,25 @@
+Error at new_constraint_open_defaults.ce:29:15
+28 │ {
+29 │     val a = make[Hidden[u8]]()
+                      ╘════════╛ 'make' requires 'C: new(i32)'
+                               | 'Hidden[u8](i32)' is private to its type
+
+Error at new_constraint_open_defaults.ce:30:17
+29 │ val a = make[Hidden[u8]]()
+30 │ val b = create[Buffer[u8, 4]]()
+                    ╘═══════════╛ 'create' requires 'C: new'
+                                | 'Buffer[u8, 4]' has no constructor without parameters
+
+Error at new_constraint_open_defaults.ce:31:15
+30 │ val b = create[Buffer[u8, 4]]()
+31 │ val c = pair[Buffer[u8, 4]]()
+                  ╘═══════════╛ 'pair' requires 'C: new(i32, i32)'
+                              | 'Buffer[u8, 4]' has no constructor taking 'i32, i32'
+
+Error at new_constraint_open_defaults.ce:32:10
+31 │ val c = pair[Buffer[u8, 4]]()
+32 │ val d = Buffer[u8, 0](10)
+             ╘═══════════════╛ The default value of 'share' has no constant value
+                             | On line 17: division by zero
+
+[compilation failed]

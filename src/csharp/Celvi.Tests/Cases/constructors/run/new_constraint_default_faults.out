@@ -1,0 +1,13 @@
+argument 10
+constructed
+250
+constructed
+shown
+constructed
+shown
+argument 10
+150
+argument 10
+[stderr]
+Panic at new_constraint_default_faults.ce:23:33: addition overflow
+[exit code 101]

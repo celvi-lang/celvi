@@ -1,0 +1,26 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+Local[T]: rec
+{
+	size: usize
+
+	new: op(count: i32, size: usize = sizeOf(T) + 1)
+	{
+		self.size = usize(count) + size
+	}
+}
+
+build[C: new(i32)]: fun -> C => C(3)
+
+relay[T]: fun -> usize => build[lib.Buffer[T]]().total + lib.make[Local[T]]().size
+
+main: fun
+{
+	printf("%zu %zu\n", build[lib.Buffer[u32]]().total, lib.make[lib.Buffer[u16]]().total)
+	printf("%zu %zu\n", lib.make[Local[u8]]().size, relay[u64]())
+}

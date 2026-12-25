@@ -1,0 +1,150 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+View[T]: rec
+{
+	data: ptr[T]
+	length: usize
+}
+
+Loud: own rec
+{
+	id: i32
+
+	drop: op
+	{
+		printf("drop %d\n", self.id)
+	}
+}
+
+Buffer[T]: rec
+{
+	total: usize
+
+	new: op(count: i32, size: usize = sizeOf(T))
+	{
+		self.total = usize(count) * size
+	}
+}
+
+Named[T]: rec
+{
+	name: cstr
+	size: usize
+
+	new: op(name: cstr = typeOf(T).name, size: usize = sizeOf(T) * 2)
+	{
+		self.name = name
+		self.size = size
+	}
+}
+
+Mixed[T, const extra: i32]: rec
+{
+	total: i32
+
+	new: op(first: i32, second: i32 = extra, third: i32 = 3)
+	{
+		self.total = first * 100 + second * 10 + third
+	}
+}
+
+Rest[T]: rec
+{
+	total: usize
+
+	new: op(size: usize = sizeOf(T), ...rest: View[i32])
+	{
+		self.total = size * 10 + rest.length
+	}
+}
+
+Holder[T]: own rec
+{
+	inner: Loud
+	size: usize
+
+	new: op(id: i32, size: usize = sizeOf(T))
+	{
+		self.inner = Loud(id)
+		self.size = size
+	}
+}
+
+make[C: new(i32)]: fun -> C => C(10)
+create[C: new]: fun -> C => C()
+sized[C: new(usize)]: fun -> C => C(7)
+pair[C: new(i32, i32)]: fun -> C => C(1, 2)
+
+reset[C: new]: fun(place: ptr[C])
+{
+	*place = C()
+}
+
+relay[T]: fun -> usize => make[Buffer[T]]().total + create[Named[T]]().size
+
+Built: trait req new(i32)
+{
+	build: fun -> Self => Self(5)
+}
+
+Shelf[T]: rec
+{
+	size: usize
+
+	new: op(count: i32, size: usize = sizeOf(T))
+	{
+		self.size = usize(count) + size
+	}
+}
+
+Shelf[T]: impl Built
+
+Item: rec
+{
+	a: i32
+	b: u16
+}
+
+each[T]: fun
+{
+	for field in typeOf(T).fields
+		printf("%s %zu\n", field.name, create[Named[field.type]]().size)
+}
+
+Maker[C: new(i32)]: rec
+{
+	made: C
+
+	new: op
+	{
+		self.made = C(3)
+	}
+}
+
+main: fun
+{
+	printf("%zu %zu\n", make[Buffer[u32]]().total, make[Buffer[array[u8, 3]]]().total)
+	val named = create[Named[f64]]()
+	printf("%s %zu\n", named.name, named.size)
+	printf("%d %d\n", make[Mixed[u8, 4]]().total, pair[Mixed[u8, 4]]().total)
+	printf("%zu %zu\n", create[Rest[u16]]().total, sized[Rest[u16]]().total)
+	printf("%zu %zu\n", relay[u8](), relay[i64]())
+	printf("%zu\n", Shelf[u16].build().size)
+	printf("%zu\n", Maker[Buffer[u64]]().made.total)
+
+	var again = Named[u8]("again", 9)
+	reset(@again)
+	printf("%s %zu\n", again.name, again.size)
+
+	val holder = make[Holder[u32]]()
+	printf("%zu\n", holder.size)
+
+	each[Item]()
+	val function = create[Named[u64]]
+	printf("%s\n", function().name)
+}

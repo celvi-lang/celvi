@@ -1,0 +1,104 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+Buffer[const parts: i32]: rec
+{
+	total: i32
+
+	new: op(count: i32, share: i32 = 100 / parts)
+	{
+		printf("constructed\n")
+		self.total = count * share
+	}
+}
+
+Stepped[const start: u8]: rec
+{
+	total: i32
+
+	new: op(count: i32, step: u8 = start + 10)
+	{
+		self.total = count * i32(step)
+	}
+}
+
+Shown: trait
+{
+	show: fun(self)
+}
+
+Wrapped[C]: rec
+{
+	value: C
+}
+
+Wrapped[C: new(i32)]: impl Shown
+{
+	show: fun(self) => printf("shown\n")
+}
+
+present[S: Shown]: fun(value: imm[S]) => value.show()
+
+wrap[const parts: i32]: fun
+{
+	val wrapped = Wrapped[Buffer[parts]](Buffer[parts](1, 2))
+	present(@wrapped)
+}
+
+note: fun(value: i32) -> i32
+{
+	printf("argument %d\n", value)
+	ret value
+}
+
+make[C: new(i32)]: fun -> C => C(note(10))
+
+main: fun -> i32
+{
+	printf("%d\n", make[Buffer[4]]().total)
+	wrap[4]()
+	wrap[0]()
+	printf("%d\n", make[Stepped[5]]().total)
+	printf("%d\n", make[Stepped[250]]().total)
+	printf("%d\n", make[Buffer[0]]().total)
+	ret 0
+}
+
+ext
+{
+	fflush: fun(stream: ptr) -> i32
+	exit: fun(code: i32) -> never
+}
+
+when windows
+{
+	ext
+	{
+		write: ext("_write") fun(fd: i32, data: imm, count: u32) -> i32
+	}
+}
+else
+{
+	ext
+	{
+		write: fun(fd: i32, data: imm, count: u32) -> i32
+	}
+}
+
+panic: op(message: str, location: str) -> never
+{
+	val prefix = "Panic at "
+	val separator = ": "
+	val newline = "\n"
+	fflush(null)
+	write(2, prefix.data, u32(prefix.byteLength))
+	write(2, location.data, u32(location.byteLength))
+	write(2, separator.data, u32(separator.byteLength))
+	write(2, message.data, u32(message.byteLength))
+	write(2, newline.data, u32(newline.byteLength))
+	exit(101)
+}

@@ -51,8 +51,8 @@ trait
 | `copy` | types not declared `own` that hold nothing that cannot be copied | copy a `T`, use it after passing it on, and read it through a pointer with `*` |
 | `drop` | types with a destructor, declared or from a field | |
 | `default` | types whose all-zero value is valid | declare a `T` without a value, which starts as zeros, and call `T()` |
-| `new` | types with a constructor that takes nothing, or the field-by-field one when they declare none | call `T()` |
-| `new(usize)` | types with a constructor that takes exactly those types, built-in conversions included | call `T(64)` |
+| `new` | types with a constructor that needs no arguments, or the field-by-field one when they declare none | call `T()` |
+| `new(usize)` | types with a constructor that takes exactly those types, followed by any parameters with defaults, built-in conversions included | call `T(64)` |
 | `null` | pointers, `cstr`, and `ext fun` types | use `null` as a `T` and compare a `T` with it |
 | `ext` | types that can cross into C | use `T` in `ext` signatures |
 | `atomic` | types the target can access atomically | load, store, and compare-and-swap a `T` with `atomic`, with updates such as `+=` checked for each type used |
