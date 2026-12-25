@@ -579,6 +579,29 @@ main: fun
 7
 ```
 
+The value can also be a field or an element of something that isn't stored. The whole value is then kept, so a pointer to one element of an array reaches the others too:
+
+```celvi
+~ mod example
+~
+~ ext
+~ {
+~ 	printf: fun(format: cstr, ...) -> i32
+~ }
+~
+squares: fun(n: i32) -> array[i32, 3] => [n * n, (n + 1) * (n + 1), (n + 2) * (n + 2)]
+
+main: fun
+{
+	val middle = @squares(4)[1]
+	printf("%d %d %d\n", *(middle - 1), *middle, *(middle + 1))
+}
+```
+
+```output
+16 25 36
+```
+
 Because it stands for a `val`, the pointer is an `imm`, and the value lives until the end of the block, not the end of the statement. For a type with a destructor, that's when the destructor runs:
 
 ```celvi
@@ -702,7 +725,7 @@ main: fun
 307200
 ```
 
-Copying a large constant on every call is rarely wanted, so a copy of more than 256 bytes is a warning, "Copies 1024 bytes". In generic code, where the size depends on a type parameter, it reads "May copy 1024 bytes or more". A module variable declared with `val` is stored once, and its address copies nothing, so it suits large tables better. It can't be used where a constant is needed, such as an array's length.
+Copying a large constant on every call is rarely wanted, so a copy of more than 256 bytes is a warning, "Copies 1024 bytes". In generic code, where the size depends on a type parameter, it reads "May copy 1024 bytes or more". The address of a field or an element copies the whole constant, so `@table[1]` gets the warning when `table` is large. A module variable declared with `val` is stored once, and its address copies nothing, so it suits large tables better. It can't be used where a constant is needed, such as an array's length.
 
 The same holds wherever a pointer to a value without a name is made without writing `@`. A method, property, indexer or [conversion](conversions.md#receivers) with a `self` receiver gets the address of its value, so `open(1).describe()` keeps the file until the end of the block. So do a loop such as `for @x in names()` and a match with `@` bindings on the result of a call. A receiver taken with `own self` is moved instead, and destroyed by the method.
 

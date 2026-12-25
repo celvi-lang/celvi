@@ -1,0 +1,50 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+Grid: rec
+{
+	name: i32
+	cells: array[i32, 3]
+}
+
+at: const fun(n: usize) -> usize => n
+
+cells: const array[i32, 3] = [1, 2, 3]
+grid: const Grid = Grid(7, [4, 5, 6])
+
+make: const fun -> Grid => Grid(8, [7, 8, 9])
+build: const fun(n: i32) -> Grid => Grid(n, [n, n + 1, n + 2])
+
+inLiteral: const i32 = *(@[1, 2, 3][1] + 1)
+inConstant: const i32 = *(@cells[0] + 2)
+inField: const i32 = *(@grid.cells[0] + 2)
+inFixedCall: const i32 = *(@make().cells[0] + 2)
+inCall: const i32 = *(@build(5).cells[0] + 2)
+inRecord: const i32 = *(@Grid(1, [2, 3, 4]).cells[0] + 2)
+middle: const imm[i32] = @cells[at(1)]
+afterMiddle: const i32 = *(middle + 1)
+built: const imm[i32] = @build(20).cells[1]
+beforeBuilt: const i32 = *(built - 1)
+made: const imm[i32] = @make().cells[1]
+zero: const i32 = Grid().cells[at(2)]
+zeroMiddle: const imm[i32] = @Grid().cells[1]
+afterZero: const i32 = *(zeroMiddle + 1)
+
+main: fun -> i32
+{
+	val five = 5
+	val one: usize = 1
+	printf("%d %d %d\n", *(@[1, 2, 3][one] + 1), *(@cells[one - 1] + 2), *(@grid.cells[one - 1] + 2))
+	printf("%d %d %d\n", *(@make().cells[0] + 2), *(@build(five).cells[0] + 2),
+		*(@Grid(1, [2, 3, five - 1]).cells[0] + 2))
+	printf("%d %d %d\n", inLiteral, inConstant, inField)
+	printf("%d %d %d\n", inFixedCall, inCall, inRecord)
+	printf("%d %d\n", *middle, afterMiddle)
+	printf("%d %d %d\n", *built, beforeBuilt, *(made + 1))
+	printf("%d %d %d\n", zero, *zeroMiddle, afterZero)
+	ret 0
+}

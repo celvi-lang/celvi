@@ -12,6 +12,8 @@ internal sealed class Cell(Constant? value)
 
 internal sealed record Place(Cell Root, ImmutableArray<PlaceStep> Path)
 {
+	public bool IsPastEnd { get; init; }
+	
 	public Place Then(PlaceStep step) => this with { Path = Path.Add(step) };
 }
 

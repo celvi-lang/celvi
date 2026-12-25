@@ -1,3 +1,5 @@
+using Celvi.Core.Binding;
+using Celvi.Core.Binding.Constants;
 using Celvi.Core.Binding.Nodes;
 using Celvi.Core.Symbols;
 using Celvi.Core.Text;
@@ -28,10 +30,14 @@ public sealed partial class Lowerer
 		}
 		
 		public Value Visit(ResolvedVarExpressionNode node) =>
-			new VariableValue(new(node.Symbol, node.Type), node.Syntax.SourceLocation);
+			KeepsNames && node.Symbol is LocalVariableSymbol { ConstantValue: ParametricConstant { Value: var value } }
+				? VisitNode(value)
+				: new VariableValue(new(node.Symbol, node.Type), node.Syntax.SourceLocation);
 		
 		public Value Visit(ResolvedGlobalExpressionNode node) =>
-			new GlobalValue(_getGlobalInfo(node.Symbol), node.Syntax.SourceLocation);
+			new GlobalValue(
+				_getGlobalInfo?.Invoke(node.Symbol) ?? new GlobalInfo { Symbol = node.Symbol, Type = node.Type },
+				node.Syntax.SourceLocation);
 		
 		private void Declare(LocalVariableSymbol symbol, Value value, SourceLocation location, int scopeId = 0)
 		{

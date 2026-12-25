@@ -22,6 +22,7 @@ public enum AnswerKind
 	Constant,
 	Global,
 	ConstantBody,
+	ConstantSteps,
 	FoldedFunction,
 	Attributes,
 	Template

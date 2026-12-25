@@ -1,0 +1,31 @@
+Error at constant_function_memory.ce:45:25
+44 │ readable: const i32 = last(2)
+45 │ unreadable: const i32 = last(3)
+                             ╘═════╛ Panic in 'last': index out of bounds
+                                   | On line 13
+
+Error at constant_function_memory.ce:47:25
+46 │ writable: const i32 = store(2)
+47 │ unwritable: const i32 = store(3)
+                             ╘══════╛ Panic in 'store': index out of bounds
+                                    | On line 20
+
+Error at constant_function_memory.ce:49:25
+48 │ isSet: const bool = flag(1)
+49 │ isUnclear: const bool = flag(2)
+                             ╘═════╛ Cannot evaluate 'flag' at compile time
+                                   | On line 27
+
+Error at constant_function_memory.ce:50:22
+49 │ isUnclear: const bool = flag(2)
+50 │ isNull: const bool = point(0)
+                          ╘══════╛ Cannot evaluate 'point' at compile time
+                                 | On line 33
+
+Error at constant_function_memory.ce:51:20
+50 │ isNull: const bool = point(0)
+51 │ aimed: const u64 = aim(0)
+                        ╘════╛ Cannot evaluate 'aim' at compile time
+                             | On line 40
+
+[compilation failed]

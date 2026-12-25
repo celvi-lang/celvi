@@ -11,22 +11,25 @@ namespace Celvi.Core.Instantiation;
 public sealed partial class FunctionCopier : ValueRebuilder
 {
 	private readonly TypePool _typePool;
-	private readonly ModuleIndex _modules;
+	private readonly ModuleIndex? _modules;
 	private readonly DiagnosticList _diagnostics;
 	private readonly LoweredFunction _source;
 	private readonly LoweredFunction _copy;
 	private readonly List<BasicBlock> _order;
 	private readonly IEnumerable<Symbol>? _siblings;
+	private readonly bool _mayBeOpen;
 	private readonly Dictionary<BasicBlock, BasicBlock> _blocks = [];
 	private readonly Dictionary<RegisterValue, Value> _registers = [];
 	private readonly Dictionary<VariableSymbol, LocalVariableSymbol> _locals = [];
 	private IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol> types;
-	private Dictionary<MetadataLoop, MetadataItem> items = [];
+	private Dictionary<MetadataLoop, MetadataItem> items;
 	private BasicBlock target = null!;
 	private int temporaryCount;
 	
-	private FunctionCopier(LoweredFunction source, FunctionInfo info, TypePool typePool, ModuleIndex modules,
-		DiagnosticList diagnostics)
+	private bool KeepsNames => _modules is null;
+	
+	private FunctionCopier(LoweredFunction source, FunctionInfo info, CopyScope scope, TypePool typePool,
+		ModuleIndex? modules, DiagnosticList diagnostics)
 	{
 		_typePool = typePool;
 		_modules = modules;
@@ -35,25 +38,32 @@ public sealed partial class FunctionCopier : ValueRebuilder
 		_copy = new(info) { Generated = source.Generated };
 		var order = CfgUtils.GetReversePostorder(source);
 		_order = [..order, ..source.Blocks.Except(order)];
-		if (TemplateScope.FindCopy(info.Symbol) is { IsEmpty: false } template)
-		{
-			items = new(template.Items);
-			_siblings = template.Siblings?.Invoke();
-		}
-		
-		types = typePool.ActivateIndexed(info.Symbol, items, TemplateScope.CreateMap(info), [])!;
+		types = scope.Types;
+		items = scope.Items.ToDictionary();
+		_siblings = scope.Siblings;
+		_mayBeOpen = scope.MayBeOpen;
 	}
 	
 	public static LoweredFunction Copy(LoweredFunction source, FunctionInfo info, TypePool typePool,
 		ModuleIndex modules, DiagnosticList diagnostics)
 	{
-		var copier = new FunctionCopier(source, info, typePool, modules, diagnostics);
-		var entry = copier._copy.AddBlock(source.Blocks[0].Label);
-		copier._blocks[source.Blocks[0]] = entry;
-		copier.CopyBlocks(source.Blocks, source.Blocks[0], entry, "");
-		copier._copy.Blocks.RemoveUnreachable();
-		LoweredChecker.CheckCopy(copier._copy, typePool);
-		return copier._copy;
+		var copier = new FunctionCopier(source, info, CopyScope.Of(info, typePool), typePool, modules, diagnostics);
+		var copy = copier.Copy();
+		LoweredChecker.CheckCopy(copy, typePool);
+		return copy;
+	}
+	
+	public static LoweredFunction CopyToInterpret(LoweredFunction source, FunctionInfo info, CopyScope scope,
+		TypePool typePool) => new FunctionCopier(source, info, scope, typePool, null, new()).Copy();
+	
+	private LoweredFunction Copy()
+	{
+		var start = _source.Blocks[0];
+		var entry = _copy.AddBlock(start.Label);
+		_blocks[start] = entry;
+		CopyBlocks(_source.Blocks, start, entry, "");
+		_copy.Blocks.RemoveUnreachable();
+		return _copy;
 	}
 	
 	private void CopyBlocks(IEnumerable<BasicBlock> blocks, BasicBlock start, BasicBlock startCopy, string suffix)

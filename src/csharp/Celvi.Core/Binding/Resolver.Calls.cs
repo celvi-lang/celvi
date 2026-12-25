@@ -654,7 +654,7 @@ public sealed partial class Resolver
 	
 	private IResolvedExpressionNode StoreTemporary(IResolvedExpressionNode receiver) =>
 		!IsAddressable(receiver) && IsTemporary(receiver)
-			? new ResolvedTemporaryExpressionNode(MaterializeAsDefault(receiver), receiver.Syntax)
+			? HoldValue(MaterializeAsDefault(receiver))
 			: receiver;
 	
 	private IResolvedExpressionNode VisitArgument(IExpressionNode node, IEnumerable<TypeSymbol> expected,

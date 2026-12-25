@@ -1,0 +1,175 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+one: var i32 = 1
+
+Choice: enum
+{
+	none
+	some(value: i32)
+
+	?: const op(own self) -> i32 => match self
+	{
+		some(val value) => value
+		none => ret none
+	}
+}
+
+half: const fun(x: i32) -> Choice
+{
+	if x % 2 != 0
+		ret Choice.none
+
+	ret Choice.some(x / 2)
+}
+
+quarter: const fun(x: i32) -> Choice
+{
+	var count = 0
+	defer count += 1
+	val h = half(x)?
+	ret half(h)
+}
+
+orZero: const fun(choice: Choice) -> i32 => match choice
+{
+	some(val value) => value
+	none => 0
+}
+
+Numbers: rec
+{
+	from: i32
+	to: i32
+
+	in: const op(self) -> Cursor => Cursor(self.from - 1, self.to)
+}
+
+Cursor: rec
+{
+	at: i32
+	end: i32
+
+	for: const op(mut self) -> bool
+	{
+		self.at += 1
+		ret self.at < self.end
+	}
+
+	*: const op(self) -> imm[i32] => @self.at
+}
+
+collect: const fun(from: i32, to: i32) -> i32
+{
+	var total = 0
+	for number, i in Numbers(from, to)
+	{
+		if number == 5
+			cont
+
+		total = total * 10 + number + i
+	}
+
+	for @number in Numbers(from, to)
+		total += *number
+
+	ret total
+}
+
+Total: rec
+{
+	sum: i32
+
+	add: const fun(self, x: i32) -> Total => Total(self.sum + x)
+	doubled: prop i32
+	{
+		const get(self) => self.sum * 2
+		const set(mut self, value) => self.sum = value / 2
+	}
+
+	shared: const i32 = 11
+	seed: const fun -> i32 => Total.shared + 1
+}
+
+props: const fun(x: i32) -> i32
+{
+	var t = Total(x).add(2).add(3)
+	t.doubled += 10
+	t.doubled = t.doubled + Total.seed()
+	ret t.sum
+}
+
+Tree: rec
+{
+	left: imm[Tree]
+	right: imm[Tree]
+	value: i32
+}
+
+sum: const fun(tree: imm[Tree]) -> i32
+{
+	if tree == null
+		ret 0
+
+	ret sum(tree.left) + sum(tree.right) + tree.value
+}
+
+leaf: const Tree = Tree(null, null, 4)
+tree: const Tree = Tree(@leaf, @Tree(@leaf, null, 10), 1)
+
+show[T: copy]: const fun(value: T) -> i32
+{
+	if T == i32
+		ret value + 1
+	else if T == bool
+		ret 77
+
+	ret -1
+}
+
+fields[T]: const fun(value: imm[T]) -> i32
+{
+	var total = 0
+	for field, i in typeOf(T).fields
+	{
+		if field.type == i32
+			total = total * 10 + field.of(*value) + i32(i)
+		else
+			total += 500
+	}
+
+	ret total
+}
+
+Mixed: rec
+{
+	a: i32
+	b: bool
+	c: i32
+}
+
+
+g1: const array[i32, 4] = [orZero(quarter(20)), orZero(quarter(6)), orZero(quarter(3)), orZero(half(8))]
+g2: const i32 = props(4)
+g3: const i32 = sum(@tree)
+g4: const array[i32, 3] = [show(4), show(true), show(2.5)]
+g5: const i32 = fields(@Mixed(3, true, 6))
+g6: const Choice = quarter(12)
+g7: const i32 = match half(10) { some(val v) => v + g1[0], none => 0 }
+g8: const i32 = collect(3, 7)
+g9: const bool = quarter(8) is some(val v) && v == 2
+
+main: fun -> i32
+{
+	printf("%d %d %d %d\n", g1[0], g1[1], g1[2], g1[3])
+	printf("%d %d %d %d\n", orZero(quarter(20 * one)), orZero(quarter(6 * one)), orZero(quarter(3 * one)), orZero(half(8 * one)))
+	printf("%d %d %d %d\n", g2, props(4 * one), g3, sum(@tree))
+	printf("%d %d %d %d %d %d\n", g4[0], g4[1], g4[2], show(4 * one), show(one == 1), show(2.5 * f64(one)))
+	printf("%d %d %d %d %d\n", g5, fields(@Mixed(3 * one, true, 6)), orZero(g6), g7, g9)
+	printf("%d %d\n", g8, collect(3 * one, 7))
+	ret 0
+}

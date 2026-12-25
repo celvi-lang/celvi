@@ -1,0 +1,93 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+Point: rec
+{
+	x: i32
+	y: i32
+}
+
+Shape: enum
+{
+	none
+	square(side: i32)
+	corner(at: Point)
+}
+
+read: const fun(p: imm[i32]) -> i32 => *p
+
+digits: const fun(first: i32) -> i32
+{
+	val shapes = [Shape.square(first), Shape.square(2), Shape.square(3)]
+	var total = 0
+	for shape in shapes
+	{
+		if shape is square(val side)
+			total = total * 10 + read(@side)
+	}
+
+	ret total
+}
+
+arms: const fun(first: i32) -> i32
+{
+	val shapes = [Shape.square(first), Shape.square(2), Shape.square(3)]
+	var total = 0
+	for shape in shapes
+	{
+		match shape
+		{
+			square(val side) => total = total * 10 + read(@side)
+			else => {}
+		}
+	}
+
+	ret total
+}
+
+turns: const fun(first: i32) -> i32
+{
+	val shapes = [Shape.square(first), Shape.square(2), Shape.square(3)]
+	var total = 0
+	var i: usize = 0
+	while i < shapes.length
+	{
+		if shapes[i] is square(val side) && read(@side) > 1
+			total = total * 10 + read(@side)
+
+		i += 1
+	}
+
+	ret total
+}
+
+corners: const fun(first: i32) -> i32
+{
+	var shape = Shape.corner(Point(0, first))
+	var total = 0
+	for i in 2..5
+	{
+		total = total * 10 + match shape { corner(val at) => at.y, else => 0 }
+		shape = Shape.corner(Point(0, i))
+	}
+
+	ret total
+}
+
+atCompileTime: const i32 = digits(1)
+atArms: const i32 = arms(1)
+atTurns: const i32 = turns(1)
+atCorners: const i32 = corners(1)
+
+main: fun -> i32
+{
+	printf("%d %d\n", atCompileTime, digits(1))
+	printf("%d %d\n", atArms, arms(1))
+	printf("%d %d\n", atTurns, turns(1))
+	printf("%d %d\n", atCorners, corners(1))
+	ret 0
+}

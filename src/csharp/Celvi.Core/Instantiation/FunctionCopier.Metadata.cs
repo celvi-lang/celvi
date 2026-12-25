@@ -11,6 +11,12 @@ namespace Celvi.Core.Instantiation;
 
 public sealed partial class FunctionCopier
 {
+	private bool IsOpen(Value value) => value is MetadataValue v &&
+	                                    (v.Loop is null
+		                                    ? _mayBeOpen && v.Described is { } described &&
+		                                      TypePool.ContainsTypeParameters(MapType(described))
+		                                    : !items.ContainsKey(v.Loop) || v.Parts.Any(IsOpen));
+	
 	private Value CopyMetadata(MetadataValue v)
 	{
 		var item = v.Loop is null ? null : items[v.Loop];
@@ -39,6 +45,7 @@ public sealed partial class FunctionCopier
 				v.Described is null ? null : MapType(v.Described), MapType(v.Tested!)) is { } attribute
 				? new UnaryOpValue(type, new FoldedValue(attribute.Value, location), UnaryOperation.AddressOf, location)
 				: new ConstantValue(type, null),
+			_ when KeepsNames => v,
 			_ => throw new InvalidOperationException()
 		};
 	}

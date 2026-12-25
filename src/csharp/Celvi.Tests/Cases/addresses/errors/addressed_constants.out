@@ -51,7 +51,12 @@ Warning at addressed_constants.ce:62:7
 Warning at addressed_constants.ce:63:7
 62 │ see(@grid)
 63 │ see(@grid[1])
-          ╘═════╛ Copies 400 bytes
+          ╘══╛ Copies 800 bytes
+
+Warning at addressed_constants.ce:64:7
+63 │ see(@grid[1])
+64 │ see(@grid[1][2])
+          ╘══╛ Copies 800 bytes
 
 Warning at addressed_constants.ce:66:14
 65 │ generic[i32]()

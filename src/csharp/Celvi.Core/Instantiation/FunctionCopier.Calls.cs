@@ -19,6 +19,9 @@ public sealed partial class FunctionCopier
 				? _nothing
 				: new ZeroValue(function.Signature.ReturnType);
 		
+		if (KeepsNames && !_typePool.IsConstantCall(function))
+			return new CallValue(function, args, location);
+		
 		switch (function.DynReceiver is null ? _typePool.FindWitness(function) : null)
 		{
 			case NativeWitness native:

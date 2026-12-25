@@ -1,6 +1,5 @@
 ﻿using System.Numerics;
 using Celvi.Core.Binding.Constants;
-using Celvi.Core.Binding.Conversions;
 using Celvi.Core.Binding.Nodes;
 using Celvi.Core.Binding.Operations;
 using Celvi.Core.Symbols;
@@ -116,7 +115,8 @@ public sealed class TypeChecker
 	{
 		ResolvedFStrExpressionNode { Text: null } => "templates with holes",
 		ResolvedFStrExpressionNode => "templates of locals",
-		ResolvedUnaryOpExpressionNode { Operand: ResolvedTemporaryExpressionNode { Value: var value } } when
+		ResolvedUnaryOpExpressionNode { Operand: var place } when
+			KeptAddresses.FindRoot(place) is ResolvedTemporaryExpressionNode { Value: var value } &&
 			IsConstantPlace(value) => "addresses of constants",
 		_ => "addresses of locals"
 	};
@@ -716,10 +716,10 @@ public sealed class TypeChecker
 		Function.Symbol: { Property.Getter: FunctionAccessor { Function: var getter } } function
 	} && getter == function;
 	
-	private void ReportZeroDivisor(IResolvedExpressionNode divisor)
+	private void ReportIfAny(Diagnostic? error)
 	{
-		if (evaluator.IsZero(divisor))
-			Diagnostics.Add(new(DiagnosticSeverity.Error, divisor.Syntax.SourceLocation, "Division by zero"));
+		if (error is not null)
+			Diagnostics.Add(error);
 	}
 	
 	private static VariableSymbol? FindImmutableBinding(IResolvedExpressionNode place) => place switch
@@ -876,7 +876,7 @@ public sealed class TypeChecker
 			CheckOwnStore(node);
 		
 		if (node.Op.Type is TokenType.OpSlashEqual or TokenType.OpPercentEqual)
-			ReportZeroDivisor(node.Right);
+			ReportIfAny(evaluator.FindZeroDivisor(node.Right));
 		
 		VisitNode(node.Left);
 		VisitNode(node.Right);
@@ -925,7 +925,7 @@ public sealed class TypeChecker
 		}
 		
 		if (node.Operation is not null && node.Op.Type is TokenType.OpSlashEqual or TokenType.OpPercentEqual)
-			ReportZeroDivisor(node.Right);
+			ReportIfAny(evaluator.FindZeroDivisor(node.Right));
 		
 		VisitNode(node.Right);
 	}
@@ -945,9 +945,6 @@ public sealed class TypeChecker
 	
 	public void Visit(ResolvedBinaryOpExpressionNode node)
 	{
-		if (node.Operation is NativeImpl { Op: TokenType.OpSlash or TokenType.OpPercent })
-			ReportZeroDivisor(node.Right);
-		
 		if (node.Operation is PointerDifferenceImpl { PointerType.BaseType: var element } &&
 		    element != NativeSymbols.Void && element != NativeSymbols.Invalid && evaluator.HasNoSize(element))
 			Diagnostics.Add(new(DiagnosticSeverity.Error, node.Syntax.SourceLocation,
@@ -955,13 +952,8 @@ public sealed class TypeChecker
 		
 		VisitNode(node.Left);
 		VisitNode(node.Right);
-		if (evaluator.FindOverflowingOperation(node) is { } operation)
-			ReportOverflow(node, operation);
+		ReportIfAny(evaluator.FindOperationError(node));
 	}
-	
-	private void ReportOverflow(IResolvedExpressionNode node, string operation) =>
-		Diagnostics.Add(new(DiagnosticSeverity.Error, node.Syntax.SourceLocation,
-			$"{operation} overflows '{node.Type.Name}'"));
 	
 	public void Visit(ResolvedChainedExpressionNode node)
 	{
@@ -997,11 +989,6 @@ public sealed class TypeChecker
 	
 	public void Visit(ResolvedConversionExpressionNode node)
 	{
-		if (node.Conversion is EnumConversion { To: EnumSymbol { IsExternal: false } enumType } &&
-		    evaluator.Evaluate(node.Source) is IntegerConstant { Value: var value } && evaluator.Evaluate(node) is null)
-			Diagnostics.Add(new(DiagnosticSeverity.Error, node.Source.Syntax.SourceLocation,
-				$"'{enumType.Name}' has no case with the value {value}"));
-		
 		if (node is
 		    {
 			    Type: PointerType { IsReadOnly: true },
@@ -1011,11 +998,7 @@ public sealed class TypeChecker
 		else
 			VisitNode(node.Source);
 		
-		if (evaluator.FindLostConstant(node) is not var (lost, target))
-			return;
-		
-		Diagnostics.Add(new(DiagnosticSeverity.Error, node.Syntax.SourceLocation,
-			$"'{lost}' doesn't fit in '{target.Name}'"));
+		ReportIfAny(evaluator.FindOperationError(node));
 	}
 	
 	private static string DescribeMatchValue(Constant constant) => constant switch
@@ -1288,7 +1271,7 @@ public sealed class TypeChecker
 				IsDeferredWrite(assignment) && FindImmutableBinding(assignment.Left) is { } deferred
 					? $"Cannot modify {DescribeImmutable(deferred)}"
 					: null,
-			ResolvedTemporaryExpressionNode => null,
+			_ when KeptAddresses.FindRoot(place) is ResolvedTemporaryExpressionNode => null,
 			_ when !IsLValue(place) => $"Cannot modify {DescribeUnstored(place)}",
 			ResolvedUnaryOpExpressionNode
 				{
@@ -1442,8 +1425,7 @@ public sealed class TypeChecker
 			Diagnostics.Add(unwritable);
 		
 		VisitNode(node.Operand);
-		if (evaluator.OverflowsNegation(node))
-			ReportOverflow(node, "Negation");
+		ReportIfAny(evaluator.FindOperationError(node));
 	}
 	
 	public void Visit(ResolvedUndefExpressionNode node)

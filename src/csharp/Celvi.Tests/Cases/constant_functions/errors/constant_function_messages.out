@@ -1,0 +1,153 @@
+Error at constant_function_messages.ce:122:1
+121 │ 
+122 │ useNull: const fun -> i32 => null1(null)
+      ╘═════╛ Panic in 'null1': constant overflow
+            | On line 120
+
+Error at constant_function_messages.ce:138:17
+137 │ 
+138 │ a1: const i32 = message(0)
+                      ╘════════╛ Panic in 'message': zero is not allowed
+                               | On line 69
+
+Error at constant_function_messages.ce:139:17
+138 │ a1: const i32 = message(0)
+139 │ a2: const i32 = message(1)
+                      ╘════════╛ Panic in 'message': got 1 and 2, wanted 1.5 or true from str
+                               | On line 72
+
+Error at constant_function_messages.ce:140:17
+139 │ a2: const i32 = message(1)
+140 │ a3: const i32 = message(2)
+                      ╘════════╛ Panic in 'message'
+                               | On line 75
+
+Error at constant_function_messages.ce:141:17
+140 │ a3: const i32 = message(2)
+141 │ a4: const i32 = message(3)
+                      ╘════════╛ Panic in 'message'
+                               | On line 78
+
+Error at constant_function_messages.ce:142:17
+141 │ a4: const i32 = message(3)
+142 │ a5: const i32 = middle(3)
+                      ╘═══════╛ Panic in 'inner': index out of bounds
+                              | On line 88
+
+Hint at constant_function_messages.ce:143:1
+142 │ a5: const i32 = middle(3)
+143 │ a6: const i32 = shifts(1, 40)
+      ╘╛ 'a6' is never used
+
+Error at constant_function_messages.ce:144:17
+143 │ a6: const i32 = shifts(1, 40)
+144 │ a7: const i32 = minimum(-2147483648)
+                      ╘══════════════════╛ Panic in 'minimum': negation overflow
+                                         | On line 103
+
+Error at constant_function_messages.ce:145:17
+144 │ a7: const i32 = minimum(-2147483648)
+145 │ a8: const i32 = divide(5, 0)
+                      ╘══════════╛ Panic in 'divide': division by zero
+                                 | On line 108
+
+Error at constant_function_messages.ce:146:17
+145 │ a8: const i32 = divide(5, 0)
+146 │ a9: const i32 = remainder(5, 0)
+                      ╘═════════════╛ Panic in 'remainder': division by zero
+                                    | On line 112
+
+Error at constant_function_messages.ce:147:18
+146 │ a9: const i32 = remainder(5, 0)
+147 │ a10: const i32 = divide(-2147483648, -1)
+                       ╘═════════════════════╛ Panic in 'divide': division overflow
+                                             | On line 108
+
+Error at constant_function_messages.ce:148:17
+147 │ a10: const i32 = divide(-2147483648, -1)
+148 │ a11: const u8 = narrow(300)
+                      ╘═════════╛ Panic in 'narrow': conversion overflow
+                                | On line 114
+
+Error at constant_function_messages.ce:149:18
+148 │ a11: const u8 = narrow(300)
+149 │ a12: const i32 = fromFloat(1e20)
+                       ╘═════════════╛ Panic in 'fromFloat': conversion overflow
+                                     | On line 116
+
+Error at constant_function_messages.ce:150:20
+149 │ a12: const i32 = fromFloat(1e20)
+150 │ a13: const Color = toColor(3)
+                         ╘════════╛ Panic in 'toColor': 'Color' has no case with this value
+                                  | On line 118
+
+Error at constant_function_messages.ce:152:18
+151 │ a14: const i32 = useNull()
+152 │ a15: const i32 = add(2147483647, 1)
+                       ╘════════════════╛ Panic in 'add': addition overflow
+                                        | On line 124
+
+Error at constant_function_messages.ce:153:18
+152 │ a15: const i32 = add(2147483647, 1)
+153 │ a16: const u32 = sub(1, 2)
+                       ╘═══════╛ Panic in 'sub': subtraction overflow
+                               | On line 125
+
+Error at constant_function_messages.ce:154:18
+153 │ a16: const u32 = sub(1, 2)
+154 │ a17: const i64 = mul(9223372036854775807, 2)
+                       ╘═════════════════════════╛ Panic in 'mul': multiplication overflow
+                                                 | On line 126
+
+Error at constant_function_messages.ce:155:19
+154 │ a17: const i64 = mul(9223372036854775807, 2)
+155 │ a18: const char = toChar(0xD800)
+                        ╘════════════╛ Panic in 'toChar': conversion overflow
+                                     | On line 128
+
+Error at constant_function_messages.ce:156:18
+155 │ a18: const char = toChar(0xD800)
+156 │ a19: const i32 = deepDown(50)
+                       ╘══════════╛ Panic in 'inner': index out of bounds
+                                  | On line 88
+
+Error at constant_function_messages.ce:157:34
+156 │ a19: const i32 = deepDown(50)
+157 │ a20: const i32 = add(message(5), message(0))
+                                       ╘════════╛ Panic in 'message': zero is not allowed
+                                                | On line 69
+
+Error at constant_function_messages.ce:158:40
+157 │ a20: const i32 = add(message(5), message(0))
+158 │ a21: const array[i32, 2] = [add(1, 2), narrow(256)]
+                                             ╘═════════╛ Panic in 'narrow': conversion overflow
+                                                       | On line 114
+
+Hint at constant_function_messages.ce:159:1
+158 │ a21: const array[i32, 2] = [add(1, 2), narrow(256)]
+159 │ a22: const array[i32, usize(add(1, 1))] = [1, 2]
+      ╘═╛ 'a22' is never used
+
+Hint at constant_function_messages.ce:160:1
+159 │ a22: const array[i32, usize(add(1, 1))] = [1, 2]
+160 │ a23: const i32 = [1, 2, 3][usize(add(2, 3))]
+      ╘═╛ 'a23' is never used
+
+Error at constant_function_messages.ce:160:18
+159 │ a22: const array[i32, usize(add(1, 1))] = [1, 2]
+160 │ a23: const i32 = [1, 2, 3][usize(add(2, 3))]
+                       ╘═════════════════════════╛ The initial value of 'a23' must be a constant
+
+Error at constant_function_messages.ce:164:13
+163 │ {
+164 │     const b1 = message(0)
+                     ╘════════╛ Panic in 'message': zero is not allowed
+                              | On line 69
+
+Error at constant_function_messages.ce:165:27
+164 │ const b1 = message(0)
+165 │ val b2: array[i32, usize(message(0))] = []
+                               ╘════════╛ Panic in 'message': zero is not allowed
+                                        | On line 69
+
+[compilation failed]

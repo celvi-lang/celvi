@@ -1,0 +1,81 @@
+Error at addressed_parts.ce:15:12
+14 │ {
+15 │     self.x = @Rect(1, 2).x
+                  ╘═══════════╛ Cannot keep addresses of locals
+
+Hint at addressed_parts.ce:46:1
+45 │ build: fun -> array[i32, 3] => [1, 2, 3]
+46 │ element: fun -> imm[i32] => @build()[1]
+     ╘═════╛ 'element' is never used
+
+Error at addressed_parts.ce:46:29
+45 │ build: fun -> array[i32, 3] => [1, 2, 3]
+46 │ element: fun -> imm[i32] => @build()[1]
+                                 ╘═════════╛ Cannot return addresses of locals
+
+Hint at addressed_parts.ce:47:1
+46 │ element: fun -> imm[i32] => @build()[1]
+47 │ field: fun -> imm[i32] => @Rect(1, 2).y
+     ╘═══╛ 'field' is never used
+
+Error at addressed_parts.ce:47:27
+46 │ element: fun -> imm[i32] => @build()[1]
+47 │ field: fun -> imm[i32] => @Rect(1, 2).y
+                               ╘═══════════╛ Cannot return addresses of locals
+
+Hint at addressed_parts.ce:48:1
+47 │ field: fun -> imm[i32] => @Rect(1, 2).y
+48 │ constant: fun -> imm[i32] => @table[1]
+     ╘══════╛ 'constant' is never used
+
+Error at addressed_parts.ce:48:30
+47 │ field: fun -> imm[i32] => @Rect(1, 2).y
+48 │ constant: fun -> imm[i32] => @table[1]
+                                  ╘═══════╛ Cannot return addresses of constants
+
+Warning at addressed_parts.ce:48:31
+47 │ field: fun -> imm[i32] => @Rect(1, 2).y
+48 │ constant: fun -> imm[i32] => @table[1]
+                                   ╘═══╛ Copies 260 bytes
+
+Hint at addressed_parts.ce:49:1
+48 │ constant: fun -> imm[i32] => @table[1]
+49 │ pattern: fun -> imm[i32]
+     ╘═════╛ 'pattern' is never used
+
+Error at addressed_parts.ce:53:17
+52 │ {
+53 │     corner(@x) => x
+                       ^ Cannot return addresses of locals
+
+Warning at addressed_parts.ce:68:7
+67 │ {
+68 │     see(@table[1])
+              ╘═══╛ Copies 260 bytes
+
+Warning at addressed_parts.ce:69:7
+68 │ see(@table[1])
+69 │ see(@grid[1][2])
+          ╘══╛ Copies 400 bytes
+
+Error at addressed_parts.ce:70:8
+69 │ see(@grid[1][2])
+70 │ write(@build()[1])
+           ╘═════════╛ Cannot convert type 'imm[i32]' to 'ptr[i32]'
+
+Error at addressed_parts.ce:71:2
+70 │ write(@build()[1])
+71 │ *@build()[1] = 5
+     ╘══════════╛ Cannot write through read-only pointers
+
+Error at addressed_parts.ce:72:17
+71 │ *@build()[1] = 5
+72 │ val a = atomic Rect(1, 2).x
+                    ╘══════════╛ Cannot access unstored values atomically
+
+Error at addressed_parts.ce:73:17
+72 │ val a = atomic Rect(1, 2).x
+73 │ val b = atomic table[1]
+                    ╘══════╛ Cannot access constants atomically
+
+[compilation failed]

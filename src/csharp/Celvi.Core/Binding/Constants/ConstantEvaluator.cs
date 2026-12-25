@@ -6,9 +6,7 @@ using Celvi.Core.Binding.Conversions;
 using Celvi.Core.Binding.Nodes;
 using Celvi.Core.Binding.Operations;
 using Celvi.Core.Symbols;
-using Celvi.Core.Syntax.Nodes;
 using Celvi.Core.Text;
-using Celvi.Diagnostics;
 
 namespace Celvi.Core.Binding.Constants;
 
@@ -20,20 +18,17 @@ public sealed partial class ConstantEvaluator
 )
 {
 	private readonly Dictionary<IResolvedExpressionNode, Constant?> _cache = new(ReferenceEqualityComparer.Instance);
-	private readonly Dictionary<LocalVariableSymbol, Constant> _bindings = [];
-	private readonly List<LocalVariableSymbol> _patternBindings = [];
 	
-	private bool foldsBindings;
+	private Dictionary<LocalVariableSymbol, Constant> bindings = [];
+	private List<LocalVariableSymbol> patternBindings = [];
+	private bool stopsEarly;
 	private bool wrapsChecked;
 	private IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol>? substitution;
 	private IEnumerable<Symbol>? siblings;
 	
 	public Constant? Evaluate(IResolvedExpressionNode node)
 	{
-		if (IsInterpreting)
-			return Fold(node) ?? throw Fault(node);
-		
-		if (_bindings.Count > 0 || foldsBindings || foldsCalls || substitution is not null)
+		if (bindings.Count > 0 || stopsEarly || substitution is not null)
 			return Fold(node);
 		
 		if (_cache.TryGetValue(node, out var cached))
@@ -51,7 +46,7 @@ public sealed partial class ConstantEvaluator
 	{
 		var use = TypePool.FindConstantCopy(substitution is null
 			? node.Use
-			: typePool.Substitute(node.Use, substitution), siblings, _activeItems);
+			: typePool.Substitute(node.Use, substitution), siblings, activeItems);
 		
 		return TypePool.ContainsTypeParameters(use) ? null : typePool.TypeConstantValue?.Invoke(use);
 	}
@@ -60,17 +55,14 @@ public sealed partial class ConstantEvaluator
 		IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol> map)
 	{
 		var outer = substitution;
-		var outerCalls = foldsCalls;
 		substitution = map;
-		foldsCalls = true;
 		try
 		{
-			return Settle(Fold(node), node.Syntax.SourceLocation);
+			return Run(node).Value;
 		}
 		finally
 		{
 			substitution = outer;
-			foldsCalls = outerCalls;
 		}
 	}
 	
@@ -111,7 +103,7 @@ public sealed partial class ConstantEvaluator
 		if (GetOperands(node).Select(FindFault).FirstOrDefault(static fault => fault is not null) is { } inner)
 			return inner;
 		
-		if (Fold(node) is not (null or InvalidConstant))
+		if (Run(node).Value is not (null or InvalidConstant))
 			return null;
 		
 		var message = DescribeFault(node);
@@ -126,7 +118,7 @@ public sealed partial class ConstantEvaluator
 	private string DescribeFault(IResolvedExpressionNode node) => node switch
 	{
 		ResolvedBinaryOpExpressionNode { Operation: NativeImpl { Op: TokenType.OpSlash or TokenType.OpPercent } } n
-			when Fold(n.Right) is IntegerConstant { Value.IsZero: true } => DivisionByZero,
+			when Run(n.Right).Value is IntegerConstant { Value.IsZero: true } => DivisionByZero,
 		ResolvedBinaryOpExpressionNode { Operation: NativeImpl { Op: TokenType.OpSlash or TokenType.OpPercent } } =>
 			"division overflow",
 		ResolvedBinaryOpExpressionNode { Operation: NativeImpl { Op: TokenType.OpPlus } } => "addition overflow",
@@ -140,21 +132,18 @@ public sealed partial class ConstantEvaluator
 	
 	public Constant? EvaluateStandalone(IResolvedExpressionNode node)
 	{
-		foldsBindings = true;
-		var outerCalls = foldsCalls;
-		foldsCalls = true;
+		stopsEarly = true;
 		try
 		{
-			return Settle(Fold(node), node.Syntax.SourceLocation);
+			return EvaluateRequired(node);
 		}
 		finally
 		{
-			foldsBindings = false;
-			foldsCalls = outerCalls;
-			foreach (var binding in _patternBindings)
-				_bindings.Remove(binding);
+			stopsEarly = false;
+			foreach (var binding in patternBindings)
+				bindings.Remove(binding);
 			
-			_patternBindings.Clear();
+			patternBindings.Clear();
 		}
 	}
 	
@@ -194,158 +183,27 @@ public sealed partial class ConstantEvaluator
 	private const int FirstSurrogate = 0xD800;
 	private const int LastSurrogate = 0xDFFF;
 	
-	public Diagnostic? FindConstantError(IResolvedExpressionNode node)
-	{
-		var outer = foldsCalls;
-		foldsCalls = true;
-		try
-		{
-			return FindError(node);
-		}
-		finally
-		{
-			foldsCalls = outer;
-		}
-	}
-	
 	public BigInteger? FindSmallestByteSize(TypeSymbol type) =>
 		typePool.SizeTable.FindSmallestSize(type) is { } size ? (size.CountBits(pointerBitSize) + 7) / 8 : null;
-	
-	private Diagnostic? FindError(IResolvedExpressionNode node)
-	{
-		if (node is ResolvedBinaryOpExpressionNode binary && StopsEarly(binary) &&
-		    Decides(Evaluate(binary.Left), binary))
-			return FindError(binary.Left);
-		
-		foreach (var operand in GetOperands(node))
-		{
-			if (FindError(operand) is { } error)
-				return error;
-		}
-		
-		var (location, message) = node switch
-		{
-			ResolvedBinaryOpExpressionNode { Operation: NativeImpl { Op: TokenType.OpSlash or TokenType.OpPercent } } n
-				when IsZero(n.Right) => (n.Right.Syntax.SourceLocation, "Division by zero"),
-			ResolvedBinaryOpExpressionNode n when FindOverflowingOperation(n) is { } operation =>
-				(n.Syntax.SourceLocation, $"{operation} overflows '{n.Type.Name}'"),
-			ResolvedUnaryOpExpressionNode n when OverflowsNegation(n) =>
-				(n.Syntax.SourceLocation, $"Negation overflows '{n.Type.Name}'"),
-			ResolvedConversionExpressionNode n when FindLostConstant(n) is var (lost, target) =>
-				(n.Syntax.SourceLocation, $"'{lost}' doesn't fit in '{target.Name}'"),
-			_ => (default(SourceLocation), null)
-		};
-		
-		return message is null ? null : new Diagnostic(DiagnosticSeverity.Error, location, message);
-	}
-	
-	public bool IsZero(IResolvedExpressionNode divisor) => Evaluate(divisor) is IntegerConstant { Value.IsZero: true };
 	
 	public bool HasNoSize(TypeSymbol type) => !TypePool.ContainsTypeParameters(type) &&
 	                                          typePool.SizeTable.TryGetSize(type) is { } size &&
 	                                          size.CountBits(pointerBitSize).IsZero;
 	
-	public string? FindOverflowingOperation(ResolvedBinaryOpExpressionNode node)
-	{
-		if (node is not { Operation: NativeImpl { Op: var op }, Type: IntegerStorageType type } ||
-		    Evaluate(node.Left) is not IntegerConstant { Value: var left } ||
-		    Evaluate(node.Right) is not IntegerConstant { Value: var right })
-			return null;
-		
-		return op switch
-		{
-			TokenType.OpPlus when !Fits(left + right, type) => "Addition",
-			TokenType.OpMinus when !Fits(left - right, type) => "Subtraction",
-			TokenType.OpStar when !Fits(left * right, type) => "Multiplication",
-			TokenType.OpSlash when type.IsSigned && right == BigInteger.MinusOne && !Fits(-left, type) => "Division",
-			_ => null
-		};
-	}
-	
-	public bool OverflowsNegation(ResolvedUnaryOpExpressionNode node) =>
-		node is { Operation: NativeImpl { Op: TokenType.OpMinus }, Type: IntegerType type } &&
-		Evaluate(node.Operand) is IntegerConstant { Value: var value } && !Fits(-value, type);
-	
-	public (string Value, TypeSymbol Target)? FindLostConstant(ResolvedConversionExpressionNode node)
-	{
-		if (node is { Type: FloatType floatTarget, Conversion: FloatConversion } &&
-		    floatTarget == NativeSymbols.Float32 && Evaluate(node.Source) is FloatConstant { Value: var number } &&
-		    double.IsFinite(number) && float.IsInfinity((float)number))
-			return (DescribeWritten(node), floatTarget);
-		
-		IntegerStorageType? target = node switch
-		{
-			{
-				Type: IntegerStorageType type, Conversion: IntegerConversion or FloatConversion or EnumConversion
-			} => type,
-			{ Type: EnumSymbol { IsExternal: true } enumType, Conversion: EnumConversion } =>
-				typePool.GetTagType(enumType),
-			_ => null
-		};
-		
-		if (target is null)
-			return null;
-		
-		string? lost = Evaluate(node.Source) switch
-		{
-			IntegerConstant { Value: var value } when !Fits(value, target) => value.ToString(),
-			FloatConstant { Value: var value } when !FitsInteger(value, target) => DescribeWritten(node),
-			EnumConstant { Type: EnumSymbol enumType, Case: var enumCase } when
-				typePool.GetCaseValue(enumType, enumCase) is var tag && !Fits(tag, target) => tag.ToString(),
-			_ => null
-		};
-		
-		return lost is null ? null : (lost, target);
-	}
-	
-	private static string DescribeWritten(ResolvedConversionExpressionNode node) =>
-		(node.Syntax is CallExpressionNode { Arguments: [var argument] } ? argument : node.Source.Syntax)
-		.SourceLocation.GetText().ToString();
-	
 	private bool FitsInteger(double value, IntegerStorageType type) =>
 		double.IsFinite(value) && Fits(new BigInteger(Math.Truncate(value)), type);
 	
-	private Constant? Fold(IResolvedExpressionNode node) => IsInterpreting ? FoldInFrame(node) : FoldNode(node);
-	
-	private Constant? FoldInFrame(IResolvedExpressionNode node) => node switch
-	{
-		ResolvedVarExpressionNode n when FindCell(n.Symbol) is { } cell => ReadVariable(cell, n.Type),
-		ResolvedAssignmentExpressionNode n => Assign(n),
-		ResolvedPropertyAssignmentExpressionNode n => AssignProperty(n),
-		ResolvedAccessExpressionNode { Member: FieldSymbol } n => Read(EvalPlace(n)),
-		ResolvedIndexerExpressionNode n when n.Target.Type is not StringType => Read(EvalPlace(n)),
-		ResolvedImplicitAddressExpressionNode n => new ReferenceConstant(n.Type, EvalPlace(n.Place)),
-		ResolvedMutArgumentExpressionNode n => new ReferenceConstant(n.Type, EvalPlace(n.Place)),
-		ResolvedUnaryOpExpressionNode { Operation.Op: TokenType.OpStar } n => Read(EvalPlace(n)),
-		ResolvedUnaryOpExpressionNode { Operation.Op: TokenType.OpAt } n =>
-			new ReferenceConstant(n.Type, EvalPlace(n.Operand)),
-		ResolvedReturnExpressionNode { HasUnknownTarget: false } n => throw new JumpSignal(
-			new Flow(FlowKind.Return, null, n.Value is { } value ? Value(value) : null)),
-		ResolvedBreakExpressionNode n => throw new JumpSignal(new Flow(FlowKind.Break, n.Label)),
-		ResolvedContinueExpressionNode n => throw new JumpSignal(new Flow(FlowKind.Continue, n.Label)),
-		ResolvedTrapExpressionNode => throw Fault(node),
-		ResolvedBinaryOpExpressionNode n when IsShortCircuit(n) => FoldShortCircuit(n),
-		ResolvedMatchExpressionNode n => FoldMatchInFrame(n),
-		ResolvedIsExpressionNode n when IsMetadataPattern(n.Pattern) => FoldMetadataTest(n),
-		ResolvedIsExpressionNode { IsMut: true } n => FoldMutIs(n),
-		ResolvedQuestionExpressionNode n => FoldQuestion(n),
-		ResolvedChainedExpressionNode n => FoldDeclaredChain(n),
-		_ => FoldNode(node)
-	};
-	
-	private Constant? FoldNode(IResolvedExpressionNode node) => node switch
+	private Constant? Fold(IResolvedExpressionNode node) => node switch
 	{
 		ResolvedInvalidExpressionNode => InvalidConstant.Instance,
 		ResolvedLiteralExpressionNode n => FoldLiteral(n),
-		ResolvedUnaryOpExpressionNode { Operation.Op: TokenType.OpAt } n => StaticReference(n),
+		ResolvedUnaryOpExpressionNode { Operation.Op: TokenType.OpAt } n => FoldAddress(n),
 		ResolvedUnaryOpExpressionNode n => FoldUnary(n),
 		ResolvedBinaryOpExpressionNode n => FoldBinary(n),
-		ResolvedChainedExpressionNode n when foldsCalls && n.Links.Any(static link => link.Function is not null) =>
-			FoldDeclaredChain(n),
 		ResolvedChainedExpressionNode n => FoldChain(n),
 		ResolvedConversionExpressionNode n => FoldAll([n.Source], values => Convert(values[0], n.Conversion)),
 		ResolvedVarExpressionNode { Symbol: LocalVariableSymbol symbol } when
-			_bindings.TryGetValue(symbol, out var bound) => bound,
+			bindings.TryGetValue(symbol, out var bound) => bound,
 		ResolvedVarExpressionNode { Symbol: LocalVariableSymbol { ConstantValue: { } value } } => FoldStored(value),
 		ResolvedGlobalExpressionNode { Symbol: { IsConstant: true } global } => FoldStored(getGlobalValue(global)),
 		ResolvedTypeConstantExpressionNode n => FoldTypeConstant(n),
@@ -367,27 +225,35 @@ public sealed partial class ConstantEvaluator
 			FoldAll(n.Values, values => new ArrayConstant((ArrayType)SubstituteType(n.Type), values)),
 		ResolvedConstructorCallExpressionNode { Arguments.IsEmpty: true } n when
 			typePool.IsDefaultConstructor(n.Function) => Zero(SubstituteType(n.Type)),
-		ResolvedConstructorCallExpressionNode n => FoldConstruction(n),
-		ResolvedFunctionCallExpressionNode n => FoldCall(n),
+		ResolvedFunctionCallExpressionNode n when TypePool.FoldsAsConstant(n.Function.Symbol) =>
+			FoldFunction(typePool.FindFunctionCopy(n.Function, siblings, activeItems).Symbol),
 		ResolvedOwnExpressionNode n => Evaluate(n.Value),
 		ResolvedTemporaryExpressionNode n => Evaluate(n.Value),
-		ResolvedNewExpressionNode n => FoldNew(n),
-		ResolvedFunctionReferenceExpressionNode n => ReferenceFunction(n),
+		ResolvedNewExpressionNode n when SubstituteType(n.Type) is var type &&
+		                                 !TypePool.ContainsTypeParameters(type) &&
+		                                 typePool.FindNewConstructor(type) is null => Zero(type),
+		ResolvedFunctionReferenceExpressionNode n => ReferenceFunction(n.Function, n.Type),
 		ResolvedEnumCaseExpressionNode n =>
 			FoldAll(n.Payload, values => new EnumConstant(SubstituteType(n.Type), n.Case, values)),
 		ResolvedMetadataExpressionNode n => FoldMetadata(n),
 		ResolvedIsExpressionNode n when IsMetadataPattern(n.Pattern) => FoldMetadataTest(n),
-		ResolvedIsExpressionNode n when foldsBindings || !n.Pattern.HasBindings => FoldIs(n),
+		ResolvedIsExpressionNode { Pattern.HasBindings: false } n => FoldIs(n),
 		ResolvedMatchExpressionNode n => FoldMatch(n),
 		_ => null
 	};
 	
 	private Constant? FoldStored(Constant? value) => value switch
 	{
-		ParametricConstant parametric when substitution is not null => Fold(parametric.Value),
+		ParametricConstant parametric when substitution is not null => Run(parametric.Value).Value,
 		ParametricConstant => null,
 		_ => value
 	};
+	
+	private TypeSymbol SubstituteType(TypeSymbol type) =>
+		substitution is null ? typePool.SubstituteKnown(type) : typePool.Substitute(type, substitution);
+	
+	private Constant? Dereference(Constant value) =>
+		value is ReferenceConstant reference ? Read(reference.Place) : value;
 	
 	private IntegerConstant? FoldLayout(TypeSymbol target, bool isAlignment) =>
 		MeasureLayout(typePool.Substitute(target, substitution!), isAlignment) is { } bytes
@@ -409,25 +275,16 @@ public sealed partial class ConstantEvaluator
 		if (value is null or InvalidConstant)
 			return value;
 		
-		if (MatchPattern(node.Pattern, value) is not { } matches)
-			return null;
-		
-		if (matches)
-		{
-			Bind(node.Pattern, value);
-			_patternBindings.AddRange(node.Pattern.AllBindings);
-		}
-		
-		return BoolConstant.From(matches);
+		return MatchPattern(node.Pattern, value) is { } matches ? BoolConstant.From(matches) : null;
 	}
 	
 	private bool? MatchPattern(ResolvedPattern pattern, Constant value)
 	{
 		if (pattern.Test is { } test)
 		{
-			_bindings[pattern.Subject!] = value;
+			bindings[pattern.Subject!] = value;
 			var result = Evaluate(test) as BoolConstant;
-			_bindings.Remove(pattern.Subject!);
+			bindings.Remove(pattern.Subject!);
 			return result?.Value;
 		}
 		
@@ -469,7 +326,7 @@ public sealed partial class ConstantEvaluator
 		: Zero(typePool.GetPayloadTypes((EnumSymbol)value.Type, enumCase)[index]);
 	
 	private FieldSymbol FindField(TypeSymbol type, FieldSymbol field) =>
-		typePool.FindFormCopy(type, field, _activeItems) as FieldSymbol ?? field;
+		typePool.FindFormCopy(type, field, activeItems) as FieldSymbol ?? field;
 	
 	private int GetFieldIndex(TypeSymbol type, FieldSymbol field) =>
 		typePool.GetFieldIndex(type, FindField(type, field));
@@ -482,25 +339,6 @@ public sealed partial class ConstantEvaluator
 		_ => null
 	};
 	
-	private void Bind(ResolvedPattern pattern, Constant value)
-	{
-		for (var i = 0; i < pattern.Bindings.Length; i++)
-		{
-			var slot = pattern.Case is { } enumCase ? GetPayload(value, enumCase, i)
-				: pattern is { Record: not null, TestedType: null } ? GetField(value, pattern.Fields[i])
-				: null;
-			
-			if (slot is null)
-				continue;
-			
-			if (pattern.Elements.Length > i && pattern.Elements[i] is { } element)
-				Bind(element, slot);
-			
-			if (pattern.Bindings[i] is { } binding)
-				_bindings[binding] = slot;
-		}
-	}
-	
 	private Constant? FoldMatch(ResolvedMatchExpressionNode node)
 	{
 		var value = Evaluate(node.Value);
@@ -509,45 +347,34 @@ public sealed partial class ConstantEvaluator
 		
 		foreach (var arm in node.Arms)
 		{
-			ResolvedPattern? matched = null;
-			foreach (var pattern in arm.Patterns)
-			{
-				switch (MatchPattern(pattern, value))
-				{
-					case null:
-						return null;
-					
-					case true:
-						matched = pattern;
-						break;
-				}
-				
-				if (matched is not null)
-					break;
-			}
-			
-			if (matched is null && !arm.Patterns.IsEmpty)
-				continue;
-			
-			if (matched is not null)
-				Bind(matched, value);
-			
-			var guard = arm.Guard is null ? BoolConstant.True : Evaluate(arm.Guard) as BoolConstant;
-			var result = guard is { Value: true } ? Evaluate(arm.Value) : null;
-			foreach (var binding in matched?.AllBindings ?? [])
-				_bindings.Remove(binding);
-			
-			if (guard is null)
+			if (MatchArm(arm, value) is not { } matches)
 				return null;
 			
-			if (guard.Value)
-				return result;
+			if (matches)
+				return Evaluate(arm.Value);
 		}
 		
 		return null;
 	}
 	
-	private BigInteger? GetTag(Constant constant) => constant switch
+	private bool? MatchArm(ResolvedMatchExpressionArm arm, Constant value)
+	{
+		foreach (var pattern in arm.Patterns)
+		{
+			if (pattern.HasBindings || MatchPattern(pattern, value) is not { } matches)
+				return null;
+			
+			if (matches)
+				return MatchGuard(arm);
+		}
+		
+		return arm.Patterns.IsEmpty ? MatchGuard(arm) : false;
+	}
+	
+	private bool? MatchGuard(ResolvedMatchExpressionArm arm) =>
+		arm.Guard is null ? true : (Evaluate(arm.Guard) as BoolConstant)?.Value;
+	
+	internal BigInteger? GetTag(Constant constant) => constant switch
 	{
 		EnumConstant { Type: EnumSymbol enumType } value => typePool.GetCaseValue(enumType, value.Case),
 		EnumTagConstant { Type: EnumSymbol { IsMatch: true } enumType } value =>
@@ -615,21 +442,23 @@ public sealed partial class ConstantEvaluator
 		var operation = OperationMapping.ToUnaryOperation(native.Op);
 		if (operation == UnaryOperation.Dereference)
 			return FoldAll([node.Operand],
-				values => values[0] is ReferenceConstant pointer ? TryRead(pointer.Place) : null);
+				values => values[0] is ReferenceConstant pointer ? Read(pointer.Place) : null);
 		
 		if (operation == UnaryOperation.AddressOf)
 			return null;
 		
-		return FoldAll([node.Operand], values => (operation, values[0]) switch
-		{
-			(UnaryOperation.Identity, var value) => value,
-			(UnaryOperation.Negation, IntegerConstant value) => Checked(node.Type, -value.Value),
-			(UnaryOperation.Negation, FloatConstant value) => Float(node.Type, -value.Value),
-			(UnaryOperation.BitwiseNot, IntegerConstant value) => Integer(node.Type, ~value.Value),
-			(UnaryOperation.LogicalNot, BoolConstant value) => BoolConstant.From(!value.Value),
-			_ => null
-		});
+		return FoldAll([node.Operand], values => Apply(operation, values[0], node.Type));
 	}
+	
+	internal Constant? Apply(UnaryOperation operation, Constant operand, TypeSymbol type) => (operation, operand) switch
+	{
+		(UnaryOperation.Identity, var value) => value,
+		(UnaryOperation.Negation, IntegerConstant value) => Checked(type, -value.Value),
+		(UnaryOperation.Negation, FloatConstant value) => Float(type, -value.Value),
+		(UnaryOperation.BitwiseNot, IntegerConstant value) => Integer(type, ~value.Value),
+		(UnaryOperation.LogicalNot, BoolConstant value) => BoolConstant.From(!value.Value),
+		_ => null
+	};
 	
 	private Constant? FoldBinary(ResolvedBinaryOpExpressionNode node)
 	{
@@ -646,7 +475,8 @@ public sealed partial class ConstantEvaluator
 	}
 	
 	private bool StopsEarly(ResolvedBinaryOpExpressionNode node) =>
-		(foldsBindings || substitution is not null) && IsShortCircuit(node);
+		(stopsEarly || substitution is not null) &&
+		node.Operation is NativeImpl { Op: TokenType.OpAmpersandAmpersand or TokenType.OpBarBar };
 	
 	private static bool Decides(Constant? left, ResolvedBinaryOpExpressionNode node) =>
 		left is BoolConstant { Value: var value } && value == node.Operation is NativeImpl { Op: TokenType.OpBarBar };
@@ -699,14 +529,14 @@ public sealed partial class ConstantEvaluator
 		}
 	}
 	
-	private Constant? Index(Constant target, Constant index)
+	internal Constant? Index(Constant target, Constant index)
 	{
 		if (target is ReferenceConstant { Type: PointerType { BaseType: not ArrayType } } pointer)
 			return index is IntegerConstant { Value: var offset } && Offset(pointer.Place, offset) is { } element
-				? TryRead(element)
+				? Read(element)
 				: null;
 		
-		if (target is ReferenceConstant reference && TryRead(reference.Place) is { } pointee)
+		if (target is ReferenceConstant reference && Read(reference.Place) is { } pointee)
 			target = pointee;
 		
 		if (index is not IntegerConstant { Value: var position } || position.Sign < 0)
@@ -739,21 +569,23 @@ public sealed partial class ConstantEvaluator
 		{
 			NativeImpl native => Apply(OperationMapping.ToBinaryOperation(native.Op), left, right, resultType),
 			PointerOffsetImpl offset => offset.IsReversed
-				? MovePointer(right, left, offset.Op)
-				: MovePointer(left, right, offset.Op),
-			PointerDifferenceImpl => left is ReferenceConstant first && right is ReferenceConstant second &&
-			                         SameObject(first, second) &&
-			                         Position(first.Place) is { } end && Position(second.Place) is { } start &&
-			                         first.Place.Path[..^1].SequenceEqual(second.Place.Path[..^1])
-				? new IntegerConstant(resultType, end - start)
-				: null,
+				? MovePointer(right, left, offset.Op == TokenType.OpMinus)
+				: MovePointer(left, right, offset.Op == TokenType.OpMinus),
+			PointerDifferenceImpl => MeasureDistance(left, right, resultType),
 			_ => null
 		};
 	
-	private ReferenceConstant? MovePointer(Constant pointer, Constant offset, TokenType op) =>
+	internal ReferenceConstant? MovePointer(Constant pointer, Constant offset, bool isBackward) =>
 		pointer is ReferenceConstant reference && offset is IntegerConstant { Value: var distance } &&
-		Offset(reference.Place, op == TokenType.OpMinus ? -distance : distance) is { } moved
+		Offset(reference.Place, isBackward ? -distance : distance) is { } moved
 			? new ReferenceConstant(reference.Type, moved)
+			: null;
+	
+	internal static IntegerConstant? MeasureDistance(Constant left, Constant right, TypeSymbol type) =>
+		left is ReferenceConstant first && right is ReferenceConstant second && SameObject(first, second) &&
+		Position(first.Place) is { } end && Position(second.Place) is { } start &&
+		first.Place.Path[..^1].SequenceEqual(second.Place.Path[..^1])
+			? new IntegerConstant(type, end - start)
 			: null;
 	
 	private static bool SameObject(ReferenceConstant first, ReferenceConstant second) =>
@@ -1012,7 +844,7 @@ public sealed partial class ConstantEvaluator
 		if (CountBytes(type) is not { } size)
 			return null;
 		
-		CountBytesAsSteps(size);
+		Interpreter.StepOver(size);
 		return size <= MaxBytes ? new byte[(int)size] : null;
 	}
 	
@@ -1116,7 +948,7 @@ public sealed partial class ConstantEvaluator
 	private static FloatConstant Float(TypeSymbol type, double value) =>
 		new(type, type == NativeSymbols.Float32 ? (float)value : value);
 	
-	private static Constant Zero(TypeSymbol type) => type switch
+	internal static Constant Zero(TypeSymbol type) => type switch
 	{
 		IntegerStorageType => new IntegerConstant(type, BigInteger.Zero),
 		FloatType => new FloatConstant(type, 0),

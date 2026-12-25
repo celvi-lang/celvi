@@ -11,7 +11,7 @@ public sealed partial class Lowerer
 	private sealed partial class FunctionLowerer
 	{
 		public Value Visit(ResolvedFunctionCallExpressionNode node) =>
-			TypePool.FoldsAsConstant(node.Function.Symbol) &&
+			!KeepsNames && TypePool.FoldsAsConstant(node.Function.Symbol) &&
 			_evaluator.FoldFunction(node.Function.Symbol) is { } folded and not InvalidConstant
 				? LowerConstant(folded, node.Syntax.SourceLocation) ??
 				  new FoldedValue(folded, node.Syntax.SourceLocation)

@@ -5,8 +5,8 @@ namespace Celvi.Core.Binding.Constants;
 
 public sealed partial class ConstantEvaluator
 {
-	private readonly Dictionary<MetadataLoop, MetadataItem> _activeItems = [];
-	private readonly List<MetadataLoop> _pairedLoops = [];
+	private Dictionary<MetadataLoop, MetadataItem> activeItems = [];
+	private List<MetadataLoop> pairedLoops = [];
 	
 	private static bool IsMetadataPattern(ResolvedPattern pattern) =>
 		pattern.AttributeLoop is not null || pattern.AttributeOwner is not null || pattern.TraitLoop is not null ||
@@ -23,7 +23,7 @@ public sealed partial class ConstantEvaluator
 		var added = new List<MetadataLoop>();
 		foreach (var (loop, item) in copy.Items)
 		{
-			if (_activeItems.TryAdd(loop, item))
+			if (activeItems.TryAdd(loop, item))
 				added.Add(loop);
 		}
 		
@@ -32,9 +32,9 @@ public sealed partial class ConstantEvaluator
 			map[parameter] = type;
 		
 		substitution = map;
-		var bound = _bindings.Keys.ToHashSet();
-		var patterns = _patternBindings.Count;
-		var pairs = _pairedLoops.Count;
+		var bound = bindings.Keys.ToHashSet();
+		var patterns = patternBindings.Count;
+		var pairs = pairedLoops.Count;
 		try
 		{
 			foreach (var (condition, _) in copy.Conditions.Where(static condition => condition.Holds))
@@ -46,63 +46,15 @@ public sealed partial class ConstantEvaluator
 		{
 			substitution = outer;
 			siblings = outerSiblings;
-			foreach (var loop in added.Concat(_pairedLoops.Skip(pairs)))
-				_activeItems.Remove(loop);
+			foreach (var loop in added.Concat(pairedLoops.Skip(pairs)))
+				activeItems.Remove(loop);
 			
-			_pairedLoops.RemoveRange(pairs, _pairedLoops.Count - pairs);
-			foreach (var binding in _bindings.Keys.Where(binding => !bound.Contains(binding)).ToList())
-				_bindings.Remove(binding);
+			pairedLoops.RemoveRange(pairs, pairedLoops.Count - pairs);
+			foreach (var binding in bindings.Keys.Where(binding => !bound.Contains(binding)).ToList())
+				bindings.Remove(binding);
 			
-			if (_patternBindings.Count > patterns)
-				_patternBindings.RemoveRange(patterns, _patternBindings.Count - patterns);
-		}
-	}
-	
-	private T WithIndexed<T>(FunctionSymbol function, Func<T> run)
-	{
-		var outer = substitution;
-		var activated = new List<MetadataLoop>();
-		substitution = typePool.ActivateIndexed(function, _activeItems, substitution, activated);
-		try
-		{
-			return run();
-		}
-		finally
-		{
-			substitution = outer;
-			foreach (var loop in activated)
-				_activeItems.Remove(loop);
-		}
-	}
-	
-	private Flow ExecuteMetadataLoop(ResolvedMetadataLoopStatementNode node)
-	{
-		var loop = node.Loop;
-		var outer = substitution;
-		try
-		{
-			foreach (var item in typePool.FindItems(loop, SubstituteType(loop.Described), _activeItems))
-			{
-				Step();
-				_activeItems[loop] = item;
-				substitution = typePool.ExtendCopy(outer, loop, item);
-				if (node.Index is { } index)
-					Declare(index, Integer(index.Type, item.Index));
-				
-				var flow = _frames.TryPeek(out var frame)
-					? WithIndexed(frame.Function.Symbol, () => Execute(node.Body))
-					: Execute(node.Body);
-				
-				if (Exits(flow, node.Label, out var exit))
-					return exit;
-			}
-			
-			return default;
-		}
-		finally
-		{
-			substitution = outer;
-			_activeItems.Remove(loop);
+			if (patternBindings.Count > patterns)
+				patternBindings.RemoveRange(patterns, patternBindings.Count - patterns);
 		}
 	}
 	
@@ -172,15 +124,15 @@ public sealed partial class ConstantEvaluator
 	}
 	
 	private MetadataItem? FindItem(MetadataLoop loop) =>
-		_activeItems.GetValueOrDefault(loop) ?? (loop is { Owner: null, FixedIndex: not null }
-			? typePool.FindIndexedItem(loop, _activeItems, substitution)
+		activeItems.GetValueOrDefault(loop) ?? (loop is { Owner: null, FixedIndex: not null }
+			? typePool.FindIndexedItem(loop, activeItems, substitution)
 			: null);
 	
 	private Constant? FoldMetadataTest(ResolvedIsExpressionNode node)
 	{
 		var pattern = node.Pattern;
 		if (pattern.CaseLoop is { } caseLoop)
-			return _activeItems.GetValueOrDefault(caseLoop) is { } active && Value(node.Value) is EnumConstant value
+			return activeItems.GetValueOrDefault(caseLoop) is { } active && Evaluate(node.Value) is EnumConstant value
 				? BoolConstant.From(value.Case.Index == active.Case!.Index)
 				: null;
 		
@@ -197,13 +149,16 @@ public sealed partial class ConstantEvaluator
 		if (matches && pattern.TypeBinding is { } binding)
 		{
 			var place = kind == MetadataKind.TraitTest
-				? EvalPlace(node.Value)
-				: Temporary(typePool.FindAttribute(item,
+				? FindPlace(node.Value)
+				: new Place(new Cell(typePool.FindAttribute(item,
 					pattern.AttributeOwner is { } owner ? SubstituteType(owner) : null,
-					SubstituteType(pattern.TestedType!))!.Value);
+					SubstituteType(pattern.TestedType!))!.Value), []);
 			
-			_bindings[binding] = new ReferenceConstant(binding.Type, place);
-			_patternBindings.Add(binding);
+			if (place is null)
+				return null;
+			
+			bindings[binding] = new ReferenceConstant(binding.Type, place);
+			patternBindings.Add(binding);
 		}
 		
 		return BoolConstant.From(matches);
@@ -211,23 +166,23 @@ public sealed partial class ConstantEvaluator
 	
 	private BoolConstant? FoldPairTest(MetadataLoop loop)
 	{
-		if (typePool.FindPairedItem(loop, _activeItems, substitution) is not var (holds, item))
+		if (typePool.FindPairedItem(loop, activeItems, substitution) is not var (holds, item))
 			return null;
 		
-		if (item is not null && loop.Owner is null && _activeItems.TryAdd(loop, item))
+		if (item is not null && loop.Owner is null && activeItems.TryAdd(loop, item))
 		{
 			substitution = typePool.ExtendCopy(substitution, loop, item);
-			_pairedLoops.Add(loop);
+			pairedLoops.Add(loop);
 		}
 		
 		return BoolConstant.From(holds);
 	}
 	
-	private PlaceStep LoopStep(LoopFieldSymbol field)
+	private PlaceStep FindLoopStep(LoopFieldSymbol field)
 	{
-		var item = _activeItems[field.Loop];
+		var item = activeItems[field.Loop];
 		return field.Loop.CaseLoop is { } caseLoop
-			? new PayloadStep(_activeItems[caseLoop].Case!, item.Index)
+			? new PayloadStep(activeItems[caseLoop].Case!, item.Index)
 			: new FieldStep(item.Field!);
 	}
 }

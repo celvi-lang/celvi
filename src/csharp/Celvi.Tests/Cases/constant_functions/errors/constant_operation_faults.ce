@@ -1,0 +1,39 @@
+mod test
+
+Color: enum
+{
+	red
+	green
+}
+
+add: const fun(x: i32, y: i32) -> i32 => x + y
+
+at: const fun(x: usize) -> usize => x
+
+half: const fun(x: f64) -> f64 => x / 2.0
+
+divided: const i32 = 1 / (add(1, -1))
+remaining: const i32 = 7 % (add(1, -1))
+added: const i32 = add(1, 1) + 2147483647
+subtracted: const usize = at(1) - at(3)
+multiplied: const i32 = add(65535, 1) * 65536
+negated: const i32 = -add(-2147483647, -1)
+narrowed: const u8 = u8(add(200, 100))
+rounded: const u8 = u8(half(601.0))
+colored: const Color = Color(add(4, 5))
+argument: const i32 = add(1 / (add(1, -1)), 1)
+folded: const i32 = 1 / 0 + add(1, 1)
+matched: const i32 = match add(1, 2)
+{
+	3 => 1 / add(1, -1)
+	else => 0
+}
+sized: const array[i32, at(1) - at(3)] = [1]
+
+main: fun -> i32
+{
+	const local = 5 / add(1, -1)
+	val runs = 5 / add(1, -1)
+	val total = divided + remaining + added + multiplied + negated + argument + folded + matched + local + runs
+	ret total + i32(subtracted) + i32(narrowed) + i32(rounded) + i32(colored) + i32(sized.length)
+}

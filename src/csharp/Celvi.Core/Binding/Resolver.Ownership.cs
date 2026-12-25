@@ -91,7 +91,8 @@ public sealed partial class Resolver
 			return RejectAtomic(node, Error(node, $"Cannot access '{type.Name}' values atomically", null, placeSyntax));
 		
 		var pointer = FindAtomicPointer(place, placeSyntax);
-		if (pointer is ResolvedUnaryOpExpressionNode { Operand: ResolvedTemporaryExpressionNode { Value: var copied } })
+		if (pointer is ResolvedUnaryOpExpressionNode { Operand: var operand } &&
+		    KeptAddresses.FindRoot(operand) is ResolvedTemporaryExpressionNode { Value: var copied })
 			return RejectAtomic(node, Error(node,
 				$"Cannot access {(TypeChecker.IsConstantPlace(copied) ? "constants" : "unstored values")} atomically",
 				null, placeSyntax));

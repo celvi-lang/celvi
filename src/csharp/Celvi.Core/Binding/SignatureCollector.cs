@@ -335,10 +335,12 @@ public sealed partial class SignatureCollector
 	public ResolutionContext? FindDeclarationContext(Symbol symbol) =>
 		_declarations.TryGetValue(symbol, out var declaration) ? declaration.Context : null;
 	
-	public ResolutionContext? FindInlineContext(FunctionSymbol function) =>
-		_builder.InlineContexts.TryGetValue(function, out var declaration) ? declaration.Context
-		: _dependencyTable.InlineContexts.TryGetValue(function, out declaration) ? declaration.Context
-		: null;
+	public ResolutionContext? FindInlineContext(FunctionSymbol function) => FindDeclarationContext(function) ??
+	                                                                        (_dependencyTable.InlineContexts
+		                                                                        .TryGetValue(function,
+			                                                                        out var declaration)
+		                                                                        ? declaration.Context
+		                                                                        : null);
 	
 	public FunctionInfo? FindFunctionInfo(FunctionSymbol function) =>
 		_builder.Functions.ContainsKey(function) || _declarations.ContainsKey(function) ||

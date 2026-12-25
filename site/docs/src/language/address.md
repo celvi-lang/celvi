@@ -55,7 +55,7 @@ Postfix operators bind tighter than `@` and `*`. `@p.y` is the address of the fi
 
 ## Temporaries and constants
 
-`@` on a value that is not stored, such as `@Rect(1, 2)`, a literal, or the result of a call, stores it in a variable without a name. It works as if a `val` on the line before held the value. The pointer is an `imm`, and the value lives until the end of the block, when its destructor runs. The body of an `if`, an `else`, or a loop counts as a block even without braces. Returning such an address is an error, as for a local.
+`@` on a value that is not stored, such as `@Rect(1, 2)`, a literal, or the result of a call, stores it in a variable without a name. It works as if a `val` on the line before held the value. `@` on a field or an element of such a value, as in `@build()[1]`, stores the whole value. The pointer is an `imm`, and the value lives until the end of the block, when its destructor runs. The body of an `if`, an `else`, or a loop counts as a block even without braces. Returning such an address is an error, as for a local.
 
 A method, property, indexer, or conversion with a `self` receiver takes its value's address the same way, so a temporary it is called on also lives until the end of the block. One with `own self` takes the value over instead.
 
@@ -96,7 +96,7 @@ drop 1
 end of main
 ```
 
-`@` on a constant copies the constant into a variable without a name in the same way. A copy of more than 256 bytes gets a warning. A module `val` is stored once, and its address copies nothing.
+`@` on a constant copies the constant into a variable without a name in the same way, and `@` on a field or an element of one copies the whole constant. A copy of more than 256 bytes gets a warning. A module `val` is stored once, and its address copies nothing.
 
 ## Dereferencing
 

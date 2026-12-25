@@ -1,0 +1,75 @@
+mod test
+
+Rect: rec
+{
+	x: i32
+	y: i32
+}
+
+Keeper: rec
+{
+	x: imm[i32]
+
+	new: op
+	{
+		self.x = @Rect(1, 2).x
+	}
+}
+
+Shape: enum
+{
+	none
+	corner(x: i32)
+}
+
+Holder: rec
+{
+	shape: Shape
+}
+
+table: const array[i32, 65] = zeros()
+grid: const array[array[i32, 50], 2] = rows()
+
+zeros: const fun -> array[i32, 65]
+{
+	var all: array[i32, 65]
+	ret all
+}
+
+rows: const fun -> array[array[i32, 50], 2]
+{
+	var all: array[array[i32, 50], 2]
+	ret all
+}
+
+build: fun -> array[i32, 3] => [1, 2, 3]
+element: fun -> imm[i32] => @build()[1]
+field: fun -> imm[i32] => @Rect(1, 2).y
+constant: fun -> imm[i32] => @table[1]
+pattern: fun -> imm[i32]
+{
+	ret match Holder(Shape.corner(1)).shape
+	{
+		corner(@x) => x
+		none => null
+	}
+}
+
+see: fun(value: imm[i32])
+{
+}
+
+write: fun(value: ptr[i32])
+{
+}
+
+main: fun -> i32
+{
+	see(@table[1])
+	see(@grid[1][2])
+	write(@build()[1])
+	*@build()[1] = 5
+	val a = atomic Rect(1, 2).x
+	val b = atomic table[1]
+	ret 0
+}

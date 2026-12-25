@@ -226,7 +226,7 @@ public sealed partial class Resolver
 				return RejectIteration(node, $"Cannot take the address of {TypeChecker.DescribeUnstored(source)}",
 					node.Source.SourceLocation);
 			
-			source = new ResolvedTemporaryExpressionNode(source, source.Syntax);
+			source = HoldValue(source);
 		}
 		
 		var isMut = bindsPointer && IsWritableSource(source);

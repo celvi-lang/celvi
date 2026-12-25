@@ -1,0 +1,191 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+one: var i32 = 1
+
+Bits: union
+{
+	number: f32
+	bits: u32
+	bytes: array[u8, 4]
+}
+
+Level: enum(u8)
+{
+	low
+	mid = 4
+	high = 5
+}
+
+Vec: rec
+{
+	x: f64
+	y: f64
+
+	new: const op(x: f64, y: f64)
+	{
+		self.x = x
+		self.y = y
+	}
+
+	length2: const get(self) -> f64 => self.x * self.x + self.y * self.y
+	*: const op(a: Vec, k: f64) -> Vec => Vec(a.x * k, a.y * k)
+	==: const op(a: Vec, b: Vec) -> bool => a.x == b.x && a.y == b.y
+	as: const op(self) -> f64 => self.x
+}
+
+Buffer: rec
+{
+	items: array[i32, 6]
+	count: usize
+
+	add: const fun(mut self, item: i32)
+	{
+		self.items[self.count] = item
+		self.count += 1
+	}
+
+	at: const fun(self, i: usize) -> i32 => self.items[i] + 1000
+}
+
+Area: trait
+{
+	area: fun(self) -> i32
+	unit: const i32
+}
+
+Tile: rec impl const Area
+{
+	side: i32
+	area: const fun(self) -> i32 => self.side * self.side
+	unit: const i32 = 7
+}
+
+measure[T: const Area]: const fun(value: imm[T]) -> i32 => value.area() * T.unit
+
+largest[T: copy, const n: usize]: const fun(values: array[T, n], less: T) -> T
+{
+	var best = less
+	for i in 0..n
+		best = values[i]
+
+	ret best
+}
+
+reinterpret: const fun(value: f32) -> u32
+{
+	var bits = Bits(value)
+	val old = bits.bits
+	bits.bytes[0] = 0xFF
+	ret old + bits.bits % 256
+}
+
+sumBuffer: const fun(n: i32) -> i32
+{
+	var buffer = Buffer()
+	for i in 0..n
+		buffer.add(i * 3)
+
+	var total = 0
+	for i in 0..buffer.count
+		total += buffer.at(i)
+
+	ret total
+}
+
+grid: const fun(n: i32) -> array[array[i32, 3], 2]
+{
+	var cells = array[array[i32, 3], 2]()
+	for @row, y in cells
+	{
+		for @cell, x in *row
+			*cell = n + i32(y) * 10 + i32(x)
+	}
+
+	val copy = cells
+	cells[1][2] = copy[0][0] - 1
+	ret cells
+}
+
+walk: const fun(n: i32) -> i32
+{
+	var values = [1, 2, 3, 4, 5]
+	var p = @values[0]
+	val end = p + 5
+	var total = 0
+	while p != end
+	{
+		total = total * 2 + *p
+		*p = n
+		p += 1
+	}
+
+	val back = p - 2
+	*back += 40
+	ret total * 100 + values[3] + i32(end - back)
+}
+
+lengthOf: const fun(text: str) -> i32
+{
+	var vowels = 0
+	for i in 0..text.byteLength
+	{
+		if text[i] == u8('a') || text[i] == u8('e')
+			vowels += 1
+	}
+
+	ret vowels * 100 + i32(text.byteLength)
+}
+
+wrap: const fun(x: u8) -> u8 => ~x << 1
+
+floats: const fun(x: f64) -> f64
+{
+	var v = Vec(x, 2.0) * 1.5
+	v.x -= 0.25
+	val n: f64 = v
+	if v == Vec(1.0, 1.0)
+		ret 0.0
+
+	ret v.length2 + n / 3.0 - f64(f32(0.1))
+}
+
+levels: const fun(level: Level) -> i32
+{
+	val next = Level(u8(level) + 1)
+	ret i32(next) * 10 + i32(level)
+}
+
+sizes[T]: const fun -> usize => sizeOf(T) * 100 + alignOf(T)
+
+d1: const u32 = reinterpret(1.5)
+d2: const i32 = sumBuffer(5)
+d3: const array[array[i32, 3], 2] = grid(5)
+d4: const i32 = walk(6)
+d5: const i32 = lengthOf("a fine example")
+d6: const u8 = wrap(0x3C)
+d7: const f64 = floats(3.0)
+d8: const i32 = levels(Level.mid)
+d9: const usize = sizes[Vec]()
+d10: const i32 = measure(@Tile(4))
+d11: const i32 = largest([4, 9, 2], 1)
+d12: const Vec = Vec(1.0, 2.0) * 2.0
+d13: const i32 = Tile(5).area() + Buffer([1, 2, 3, 4, 5, 6], 2).at(1)
+
+main: fun -> i32
+{
+	printf("%u %u %d %d\n", d1, reinterpret(1.5 * f32(one)), d2, sumBuffer(5 * one))
+	printf("%d %d %d %d\n", d3[0][0], d3[0][2], d3[1][0], d3[1][2])
+	val g = grid(5 * one)
+	printf("%d %d %d %d\n", g[0][0], g[0][2], g[1][0], g[1][2])
+	printf("%d %d %d %d\n", d4, walk(6 * one), d5, lengthOf("a fine example"))
+	printf("%d %d %.17g %.17g\n", i32(d6), i32(wrap(u8(0x3C * one))), d7, floats(3.0 * f64(one)))
+	printf("%d %d %d %d\n", d8, levels(Level.mid), i32(d9), i32(sizes[Vec]()))
+	printf("%d %d %d %d %g %g\n", d10, measure(@Tile(4 * one)), d11, largest([4, 9, 2 * one], 1), d12.x, d12.y)
+	printf("%d %d\n", d13, Tile(5 * one).area() + Buffer([1, 2 * one, 3, 4, 5, 6], 2).at(1))
+	ret 0
+}

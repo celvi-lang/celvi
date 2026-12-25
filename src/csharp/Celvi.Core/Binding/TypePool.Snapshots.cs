@@ -113,6 +113,8 @@ public sealed partial class TypePool
 		snapshot.SaveNested(_typeConstantUses);
 		snapshot.Save(_constantBodies);
 		snapshot.Save(_foldedFunctions);
+		snapshot.Save(_constantSteps);
+		snapshot.Save(_constantStepCopies);
 		snapshot.SaveNested(_constantBounds);
 		snapshot.Save(_enumTags);
 		snapshot.Save(_enumOperations);

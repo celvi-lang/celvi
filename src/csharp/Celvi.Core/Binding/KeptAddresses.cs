@@ -35,7 +35,7 @@ public sealed class KeptAddresses
 	
 	public void RecordWritable(FunctionSymbol function, IResolvedExpressionNode place)
 	{
-		if (FindBody(function) is { } body && IsReceiver(function, FindRoot(place)))
+		if (FindBody(function) is { } body && IsReceiver(function, FindRootSymbol(place)))
 			body.LendsReceiver = true;
 	}
 	
@@ -105,7 +105,7 @@ public sealed class KeptAddresses
 	private IEnumerable<ParameterSymbol> FindParameters(FunctionSymbol function, IResolvedExpressionNode value) =>
 		FindKept(value)
 			.Where(static kept => kept.IsAddress || kept.Node is ResolvedVarExpressionNode)
-			.Select(static kept => (Parameter: FindRoot(kept.Node) as ParameterSymbol, kept.IsAddress))
+			.Select(static kept => (Parameter: FindRootSymbol(kept.Node) as ParameterSymbol, kept.IsAddress))
 			.Where(kept => kept.Parameter is { } parameter && function.Parameters.Contains(parameter) &&
 			               parameter.Mode != ParameterMode.Value == kept.IsAddress)
 			.Select(static kept => kept.Parameter!);
@@ -164,7 +164,7 @@ public sealed class KeptAddresses
 		place is ResolvedAccessExpressionNode
 		{
 			Member: FieldSymbol field, Target: ResolvedVarExpressionNode or ResolvedUnaryOpExpressionNode
-		} access && IsReceiver(function, FindRoot(access.Target))
+		} access && IsReceiver(function, FindRootSymbol(access.Target))
 			? field
 			: null;
 	
@@ -177,15 +177,15 @@ public sealed class KeptAddresses
 	private static bool IsReceiver(FunctionSymbol function, Symbol? symbol) =>
 		symbol is ParameterSymbol parameter && IsWritableReceiver(parameter) && function.Parameters.Contains(parameter);
 	
-	private static bool IsLocalStorage(IResolvedExpressionNode place) => FindRoot(place) switch
+	private static bool IsLocalStorage(IResolvedExpressionNode place) => FindRootSymbol(place) switch
 	{
 		LocalVariableSymbol local => local is { IsAlias: false, IsMutBinding: false, IsConstant: false },
 		ParameterSymbol parameter => parameter is { Mode: ParameterMode.Value, IsDestructorSelf: false },
-		_ => place is ResolvedTemporaryExpressionNode or ResolvedFStrExpressionNode
+		_ => FindRoot(place) is ResolvedTemporaryExpressionNode or ResolvedFStrExpressionNode
 			or ResolvedFunctionCallExpressionNode { PlaceOperator: null } or ResolvedIndirectCallExpressionNode
 	};
 	
-	private static Symbol? FindRoot(IResolvedExpressionNode place) => place switch
+	private static Symbol? FindRootSymbol(IResolvedExpressionNode place) => FindRoot(place) switch
 	{
 		ResolvedVarExpressionNode variable => variable.Symbol,
 		ResolvedUnaryOpExpressionNode
@@ -193,10 +193,15 @@ public sealed class KeptAddresses
 			Operation.Op: TokenType.OpStar,
 			Operand: ResolvedVarExpressionNode { Symbol: ParameterSymbol { Mode: not ParameterMode.Value } self }
 		} => self,
+		_ => null
+	};
+	
+	internal static IResolvedExpressionNode FindRoot(IResolvedExpressionNode place) => place switch
+	{
 		ResolvedAccessExpressionNode { Member: FieldSymbol, Target: { Type: not PointerType } target } =>
 			FindRoot(target),
 		ResolvedIndexerExpressionNode { Target: { Type: ArrayType } target } => FindRoot(target),
-		_ => null
+		_ => place
 	};
 	
 	private readonly record struct Kept(IResolvedExpressionNode Node, IResolvedExpressionNode Source, bool IsAddress);

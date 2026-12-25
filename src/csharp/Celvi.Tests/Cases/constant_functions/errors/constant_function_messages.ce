@@ -1,0 +1,168 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+	exit: fun(code: i32) -> never
+}
+
+Display: trait
+{
+	print: fun(self)
+}
+
+str: impl Display
+{
+	print: fun(self) => printf("%.*s", i32(self.byteLength), self.data)
+}
+
+usize: impl Display
+{
+	print: fun(self) => printf("%zu", self)
+}
+
+panic: op(message: fstr[Display], location: str) -> never
+{
+	printf("Panic at %.*s: ", i32(location.byteLength), location.data)
+	var i: usize = 0
+	while i < message.holes
+	{
+		message.piece(i).print()
+		message.value(i).print()
+		i += 1
+	}
+
+	message.piece(message.holes).print()
+	printf("\n")
+	exit(3)
+}
+
+f64: impl Display
+{
+	print: fun(self) => printf("%f", self)
+}
+
+i32: impl Display
+{
+	print: fun(self) => printf("%d", self)
+}
+
+bool: impl Display
+{
+	print: fun(self) => printf("%d", self)
+}
+
+cstr: impl Display
+{
+	print: fun(self) => printf("%d", 1)
+}
+
+Color: enum
+{
+	red
+	green = 5
+}
+
+message: const fun(x: i32) -> i32
+{
+	if x == 0
+		panic "zero is not allowed"
+
+	if x == 1
+		panic "got {x} and {x + 1}, wanted {1.5} or {true} from {"str"}"
+
+	if x == 2
+		panic "bad {fail(x)} here"
+
+	if x == 3
+		panic "padded {x:>5}"
+
+	ret x
+}
+
+fail: const fun(x: i32) -> i32 => x / (x - 2)
+
+inner: const fun(x: i32) -> i32
+{
+	val values = [1, 2, 3]
+	ret values[usize(x)]
+}
+
+middle: const fun(x: i32) -> i32
+{
+	defer consume(x)
+	ret inner(x) + 1
+}
+
+consume: const fun(x: i32)
+{
+}
+
+shifts: const fun(x: i32, by: i32) -> i32 => x << by
+
+minimum: const fun(x: i32) -> i32 => -x
+
+divide: const fun(x: i32, y: i32) -> i32
+{
+	var z = x
+	z /= y
+	ret z
+}
+
+remainder: const fun(x: i32, y: i32) -> i32 => x % y
+
+narrow: const fun(x: i32) -> u8 => u8(x)
+
+fromFloat: const fun(x: f64) -> i32 => i32(x)
+
+toColor: const fun(x: i32) -> Color => Color(x)
+
+null1: const fun(p: ptr[i32]) -> i32 => *p
+
+useNull: const fun -> i32 => null1(null)
+
+add: const fun(x: i32, y: i32) -> i32 => x + y
+sub: const fun(x: u32, y: u32) -> u32 => x - y
+mul: const fun(x: i64, y: i64) -> i64 => x * y
+
+toChar: const fun(x: u32) -> char => char(x)
+
+deepDown: const fun(n: i32) -> i32
+{
+	if n == 0
+		ret inner(7)
+
+	ret deepDown(n - 1)
+}
+
+a1: const i32 = message(0)
+a2: const i32 = message(1)
+a3: const i32 = message(2)
+a4: const i32 = message(3)
+a5: const i32 = middle(3)
+a6: const i32 = shifts(1, 40)
+a7: const i32 = minimum(-2147483648)
+a8: const i32 = divide(5, 0)
+a9: const i32 = remainder(5, 0)
+a10: const i32 = divide(-2147483648, -1)
+a11: const u8 = narrow(300)
+a12: const i32 = fromFloat(1e20)
+a13: const Color = toColor(3)
+a14: const i32 = useNull()
+a15: const i32 = add(2147483647, 1)
+a16: const u32 = sub(1, 2)
+a17: const i64 = mul(9223372036854775807, 2)
+a18: const char = toChar(0xD800)
+a19: const i32 = deepDown(50)
+a20: const i32 = add(message(5), message(0))
+a21: const array[i32, 2] = [add(1, 2), narrow(256)]
+a22: const array[i32, usize(add(1, 1))] = [1, 2]
+a23: const i32 = [1, 2, 3][usize(add(2, 3))]
+
+main: fun -> i32
+{
+	const b1 = message(0)
+	val b2: array[i32, usize(message(0))] = []
+	val b3 = usize(b1)
+	ret 0
+}

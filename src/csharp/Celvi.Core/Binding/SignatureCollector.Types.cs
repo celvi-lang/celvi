@@ -12,6 +12,10 @@ public sealed partial class SignatureCollector
 	{
 		switch (symbol)
 		{
+			case TypeSymbol type when _completedTypes.Contains(type):
+				_typePool.Reads?.Recall((AnswerKind.Completion, type));
+				break;
+			
 			case FunctionSymbol function:
 				GetFunctionInfo(function);
 				break;

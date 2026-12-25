@@ -198,8 +198,8 @@ public sealed class ConstantBodyChecker(TypePool typePool, DiagnosticList diagno
 	{
 		if (node.Initializer is { } initializer)
 			VisitNode(initializer);
-		else
-			CheckStorable(node.Symbol.Type, node.Symbol.Identifier.SourceLocation);
+		
+		CheckStorable(node.Symbol.Type, node.Symbol.Identifier.SourceLocation);
 	}
 	
 	public void Visit(ResolvedWhileStatementNode node)

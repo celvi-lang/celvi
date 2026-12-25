@@ -51,7 +51,7 @@ public sealed partial class Resolver
 			return value;
 		
 		if (IsTemporary(value))
-			return new ResolvedTemporaryExpressionNode(value, value.Syntax);
+			return HoldValue(value);
 		
 		Diagnostics.Add(new(DiagnosticSeverity.Error, value.Syntax.SourceLocation,
 			$"Cannot take the address of {TypeChecker.DescribeUnstored(value)}"));

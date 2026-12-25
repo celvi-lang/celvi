@@ -3,15 +3,25 @@ Warning at addressed_generic_constants.ce:55:7
 55 │ see(@many)
           ╘══╛ May copy 1000 bytes or more
 
+Warning at addressed_generic_constants.ce:56:7
+55 │ see(@many)
+56 │ see(@many[1])
+          ╘══╛ May copy 1000 bytes or more
+
 Warning at addressed_generic_constants.ce:57:7
 56 │ see(@many[1])
 57 │ see(@mixed)
           ╘═══╛ May copy 404 bytes or more
 
+Warning at addressed_generic_constants.ce:58:7
+57 │ see(@mixed)
+58 │ see(@mixed.value)
+          ╘═══╛ May copy 404 bytes or more
+
 Warning at addressed_generic_constants.ce:59:7
 58 │ see(@mixed.value)
 59 │ see(@mixed.rest)
-          ╘════════╛ Copies 400 bytes
+          ╘═══╛ May copy 404 bytes or more
 
 Warning at addressed_generic_constants.ce:60:7
 59 │ see(@mixed.rest)

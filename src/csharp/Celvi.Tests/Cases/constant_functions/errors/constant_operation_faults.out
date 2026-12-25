@@ -1,0 +1,71 @@
+Error at constant_operation_faults.ce:15:27
+14 │ 
+15 │ divided: const i32 = 1 / (add(1, -1))
+                               ╘════════╛ Division by zero
+
+Error at constant_operation_faults.ce:16:29
+15 │ divided: const i32 = 1 / (add(1, -1))
+16 │ remaining: const i32 = 7 % (add(1, -1))
+                                 ╘════════╛ Division by zero
+
+Error at constant_operation_faults.ce:17:20
+16 │ remaining: const i32 = 7 % (add(1, -1))
+17 │ added: const i32 = add(1, 1) + 2147483647
+                        ╘════════════════════╛ Addition overflows 'i32'
+
+Error at constant_operation_faults.ce:18:27
+17 │ added: const i32 = add(1, 1) + 2147483647
+18 │ subtracted: const usize = at(1) - at(3)
+                               ╘═══════════╛ Subtraction overflows 'usize'
+
+Error at constant_operation_faults.ce:19:25
+18 │ subtracted: const usize = at(1) - at(3)
+19 │ multiplied: const i32 = add(65535, 1) * 65536
+                             ╘═══════════════════╛ Multiplication overflows 'i32'
+
+Error at constant_operation_faults.ce:20:23
+19 │ multiplied: const i32 = add(65535, 1) * 65536
+20 │ negated: const i32 = -add(-2147483647, -1)
+                           ╘══════════════════╛ Negation overflows 'i32'
+
+Error at constant_operation_faults.ce:21:22
+20 │ negated: const i32 = -add(-2147483647, -1)
+21 │ narrowed: const u8 = u8(add(200, 100))
+                          ╘═══════════════╛ '300' doesn't fit in 'u8'
+
+Error at constant_operation_faults.ce:22:21
+21 │ narrowed: const u8 = u8(add(200, 100))
+22 │ rounded: const u8 = u8(half(601.0))
+                         ╘═════════════╛ 'half(601.0)' doesn't fit in 'u8'
+
+Error at constant_operation_faults.ce:23:30
+22 │ rounded: const u8 = u8(half(601.0))
+23 │ colored: const Color = Color(add(4, 5))
+                                  ╘═══════╛ 'Color' has no case with the value 9
+
+Error at constant_operation_faults.ce:24:32
+23 │ colored: const Color = Color(add(4, 5))
+24 │ argument: const i32 = add(1 / (add(1, -1)), 1)
+                                    ╘════════╛ Division by zero
+
+Error at constant_operation_faults.ce:25:25
+24 │ argument: const i32 = add(1 / (add(1, -1)), 1)
+25 │ folded: const i32 = 1 / 0 + add(1, 1)
+                             ^ Division by zero
+
+Error at constant_operation_faults.ce:28:11
+27 │ {
+28 │     3 => 1 / add(1, -1)
+                  ╘════════╛ Division by zero
+
+Error at constant_operation_faults.ce:31:25
+30 │ }
+31 │ sized: const array[i32, at(1) - at(3)] = [1]
+                             ╘═══════════╛ Subtraction overflows 'usize'
+
+Error at constant_operation_faults.ce:35:20
+34 │ {
+35 │     const local = 5 / add(1, -1)
+                           ╘════════╛ Division by zero
+
+[compilation failed]

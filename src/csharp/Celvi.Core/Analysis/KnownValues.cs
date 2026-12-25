@@ -115,7 +115,7 @@ public sealed class ValueEvaluator(ConstantEvaluator evaluator)
 		: evaluator.Fits(value.Value + delta, type) ? new IntegerConstant(type, value.Value + delta)
 		: null;
 	
-	private static BigInteger? ToInteger(object? value) => value switch
+	internal static BigInteger? ToInteger(object? value) => value switch
 	{
 		BigInteger number => number,
 		sbyte number => number,

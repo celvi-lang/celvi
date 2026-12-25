@@ -25,9 +25,8 @@ public enum GeneratedKind
 
 public sealed class LoweredFunction(FunctionInfo info)
 {
-	private int registerCount;
-	
 	public FunctionInfo Info { get; } = info;
+	public int RegisterCount { get; private set; }
 	public ControlFlowGraph Blocks { get; } = new();
 	public List<StatementStart> Statements { get; } = [];
 	public SourceLocation ExitLocation { get; set; } = SourceLocation.None;
@@ -40,7 +39,7 @@ public sealed class LoweredFunction(FunctionInfo info)
 	
 	public BasicBlock AddBlock(string label) => Blocks.Add(new(label, Blocks));
 	
-	public RegisterValue CreateRegister(Value definition) => new(registerCount++, definition);
+	public RegisterValue CreateRegister(Value definition) => new(RegisterCount++, definition);
 	
 	public bool IsInlined(SourceLocation location) =>
 		InlinedBodies.Any(body => Contains(body, location)) && !InlineReturns.Any(value => Contains(value, location));

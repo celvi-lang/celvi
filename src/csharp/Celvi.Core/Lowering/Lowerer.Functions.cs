@@ -17,7 +17,7 @@ public sealed partial class Lowerer
 		private readonly ConstantEvaluator _evaluator;
 		private readonly TypePool _typePool;
 		private readonly PatternCoverage _coverage;
-		private readonly Func<GlobalSymbol, GlobalInfo> _getGlobalInfo;
+		private readonly Func<GlobalSymbol, GlobalInfo>? _getGlobalInfo;
 		private readonly Stack<LoopContext> _loopStack = [];
 		private readonly Dictionary<LabelSymbol, LoopContext> _loopsByLabel = [];
 		private readonly Stack<ActiveScope> _activeScopes = [];
@@ -32,8 +32,10 @@ public sealed partial class Lowerer
 		private int nextScopeId;
 		private int CurrentScopeId => _activeScopes.TryPeek(out var scope) ? scope.Id : 0;
 		
+		private bool KeepsNames => _getGlobalInfo is null;
+		
 		private FunctionLowerer(LoweredFunction function, ConstantEvaluator evaluator, TypePool typePool,
-			Func<GlobalSymbol, GlobalInfo> getGlobalInfo, ErrorContainment containment)
+			Func<GlobalSymbol, GlobalInfo>? getGlobalInfo, ErrorContainment containment)
 		{
 			_function = function;
 			_containment = containment;
@@ -45,7 +47,7 @@ public sealed partial class Lowerer
 		}
 		
 		public static LoweredFunction Lower(ResolvedFunctionNode node, ConstantEvaluator evaluator, TypePool typePool,
-			Func<GlobalSymbol, GlobalInfo> getGlobalInfo, ErrorContainment containment, bool isCheckOnly)
+			Func<GlobalSymbol, GlobalInfo>? getGlobalInfo, ErrorContainment containment, bool isCheckOnly)
 		{
 			var function = new LoweredFunction(node.FunctionInfo) { IsCheckOnly = isCheckOnly };
 			var lower = new FunctionLowerer(function, evaluator, typePool, getGlobalInfo, containment);
@@ -169,7 +171,16 @@ public sealed partial class Lowerer
 		}
 		
 		private Value VisitNode(IResolvedExpressionNode node) =>
-			LowerConstant(_evaluator.EvaluateWithoutDrops(node), node.Syntax.SourceLocation) ?? VisitPlace(node);
+			LowerConstant(Fold(node), node.Syntax.SourceLocation) ?? VisitPlace(node);
+		
+		private Constant? Fold(IResolvedExpressionNode node) =>
+			KeepsNames && !IsLiteral(node) ? null : _evaluator.EvaluateWithoutDrops(node);
+		
+		private static bool IsLiteral(IResolvedExpressionNode node) => node is ResolvedLiteralExpressionNode ||
+		                                                               node is ResolvedUnaryOpExpressionNode
+			                                                               or ResolvedConversionExpressionNode &&
+		                                                               ConstantEvaluator.GetOperands(node)
+			                                                               .All(IsLiteral);
 		
 		private Value VisitPlace(IResolvedExpressionNode node) =>
 			((IResolvedExpressionNodeVisitor<Value>)this).Visit(node);
@@ -245,6 +256,6 @@ public sealed partial class Lowerer
 			throw new InvalidOperationException();
 		
 		public Value Visit(ResolvedInvalidExpressionNode node) =>
-			throw new InvalidOperationException();
+			KeepsNames ? new UndefValue(node.Type) : throw new InvalidOperationException();
 	}
 }

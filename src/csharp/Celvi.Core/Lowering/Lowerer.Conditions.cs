@@ -12,7 +12,7 @@ public sealed partial class Lowerer
 		private void LowerBranch(IResolvedExpressionNode condition, BasicBlock trueBlock, BasicBlock falseBlock)
 		{
 			var location = condition.Syntax.SourceLocation;
-			if (Binds(condition) || _evaluator.EvaluateWithoutDrops(condition) is null)
+			if (Binds(condition) || Fold(condition) is null)
 			{
 				switch (condition)
 				{

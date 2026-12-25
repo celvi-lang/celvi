@@ -1,0 +1,145 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+Loud: own rec
+{
+	id: i32
+
+	drop: op
+	{
+		printf("  drop %d\n", self.id)
+	}
+
+	show: fun(self) => printf("  show %d\n", self.id)
+	bump: fun(mut self) => self.id += 10
+}
+
+Pair: own rec
+{
+	first: Loud
+	second: Loud
+	cells: array[i32, 3]
+}
+
+Watched: own rec
+{
+	cells: array[i32, 2]
+
+	drop: op
+	{
+		printf("  drop watched %d\n", self.cells[0])
+	}
+}
+
+Shape: enum
+{
+	none
+	corner(x: i32, y: i32)
+}
+
+Holder: own rec
+{
+	shape: Shape
+	loud: Loud
+}
+
+Grid: rec
+{
+	rows: array[array[i32, 2], 2]
+}
+
+table: const array[i32, 4] = [10, 20, 30, 40]
+grid: const Grid = Grid([[1, 2], [3, 4]])
+
+makePair: fun(id: i32) -> Pair => Pair(Loud(id), Loud(id + 1), [id, id * 2, id * 3])
+makeHolder: fun(id: i32) -> Holder => Holder(Shape.corner(id, id + 1), Loud(id))
+build: fun(n: i32) -> array[i32, 3] => [n, n + 1, n + 2]
+at: fun(index: usize) -> usize => index
+third: fun(cell: imm[i32]) -> i32 => *(cell + 2)
+second: fun(cell: imm[u8]) -> u8 => *(cell + 1)
+shown: fun(text: imm[Loud]) => printf("  id %d\n", text.id)
+generic[T: copy]: fun(a: T, b: T) -> T => *(@[a, b][0] + 1)
+
+arrays: fun
+{
+	val built = @build(5)[0]
+	val written = @[1, 2, 3][1]
+	printf("  %d %d %d\n", third(built), *(written + 1), *(written - 1))
+	printf("  %d %d\n", third(@build(7)[at(0)]), second(@[1u8, 2, 3][1]))
+	printf("  %d\n", generic(8, 9))
+}
+
+constants: fun
+{
+	const local = [5, 6, 7]
+	val cell = @table[1]
+	val chosen = @table[at(1)]
+	val nested = @grid.rows[0][1]
+	printf("  %d %d %d %d\n", *(cell + 2), *(chosen + 2), *(nested + 1), third(@local[0]))
+}
+
+fields: fun
+{
+	val cell = @makePair(1).cells[0]
+	printf("  %d\n", third(cell))
+	shown(@makePair(3).second)
+	val watched = @Watched([5, 6]).cells[1]
+	printf("  %d\n", *(watched - 1))
+	printf("  end of block\n")
+}
+
+methods: fun
+{
+	makePair(1).first.show()
+	makePair(3).second.bump()
+	printf("  end of block\n")
+}
+
+loops: fun
+{
+	for @cell in makePair(1).cells
+		printf("  %d\n", *cell)
+
+	for i in 0..2
+	{
+		shown(@makePair(i * 2 + 3).first)
+		printf("  end of pass\n")
+	}
+
+	printf("  end of block\n")
+}
+
+patterns: fun
+{
+	if makeHolder(1).shape is corner(@x, val y)
+		printf("  %d %d\n", *x, y)
+
+	match makeHolder(3).shape
+	{
+		corner(@x, @y) => printf("  %d %d\n", *x, *y)
+		none => {}
+	}
+
+	printf("  end of block\n")
+}
+
+main: fun -> i32
+{
+	printf("arrays\n")
+	arrays()
+	printf("constants\n")
+	constants()
+	printf("fields\n")
+	fields()
+	printf("methods\n")
+	methods()
+	printf("loops\n")
+	loops()
+	printf("patterns\n")
+	patterns()
+	ret 0
+}

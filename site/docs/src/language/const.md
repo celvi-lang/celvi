@@ -74,7 +74,7 @@ Constant expressions are computed while compiling, so overflow and division by z
 
 ## Constants are values
 
-A constant is a value, not a place in memory, so each use is the value itself. `@` on a constant gives the address of a read-only copy that lasts until the end of the block. A copy of more than 256 bytes gets a warning from the `LargeConstantCopy` lint. A module-level `val` is stored once instead.
+A constant is a value, not a place in memory, so each use is the value itself. `@` on a constant gives the address of a read-only copy that lasts until the end of the block. `@` on a field or an element of a constant copies the whole constant. A copy of more than 256 bytes gets a warning from the `LargeConstantCopy` lint. A module-level `val` is stored once instead.
 
 A constant cannot be assigned, and its type cannot have a destructor.
 

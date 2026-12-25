@@ -1,0 +1,57 @@
+mod test
+
+Bits: union
+{
+	number: u64
+	flag: bool
+	pointer: ptr[i32]
+}
+
+last: const fun(n: usize) -> i32
+{
+	var values = [1, 2, 3]
+	ret *(@values[0] + n)
+}
+
+store: const fun(n: usize) -> i32
+{
+	var values = [1, 2, 3]
+	val p = @values[0]
+	*(p + n) = 9
+	ret values[2]
+}
+
+flag: const fun(n: u64) -> bool
+{
+	val bits = Bits(n)
+	ret bits.flag
+}
+
+point: const fun(n: u64) -> bool
+{
+	val bits = Bits(n)
+	ret bits.pointer == null
+}
+
+aim: const fun(n: u64) -> u64
+{
+	var bits = Bits(n)
+	var x = 1
+	bits.pointer = @x
+	ret bits.number
+}
+
+readable: const i32 = last(2)
+unreadable: const i32 = last(3)
+writable: const i32 = store(2)
+unwritable: const i32 = store(3)
+isSet: const bool = flag(1)
+isUnclear: const bool = flag(2)
+isNull: const bool = point(0)
+aimed: const u64 = aim(0)
+
+main: fun -> i32
+{
+	val isTrue = isSet && isUnclear && isNull
+	ret readable + unreadable + writable + unwritable + i32(aimed) + i32(isTrue)
+}

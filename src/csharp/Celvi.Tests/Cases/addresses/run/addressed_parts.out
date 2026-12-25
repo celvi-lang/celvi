@@ -1,0 +1,45 @@
+arrays
+  7 3 1
+  9 3
+  9
+constants
+  40 40 3 7
+fields
+  3
+  id 4
+  5
+  end of block
+  drop watched 5
+  drop 4
+  drop 3
+  drop 2
+  drop 1
+methods
+  show 1
+  end of block
+  drop 14
+  drop 3
+  drop 2
+  drop 1
+loops
+  1
+  2
+  3
+  id 3
+  end of pass
+  drop 4
+  drop 3
+  id 5
+  end of pass
+  drop 6
+  drop 5
+  end of block
+  drop 2
+  drop 1
+patterns
+  1 2
+  3 4
+  end of block
+  drop 3
+  drop 1
+[exit code 0]

@@ -25,6 +25,9 @@ public sealed partial class Lowerer
 	
 	private LoweredFile? currentFile;
 	
+	public static LoweredFunction LowerToInterpret(ResolvedFunctionNode node, ConstantEvaluator evaluator,
+		TypePool typePool) => FunctionLowerer.Lower(node, evaluator, typePool, null, new([]), false);
+	
 	public void Lower(IResolvedDeclarationNode root) => VisitNode(root);
 	
 	private void VisitNode(IResolvedDeclarationNode node) => ((IResolvedDeclarationNodeVisitor)this).Visit(node);

@@ -124,11 +124,11 @@ public sealed partial class Resolver
 		if (open is null && IsInvalid(operand))
 			return new ResolvedInvalidExpressionNode(node, CurrentTargetType);
 		
-		var temporary = new ResolvedTemporaryExpressionNode(operand, node.Operand);
+		var place = HoldValue(operand);
 		if (open is not null)
-			survey!.Bind(temporary, open);
+			survey!.Bind(place, open);
 		
-		return TakeAddress(temporary, node);
+		return TakeAddress(place, node);
 	}
 	
 	private bool HasAddress(IResolvedExpressionNode place) =>
@@ -147,10 +147,19 @@ public sealed partial class Resolver
 		_ => false
 	};
 	
+	private static IResolvedExpressionNode HoldValue(IResolvedExpressionNode place) => place switch
+	{
+		ResolvedAccessExpressionNode { Member: FieldSymbol } n =>
+			new ResolvedAccessExpressionNode(HoldValue(n.Target), n.Member, n.Type, n.Syntax),
+		ResolvedIndexerExpressionNode { Target.Type: ArrayType } n =>
+			new ResolvedIndexerExpressionNode(n.Type, HoldValue(n.Target), n.Index, n.Syntax),
+		_ => new ResolvedTemporaryExpressionNode(place, place.Syntax)
+	};
+	
 	private ResolvedUnaryOpExpressionNode TakeAddress(IResolvedExpressionNode place, IExpressionNode syntax)
 	{
 		if (!HasAddress(place))
-			place = new ResolvedTemporaryExpressionNode(MaterializeAsDefault(place), place.Syntax);
+			place = HoldValue(MaterializeAsDefault(place));
 		
 		var isWritable = IsWritablePlace(place);
 		if (isWritable)

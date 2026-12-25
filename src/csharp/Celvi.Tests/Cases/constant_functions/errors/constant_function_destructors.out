@@ -1,0 +1,17 @@
+Error at constant_function_destructors.ce:22:6
+21 │ {
+22 │     val a = Loud(x)
+             ^ Cannot use values with destructors in constant functions
+
+Error at constant_function_destructors.ce:28:21
+27 │ 
+28 │ called: const i32 = unstored(3)
+                         ╘═════════╛ Cannot evaluate 'unstored' at compile time
+                                   | On line 26
+
+Error at constant_function_destructors.ce:29:22
+28 │ called: const i32 = unstored(3)
+29 │ written: const i32 = Loud(5).id
+                          ╘════════╛ The initial value of 'written' must be a constant
+
+[compilation failed]

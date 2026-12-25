@@ -3,6 +3,11 @@ Warning at addressed_constants.ce:95:8
 95 │ last(@big)
            ╘═╛ Copies 260 bytes
 
+Warning at addressed_constants.ce:96:8
+95 │ last(@big)
+96 │ read(@big[64])
+           ╘═╛ Copies 260 bytes
+
   7 9
   9
   3
