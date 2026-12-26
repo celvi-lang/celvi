@@ -1,0 +1,28 @@
+mod test.impliedImpls
+
+use test.shapes.Point
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Base: trait
+{
+	base: fun(self) -> i32 => 5
+}
+
+Shows: trait req Base
+{
+	show: fun(self) -> i32
+}
+
+Point: impl Shows
+{
+	show: fun(self) -> i32 => self.x
+}
+
+for T in modOf(test.shapes).types
+	T: impl Base
+	{
+		base: fun(self) -> i32 => 9
+	}
+
+run: pub fun => printf("implied impls %d %d\n", Point(4).base(), Point(4).show())

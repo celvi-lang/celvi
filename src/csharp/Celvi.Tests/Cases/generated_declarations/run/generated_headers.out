@@ -1,0 +1,11 @@
+bounds 8
+requirements 5 4
+implied impls 9 4
+mutual 9
+slots 8
+derived targets 5
+enum tags 7
+impl order 3
+constructors 8
+defaults 8 4 4
+[exit code 0]

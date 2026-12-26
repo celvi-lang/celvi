@@ -23,9 +23,9 @@ public sealed partial class SignatureCollector
 		ErrorContainment.Owner Owner
 	);
 	
-	private void RegisterDefaults(FileNode node)
+	private void RegisterDefaults(Batch batch)
 	{
-		foreach (var declaration in node.Declarations)
+		foreach (var declaration in batch.Declarations)
 		{
 			using var frame = Own(declaration);
 			var symbol = _symbolTable.DeclarationSymbols[declaration];
@@ -36,14 +36,14 @@ public sealed partial class SignatureCollector
 					AddDefaults(record.TypeParameters, ((RecordSymbol)symbol).TypeParameters,
 						() => context with { ContainingType = (RecordSymbol)symbol });
 					
-					AddMemberDefaults(record.Members);
+					AddMemberDefaults(record.OwnedDeclarations);
 					break;
 				
 				case EnumNode enumNode:
 					AddDefaults(enumNode.TypeParameters, ((EnumSymbol)symbol).TypeParameters,
 						() => context with { ContainingType = (EnumSymbol)symbol });
 					
-					AddMemberDefaults(enumNode.Members);
+					AddMemberDefaults(enumNode.OwnedDeclarations);
 					break;
 				
 				case FunctionNode function:
@@ -56,7 +56,7 @@ public sealed partial class SignatureCollector
 					AddDefaults(traitNode.TypeParameters, ((TraitSymbol)symbol).TypeParameters,
 						InTrait(context, (TraitSymbol)symbol));
 					
-					AddMemberDefaults(traitNode.Members);
+					AddMemberDefaults(traitNode.OwnedDeclarations);
 					break;
 				
 				case ImplNode implNode:
@@ -66,7 +66,7 @@ public sealed partial class SignatureCollector
 							Diagnostics.Add(new(DiagnosticSeverity.Error, location,
 								"Cannot declare defaults in impl blocks"));
 					
-					AddMemberDefaults(implNode.Members);
+					AddMemberDefaults(implNode.OwnedDeclarations);
 					break;
 			}
 		}

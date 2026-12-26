@@ -7,6 +7,8 @@ public enum AnswerKind
 	Facts,
 	Implementation,
 	BlanketBounds,
+	GroupConstraints,
+	Constraints,
 	MemberBlocks,
 	WrittenFields,
 	Fields,

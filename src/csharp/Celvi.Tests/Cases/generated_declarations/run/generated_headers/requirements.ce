@@ -1,0 +1,26 @@
+mod test.requirements
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Point: rec
+{
+	x: i32
+}
+
+Base: trait
+{
+	base: fun(self) -> i32 => 5
+}
+
+Point: impl xShows
+{
+	show: fun(self) -> i32 => self.x
+}
+
+for field in typeOf(Point).fields
+	"{field.name}Shows": trait req Base
+	{
+		show: fun(self) -> i32
+	}
+
+run: pub fun => printf("requirements %d %d\n", Point(4).base(), Point(4).show())

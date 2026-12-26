@@ -1,0 +1,12 @@
+mod test
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Bar[C: Bar[C, ptr[D]], D]: trait
+{
+	bar: fun(self) -> i32
+}
+
+open[W: Bar[U, V]]: fun(value: W) -> i32 => value.bar()
+
+main: fun => printf("3\n")

@@ -24,6 +24,7 @@ public sealed class TraitNode
 	}
 	
 	public ImmutableArray<IDeclarationNode> Forms { get; set; } = [];
+	public IEnumerable<IDeclarationNode> OwnedDeclarations => Members.Concat(Forms);
 	
 	public ImmutableArray<TypeParameterNode> TypeParameters { get; init; } = [];
 	public ImmutableArray<AttributeNode> Attributes { get; internal set; } = [];

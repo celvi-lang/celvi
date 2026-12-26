@@ -39,6 +39,8 @@ public sealed class EnumNode
 		set;
 	}
 	
+	public IEnumerable<IDeclarationNode> OwnedDeclarations => Members;
+	
 	public ImmutableArray<TypeParameterNode> TypeParameters { get; init; } = [];
 	public ITypeNode? MatchedType { get; init; }
 	public bool IsMatch => MatchedType is not null;

@@ -1,0 +1,32 @@
+mod test.defaults
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Point: rec
+{
+	x: i32
+}
+
+Holder[T: xSmall = xCell]: rec
+{
+	value: T
+}
+
+for field in typeOf(Point).fields
+{
+	"{field.name}Small": trait req copy
+	{
+	}
+	
+	"{field.name}Cell": rec impl xSmall
+	{
+		cell: i64
+	}
+}
+
+run: pub fun
+{
+	val first = Holder(xCell(4))
+	val second = first
+	printf("defaults %zu %lld %lld\n", sizeOf(Holder), first.value.cell, second.value.cell)
+}

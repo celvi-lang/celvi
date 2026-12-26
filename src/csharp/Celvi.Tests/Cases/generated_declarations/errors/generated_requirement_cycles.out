@@ -1,0 +1,11 @@
+Error at generated_requirement_cycles.ce:8:1
+7 │ 
+8 │ Tree: trait req xNode
+    ╘══╛ 'Tree' requires itself
+
+Error at generated_requirement_cycles.ce:14:2
+13 │ for field in typeOf(Point).fields
+14 │     "{field.name}Node": trait req Tree
+         ╘════════════════╛ 'xNode' requires itself
+
+[compilation failed]

@@ -1,0 +1,39 @@
+mod test.writtenImpls
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Named: trait
+{
+	label: fun(self) -> i32
+}
+
+Point: rec
+{
+	x: i32
+}
+
+for type in modOf(test.writtenImpls).types
+	"{typeOf(type).name}Report": rec
+	{
+		a: i32
+	}
+
+PointReport: impl Named
+{
+	label: fun(self) -> i32 => 7
+}
+
+User: rec
+{
+	if PointReport: Named
+		named: i32
+	else
+		unnamed: i32
+}
+
+run: pub fun
+{
+	printf("%d\n", PointReport().label())
+	for field in typeOf(User).fields
+		printf("%s\n", cstr(field.name))
+}

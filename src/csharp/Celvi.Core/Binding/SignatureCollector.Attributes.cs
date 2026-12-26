@@ -13,10 +13,10 @@ public sealed partial class SignatureCollector
 	private readonly OrderedDictionary<object, (IDeclarationNode Owner, ImmutableArray<AttributeNode> Written,
 		Func<ResolutionContext> Context)> _attributeOwners = [];
 	
-	private void RegisterAttributes(FileNode file)
+	private void RegisterAttributes(Batch batch)
 	{
-		RegisterMemberAttributes(file.Declarations);
-		foreach (var declaration in file.Declarations)
+		RegisterMemberAttributes(batch.Declarations);
+		foreach (var declaration in batch.Declarations)
 		{
 			var symbol = _symbolTable.DeclarationSymbols[declaration];
 			switch (declaration)

@@ -1,0 +1,11 @@
+Error at generated_same_file_names.ce:14:21
+13 │ 
+14 │ for field in typeOf(PointReport).fields
+                         ╘═════════╛ Type 'PointReport' not found in this scope
+
+Error at generated_same_file_names.ce:19:14
+18 │ {
+19 │     val index = aIndex
+                     ╘════╛ Symbol 'aIndex' not found in this scope
+
+[compilation failed]

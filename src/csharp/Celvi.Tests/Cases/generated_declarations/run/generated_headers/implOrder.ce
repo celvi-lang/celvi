@@ -1,0 +1,46 @@
+mod test.implOrder
+
+use test.cells.Cell
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Opens[T]: trait
+{
+	open: fun(self) -> T
+}
+
+Shows: trait
+{
+	show: fun(self) -> i32
+}
+
+Box[W: Opens[U]]: rec
+{
+	wrapped: W
+}
+
+Holder[W: Opens[U]]: rec
+{
+	wrapped: W
+}
+
+Holder[Box[Cell]]: impl Shows
+{
+	show: fun(self) -> i32 => self.wrapped.open()
+}
+
+for T in modOf(test.cells).types
+{
+	if T: Opens[i32]
+		Box[T]: impl Opens[i32]
+		{
+			open: fun(self) -> i32 => self.wrapped.open() + 1
+		}
+}
+
+Cell: impl Opens[i32]
+{
+	open: fun(self) -> i32 => self.value
+}
+
+run: pub fun => printf("impl order %d\n", Holder(Box(Cell(2))).show())

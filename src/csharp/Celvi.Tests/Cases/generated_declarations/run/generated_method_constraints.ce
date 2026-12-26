@@ -1,0 +1,38 @@
+mod test
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Shows: trait req copy
+{
+	show: fun(self) -> i32
+}
+
+Point: rec impl Shows
+{
+	x: i32
+	show: fun(self) -> i32 => self.x
+}
+
+Box[T]: rec
+{
+	value: T
+	
+	for field in typeOf(T).fields
+	{
+		"with{field.name}"[U: Shows]: fun(self, other: U) -> i32
+		{
+			val first = other
+			val second = other
+			ret first.show() + second.show()
+		}
+		
+		"size{field.name}"[U = i64]: fun(self) -> i32 => i32(sizeOf(U))
+	}
+}
+
+main: fun
+{
+	val box = Box[Point](Point(3))
+	printf("constraint %d\n", box.withx(Point(8)))
+	printf("default %d %d\n", box.sizex(), box.sizex[i32]())
+}

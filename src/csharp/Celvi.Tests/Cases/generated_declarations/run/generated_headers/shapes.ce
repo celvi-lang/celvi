@@ -1,0 +1,6 @@
+mod test.shapes
+
+Point: pub rec
+{
+	x: i32
+}

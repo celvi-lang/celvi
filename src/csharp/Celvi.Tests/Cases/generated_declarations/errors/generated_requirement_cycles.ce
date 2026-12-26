@@ -1,0 +1,21 @@
+mod test
+
+Point: rec
+{
+	x: i32
+}
+
+Tree: trait req xNode
+{
+	depth: fun(self) -> i32
+}
+
+for field in typeOf(Point).fields
+	"{field.name}Node": trait req Tree
+	{
+		node: fun(self) -> i32
+	}
+
+main: fun
+{
+}

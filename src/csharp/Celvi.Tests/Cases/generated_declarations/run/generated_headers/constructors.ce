@@ -1,0 +1,21 @@
+mod test.constructors
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Point: rec
+{
+	x: i32
+}
+
+make[T: xMade]: fun(value: i32) -> T => T(value)
+
+Point: impl xMade
+{
+}
+
+for field in typeOf(Point).fields
+	"{field.name}Made": trait req new(i32)
+	{
+	}
+
+run: pub fun => printf("constructors %d\n", make[Point](8).x)

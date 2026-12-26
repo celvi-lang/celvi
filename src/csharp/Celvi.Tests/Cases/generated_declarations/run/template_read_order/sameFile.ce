@@ -1,0 +1,43 @@
+mod test.sameFile
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Named: trait
+{
+	label: fun(self) -> i32
+}
+
+Foo: rec
+{
+	x: i32
+}
+
+if Foo: Named
+	before: const i32 = 1
+else
+	before: const i32 = 2
+
+for type in modOf(test.sameFile).types
+{
+	type: impl Named
+	{
+		label: fun(self) -> i32 => 1
+	}
+	
+	"{typeOf(type).name}Report": const i32 = 3
+}
+
+if Foo: Named
+	after: const i32 = 1
+else
+	after: const i32 = 2
+
+for type in modOf(test.sameFile).types
+	"{typeOf(type).name}Known": const i32 = 5
+
+run: pub fun
+{
+	printf("%d %d %d\n", before, after, Foo().label())
+	for item in modOf(test.sameFile).constants
+		printf("%s\n", cstr(item.name))
+}

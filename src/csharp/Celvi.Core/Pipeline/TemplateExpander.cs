@@ -109,17 +109,7 @@ internal sealed class TemplateExpander(CompilationInput input)
 		Dictionary<object, TemplateNode> owned)
 	{
 		owned[declaration] = template;
-		IEnumerable<IDeclarationNode> nested = declaration switch
-		{
-			RecordNode record => [..record.Members, ..record.Forms],
-			EnumNode enumNode => enumNode.Members,
-			TraitNode trait => [..trait.Members, ..trait.Forms],
-			ImplNode impl => [..impl.Members, ..impl.Forms],
-			PropertyNode property => property.Accessors,
-			_ => []
-		};
-		
-		foreach (var member in nested)
+		foreach (var member in declaration.OwnedDeclarations)
 			AddOwned(member, template, owned);
 	}
 }

@@ -101,17 +101,7 @@ public static class TemplateDiagnostics
 					copies[part] = partChoices;
 			}
 			
-			IEnumerable<IDeclarationNode> nested = declaration switch
-			{
-				RecordNode record => [..record.Members, ..record.Forms],
-				EnumNode enumNode => enumNode.Members,
-				TraitNode trait => [..trait.Members, ..trait.Forms],
-				ImplNode impl => [..impl.Members, ..impl.Forms],
-				PropertyNode property => property.Accessors,
-				_ => []
-			};
-			
-			AddCopies(nested, choices, table, copies);
+			AddCopies(declaration.OwnedDeclarations, choices, table, copies);
 		}
 	}
 	

@@ -25,6 +25,7 @@ public sealed class RecordNode
 	}
 	
 	public ImmutableArray<IDeclarationNode> Forms { get; set; } = [];
+	public IEnumerable<IDeclarationNode> OwnedDeclarations => Members.Concat(Forms);
 	
 	public IReadOnlyDictionary<IDeclarationNode, int> FormSlots { get; set; } =
 		ImmutableDictionary<IDeclarationNode, int>.Empty;

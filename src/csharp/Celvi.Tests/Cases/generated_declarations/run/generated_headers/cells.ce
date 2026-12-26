@@ -1,0 +1,6 @@
+mod test.cells
+
+Cell: pub rec
+{
+	value: i32
+}

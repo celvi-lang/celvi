@@ -1,0 +1,58 @@
+mod test
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Shows: trait req copy
+{
+	show: fun(self) -> i32
+}
+
+Applies: trait req fun[i32 -> i32]
+{
+}
+
+Kind: trait req enum(u8)
+{
+}
+
+Color: enum(u8)
+{
+	red
+	blue = 7
+}
+
+Color: impl Kind
+{
+}
+
+Uses: trait
+{
+	twice[T: Shows]: fun(self, value: T) -> i32
+	number[T: Kind]: fun(self, value: T) -> i32
+	same[T: Kind]: fun(self, left: T, right: T) -> bool
+}
+
+Point: rec
+{
+	x: i32
+}
+
+Point: impl Shows
+{
+	show: fun(self) -> i32 => self.x
+}
+
+Point: impl Uses
+{
+	twice[T: Shows]: fun(self, value: T) -> i32
+	{
+		val first = value
+		val second = value
+		ret first.show() + second.show()
+	}
+	
+	number[T: Kind]: fun(self, value: T) -> i32 => i32(u8(value))
+	same[T: Kind]: fun(self, left: T, right: T) -> bool => left == right
+}
+
+main: fun => printf("%d %d %d\n", Point(3).twice(Point(8)), Point(3).number(Color.blue), i32(Point(3).same(Color.blue, Color.red)))

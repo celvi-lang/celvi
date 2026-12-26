@@ -219,13 +219,13 @@ public sealed class TypeParameterSymbol(string name, IEnumerable<Token> keywords
 	public TypeDerivation? Derivation { get; internal set; }
 	public ImmutableArray<TypeSymbol> Shapes { get; internal set; } = [];
 	public TypeSymbol? ValueType { get; internal set; }
-	public ImmutableArray<TokenType> InheritedConstraints { get; internal set; } = [];
+	internal Func<TypeParameterSymbol, ImmutableArray<TokenType>>? FindKeywords { get; set; }
 	
 	public IEnumerable<TokenType> DeclaredConstraints => Keywords.Select(static token => token.Type);
 	
 	public bool Declares(TokenType keyword) => Keywords.Any(token => token.Type == keyword);
 	
-	private bool Has(TokenType keyword) => Declares(keyword) || InheritedConstraints.Contains(keyword);
+	private bool Has(TokenType keyword) => Declares(keyword) || FindKeywords?.Invoke(this).Contains(keyword) == true;
 }
 
 public sealed class InvalidType : TypeSymbol

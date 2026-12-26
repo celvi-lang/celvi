@@ -1,0 +1,34 @@
+mod test.mutual
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Point: rec
+{
+	x: i32
+}
+
+Tree: trait req xNode
+{
+	depth: fun(self) -> i32 => self.node() + 1
+}
+
+Point: impl Tree
+{
+	node: fun(self) -> i32 => self.x
+}
+
+for field in typeOf(Point).fields
+{
+	"{field.name}Node": trait req copy
+	{
+		node: fun(self) -> i32
+	}
+	
+	"use{field.name}"[T: Tree]: fun(value: T) -> i32
+	{
+		val other = value
+		ret other.depth() + value.node()
+	}
+}
+
+run: pub fun => printf("mutual %d\n", usex(Point(4)))

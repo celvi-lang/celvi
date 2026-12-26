@@ -2,17 +2,23 @@ mod test
 
 use test.attributes
 use test.chains
+use test.conditions
 use test.constants
 use test.enums
 use test.facts
+use test.fieldTypes
 use test.impls
 use test.instances
 use test.layouts
+use test.longChain
 use test.modules
 use test.names
+use test.pointers
+use test.sameFile
 use test.self_lists
 use test.serializers
 use test.stale_branches
+use test.writtenImpls
 
 main: fun
 {
@@ -29,4 +35,10 @@ main: fun
 	self_lists.run()
 	modules.run()
 	stale_branches.run()
+	pointers.run()
+	conditions.run()
+	fieldTypes.run()
+	writtenImpls.run()
+	sameFile.run()
+	longChain.run()
 }

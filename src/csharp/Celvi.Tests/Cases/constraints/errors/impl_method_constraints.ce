@@ -1,0 +1,31 @@
+mod test
+
+Shows: trait req copy
+{
+	show: fun(self) -> i32
+}
+
+Closes: trait req drop
+{
+}
+
+Point: rec
+{
+	x: i32
+	
+	conflict[T: Shows + Closes]: fun(self, value: T) => ret
+	redundant[T: Shows + copy]: fun(self, value: T) => ret
+}
+
+Box[T]: rec
+{
+	value: T
+}
+
+Box[T: Shows]: impl
+{
+	conflictInBlock[U: Shows + Closes]: fun(self, value: U) => ret
+	redundantInBlock[U: Shows + copy]: fun(self, value: U) => ret
+}
+
+main: fun => ret

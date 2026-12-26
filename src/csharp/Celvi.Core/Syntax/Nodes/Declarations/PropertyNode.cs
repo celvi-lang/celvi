@@ -19,5 +19,6 @@ public sealed class PropertyNode
 	public Token? Keyword { get; } = keyword;
 	public ITypeNode? Type { get; } = type;
 	public ImmutableArray<FunctionNode> Accessors { get; } = accessors.ToImmutableArray();
+	public IEnumerable<IDeclarationNode> OwnedDeclarations => Accessors;
 	public ImmutableArray<AttributeNode> Attributes { get; internal set; } = [];
 }

@@ -1,0 +1,34 @@
+mod test.fieldTypes
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Point: rec
+{
+	x: i32
+}
+
+Foo: rec
+{
+	x: i32
+	report: PointReport
+}
+
+for type in modOf(test.fieldTypes).types
+{
+	if typeOf(type).fields.length == 1
+		"{typeOf(type).name}Report": rec
+		{
+			a: i32
+			b: i64
+		}
+}
+
+for field in typeOf(Foo).fields
+{
+	if field.type: copy
+		"{field.name}Copies": const usize = sizeOf(field.type)
+	else
+		"{field.name}Moves": const usize = sizeOf(field.type)
+}
+
+run: pub fun => printf("%zu %zu\n", xCopies, reportCopies)

@@ -78,8 +78,14 @@ public sealed partial class TypePool
 	{
 		ArrayType => _arrayConformances,
 		_ when IsTypedPointer(type) => _pointerConformances,
-		_ => _conformancesByTarget.GetValueOrDefault(type.OriginalDefinition) ?? []
+		_ => GetWrittenForDefinition(type.OriginalDefinition)
 	};
+	
+	private IReadOnlyList<Conformance> GetWrittenForDefinition(TypeSymbol definition)
+	{
+		Declarations?.FinishImpls(definition);
+		return _conformancesByTarget.GetValueOrDefault(definition) ?? [];
+	}
 	
 	private ImmutableArray<Conformance> FindInstances((Conformance Written, TypeSymbol Type) key) =>
 	[
@@ -210,34 +216,6 @@ public sealed partial class TypePool
 	private ImmutableArray<TypeSymbol> BindArguments(ImplSymbol? impl, ImmutableArray<TypeSymbol> arguments) =>
 		impl is not null && BindBlock(impl, arguments) is { } bound ? bound : arguments;
 	
-	public void SetBounds(TypeParameterSymbol parameter, ImmutableArray<TraitType> traits)
-	{
-		ClearTraitAnswers();
-		_bounds[parameter] = traits;
-	}
-	
-	public ImmutableArray<TraitType> GetDeclaredBounds(TypeParameterSymbol parameter) =>
-		_bounds.GetValueOrDefault(parameter, []);
-	
-	public ImmutableArray<TraitType> GetBounds(TypeParameterSymbol parameter) =>
-		AddRequiredTraits([..GetDeclaredBounds(parameter).Concat(GetBlanketBounds(parameter)).ToOrderedSet()],
-			parameter);
-	
-	public void SetParameterBounds(TypeParameterSymbol parameter, ImmutableArray<TypeParameterSymbol> traits)
-	{
-		ClearTraitAnswers();
-		_parameterBounds[parameter] = traits;
-	}
-	
-	public void SetFunctionBounds(TypeParameterSymbol parameter, ImmutableArray<FunctionType> functions)
-	{
-		ClearTraitAnswers();
-		_functionBounds[parameter] = functions;
-	}
-	
-	public ImmutableArray<FunctionType> GetFunctionBounds(TypeParameterSymbol parameter) =>
-		_functionBounds.GetValueOrDefault(parameter, []);
-	
 	public ImmutableArray<FunctionType> GetCallableSignatures(TypeSymbol type) => type switch
 	{
 		ClosureType closure => [closure.Signature],
@@ -253,9 +231,6 @@ public sealed partial class TypePool
 		                                                                    FunctionType.SignatureStandsIn(signature,
 			                                                                    function));
 	
-	public ImmutableArray<TypeParameterSymbol> GetParameterBounds(TypeParameterSymbol parameter) =>
-		_parameterBounds.GetValueOrDefault(parameter, []);
-	
 	public void SetConstructorBounds(TypeParameterSymbol parameter, ImmutableArray<FunctionInfo> constructors)
 	{
 		ClearTraitAnswers();
@@ -267,7 +242,7 @@ public sealed partial class TypePool
 	
 	public void SetRequiredTraits(TraitSymbol trait, ImmutableArray<TraitType> required)
 	{
-		ClearTraitAnswers();
+		ClearConstraints();
 		_requiredTraits[trait] = required;
 	}
 	
@@ -280,14 +255,14 @@ public sealed partial class TypePool
 		return GetRequiredTraits(trait.Trait)
 			.Concat(ExpandRequirements(trait))
 			.Select(required => SubstituteTrait(required, map))
-			.Concat(GetParameterBounds(trait.Trait.Self).Select(bound => map.GetValueOrDefault(bound))
+			.Concat(GetWrittenConstraints(trait.Trait.Self).Parameters.Select(bound => map.GetValueOrDefault(bound))
 				.OfType<TraitType>());
 	}
 	
 	private ImmutableArray<TraitType> AddRequiredTraits(ImmutableArray<TraitType> traits, TypeSymbol self)
 	{
 		if (traits.All(trait => GetRequiredTraits(trait.Trait).IsEmpty &&
-		                        GetParameterBounds(trait.Trait.Self).IsEmpty &&
+		                        GetWrittenConstraints(trait.Trait.Self).Parameters.IsEmpty &&
 		                        trait.Trait.Node.RequirementForms.IsEmpty))
 			return traits;
 		
@@ -389,7 +364,7 @@ public sealed partial class TypePool
 	{
 		ReadConformance(type, trait.Trait);
 		return type is TypeParameterSymbol parameter
-			? AddRequiredTraits(GetDeclaredBounds(parameter), parameter).Contains(trait) ||
+			? GetConstraints(parameter).Traits.Contains(trait) ||
 			  _blanketConformances.Any(blanket => blanket != except && Provides(blanket, parameter, trait) &&
 			                                      Satisfies(blanket.Parameters, [parameter]))
 			: GetWritten(type)

@@ -72,4 +72,27 @@ yNext: ptr[Tree[Vec]]
 named
 Foo is Named
 wideCopy
+16 4
+16 4 8
+4 16
+7
+named
+2 2 1
+before
+FooReport
+after
+FooKnown
+48
+y11
+y10
+y9
+y8
+y7
+y6
+y5
+y4
+y3
+y2
+y1
+x
 [exit code 0]

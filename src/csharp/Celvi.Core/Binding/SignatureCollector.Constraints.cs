@@ -9,9 +9,9 @@ namespace Celvi.Core.Binding;
 
 public sealed partial class SignatureCollector
 {
-	private void RegisterConstraints(FileNode node)
+	private void RegisterConstraints(Batch batch)
 	{
-		foreach (var declaration in node.Declarations)
+		foreach (var declaration in batch.Declarations)
 		{
 			using var frame = Own(declaration);
 			var symbol = _symbolTable.DeclarationSymbols[declaration];
@@ -22,7 +22,7 @@ public sealed partial class SignatureCollector
 					RegisterBounds(record.TypeParameters, ((RecordSymbol)symbol).TypeParameters,
 						context with { ContainingType = (RecordSymbol)symbol }, symbol);
 					
-					RegisterMemberBounds(record.Members);
+					RegisterMemberBounds(record.OwnedDeclarations);
 					RegisterConformances((NamedTypeSymbol)symbol, record.Traits, record.ConstantTraits, context);
 					break;
 				
@@ -30,7 +30,7 @@ public sealed partial class SignatureCollector
 					RegisterBounds(enumNode.TypeParameters, ((EnumSymbol)symbol).TypeParameters,
 						context with { ContainingType = (EnumSymbol)symbol }, symbol);
 					
-					RegisterMemberBounds(enumNode.Members);
+					RegisterMemberBounds(enumNode.OwnedDeclarations);
 					RegisterConformances((NamedTypeSymbol)symbol, enumNode.Traits, enumNode.ConstantTraits, context);
 					break;
 				
@@ -46,7 +46,7 @@ public sealed partial class SignatureCollector
 					_typePool.SetBounds(trait.Self, [_typePool.GetTraitType(trait, [..trait.TypeParameters])]);
 					RegisterBounds(traitNode.TypeParameters, trait.TypeParameters, traitContext, trait);
 					RegisterRequiredTraits(trait, traitNode, traitContext);
-					RegisterMemberBounds(traitNode.Members);
+					RegisterMemberBounds(traitNode.OwnedDeclarations);
 					break;
 				
 				case ImplNode implNode:
@@ -56,9 +56,9 @@ public sealed partial class SignatureCollector
 		}
 	}
 	
-	private void RegisterTraitTags(FileNode node)
+	private void RegisterTraitTags(Batch batch)
 	{
-		foreach (var traitNode in node.Declarations.OfType<TraitNode>())
+		foreach (var traitNode in batch.Declarations.OfType<TraitNode>())
 		{
 			if (traitNode.Requirements.EnumTag is not { } tagNode)
 				continue;
@@ -309,27 +309,10 @@ public sealed partial class SignatureCollector
 		}
 	}
 	
-	private void InheritSelfConstraints()
-	{
-		foreach (var constrained in _constrainedParameters)
-			_typePool.InheritSelfConstraints(constrained.Parameter);
-		
-		foreach (var constrained in _constrainedParameters)
-		{
-			_typePool.InheritEnumTag(constrained.Parameter);
-			_typePool.RegisterEnumOperations(constrained.Parameter);
-		}
-		
-		_typePool.ResetFacts();
-	}
-	
 	private void ReportInheritedConflicts()
 	{
 		foreach (var (node, parameter, bounds, errorOwner) in _constrainedParameters)
 		{
-			if (parameter.InheritedConstraints.IsEmpty)
-				continue;
-			
 			using var frame = Own(errorOwner);
 			var sources = node.Keywords
 				.Select(static keyword =>
@@ -379,10 +362,10 @@ public sealed partial class SignatureCollector
 		}
 	}
 	
-	private void ReportRequirementCycles(IEnumerable<FileNode> files)
+	private void ReportRequirementCycles(ImmutableArray<Batch> batches)
 	{
-		var cyclic = files
-			.SelectMany(static file => file.Declarations)
+		var cyclic = batches
+			.SelectMany(static batch => batch.Declarations)
 			.Select(declaration => _symbolTable.DeclarationSymbols[declaration])
 			.OfType<TraitSymbol>()
 			.Where(RequiresItself)

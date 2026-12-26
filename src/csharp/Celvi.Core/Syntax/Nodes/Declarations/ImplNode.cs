@@ -25,6 +25,7 @@ public sealed class ImplNode
 	}
 	
 	public ImmutableArray<IDeclarationNode> Forms { get; set; } = [];
+	public IEnumerable<IDeclarationNode> OwnedDeclarations => Members.Concat(Forms);
 	public ImmutableArray<TypeParameterNode> TypeParameters { get; init; } = [];
 	public SourceLocation? Body { get; init; }
 	public Token? LastHeaderToken { get; init; }

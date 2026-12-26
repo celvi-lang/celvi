@@ -1,6 +1,7 @@
 ﻿using System.Collections.Immutable;
 using Celvi.Core.Binding.Constants;
 using Celvi.Core.Binding.Nodes;
+using Celvi.Core.Collections;
 using Celvi.Core.Symbols;
 using Celvi.Core.Syntax.Nodes;
 using Celvi.Core.Text;
@@ -11,6 +12,16 @@ namespace Celvi.Core.Binding;
 public sealed partial class SignatureCollector : IDeclarations
 {
 	private readonly record struct Declaration(IDeclarationNode Node, ResolutionContext Context);
+	
+	private readonly record struct Batch(FileNode File, ImmutableArray<IDeclarationNode> Declarations);
+	
+	private sealed record UnfinishedTarget
+	(
+		ImplNode Node,
+		TypeSymbol Target,
+		ResolutionContext Context,
+		bool IsNested
+	);
 	
 	private enum MemberKind
 	{
@@ -59,7 +70,9 @@ public sealed partial class SignatureCollector : IDeclarations
 	private readonly CopiedParameters _copiedParameters;
 	private readonly List<ImplSymbol> _impls = [];
 	private readonly Dictionary<ImplSymbol, TypeSymbol> _implTargets = [];
-	private readonly List<(ImplSymbol, ImplNode, TypeSymbol, ResolutionContext, bool)> _derivedTargets = [];
+	private readonly OrderedDictionary<ImplSymbol, UnfinishedTarget> _derivedTargets = [];
+	private readonly OrderedDictionary<ImplSymbol, UnfinishedTarget> _unfinishedTargets = [];
+	private readonly List<TypeParameterSymbol> _derivedParameters = [];
 	private readonly List<Conformance> _localConformances = [];
 	private readonly Dictionary<Conformance, string> _foreignErrors = [];
 	private readonly HashSet<FunctionSymbol> _witnessMembers = [];
@@ -123,47 +136,93 @@ public sealed partial class SignatureCollector : IDeclarations
 		bodies = projectBodies;
 		dropsEntryPoint = files.Any(file => file.DroppedNames.Any(name => IsEntryPointName(file, name)));
 		foreach (var file in files)
-			Register(file);
+			RegisterFile(file);
 		
-		foreach (var file in files)
-			RegisterAttributes(file);
-		
-		bodies.RegisterLocalMembers(files.SelectMany(static file => file.Declarations));
-		DeclareDerivedParameters();
-		
-		foreach (var file in files)
-			RegisterDefaults(file);
-		
-		foreach (var file in files)
-			RegisterTraitTags(file);
-		
-		foreach (var file in files)
-			RegisterConstraints(file);
-		
-		RegisterDerivedTargets();
-		
+		ImmutableArray<Batch> batches = [..CreateBatches(files, false), ..CreateBatches(files, true)];
+		DeclareNames(batches);
+		DeclareHeaders(batches);
+		DeclareMembers(batches);
 		foreach (var file in files)
 			ResolveIncompleteHeaders(file);
 		
-		ReportRequirementCycles(files);
-		ImplyDerivedConstraints();
-		InheritSelfConstraints();
-		ReportInheritedConflicts();
-		ReportRedundantKeywords();
-		
-		foreach (var impl in _impls)
-			RegisterImplMembers(impl);
-		
-		MarkCopies();
 		foreach (var parameter in _pendingDefaults.Keys)
 			_typePool.GetDefaultArgument(parameter);
 		
 		AddImpliedConformances();
-		ReportRedundantBounds();
-		RegisterConstructorBounds();
-		foreach (var constrained in _constrainedParameters)
-			_typePool.InheritSelfConstructors(constrained.Parameter);
+		CheckDeclarations(files);
+	}
+	
+	private IEnumerable<Batch> CreateBatches(IEnumerable<FileNode> files, bool isGenerated) =>
+		files.Select(file => new Batch(file,
+		[
+			..file.Declarations.Where(declaration =>
+				bodies!.Templates.Owners.ContainsKey(declaration) == isGenerated)
+		]));
+	
+	private void DeclareNames(ImmutableArray<Batch> batches)
+	{
+		foreach (var batch in batches)
+			Register(batch);
 		
+		foreach (var batch in batches)
+			RegisterAttributes(batch);
+		
+		foreach (var batch in batches)
+			bodies!.RegisterLocalMembers(batch.Declarations);
+		
+		foreach (var batch in batches)
+			DeclareDerivedParameters(batch);
+		
+		foreach (var batch in batches)
+			RegisterDefaults(batch);
+	}
+	
+	private void DeclareHeaders(ImmutableArray<Batch> batches)
+	{
+		foreach (var batch in batches)
+			RegisterTraitTags(batch);
+		
+		foreach (var batch in batches)
+			RegisterConstraints(batch);
+		
+		ReportRequirementCycles(batches);
+		_typePool.ResetFacts();
+	}
+	
+	private void DeclareMembers(ImmutableArray<Batch> batches)
+	{
+		RegisterDerivedTargets();
+		foreach (var impl in batches.SelectMany(GetSymbols).OfType<ImplSymbol>())
+			RegisterImplMembers(impl);
+		
+		foreach (var function in batches.SelectMany(GetSymbols).OfType<FunctionSymbol>())
+			function.Copy = _declarations[function].Context.Template;
+		
+		RegisterConstructorBounds();
+		var parameters = _constrainedParameters.Select(static constrained => constrained.Parameter)
+			.Concat(_derivedParameters)
+			.ToOrderedSet();
+		
+		foreach (var parameter in parameters)
+		{
+			_typePool.RegisterEnumOperations(parameter);
+			_typePool.InheritSelfConstructors(parameter);
+		}
+		
+		_typePool.ResetFacts();
+	}
+	
+	private IEnumerable<Symbol> GetSymbols(Batch batch) => GetSymbols(batch.Declarations);
+	
+	private IEnumerable<Symbol> GetSymbols(IEnumerable<IDeclarationNode> declarations) =>
+		declarations.SelectMany(declaration => GetSymbols(declaration.OwnedDeclarations)
+			.Prepend(_symbolTable.DeclarationSymbols[declaration]));
+	
+	private void CheckDeclarations(IReadOnlyCollection<FileNode> files)
+	{
+		ReportInheritedConflicts();
+		ReportRedundantKeywords();
+		ReportRedundantBounds();
 		foreach (var file in files)
 		{
 			foreach (var declaration in file.Declarations)
@@ -263,15 +322,6 @@ public sealed partial class SignatureCollector : IDeclarations
 	
 	private T InCopy<T>(ResolutionContext context, Func<T> evaluate) =>
 		Evaluator.InCopy(context.Template?.Binding, evaluate);
-	
-	private void MarkCopies()
-	{
-		foreach (var (symbol, declaration) in _declarations)
-		{
-			if (symbol is FunctionSymbol function && declaration.Context.Template is { } copy)
-				function.Copy = copy;
-		}
-	}
 	
 	public TypeSymbol GetImplTarget(ImplSymbol impl) => _implTargets.GetValueOrDefault(impl, NativeSymbols.Invalid);
 	
@@ -466,7 +516,7 @@ public sealed partial class SignatureCollector : IDeclarations
 		}
 	}
 	
-	private void Register(FileNode node)
+	private void RegisterFile(FileNode node)
 	{
 		var file = (FileSymbol)_symbolTable.DeclarationSymbols[node];
 		var context = new ResolutionContext
@@ -492,8 +542,12 @@ public sealed partial class SignatureCollector : IDeclarations
 		context = context with { Imports = imports };
 		_fileContexts[node] = context;
 		_memberContexts[node] = context;
-		
-		foreach (var declaration in node.Declarations)
+	}
+	
+	private void Register(Batch batch)
+	{
+		var context = _fileContexts[batch.File];
+		foreach (var declaration in batch.Declarations)
 		{
 			var declarationContext = WithTemplate(context, declaration);
 			var symbol = _symbolTable.DeclarationSymbols[declaration];
@@ -504,20 +558,12 @@ public sealed partial class SignatureCollector : IDeclarations
 			if (symbol is ImplSymbol impl)
 				_impls.Add(impl);
 			
-			IEnumerable<IDeclarationNode> members = declaration switch
-			{
-				RecordNode record => [..record.Members, ..record.Forms],
-				EnumNode enumNode => enumNode.Members,
-				TraitNode trait => [..trait.Members, ..trait.Forms],
-				_ => []
-			};
-			
 			var memberContext = symbol is TraitSymbol traitSymbol
 				? declarationContext with { ContainingType = traitSymbol.Self, Trait = traitSymbol }
 				: declarationContext with { ContainingType = symbol as TypeSymbol };
 			
 			_memberContexts[declaration] = memberContext;
-			foreach (var member in members)
+			foreach (var member in declaration is ImplNode ? [] : declaration.OwnedDeclarations)
 			{
 				var templated = WithTemplate(memberContext, member);
 				var memberSymbol = _symbolTable.DeclarationSymbols[member];

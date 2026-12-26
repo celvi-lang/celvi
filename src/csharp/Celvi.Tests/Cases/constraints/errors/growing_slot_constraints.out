@@ -1,0 +1,12 @@
+Error at growing_slot_constraints.ce:5:12
+4 │ 
+5 │ Bar[C: Bar[C, ptr[D]], D]: trait
+               ^ 'Bar' requires 'C: Bar[C, ptr[ptr[D]]]'
+               | 'C' doesn't implement 'Bar[C, ptr[ptr[D]]]'
+
+Hint at growing_slot_constraints.ce:10:1
+ 9 │ 
+10 │ open[W: Bar[U, V]]: fun(value: W) -> i32 => value.bar()
+     ╘══╛ 'open' is never used
+
+[compilation failed]

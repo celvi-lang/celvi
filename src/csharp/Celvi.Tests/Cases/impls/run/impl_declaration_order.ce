@@ -1,0 +1,45 @@
+mod test
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Wraps[T]: trait
+{
+	unwrap: fun(self) -> T
+}
+
+Shows: trait
+{
+	show: fun(self) -> i32
+}
+
+Cell: rec
+{
+	value: i32
+}
+
+Box[W: Wraps[U]]: rec
+{
+	wrapped: W
+}
+
+Holder[W: Wraps[U]]: rec
+{
+	wrapped: W
+}
+
+Cell: impl Wraps[i32]
+{
+	unwrap: fun(self) -> i32 => self.value
+}
+
+Holder[Box[Cell]]: impl Shows
+{
+	show: fun(self) -> i32 => self.wrapped.unwrap()
+}
+
+Box[Cell]: impl Wraps[i32]
+{
+	unwrap: fun(self) -> i32 => self.wrapped.unwrap() + 1
+}
+
+main: fun => printf("%d\n", Holder(Box(Cell(2))).show())

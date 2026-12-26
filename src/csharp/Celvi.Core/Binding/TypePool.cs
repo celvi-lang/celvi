@@ -30,7 +30,6 @@ public sealed partial class TypePool
 	private readonly List<ClosureType> _closureTypes = [];
 	private readonly Dictionary<(FunctionType Shared, FunctionInfo Lambda), FunctionType> _lambdaTypes = [];
 	private readonly Dictionary<FunctionType, DynType> _functionDynTypes = [];
-	private readonly Dictionary<TypeParameterSymbol, ImmutableArray<FunctionType>> _functionBounds = [];
 	private readonly Dictionary<TypeParameterSymbol, TypeParameterSymbol> _packInstances = [];
 	private readonly Dictionary<NamedTypeSymbol, List<NamedTypeSymbol>> _instances = [];
 	private readonly Dictionary<FunctionSymbol, List<FunctionInfo>> _functionInstances = [];
@@ -44,8 +43,6 @@ public sealed partial class TypePool
 	
 	private readonly Dictionary<TypeConstantUse, TypeParameterSymbol> _constantProjections = [];
 	
-	private readonly Dictionary<TypeParameterSymbol, ImmutableArray<TraitType>> _bounds = [];
-	private readonly Dictionary<TypeParameterSymbol, ImmutableArray<TypeParameterSymbol>> _parameterBounds = [];
 	private readonly Dictionary<TypeParameterSymbol, ImmutableArray<FunctionInfo>> _constructorBounds = [];
 	private readonly Dictionary<TraitSymbol, ImmutableArray<TraitType>> _requiredTraits = [];
 	private readonly List<(ImplSymbol Impl, TypeSymbol Target)> _allMemberBlocks = [];

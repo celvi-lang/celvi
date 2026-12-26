@@ -1,0 +1,20 @@
+mod test
+
+Point: rec
+{
+	x: i32
+}
+
+for type in modOf(test).types
+	"{typeOf(type).name}Report": rec
+	{
+		a: i32
+	}
+
+for field in typeOf(PointReport).fields
+	"{field.name}Index": const i32 = 5
+
+main: fun
+{
+	val index = aIndex
+}

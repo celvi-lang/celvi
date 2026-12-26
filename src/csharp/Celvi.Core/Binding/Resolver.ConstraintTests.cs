@@ -172,7 +172,6 @@ public sealed partial class Resolver
 			..bounds.OfType<TypeParameterSymbol>().Where(IsListedShape)
 		];
 		
-		_typePool.InheritSelfConstraints(tested);
 		return true;
 	}
 }

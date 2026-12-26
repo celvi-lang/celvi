@@ -40,7 +40,6 @@ public sealed partial class TypePool
 		snapshot.Save(_closureTypes);
 		snapshot.Save(_lambdaTypes);
 		snapshot.Save(_functionDynTypes);
-		snapshot.Save(_functionBounds);
 		snapshot.Save(_memberTypes);
 		snapshot.Save(_packInstances);
 		snapshot.Save(_storedFields);
@@ -57,18 +56,15 @@ public sealed partial class TypePool
 		snapshot.Save(_pointerConformances);
 		snapshot.Save(_blanketConformances);
 		snapshot.Save(_constantProjections);
-		snapshot.Save(_bounds);
-		snapshot.Save(_parameterBounds);
+		snapshot.Save(_writtenConstraints);
+		snapshot.Save(_parameterGroups);
 		snapshot.Save(_constructorBounds);
 		snapshot.Save(_requiredTraits);
 		snapshot.Save(_allMemberBlocks);
 		snapshot.Save(_memberBlocks);
 		snapshot.SaveNested(_atomicRequirements);
 		snapshot.SaveNested(_typeConstantUses);
-		snapshot.SaveNested(_constantBounds);
-		snapshot.Save(_enumTags);
 		snapshot.Save(_enumOperations);
-		snapshot.Save(_slotKeywords);
 		return snapshot;
 	}
 }

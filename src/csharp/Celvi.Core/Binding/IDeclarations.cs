@@ -9,6 +9,8 @@ public interface IDeclarations
 	
 	ConstantEvaluator Evaluator { get; }
 	
+	void FinishImpls(TypeSymbol definition);
+	
 	void ResolveFields(NamedTypeSymbol type, bool isGenerated);
 	
 	TypeSymbol ResolveMatchedType(EnumSymbol enumType);

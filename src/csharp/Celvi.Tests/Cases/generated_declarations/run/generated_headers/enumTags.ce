@@ -1,0 +1,31 @@
+mod test.enumTags
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Point: rec
+{
+	x: i32
+}
+
+Color: enum(u8)
+{
+	red
+	blue = 7
+}
+
+Tagged: trait req xTagged
+{
+}
+
+number[T: Tagged]: fun(value: T) -> i32 => i32(u8(value))
+
+Color: impl Tagged
+{
+}
+
+for field in typeOf(Point).fields
+	"{field.name}Tagged": trait req enum(u8)
+	{
+	}
+
+run: pub fun => printf("enum tags %d\n", number(Color.blue))

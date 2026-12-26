@@ -7,12 +7,7 @@ namespace Celvi.Core.Binding;
 
 public sealed partial class TypePool
 {
-	private readonly Dictionary<TypeParameterSymbol, TypeSymbol> _enumTags = [];
 	private readonly HashSet<TypeParameterSymbol> _enumOperations = [];
-	
-	public void SetEnumTag(TypeParameterSymbol parameter, TypeSymbol tag) => _enumTags[parameter] = tag;
-	
-	public TypeSymbol? GetEnumTag(TypeParameterSymbol parameter) => _enumTags.GetValueOrDefault(parameter);
 	
 	public TypeSymbol? FindTag(TypeSymbol type) => type switch
 	{
@@ -20,21 +15,6 @@ public sealed partial class TypePool
 		TypeParameterSymbol { IsEnum: true } parameter => GetEnumTag(parameter),
 		_ => null
 	};
-	
-	public void InheritEnumTag(TypeParameterSymbol parameter)
-	{
-		if (GetEnumTag(parameter) is not null)
-			return;
-		
-		foreach (var trait in GetInheritedTraits(parameter))
-		{
-			if (GetEnumTag(trait.Trait.Self) is not { } tag)
-				continue;
-			
-			SetEnumTag(parameter, Substitute(tag, CreateTraitMap(trait, parameter)));
-			return;
-		}
-	}
 	
 	public void RegisterEnumOperations(TypeParameterSymbol parameter)
 	{

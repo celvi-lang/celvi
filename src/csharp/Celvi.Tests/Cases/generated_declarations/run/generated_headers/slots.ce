@@ -1,0 +1,33 @@
+mod test.slots
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Point: rec
+{
+	x: i32
+}
+
+Cell: rec
+{
+	value: i32
+}
+
+Cell: impl xWraps[Point]
+{
+	unwrap: fun(self) -> Point => Point(self.value)
+}
+
+open[W: xWraps[U]]: fun(wrapped: W) -> usize
+{
+	val first = wrapped.unwrap()
+	val second = first
+	ret sizeOf(first) + sizeOf(second)
+}
+
+for field in typeOf(Point).fields
+	"{field.name}Wraps"[T: copy]: trait
+	{
+		unwrap: fun(self) -> T
+	}
+
+run: pub fun => printf("slots %zu\n", open(Cell(5)))

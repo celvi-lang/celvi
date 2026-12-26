@@ -1,0 +1,34 @@
+mod test.derivedTargets
+
+use test.cells.Cell
+use test.shapes.Point
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Wraps[T]: trait
+{
+	unwrap: fun(self) -> T
+}
+
+Holder[W: Wraps[U]]: rec
+{
+	wrapped: W
+}
+
+Shows: trait
+{
+	show: fun(self) -> i32
+}
+
+Holder[Cell]: impl Shows
+{
+	show: fun(self) -> i32 => self.wrapped.unwrap().x
+}
+
+for T in modOf(test.cells).types
+	T: impl Wraps[Point]
+	{
+		unwrap: fun(self) -> Point => Point(5)
+	}
+
+run: pub fun => printf("derived targets %d\n", Holder(Cell(2)).show())

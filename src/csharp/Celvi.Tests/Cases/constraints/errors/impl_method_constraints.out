@@ -1,0 +1,42 @@
+Error at impl_method_constraints.ce:16:14
+15 │ 
+16 │ conflict[T: Shows + Closes]: fun(self, value: T) => ret
+                 ╘═══╛ Cannot combine 'copy' and 'drop'
+                     | 'Shows' requires 'copy'
+
+Error at impl_method_constraints.ce:16:22
+15 │ 
+16 │ conflict[T: Shows + Closes]: fun(self, value: T) => ret
+                         ╘════╛ Cannot combine 'copy' and 'drop'
+                              | 'Closes' requires 'drop'
+
+Hint at impl_method_constraints.ce:17:2
+16 │ conflict[T: Shows + Closes]: fun(self, value: T) => ret
+17 │ redundant[T: Shows + copy]: fun(self, value: T) => ret
+     ╘═══════╛ 'redundant' is never used
+
+Hint at impl_method_constraints.ce:17:23
+16 │ conflict[T: Shows + Closes]: fun(self, value: T) => ret
+17 │ redundant[T: Shows + copy]: fun(self, value: T) => ret
+                          ╘══╛ Redundant 'copy'
+                             | Required by 'Shows'
+
+Error at impl_method_constraints.ce:27:21
+26 │ {
+27 │     conflictInBlock[U: Shows + Closes]: fun(self, value: U) => ret
+                            ╘═══╛ Cannot combine 'copy' and 'drop'
+                                | 'Shows' requires 'copy'
+
+Error at impl_method_constraints.ce:27:29
+26 │ {
+27 │     conflictInBlock[U: Shows + Closes]: fun(self, value: U) => ret
+                                    ╘════╛ Cannot combine 'copy' and 'drop'
+                                         | 'Closes' requires 'drop'
+
+Hint at impl_method_constraints.ce:28:30
+27 │ conflictInBlock[U: Shows + Closes]: fun(self, value: U) => ret
+28 │ redundantInBlock[U: Shows + copy]: fun(self, value: U) => ret
+                                 ╘══╛ Redundant 'copy'
+                                    | Required by 'Shows'
+
+[compilation failed]

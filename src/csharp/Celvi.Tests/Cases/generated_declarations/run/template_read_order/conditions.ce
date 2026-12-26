@@ -1,0 +1,26 @@
+mod test.conditions
+
+ext printf: fun(format: cstr, ...) -> i32
+
+if sizeOf(Foo) == 16
+	Extra: rec
+	{
+		value: i32
+	}
+
+Foo: rec
+{
+	x: i32
+	report: ptr[i64]
+}
+
+for field in typeOf(Foo).fields
+{
+	if field.type == i32
+		"{field.name}Report": rec
+		{
+			value: i64
+		}
+}
+
+run: pub fun => printf("%zu %zu %zu\n", sizeOf(Foo), sizeOf(Extra), sizeOf(xReport))

@@ -1,0 +1,26 @@
+mod test
+
+use test.bounds
+use test.constructors
+use test.defaults
+use test.derivedTargets
+use test.enumTags
+use test.implOrder
+use test.impliedImpls
+use test.mutual
+use test.requirements
+use test.slots
+
+main: fun
+{
+	bounds.run()
+	requirements.run()
+	impliedImpls.run()
+	mutual.run()
+	slots.run()
+	derivedTargets.run()
+	enumTags.run()
+	implOrder.run()
+	constructors.run()
+	defaults.run()
+}

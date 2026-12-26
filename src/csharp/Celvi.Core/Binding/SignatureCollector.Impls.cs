@@ -140,11 +140,11 @@ public sealed partial class SignatureCollector
 		switch (ResolveImplTarget(impl, node, context))
 		{
 			case { } target when deferred:
-				_derivedTargets.Add((impl, node, target, context, true));
+				_derivedTargets.Add(impl, new(node, target, context, true));
 				break;
 			
 			case NamedTypeSymbol named when impl.TargetArguments.Length < named.TypeParameters.Length:
-				_derivedTargets.Add((impl, node, named, context, false));
+				_derivedTargets.Add(impl, new(node, named, context, false));
 				break;
 			
 			case { } target:
@@ -155,17 +155,38 @@ public sealed partial class SignatureCollector
 	
 	private void RegisterDerivedTargets()
 	{
-		foreach (var (impl, node, written, context, nested) in _derivedTargets)
-		{
-			using var frame = Own(node);
-			var target = nested ? CompleteNestedTargets(impl, node, context) : written;
-			if (target is NamedTypeSymbol named && impl.TargetArguments.Length < named.TypeParameters.Length &&
-			    !CompleteDerivedTarget(impl, named, node.Target.SourceLocation))
-				continue;
-			
-			if (target is not null)
-				RegisterImplTarget(impl, node, target, context);
-		}
+		foreach (var (impl, unfinished) in _derivedTargets)
+			_unfinishedTargets.Add(impl, unfinished);
+		
+		foreach (var impl in _derivedTargets.Keys)
+			FinishTarget(impl);
+		
+		_derivedTargets.Clear();
+	}
+	
+	void IDeclarations.FinishImpls(TypeSymbol definition)
+	{
+		if (_unfinishedTargets.Count == 0)
+			return;
+		
+		foreach (var (impl, _) in _unfinishedTargets.Where(entry => entry.Value.Target == definition).ToList())
+			FinishTarget(impl);
+	}
+	
+	private void FinishTarget(ImplSymbol impl)
+	{
+		if (!_unfinishedTargets.Remove(impl, out var unfinished))
+			return;
+		
+		var (node, written, context, isNested) = unfinished;
+		using var frame = Own(node);
+		var target = isNested ? CompleteNestedTargets(impl, node, context) : written;
+		if (target is NamedTypeSymbol named && impl.TargetArguments.Length < named.TypeParameters.Length &&
+		    !CompleteDerivedTarget(impl, named, node.Target.SourceLocation))
+			return;
+		
+		if (target is not null)
+			RegisterImplTarget(impl, node, target, context);
 	}
 	
 	private TypeSymbol? CompleteNestedTargets(ImplSymbol impl, ImplNode node, ResolutionContext context)
@@ -189,6 +210,9 @@ public sealed partial class SignatureCollector
 	private void RegisterImplTarget(ImplSymbol impl, ImplNode node, TypeSymbol target, ResolutionContext context)
 	{
 		_implTargets[impl] = target;
+		GroupParameters([..impl.TypeParameters, ..impl.FreeParameters],
+			[..impl.FreeParameters, ..impl.TargetFreeParameters]);
+		
 		if (node.Traits.IsEmpty && IsExtensionTarget(target, context))
 			RegisterExtension(impl, node, context);
 		
@@ -540,10 +564,9 @@ public sealed partial class SignatureCollector
 			_declarations[memberSymbol] = new(member, WithTypeParameters(templated, memberSymbol));
 			if (member is FunctionNode function)
 			{
-				RegisterBounds(function.TypeParameters, ((FunctionSymbol)memberSymbol).DeclaredTypeParameters,
-					_declarations[memberSymbol].Context);
-				
-				ImplyMemberConstraints((FunctionSymbol)memberSymbol);
+				var parameters = ((FunctionSymbol)memberSymbol).DeclaredTypeParameters;
+				RegisterBounds(function.TypeParameters, parameters, _declarations[memberSymbol].Context);
+				GroupParameters(parameters);
 			}
 			
 			if (member is not PropertyNode property)

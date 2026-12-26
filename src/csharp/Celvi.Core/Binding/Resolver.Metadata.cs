@@ -738,7 +738,6 @@ public sealed partial class Resolver
 		if (isConstant)
 			_typePool.AddConstantBound(narrowed, trait);
 		
-		_typePool.InheritSelfConstraints(narrowed);
 		loop.Narrowed.Add(narrowed);
 		_fieldTypeLoops[narrowed] = loop;
 		

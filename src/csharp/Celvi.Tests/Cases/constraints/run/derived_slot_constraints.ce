@@ -1,0 +1,57 @@
+mod test
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Shows: trait
+{
+	show: fun(self) -> i32
+}
+
+Counts: trait
+{
+	count: fun(self) -> i32
+}
+
+Wraps[K: trait, X: K]: trait
+{
+	unwrap: fun(self) -> X
+}
+
+Pair[A: Shows, B: Counts]: trait
+{
+	first: fun(self) -> A
+	second: fun(self) -> B
+}
+
+Point: rec
+{
+	x: i32
+}
+
+Point: impl Shows + Counts
+{
+	show: fun(self) -> i32 => self.x
+	count: fun(self) -> i32 => self.x * 10
+}
+
+Cell: rec
+{
+	x: i32
+}
+
+Cell: impl Wraps[Shows, Point] + Pair[Point, Point]
+{
+	unwrap: fun(self) -> Point => Point(self.x)
+	first: fun(self) -> Point => Point(self.x + 1)
+	second: fun(self) -> Point => Point(self.x + 2)
+}
+
+showUnwrapped[W: Wraps[Shows, U]]: fun(value: W) -> i32 => value.unwrap().show()
+
+combine[W: Pair[U, U]]: fun(value: W) -> i32 => value.first().show() + value.second().count()
+
+main: fun
+{
+	printf("trait argument %d\n", showUnwrapped(Cell(4)))
+	printf("two slots %d\n", combine(Cell(4)))
+}

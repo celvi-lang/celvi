@@ -13,6 +13,8 @@ public sealed partial class TypePool
 	private readonly Question<TypeSymbol, TypeFacts> _facts;
 	private readonly Question<(Conformance Written, TypeSymbol Type), ImmutableArray<Conformance>> _implementations;
 	private readonly Question<TypeParameterSymbol, ImmutableArray<TraitType>> _blanketBounds;
+	private readonly Question<ParameterGroup, Dictionary<TypeParameterSymbol, ParameterConstraints>> _groupConstraints;
+	private readonly Question<TypeParameterSymbol, ParameterConstraints> _constraints;
 	private readonly Question<TypeSymbol, ImmutableArray<ImplSymbol>> _blocksOfTypes;
 	private readonly Question<NamedTypeSymbol, InstanceMembers?> _instanceMembers;
 	private readonly Question<NamedTypeSymbol, IReadOnlyList<FieldSymbol>> _writtenFields;
@@ -46,6 +48,8 @@ public sealed partial class TypePool
 		_facts = new(Open, AnswerKind.Facts, FindFacts, static _ => TypeFacts.Plain);
 		_implementations = new(Open, AnswerKind.Implementation, FindInstances, static _ => []);
 		_blanketBounds = new(Open, AnswerKind.BlanketBounds, FindBlanketBounds, static _ => []);
+		_groupConstraints = new(Open, AnswerKind.GroupConstraints, FindGroupConstraints, ListWrittenConstraints);
+		_constraints = new(Open, AnswerKind.Constraints, FindConstraints, GetDeclaredConstraints);
 		_blocksOfTypes = new(Open, AnswerKind.MemberBlocks, ComputeMemberBlocks, static _ => []);
 		_instanceMembers = new(Open, AnswerKind.Members, CreateInstanceMembers, static _ => null, true);
 		_writtenFields = new(Open, AnswerKind.WrittenFields, FindWrittenFields, ListCyclicFields, true, GetScope);

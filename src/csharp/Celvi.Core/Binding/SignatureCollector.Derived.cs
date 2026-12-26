@@ -9,19 +9,39 @@ namespace Celvi.Core.Binding;
 
 public sealed partial class SignatureCollector
 {
-	private void DeclareDerivedParameters()
+	private void DeclareDerivedParameters(Batch batch)
 	{
+		var symbols = GetSymbols(batch).ToList();
 		var removed = new HashSet<TypeParameterSymbol>();
-		foreach (var (symbol, declaration) in _declarations)
+		foreach (var symbol in symbols.Where(_declarations.ContainsKey))
 		{
 			foreach (var function in GetDerivedOwners(symbol))
-				removed.UnionWith(FindReferences(GetOwnParameters(function), declaration.Context));
+				removed.UnionWith(FindReferences(GetOwnParameters(function), _declarations[symbol].Context));
 		}
 		
-		if (removed.Count == 0)
+		if (removed.Count > 0)
+			RemoveParameters(symbols, removed);
+		
+		foreach (var symbol in symbols.Where(static symbol => symbol is not FunctionSymbol { Impl: not null }))
+			GroupParameters(GetOwnParameters(symbol));
+	}
+	
+	private void GroupParameters(ImmutableArray<TypeParameterSymbol> parameters) =>
+		GroupParameters(parameters, [..parameters.Where(static parameter => parameter.IsDerived)]);
+	
+	private void GroupParameters(ImmutableArray<TypeParameterSymbol> parameters,
+		ImmutableArray<TypeParameterSymbol> derived)
+	{
+		if (derived.IsEmpty)
 			return;
 		
-		foreach (var symbol in _symbolTable.DeclarationSymbols.Values)
+		_typePool.SetParameterGroup(new(parameters, derived));
+		_derivedParameters.AddRange(derived);
+	}
+	
+	private void RemoveParameters(List<Symbol> symbols, HashSet<TypeParameterSymbol> removed)
+	{
+		foreach (var symbol in symbols)
 		{
 			switch (symbol)
 			{
@@ -42,61 +62,14 @@ public sealed partial class SignatureCollector
 			}
 		}
 		
-		foreach (var (symbol, declaration) in _declarations.ToList())
+		foreach (var function in symbols.OfType<FunctionSymbol>())
 		{
-			if (symbol is FunctionSymbol function && !declaration.Context.TypeParameters.IsDefault)
-				_declarations[symbol] = declaration with
+			if (_declarations.TryGetValue(function, out var declaration) &&
+			    !declaration.Context.TypeParameters.IsDefault)
+				_declarations[function] = declaration with
 				{
 					Context = declaration.Context with { TypeParameters = function.DeclaredTypeParameters }
 				};
-		}
-	}
-	
-	private void ImplyDerivedConstraints()
-	{
-		foreach (var symbol in _symbolTable.DeclarationSymbols.Values)
-		{
-			if (symbol is ImplSymbol impl)
-			{
-				using var implFrame = Own(_declarations[impl].Node);
-				ImmutableArray<TypeParameterSymbol> declared = [..impl.FreeParameters, ..impl.TargetFreeParameters];
-				_typePool.ImplySlotConstraints([..impl.TypeParameters, ..impl.FreeParameters], declared);
-				AddImplicitParameters(declared);
-				continue;
-			}
-			
-			var parameters = GetOwnParameters(symbol);
-			if (symbol is FunctionSymbol { Impl: not null } || !parameters.Any(static parameter => parameter.IsDerived))
-				continue;
-			
-			using var frame = Own(_declarations.TryGetValue(symbol, out var declaration) ? declaration.Node : null);
-			_typePool.ImplySlotConstraints(parameters);
-			AddImplicitParameters(parameters.Where(static parameter => parameter.IsImplicit));
-		}
-	}
-	
-	private void AddImplicitParameters(IEnumerable<TypeParameterSymbol> parameters)
-	{
-		foreach (var parameter in parameters)
-		{
-			if (parameter.Definition is { } definition &&
-			    _constrainedParameters.All(constrained => constrained.Parameter != parameter))
-				_constrainedParameters.Add((new(definition, [], [], []), parameter, [], CurrentOwner));
-		}
-	}
-	
-	private void ImplyMemberConstraints(FunctionSymbol function)
-	{
-		var parameters = function.DeclaredTypeParameters;
-		if (!parameters.Any(static parameter => parameter.IsDerived))
-			return;
-		
-		_typePool.ImplySlotConstraints(parameters);
-		foreach (var derived in parameters.Where(static parameter => parameter.IsDerived))
-		{
-			_typePool.InheritSelfConstraints(derived);
-			_typePool.InheritEnumTag(derived);
-			_typePool.RegisterEnumOperations(derived);
 		}
 	}
 	

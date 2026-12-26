@@ -1,0 +1,19 @@
+mod test.pointers
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Foo: rec
+{
+	x: i32
+	report: ptr[xReport]
+}
+
+for field in typeOf(Foo).fields
+{
+	"{field.name}Report": rec
+	{
+		value: field.type
+	}
+}
+
+run: pub fun => printf("%zu %zu\n", sizeOf(Foo), sizeOf(xReport))
