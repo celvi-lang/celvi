@@ -1,0 +1,18 @@
+mod test.fieldSizes
+
+use test.reported.Holder
+
+ext printf: fun(format: cstr, ...) -> i32
+
+for field in typeOf(Holder).fields
+{
+	if sizeOf(field.type) > 8
+		"{field.name}Large": const usize = sizeOf(field.type)
+	else
+		"{field.name}Small": const usize = sizeOf(field.type)
+}
+
+if sizeOf(Holder) == 32
+	holderSize: const usize = sizeOf(Holder)
+
+run: pub fun => printf("%zu %zu %zu %zu\n", xSmall, reportLarge, linkSmall, holderSize)

@@ -1,0 +1,39 @@
+mod test.mutualLists
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Named: trait
+{
+	name: fun(self) -> cstr
+}
+
+Wrap[T: Named]: rec
+{
+	value: T
+}
+
+Point: rec
+{
+	x: i32
+	y: i32
+	for field in typeOf(Other).fields
+		"{field.name}Copy": i32
+}
+
+Other: rec
+{
+	z: i32
+	if Point: Named
+		"named": i32
+}
+
+Point: impl Named
+{
+	name: fun(self) -> cstr => "point"
+}
+
+run: pub fun
+{
+	var wrap = Wrap(Point())
+	printf("%s %zu %zu\n", wrap.value.name(), sizeOf(Point), sizeOf(Other))
+}

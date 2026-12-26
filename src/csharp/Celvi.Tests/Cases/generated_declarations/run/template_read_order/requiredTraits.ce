@@ -1,0 +1,33 @@
+mod test.requiredTraits
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Shows: trait req Base
+{
+	show: fun(self) -> i32 => 3
+}
+
+Base: trait
+{
+	base: fun(self) -> i32 => 4
+}
+
+i32: impl Shows
+{
+}
+
+Point: rec
+{
+	a: i64
+	b: i64
+}
+
+for field in typeOf(Point).fields
+{
+	if i32: Base
+		"{field.name}": const usize = sizeOf(field.type)
+	else
+		"{field.name}Not": const usize = sizeOf(field.type)
+}
+
+run: pub fun => printf("%zu %zu\n", a, b)

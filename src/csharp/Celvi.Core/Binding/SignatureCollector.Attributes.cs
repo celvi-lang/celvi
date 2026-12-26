@@ -15,30 +15,29 @@ public sealed partial class SignatureCollector
 	
 	private void RegisterAttributes(Batch batch)
 	{
-		RegisterMemberAttributes(batch.Declarations);
-		foreach (var declaration in batch.Declarations)
+		var symbol = _symbolTable.DeclarationSymbols[batch.Owner];
+		if (batch.DeclaresOwner)
+			RegisterMemberAttributes([batch.Owner]);
+		
+		switch (batch.Owner)
 		{
-			var symbol = _symbolTable.DeclarationSymbols[declaration];
-			switch (declaration)
-			{
-				case RecordNode record:
-					AddAttributeOwner(record, record, record.Attributes, () => _declarations[symbol].Context);
-					RegisterMemberAttributes(record.Members.Concat(record.Forms));
-					break;
+			case RecordNode record:
+				AddAttributeOwner(record, record, record.Attributes, () => _declarations[symbol].Context);
+				RegisterMemberAttributes(batch.Members);
+				break;
+			
+			case EnumNode enumNode:
+				AddAttributeOwner(enumNode, enumNode, enumNode.Attributes, () => _declarations[symbol].Context);
+				foreach (var enumCase in enumNode.Cases.Concat(enumNode.CaseForms))
+					AddAttributeOwner(enumCase, enumNode, enumCase.Attributes, () => WithTemplate(
+						_declarations[symbol].Context with { ContainingType = (EnumSymbol)symbol }, enumCase));
 				
-				case EnumNode enumNode:
-					AddAttributeOwner(enumNode, enumNode, enumNode.Attributes, () => _declarations[symbol].Context);
-					foreach (var enumCase in enumNode.Cases.Concat(enumNode.CaseForms))
-						AddAttributeOwner(enumCase, enumNode, enumCase.Attributes, () => WithTemplate(
-							_declarations[symbol].Context with { ContainingType = (EnumSymbol)symbol }, enumCase));
-					
-					RegisterMemberAttributes(enumNode.Members);
-					break;
-				
-				case TraitNode trait:
-					AddAttributeOwner(trait, trait, trait.Attributes, () => _declarations[symbol].Context);
-					break;
-			}
+				RegisterMemberAttributes(batch.Members);
+				break;
+			
+			case TraitNode trait:
+				AddAttributeOwner(trait, trait, trait.Attributes, () => _declarations[symbol].Context);
+				break;
 		}
 	}
 	

@@ -1,0 +1,23 @@
+mod test.recordSizes
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Holder: rec
+{
+	x: i32
+	report: ptr[xReport]
+}
+
+if sizeOf(Holder) == 16
+	Extra: rec
+	{
+		value: i32
+	}
+
+for field in typeOf(Holder).fields
+	"{field.name}Report": rec
+	{
+		value: i32
+	}
+
+run: pub fun => printf("%zu\n", sizeOf(Extra))

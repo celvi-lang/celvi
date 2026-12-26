@@ -128,9 +128,13 @@ public static class NativeSymbols
 			Visibility = new Token(TokenType.KeywordPub, SourceLocation.None)
 		};
 		
-		return new EnumSymbol(node,
-			node.WrittenCases.Select(static (enumCase, i) => new EnumCaseSymbol(enumCase, i, [])),
-			[], []);
+		var symbol = new EnumSymbol(node, []);
+		symbol.Written = new()
+		{
+			Cases = [..node.WrittenCases.Select((enumCase, i) => new EnumCaseSymbol(enumCase, i, []) { Type = symbol })]
+		};
+		
+		return symbol;
 	}
 	
 	public static Symbol? Resolve(string name) =>

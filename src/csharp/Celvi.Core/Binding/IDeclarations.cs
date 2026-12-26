@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Celvi.Core.Binding.Constants;
 using Celvi.Core.Symbols;
 
@@ -10,6 +11,10 @@ public interface IDeclarations
 	ConstantEvaluator Evaluator { get; }
 	
 	void FinishImpls(TypeSymbol definition);
+	
+	ImmutableArray<Conformance> FindImplied(Conformance conformance);
+	
+	void FindWitnesses(Conformance conformance);
 	
 	void ResolveFields(NamedTypeSymbol type, bool isGenerated);
 	

@@ -30,14 +30,10 @@ public enum AnswerKind
 	RequirementCopies,
 	TraitCopies,
 	ImplCopies,
-	Constant,
-	FoldedExpression,
+	Implied,
+	Witnesses,
+	Header,
+	MemberHeaders,
+	Generated,
 	Template
-}
-
-public enum AnswerScope
-{
-	Whole,
-	Constant,
-	Declaration
 }

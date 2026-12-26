@@ -15,16 +15,14 @@ public sealed partial class ConstantEvaluator
 			return FoldUncached(node);
 		
 		if (_cache.TryGetValue(node, out var cached))
-		{
-			typePool.Reads?.Recall(AnswerKind.FoldedExpression, node);
 			return cached;
-		}
 		
-		return _cache[node] = FoldTracked(node);
+		var value = FoldUncached(node);
+		if (!typePool.Open.SeesUnfinished)
+			_cache[node] = value;
+		
+		return value;
 	}
-	
-	private Constant? FoldTracked(IResolvedExpressionNode node) =>
-		typePool.Track(AnswerKind.FoldedExpression, node, () => FoldUncached(node));
 	
 	private Constant? FoldUncached(IResolvedExpressionNode node) => node switch
 	{

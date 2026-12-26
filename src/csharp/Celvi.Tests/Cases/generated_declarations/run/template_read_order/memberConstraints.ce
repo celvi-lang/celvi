@@ -1,0 +1,34 @@
+mod test.memberConstraints
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Shows: trait
+{
+	show[U: aTrait]: fun(self, value: U) -> i32
+}
+
+Point: rec
+{
+	a: i64
+}
+
+Point: impl Shows
+{
+	show[U: aTrait]: fun(self, value: U) -> i32 => value.get() * 2
+}
+
+for field in typeOf(Point).fields
+{
+	if Point: Shows
+		"{field.name}Trait": trait
+		{
+			get: fun(self) -> i32
+		}
+}
+
+i32: impl aTrait
+{
+	get: fun(self) -> i32 => 21
+}
+
+run: pub fun => printf("%d\n", Point(1).show(1))

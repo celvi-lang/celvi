@@ -25,6 +25,8 @@ public sealed partial class TypePool
 	private void ClearTraitAnswers()
 	{
 		_implementations.Clear();
+		_implied.Clear();
+		_witnesses.Clear();
 		_blanketBounds.Clear();
 		_blocksOfTypes.Clear();
 		_typeConstants.Clear();
@@ -72,7 +74,9 @@ public sealed partial class TypePool
 	}
 	
 	private IEnumerable<Conformance> GetWritten(TypeSymbol type) =>
-		type is TypeParameterSymbol ? [] : GetWrittenForShape(type).Concat(_blanketConformances);
+		type is TypeParameterSymbol
+			? []
+			: AddImplied(GetWrittenForShape(type)).Concat(AddImplied(_blanketConformances));
 	
 	private IReadOnlyList<Conformance> GetWrittenForShape(TypeSymbol type) => type switch
 	{
@@ -80,6 +84,32 @@ public sealed partial class TypePool
 		_ when IsTypedPointer(type) => _pointerConformances,
 		_ => GetWrittenForDefinition(type.OriginalDefinition)
 	};
+	
+	private IReadOnlyList<Conformance> AddImplied(IReadOnlyList<Conformance> written)
+	{
+		if (written.All(static conformance => conformance.ListsImplied))
+			return written;
+		
+		var all = written.ToList();
+		foreach (var implied in written.Where(static conformance => !conformance.ListsImplied).ToList()
+			         .SelectMany(conformance => _implied.Ask(conformance))
+			         .Where(implied => !implied.IsForeign && !all.Any(implied.Repeats)))
+			all.Add(implied);
+		
+		return all;
+	}
+	
+	public IEnumerable<Conformance> GetConformancesOf(TypeSymbol target) =>
+		AddImplied(target is TypeParameterSymbol ? _blanketConformances : GetWrittenForShape(target))
+			.Where(conformance => conformance.Target == target);
+	
+	public ImmutableArray<Conformance> GetImplied(Conformance conformance) => _implied.Ask(conformance);
+	
+	private void RequireImplementations(TypeSymbol type, TraitSymbol? trait = null)
+	{
+		if (Open.Bodies is { IsGenerating: true } bodies)
+			bodies.RequireImplementations(type, trait);
+	}
 	
 	private IReadOnlyList<Conformance> GetWrittenForDefinition(TypeSymbol definition)
 	{
@@ -124,11 +154,15 @@ public sealed partial class TypePool
 			});
 	}
 	
-	public IEnumerable<Conformance> FindConformances(TypeSymbol type) => FindImplementations(GetWritten(type), type);
+	public IEnumerable<Conformance> FindConformances(TypeSymbol type)
+	{
+		RequireImplementations(type);
+		return FindImplementations(GetWritten(type), type);
+	}
 	
 	public IEnumerable<Conformance> FindConformances(TypeSymbol type, TraitSymbol trait)
 	{
-		ReadConformance(type, trait);
+		RequireImplementations(type, trait);
 		return FindImplementations(GetWritten(type).Where(written => written.Trait == trait), type);
 	}
 	
@@ -246,8 +280,13 @@ public sealed partial class TypePool
 		_requiredTraits[trait] = required;
 	}
 	
-	public ImmutableArray<TraitType> GetRequiredTraits(TraitSymbol trait) =>
-		_requiredTraits.GetValueOrDefault(trait, []);
+	public ImmutableArray<TraitType> GetRequiredTraits(TraitSymbol trait)
+	{
+		if (Open.Bodies is { IsGenerating: true } bodies)
+			bodies.RequireRequirements(trait);
+		
+		return _requiredTraits.GetValueOrDefault(trait, []);
+	}
 	
 	public IEnumerable<TraitType> GetRequiredTraits(TraitType trait, TypeSymbol self)
 	{
@@ -352,8 +391,8 @@ public sealed partial class TypePool
 		if (type is TypeParameterSymbol)
 			return null;
 		
-		ReadConformance(type, trait.Trait);
-		return FindAmong(GetWrittenForShape(type)) ?? FindAmong(_blanketConformances);
+		RequireImplementations(type, trait.Trait);
+		return FindAmong(AddImplied(GetWrittenForShape(type))) ?? FindAmong(AddImplied(_blanketConformances));
 		
 		Conformance? FindAmong(IEnumerable<Conformance> written) =>
 			FindImplementations(written.Where(candidate => MayProvide(candidate, type, trait)), type)
@@ -362,16 +401,22 @@ public sealed partial class TypePool
 	
 	public bool HasConformance(TypeSymbol type, TraitType trait, Conformance? except = null)
 	{
-		ReadConformance(type, trait.Trait);
-		return type is TypeParameterSymbol parameter
-			? GetConstraints(parameter).Traits.Contains(trait) ||
-			  _blanketConformances.Any(blanket => blanket != except && Provides(blanket, parameter, trait) &&
-			                                      Satisfies(blanket.Parameters, [parameter]))
-			: GetWritten(type)
-				.Where(written => MayProvide(written, type, trait))
-				.SelectMany(written => _implementations.Ask((written, type)))
-				.Any(conformance => conformance != except && Provides(conformance, type, trait));
+		RequireImplementations(type, trait.Trait);
+		return HasConformance(type, trait, except, AddImplied);
 	}
+	
+	public bool HasWrittenConformance(TypeSymbol type, TraitType trait) =>
+		HasConformance(type, trait, null, static written => written);
+	
+	private bool HasConformance(TypeSymbol type, TraitType trait, Conformance? except,
+		Func<IReadOnlyList<Conformance>, IReadOnlyList<Conformance>> list) => type is TypeParameterSymbol parameter
+		? GetConstraints(parameter).Traits.Contains(trait) ||
+		  list(_blanketConformances).Any(blanket => blanket != except && Provides(blanket, parameter, trait) &&
+		                                            Satisfies(blanket.Parameters, [parameter]))
+		: list(GetWrittenForShape(type)).Concat(list(_blanketConformances))
+			.Where(written => MayProvide(written, type, trait))
+			.SelectMany(written => _implementations.Ask((written, type)))
+			.Any(conformance => conformance != except && Provides(conformance, type, trait));
 	
 	private bool MayProvide(Conformance written, TypeSymbol type, TraitType trait) =>
 		written.IsTemplate ? written.Trait == trait.Trait : Provides(written, type, trait);
@@ -556,9 +601,17 @@ public sealed partial class TypePool
 	public IEnumerable<ImplSymbol> FindMemberBlocks(TypeSymbol type) =>
 		_blocksOfTypes.Ask(type);
 	
+	private List<(ImplSymbol Impl, TypeSymbol Target)> GetBlocks(TypeSymbol type, Func<ImplSymbol, bool> isRelevant)
+	{
+		if (Open.Bodies is { IsGenerating: true } bodies)
+			bodies.RequireBlocks(type, isRelevant);
+		
+		return _memberBlocks;
+	}
+	
 	private ImmutableArray<ImplSymbol> ComputeMemberBlocks(TypeSymbol type) =>
 	[
-		.._memberBlocks
+		..GetBlocks(type, static _ => true)
 			.Where(block => block.Target is TypeParameterSymbol
 				? Satisfies(block.Impl.TypeParameters, [type])
 				: type is not TypeParameterSymbol && HasShape(block.Target, type) &&
@@ -596,7 +649,7 @@ public sealed partial class TypePool
 		.OfType<FunctionWitness>()
 		.Select(static witness => witness.Function);
 	
-	public IEnumerable<ImplSymbol> GetMemberBlocks(TypeSymbol definition) => _memberBlocks
+	public IEnumerable<ImplSymbol> GetMemberBlocks(TypeSymbol definition) => GetBlocks(definition, static _ => true)
 		.Where(block => block.Target == definition)
 		.Select(static block => block.Impl);
 	
@@ -611,10 +664,24 @@ public sealed partial class TypePool
 		    FindConformance(self, GetTraitType(trait, traitArguments)) is not { } conformance)
 			return null;
 		
-		var written = conformance.Witnesses.GetValueOrDefault(requirement);
+		var written = GetWitnesses(conformance).GetValueOrDefault(requirement);
 		return written is not null && !IsDefaultWitness(written, requirement)
 			? written
 			: FindCopyWitness(self, requirement, conformance) ?? written;
+	}
+	
+	public IReadOnlyDictionary<FunctionSymbol, Witness> GetWitnesses(Conformance conformance)
+	{
+		if ((conformance.Template ?? conformance) is { IsMatched: false } written)
+			_witnesses.Ask(written);
+		
+		return conformance.Witnesses;
+	}
+	
+	private Conformance FindWitnesses(Conformance conformance)
+	{
+		Declarations!.FindWitnesses(conformance);
+		return conformance;
 	}
 	
 	public Witness? FindWitness(FunctionInfo function)
@@ -654,7 +721,7 @@ public sealed partial class TypePool
 		var generated = ExpandTrait(GetConformanceTrait(conformance, self));
 		var functions = generated.Functions.Select(static method => (method.Name, method.Function))
 			.Concat(GetAccessorRequirements(generated.Properties))
-			.Where(entry => !conformance.Witnesses.ContainsKey(entry.Function) && !IsTraitDefault(entry.Function))
+			.Where(entry => !GetWitnesses(conformance).ContainsKey(entry.Function) && !IsTraitDefault(entry.Function))
 			.Concat(GetRequirements(conformance.Trait).Where(entry => conformance.Deferred.Contains(entry.Function)))
 			.Where(entry => FindCopyWitness(self, entry.Function, conformance) is null)
 			.Select(static entry => (entry.Name, (Symbol)entry.Function));

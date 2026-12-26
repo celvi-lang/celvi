@@ -27,7 +27,7 @@ public sealed partial class TypePool
 		: use;
 	
 	public void AddInstanceError(TypeSymbol type, SourceLocation form, string message) =>
-		_instanceErrors.GetOrAdd(type).Add((form, message));
+		Open.Report(() => _instanceErrors.GetOrAdd(type).Add((form, message)));
 	
 	public IReadOnlyList<(SourceLocation Form, string Message)> TakeInstanceErrors(TypeSymbol type) =>
 		_instanceErrors.Remove(type, out var errors) ? errors : [];
@@ -63,10 +63,10 @@ public sealed partial class TypePool
 			: _requirementCopies.Ask(trait);
 	
 	private static IReadOnlyList<InstanceCopy> ExpandInstance(RecordSymbol instance) =>
-		instance.Expand?.Invoke(instance)?.Copies ?? [];
+		instance.Listed.Copies;
 	
 	private static IReadOnlyList<CaseCopy> ExpandEnumInstance(EnumSymbol instance) =>
-		instance.Expand?.Invoke(instance)?.CaseCopies ?? [];
+		instance.Listed.CaseCopies;
 	
 	private IReadOnlyList<TraitType> CopyRequirements(TraitType trait) =>
 		Expand<IReadOnlyList<TraitType>>(trait, trait.Trait.Node, [], bodies => bodies.ExpandRequirements(trait));
@@ -86,7 +86,7 @@ public sealed partial class TypePool
 		var found = new List<Diagnostic>();
 		var copies = owner.Detach(() => expand(owner), declaration, found);
 		if (owner == Open.Bodies)
-			_expansionDiagnostics.AddRange(found);
+			Open.Report(() => _expansionDiagnostics.AddRange(found));
 		else
 			foreach (var error in found.Where(static error => error.Severity == DiagnosticSeverity.Error))
 				AddInstanceError(subject, error.SourceLocation, error.Message);

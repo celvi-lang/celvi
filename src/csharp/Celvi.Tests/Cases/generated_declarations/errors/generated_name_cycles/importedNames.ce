@@ -1,0 +1,16 @@
+mod test.importedNames
+
+use test.otherNames.Qother
+
+R0: pub rec
+{
+	a: i64
+	other: i32
+	if sizeOf(Qother) == 8
+		"y": i32
+	else
+		"z": i64
+}
+
+for field in typeOf(R0).fields
+	"Q{field.name}": pub const i32 = 1

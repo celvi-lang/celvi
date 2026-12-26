@@ -20,43 +20,74 @@ public sealed partial class TypePool
 		if (instances.Find(instance => instance.TypeArguments.SequenceEqual(typeArguments)) is { } existing)
 			return existing;
 		
-		var statics = definition.StaticFields
-			.Select(static field => new GlobalSymbol(field.Syntax, field.Visibility) { Definition = field })
-			.ToImmutableArray();
-		
 		var shown = CountShownArguments(definition.TypeParameters, typeArguments);
 		NamedTypeSymbol created = definition switch
 		{
-			RecordSymbol record => new RecordSymbol(record, typeArguments, record.Members.Select(CopyMember), shown)
-			{
-				StaticFields = statics,
-				Expand = record.Node.Forms.IsEmpty ? null : FindInstanceMembers
-			},
-			EnumSymbol enumType => new EnumSymbol(enumType, typeArguments, enumType.Cases.Select(CopyCase), shown)
-			{
-				StaticFields = statics,
-				Expand = enumType.CaseForms.IsEmpty ? null : FindInstanceMembers
-			},
+			RecordSymbol record => new RecordSymbol(record, typeArguments, shown) { Expand = FindInstanceMembers },
+			EnumSymbol enumType => new EnumSymbol(enumType, typeArguments, shown) { Expand = FindInstanceMembers },
 			_ => throw new InvalidOperationException()
 		};
-		
-		foreach (var field in statics)
-			field.ContainingType = created;
 		
 		instances.Add(created);
 		return created;
 	}
 	
-	private InstanceMembers? FindInstanceMembers(NamedTypeSymbol instance) =>
-		Open.Contains(AnswerKind.Members, instance) ? null : _instanceMembers.Ask(instance);
+	private TypeMembers FindInstanceMembers(NamedTypeSymbol instance)
+	{
+		var definition = instance.Definition.Listed;
+		if (instance.Written.Definition != definition)
+			instance.Written = CopyMembers(instance, definition);
+		
+		return HasForms(instance.Definition) && !Open.Contains(AnswerKind.Members, instance)
+			? _instanceMembers.Ask(instance)
+			: instance.Written;
+	}
+	
+	private static bool HasForms(NamedTypeSymbol definition) =>
+		definition is RecordSymbol record ? !record.Node.Forms.IsEmpty : !definition.Written.CaseForms.IsEmpty;
+	
+	private static TypeMembers CopyMembers(NamedTypeSymbol instance, TypeMembers definition)
+	{
+		var known = instance.Written;
+		var fields = known.Stored.OfType<FieldSymbol>().ToDictionary(static field => field.Node!);
+		var cases = known.Cases.ToDictionary(static enumCase => enumCase.Node);
+		var statics = known.StaticFields.ToDictionary(static field => field.Definition!);
+		return new()
+		{
+			Definition = definition,
+			Stored =
+			[
+				..definition.Stored.Select(member => member is FieldSymbol field
+					? fields.GetValueOrDefault(field.Node!) ?? CopyField(field)
+					: member)
+			],
+			Cases = [..definition.Cases.Select(CopyCase)],
+			StaticFields =
+			[
+				..definition.StaticFields.Select(field => statics.GetValueOrDefault(field) ??
+				                                          new GlobalSymbol(field.Syntax, field.Visibility)
+					                                          { Definition = field, ContainingType = instance })
+			],
+			Properties = definition.Properties
+		};
+		
+		EnumCaseSymbol CopyCase(EnumCaseSymbol enumCase)
+		{
+			var copy = cases.GetValueOrDefault(enumCase.Node) ??
+			           new(enumCase.Node, enumCase.Index, enumCase.Fields.Select(CopyField));
+			
+			copy.Index = enumCase.Index;
+			return copy;
+		}
+	}
 	
 	private bool IsExpanding(NamedTypeSymbol type)
 	{
-		ExpandMembers(type);
+		_ = type.Listed;
 		return Open.Contains(AnswerKind.Members, type);
 	}
 	
-	private InstanceMembers CreateInstanceMembers(NamedTypeSymbol instance)
+	private TypeMembers CreateInstanceMembers(NamedTypeSymbol instance)
 	{
 		_writtenFields.Ask(instance);
 		if (instance is EnumSymbol enumType)
@@ -64,8 +95,13 @@ public sealed partial class TypePool
 			var caseCopies = Expand<IReadOnlyList<CaseCopy>>(enumType, enumType.Node, [],
 				bodies => bodies.ExpandEnumInstance(enumType));
 			
-			return new([], [..enumType.Cases, ..caseCopies.Select(static copy => copy.Case)], instance.StaticFields,
-				instance.Properties, [], caseCopies);
+			return new()
+			{
+				Cases = [..enumType.Cases, ..caseCopies.Select(static copy => copy.Case)],
+				StaticFields = instance.StaticFields,
+				Properties = instance.Properties,
+				CaseCopies = caseCopies
+			};
 		}
 		
 		var record = (RecordSymbol)instance;
@@ -76,8 +112,13 @@ public sealed partial class TypePool
 			global.ContainingType = record;
 		
 		var nodes = record.Node.Members;
-		return new(PlaceCopies(record.Members, nodes, copies), [], PlaceCopies(record.StaticFields, nodes, copies),
-			PlaceCopies(record.Properties, nodes, copies), copies, []);
+		return new()
+		{
+			Stored = PlaceCopies(record.Members, nodes, copies),
+			StaticFields = PlaceCopies(record.StaticFields, nodes, copies),
+			Properties = PlaceCopies(record.Properties, nodes, copies),
+			Copies = copies
+		};
 	}
 	
 	private static ImmutableArray<TMember> PlaceCopies<TMember>(ImmutableArray<TMember> written,
@@ -139,12 +180,6 @@ public sealed partial class TypePool
 		PropertySymbol property => GetAccessorFunctions(property),
 		_ => [member]
 	};
-	
-	private static MemberSymbol CopyMember(MemberSymbol member) =>
-		member is FieldSymbol field ? CopyField(field) : member;
-	
-	private static EnumCaseSymbol CopyCase(EnumCaseSymbol enumCase) =>
-		new(enumCase.Node, enumCase.Index, enumCase.Fields.Select(CopyField));
 	
 	private static FieldSymbol CopyField(FieldSymbol field) => new(field.Name, field.Node, field.IsMutable);
 	
@@ -339,7 +374,7 @@ public sealed partial class TypePool
 	}
 	
 	public TypeSymbol Substitute(TypeSymbol type, IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol> map) =>
-		map.Count == 0 && !ContainsDerived(type) || !ContainsTypeParameters(type)
+		!ContainsTypeParameters(type) || map.Count == 0 && !ContainsDerived(type)
 			? type
 			: type switch
 			{

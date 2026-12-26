@@ -561,8 +561,8 @@ public sealed partial class Resolver
 			.FirstOrDefault() ?? property;
 	}
 	
-	private static bool IsDefaultWitness(Conformance conformance, FunctionSymbol requirement) =>
-		conformance.Witnesses.TryGetValue(requirement, out var found)
+	private bool IsDefaultWitness(Conformance conformance, FunctionSymbol requirement) =>
+		_typePool.GetWitnesses(conformance).TryGetValue(requirement, out var found)
 			? found is FunctionWitness { Function: var witness } &&
 			  (witness == requirement || witness.Refines == requirement)
 			: requirement.Copy is not null && TypePool.IsTraitDefault(requirement);

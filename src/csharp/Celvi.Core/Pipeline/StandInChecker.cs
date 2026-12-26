@@ -1,63 +1,42 @@
 using Celvi.Core.Binding;
 using Celvi.Core.Binding.Nodes;
+using Celvi.Core.Collections;
 using Celvi.Core.Syntax.Nodes;
 using Celvi.Diagnostics;
 
 namespace Celvi.Core.Pipeline;
 
-internal sealed class TemplateExpander(CompilationInput input)
+internal sealed class StandInChecker
 {
-	private readonly TemplateTable _table = new();
+	private readonly CompilationInput _input;
+	private readonly StateSnapshot? _untouched;
 	
-	private readonly List<IDeclarationNode> _owners =
-	[
-		..input.Files.Where(Resolver.HasTemplates),
-		..input.Files.SelectMany(static file => file.WrittenDeclarations).Where(Resolver.HasTemplates)
-	];
-	
-	public TemplateTable Expand()
+	public StandInChecker(CompilationInput input)
 	{
-		var order = new TemplateOrder(_owners, _table);
-		while (order.TakeNext() is { Count: > 0 } next)
-			order.Add(ExpandOnce(next));
+		_input = input;
+		var owners = input.Files.SelectMany(static file => file.WrittenDeclarations.Prepend(file))
+			.Where(Resolver.HasTemplates).ToList();
 		
-		order.ReportDiagnostics();
-		if (_table.StandIns.Values.Any(static templates => templates.Count > 0))
-			CheckStandIns();
-		
-		return _table;
+		owners.ForEach(Resolver.ResetTemplates);
+		_untouched = owners.Count == 0 ? null : input.TypePool.CreateSnapshot();
 	}
 	
-	private List<TemplateExpansion> ExpandOnce(IReadOnlyList<IDeclarationNode> expanded)
+	public void Check(TemplateTable table, IReadOnlyList<IDeclarationNode> owners)
 	{
-		var snapshot = input.TypePool.CreateSnapshot();
-		input.TypePool.Reads = new();
-		var phases = new Phases(input, _table, new());
-		phases.Declare();
+		if (table.StandIns.Values.All(static templates => templates.Count == 0))
+			return;
 		
-		var expander = phases.Resolver;
-		expander.Diagnostics.Gate = null;
-		List<TemplateExpansion> expansions = [..expanded.Select(owner => expander.ExpandOwner(owner, _owners))];
-		expander.AddNewForms();
-		snapshot.Restore();
-		return expansions;
-	}
-	
-	private void CheckStandIns()
-	{
-		var restores = _owners.Select(Resolver.PreserveMembers).ToList();
+		var finished = _input.TypePool.CreateSnapshot();
+		_untouched!.Restore();
+		var restores = owners.Concat(_input.Files).Select(Resolver.PreserveMembers).ToList();
 		var standIns = new TemplateTable();
-		standIns.Merge(_table);
-		foreach (var declaration in _table.StandInDeclarations)
-			standIns.StandInDeclarations.Add(declaration);
-		
+		standIns.Merge(table);
 		var roots = Resolver.AddStandIns(standIns);
-		var snapshot = input.TypePool.CreateSnapshot();
-		var phases = new Phases(input, standIns, standIns);
-		phases.Declare();
+		var phases = new Phases(_input, standIns);
+		phases.Declare(false);
 		List<ResolvedFileNode> files =
 		[
-			..input.Files.Where(file => roots.Values.Any(root => root.FullPath == file.FullPath))
+			.._input.Files.Where(file => roots.Values.Any(root => root.FullPath == file.FullPath))
 				.Select(phases.Resolve)
 		];
 		
@@ -81,12 +60,12 @@ internal sealed class TemplateExpander(CompilationInput input)
 			    !owned.TryGetValue(owner, out var template))
 				continue;
 			
-			_table.Diagnostics.Add(diagnostic);
-			_table.Failed.Add(template);
+			table.Diagnostics.Add(diagnostic);
+			table.Failed.Add(template);
 		}
 		
-		_table.Diagnostics.AddRange(phases.Resolver.FindUnreportedHeaders([.._table.Diagnostics]));
-		snapshot.Restore();
+		table.Diagnostics.AddRange(phases.Resolver.FindUnreportedHeaders([..table.Diagnostics]));
+		finished.Restore();
 		foreach (var restore in restores)
 			restore();
 	}

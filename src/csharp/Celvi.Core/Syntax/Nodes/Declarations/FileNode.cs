@@ -14,10 +14,16 @@ public sealed class FileNode(SourceLocation sourceLocation) : IDeclarationNode
 	public ImmutableArray<IDeclarationNode> Declarations
 	{
 		get => field.IsDefault
-			? field = [..WrittenDeclarations.Where(static declaration => declaration is not TemplateNode)]
+			? field =
+			[
+				..WrittenDeclarations.SelectMany(static declaration =>
+					declaration is TemplateNode template ? template.Copies : [declaration])
+			]
 			: field;
 		set;
 	}
+	
+	public IEnumerable<IDeclarationNode> OwnedDeclarations => Declarations;
 	
 	public required ImmutableArray<ImportExpression> Imports { get; init; }
 	public SourceLocation? ImportCondition { get; init; }

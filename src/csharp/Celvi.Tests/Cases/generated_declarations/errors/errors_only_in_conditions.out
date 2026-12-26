@@ -1,0 +1,12 @@
+Error at errors_only_in_conditions.ce:7:3
+6 │ for field in typeOf(T).fields
+7 │     "{field.name}Copy": field.type
+        ╘════════════════╛ 'xCopy' is declared more than once in 'Copied[Point]'
+
+Error at errors_only_in_conditions.ce:37:5
+36 │ {
+37 │     if divide(3) == 1
+            ╘═══════╛ Panic in 'divide': division by zero
+                    | On line 30
+
+[compilation failed]

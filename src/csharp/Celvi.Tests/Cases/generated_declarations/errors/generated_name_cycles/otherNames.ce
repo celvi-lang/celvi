@@ -1,0 +1,6 @@
+mod test.otherNames
+
+Qother: pub rec
+{
+	b: ptr[i32]
+}

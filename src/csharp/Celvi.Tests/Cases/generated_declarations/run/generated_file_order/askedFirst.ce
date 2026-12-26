@@ -1,0 +1,6 @@
+mod test.askedFirst
+
+use test.shapesOne.R0
+
+for field in typeOf(R0).fields
+	"{field.name}First": pub const i32 = 1

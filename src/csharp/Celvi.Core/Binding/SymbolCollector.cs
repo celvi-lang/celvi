@@ -8,18 +8,23 @@ namespace Celvi.Core.Binding;
 
 public sealed class SymbolCollector : IDeclarationNodeVisitor<Symbol>
 {
-	private readonly SymbolTable.Builder _builder = new();
-	private readonly List<Symbol> _symbolsInFile = [];
-	private readonly Stack<string> _typeStack = [];
-	private readonly Stack<Visibility> _typeVisibilities = [];
-	private readonly Stack<PropertyNode> _properties = [];
-	private readonly Stack<ImmutableArray<TypeParameterSymbol>> _typeParameters = [];
-	private readonly Stack<ImmutableArray<TypeParameterSymbol>> _freeParameters = [];
+	private sealed record Owner
+	(
+		string Name,
+		Visibility Visibility,
+		ImmutableArray<TypeParameterSymbol> TypeParameters,
+		ImmutableArray<TypeParameterSymbol> FreeParameters
+	);
 	
-	private ImmutableArray<TypeParameterSymbol> CurrentTypeParameters =>
-		_typeParameters.TryPeek(out var parameters) ? parameters : [];
+	private readonly Dictionary<IDeclarationNode, (Symbol Symbol, List<IDeclarationNode> Parts)> _known = [];
+	private readonly Dictionary<EnumCaseNode, EnumCaseSymbol> _knownCases = [];
+	private readonly Dictionary<FunctionSymbol, MethodSymbol> _methods = [];
 	
-	public SymbolTable Build() => _builder.Build();
+	private List<IDeclarationNode> declared = [];
+	private Owner? owner;
+	private PropertyNode? property;
+	
+	public SymbolTable Table { get; } = new();
 	
 	public static ImmutableArray<TypeParameterSymbol> CreateTypeParameters(
 		ImmutableArray<TypeParameterNode> parameters, string owner, bool isDerived = false) => parameters
@@ -75,141 +80,149 @@ public sealed class SymbolCollector : IDeclarationNodeVisitor<Symbol>
 		_ => target.SourceLocation.GetText().ToString()
 	};
 	
-	public void Collect(IDeclarationNode root) => VisitNode(root);
+	public void Collect(IEnumerable<FileNode> files)
+	{
+		Table.DeclarationSymbols.Clear();
+		foreach (var file in files)
+			VisitNode(file);
+		
+		foreach (var module in Table.ModuleSymbols.Values)
+			ListSymbols(module);
+	}
+	
+	public void Update(IDeclarationNode owner) => VisitNode(owner);
+	
+	public void Add(FileSymbol file, IEnumerable<IDeclarationNode> declarations)
+	{
+		foreach (var symbol in declarations.Select(VisitNode).Where(IsListed))
+			file.Symbols.Set(symbol.Name, [..file.Symbols.GetValueOrDefault(symbol.Name, []), symbol]);
+	}
+	
+	private static bool IsListed(Symbol symbol) => symbol is not (ImplSymbol or InvalidType);
+	
+	private void ListSymbols(ModuleSymbol module) => Table.SymbolsByModule.Set(module,
+		GroupByName(module.Files.SelectMany(static file => file.Symbols.Values).SelectMany(static symbols => symbols)));
+	
+	private static OrderedTable<string, ImmutableArray<Symbol>> GroupByName(IEnumerable<Symbol> symbols) => symbols
+		.GroupBy(static symbol => symbol.Name)
+		.Select(static group => KeyValuePair.Create(group.Key, group.ToImmutableArray()))
+		.ToOrderedTable();
 	
 	private Symbol VisitNode(IDeclarationNode node) => ((IDeclarationNodeVisitor<Symbol>)this).Visit(node);
 	
-	public Symbol Visit(FileNode node)
+	private Symbol FindOrVisit(IDeclarationNode node) =>
+		Table.DeclarationSymbols.GetValueOrDefault(node) ?? VisitNode(node);
+	
+	private TSymbol Declare<TSymbol>(IDeclarationNode node, Func<TSymbol> create, Action<TSymbol>? fill = null)
+		where TSymbol : Symbol
 	{
-		var moduleName = node.ModuleName;
-		
-		if (_builder.ModuleSymbols.GetValueOrDefault(moduleName) is not { } module)
+		if (_known.GetValueOrDefault(node) is not (TSymbol symbol, var parts))
 		{
-			module = new(moduleName);
-			_builder.ModuleSymbols[moduleName] = module;
+			var outer = declared;
+			declared = parts = [];
+			symbol = create();
+			_known[node] = (symbol, parts);
+			declared = outer;
 		}
 		
-		foreach (var child in node.Declarations)
-			VisitNode(child);
+		foreach (var part in parts)
+			Table.DeclarationSymbols.Set(part, _known[part].Symbol);
 		
-		var symbol = new FileSymbol(node, module, _symbolsInFile);
-		module.Files.Add(symbol);
-		_builder.DeclarationSymbols[node] = symbol;
-		_builder.SymbolsByModule.GetOrAdd(module).UnionWith(_symbolsInFile);
-		_symbolsInFile.Clear();
+		fill?.Invoke(symbol);
+		Table.DeclarationSymbols.Set(node, symbol);
+		declared.Add(node);
 		return symbol;
 	}
 	
-	public Symbol Visit(ConstructorNode node)
+	private List<Symbol> VisitMembers(Owner newOwner, IEnumerable<IDeclarationNode> members)
 	{
-		var parameters = new List<ParameterSymbol>(node.Parameters.Length + 1)
-		{
-			new("self", node.SourceLocation) { Mode = ParameterMode.Mut, IsReceiver = true }
-		};
-		
-		foreach (var param in node.Parameters)
-		{
-			var paramSymbol = new ParameterSymbol(param.Identifier);
-			parameters.Add(paramSymbol);
-			_builder.DeclarationSymbols[param] = paramSymbol;
-		}
-		
-		var name = $"{_typeStack.Peek()}.new";
-		
-		// Do not add to file symbols
-		var function = new FunctionSymbol(name, node, GetMemberVisibility(node.Visibility), null, parameters,
-			FunctionKind.Constructor)
-		{
-			DeclaredName = "new",
-			TypeParameters = CurrentTypeParameters
-		};
-		
-		_builder.DeclarationSymbols[node] = function;
-		return function;
+		owner = newOwner;
+		var symbols = members.Select(VisitNode).ToList();
+		owner = null;
+		return symbols;
 	}
 	
-	public Symbol Visit(DestructorNode node)
+	private MethodSymbol GetMethod(FunctionSymbol function)
 	{
-		var self = new ParameterSymbol("self", node.SourceLocation)
-			{ Mode = ParameterMode.Mut, IsReceiver = true, IsDestructorSelf = true };
+		if (!_methods.TryGetValue(function, out var method))
+			_methods[function] = method = new(function.DeclaredName, function);
 		
-		var name = $"{_typeStack.Peek()}.drop";
-		
-		var function = new FunctionSymbol(name, node, GetMemberVisibility(null), null, [self], FunctionKind.Destructor)
-		{
-			DeclaredName = "drop",
-			TypeParameters = CurrentTypeParameters
-		};
-		
-		_builder.DeclarationSymbols[node] = function;
-		return function;
+		return method;
 	}
 	
-	public Symbol Visit(FunctionNode node)
+	private List<ParameterSymbol> DeclareParameters(IEnumerable<ParameterNode> nodes, ParameterMode mode) =>
+	[
+		..nodes.Select(node =>
+			Declare(node, () => new ParameterSymbol(node.Identifier) { Mode = mode }))
+	];
+	
+	public Symbol Visit(FileNode node)
+	{
+		if (Table.ModuleSymbols.GetValueOrDefault(node.ModuleName) is not { } module)
+			Table.ModuleSymbols.Set(node.ModuleName, module = new(node.ModuleName));
+		
+		return Declare(node, () =>
+		{
+			var file = new FileSymbol(node, module);
+			module.Files.Add(file);
+			return file;
+		}, file => file.Symbols = GroupByName(node.Declarations.Select(FindOrVisit).Where(IsListed)));
+	}
+	
+	public Symbol Visit(ConstructorNode node) => Declare(node, () => new FunctionSymbol($"{owner!.Name}.new", node,
+		GetMemberVisibility(node.Visibility), null,
+		[
+			new("self", node.SourceLocation) { Mode = ParameterMode.Mut, IsReceiver = true },
+			..DeclareParameters(node.Parameters, ParameterMode.Value)
+		], FunctionKind.Constructor)
+	{
+		DeclaredName = "new",
+		TypeParameters = owner.TypeParameters
+	});
+	
+	public Symbol Visit(DestructorNode node) => Declare(node, () => new FunctionSymbol($"{owner!.Name}.drop", node,
+		GetMemberVisibility(null), null,
+		[
+			new("self", node.SourceLocation) { Mode = ParameterMode.Mut, IsReceiver = true, IsDestructorSelf = true }
+		], FunctionKind.Destructor)
+	{
+		DeclaredName = "drop",
+		TypeParameters = owner.TypeParameters
+	});
+	
+	public Symbol Visit(FunctionNode node) => Declare(node, () => CreateFunction(node));
+	
+	private FunctionSymbol CreateFunction(FunctionNode node)
 	{
 		var parameters = new List<ParameterSymbol>(node.Parameters.Length + 1);
 		if (node.Receiver is { } receiver)
 			parameters.Add(new(receiver.Self) { Mode = GetReceiverMode(receiver.Mode) });
 		
 		var takesOperands = node.Receiver is null && node.Identifier.Type.IsOperator;
-		foreach (var param in node.Parameters)
-		{
-			var paramSymbol = new ParameterSymbol(param.Identifier)
-			{
-				Mode = takesOperands ? ParameterMode.Imm : ParameterMode.Value
-			};
-			
-			parameters.Add(paramSymbol);
-			_builder.DeclarationSymbols[param] = paramSymbol;
-		}
+		parameters.AddRange(DeclareParameters(node.Parameters,
+			takesOperands ? ParameterMode.Imm : ParameterMode.Value));
 		
-		var isMember = _typeStack.TryPeek(out var typeName);
-		var isAccessor = _properties.TryPeek(out var property);
-		var name = isAccessor ? $"{typeName}.{property!.Identifier.Text}.{node.Identifier.Text}"
-			: isMember ? $"{typeName}.{node.Identifier.Text}"
-			: node.Identifier.Text;
+		var declaredName = property is null
+			? node.Identifier.Text
+			: $"{property.Identifier.Text}.{node.Identifier.Text}";
 		
-		var kind = node.Receiver is null ? FunctionKind.Free : FunctionKind.Method;
-		var visibility = isMember
-			? GetMemberVisibility(node.Visibility ?? property?.Visibility)
-			: Visibility.FromKeyword(node.Visibility);
-		
+		ImmutableArray<TypeParameterSymbol> outer = owner?.TypeParameters ?? [];
 		var typeParameters = CreateAllTypeParameters(node.TypeParameters, node.Identifier.Text,
-				CurrentTypeParameters.Select(static parameter => parameter.Name))
-			.AddRange(_freeParameters.TryPeek(out var free) ? free : []);
+			outer.Select(static parameter => parameter.Name)).AddRange(owner?.FreeParameters ?? []);
 		
-		var function = new FunctionSymbol(name, node, visibility, null, parameters, kind)
+		return new(owner is null ? declaredName : $"{owner.Name}.{declaredName}", node,
+			GetMemberVisibility(node.Visibility ?? property?.Visibility), null, parameters,
+			node.Receiver is null ? FunctionKind.Free : FunctionKind.Method)
 		{
-			DeclaredName = isAccessor ? $"{property!.Identifier.Text}.{node.Identifier.Text}" : node.Identifier.Text,
-			TypeParameters = CurrentTypeParameters.AddRange(typeParameters),
+			DeclaredName = declaredName,
+			TypeParameters = outer.AddRange(typeParameters),
 			DeclaredTypeParameters = typeParameters
 		};
-		
-		_builder.DeclarationSymbols[node] = function;
-		if (!isMember)
-			_symbolsInFile.Add(function);
-		
-		return function;
 	}
 	
-	public Symbol Visit(ExternalFunctionNode node)
-	{
-		var parameters = new List<ParameterSymbol>(node.Parameters.Length);
-		foreach (var param in node.Parameters)
-		{
-			var paramSymbol = new ParameterSymbol(param.Identifier);
-			parameters.Add(paramSymbol);
-			_builder.DeclarationSymbols[param] = paramSymbol;
-		}
-		
-		var name = node.Identifier.Text;
-		var function = new FunctionSymbol(name, node, Visibility.FromKeyword(node.Visibility), null, parameters,
-			FunctionKind.External);
-		
-		_builder.DeclarationSymbols[node] = function;
-		_symbolsInFile.Add(function);
-		return function;
-	}
+	public Symbol Visit(ExternalFunctionNode node) => Declare(node, () => new FunctionSymbol(node.Identifier.Text, node,
+		Visibility.FromKeyword(node.Visibility), null, DeclareParameters(node.Parameters, ParameterMode.Value),
+		FunctionKind.External));
 	
 	public Symbol Visit(ParameterNode node) => throw new InvalidOperationException();
 	
@@ -223,13 +236,12 @@ public sealed class SymbolCollector : IDeclarationNodeVisitor<Symbol>
 	
 	public Symbol Visit(ConstructorConstraintNode node) => throw new InvalidOperationException();
 	
-	public Symbol Visit(PropertyNode node)
+	public Symbol Visit(PropertyNode node) => Declare(node, () =>
 	{
-		_properties.Push(node);
+		property = node;
 		var accessors = node.Accessors.Select(accessor => (FunctionSymbol)VisitNode(accessor)).ToList();
-		_properties.Pop();
-		
-		var property = new PropertySymbol(node.Identifier.Text)
+		property = null;
+		var symbol = new PropertySymbol(node.Identifier.Text)
 		{
 			Node = node,
 			Getter = FindAccessor(accessors, TokenType.KeywordGet),
@@ -238,19 +250,18 @@ public sealed class SymbolCollector : IDeclarationNodeVisitor<Symbol>
 		};
 		
 		foreach (var accessor in accessors)
-			accessor.Property = property;
+			accessor.Property = symbol;
 		
-		_builder.DeclarationSymbols[node] = property;
-		return property;
-	}
+		return symbol;
+	});
 	
 	private static FunctionAccessor? FindAccessor(IEnumerable<FunctionSymbol> accessors, TokenType keyword) =>
 		accessors.FirstOrDefault(accessor => ((FunctionNode)accessor.Syntax).Identifier.Type == keyword) is { } function
 			? new(function)
 			: null;
 	
-	private Visibility GetMemberVisibility(Token? keyword) => keyword is null && _typeVisibilities.TryPeek(out var type)
-		? type switch
+	private Visibility GetMemberVisibility(Token? keyword) => keyword is null && owner is not null
+		? owner.Visibility switch
 		{
 			Visibility.Public => Visibility.Public,
 			Visibility.Project => Visibility.Project,
@@ -267,288 +278,179 @@ public sealed class SymbolCollector : IDeclarationNodeVisitor<Symbol>
 		_ => ParameterMode.Imm
 	};
 	
-	public Symbol Visit(RecordNode node)
+	public Symbol Visit(RecordNode node) => Declare(node, () => new RecordSymbol(node,
+		CreateAllTypeParameters(node.TypeParameters, node.Identifier.Text, [])), record =>
 	{
-		_typeStack.Push(node.Identifier.Text);
-		_typeVisibilities.Push(Visibility.FromKeyword(node.Visibility));
-		var typeParameters = CreateAllTypeParameters(node.TypeParameters, node.Identifier.Text, []);
-		_typeParameters.Push(typeParameters);
-		var members = new List<MemberSymbol>(node.Members.Length);
-		var statics = new List<GlobalSymbol>();
-		var properties = new List<PropertySymbol>();
-		
-		foreach (var member in node.Members)
+		var context = new Owner(record.Name, record.Visibility, record.TypeParameters, []);
+		var members = VisitMembers(context, node.Members);
+		var forms = VisitMembers(context, node.Forms);
+		record.Written = new()
 		{
-			var m = VisitNode(member);
-			switch (m)
-			{
-				case FieldSymbol s:
-					members.Add(s);
-					break;
-				
-				case FunctionSymbol s:
-					members.Add(new MethodSymbol(GetMemberName(member), s));
-					break;
-				
-				case GlobalSymbol s:
-					statics.Add(s);
-					break;
-				
-				case PropertySymbol s:
-					properties.Add(s);
-					break;
-			}
-		}
-		
-		var forms = node.Forms.Select(VisitNode).ToList();
-		var formStatics = forms.OfType<GlobalSymbol>().ToList();
-		
-		var name = node.Identifier.Text;
-		var record = new RecordSymbol(name, node, members, typeParameters)
-		{
-			StaticFields = [..statics],
-			Properties = [..properties],
+			Stored =
+			[
+				..members.Select(member => member is FunctionSymbol function ? GetMethod(function) : member)
+					.OfType<MemberSymbol>()
+			],
+			StaticFields = [..members.OfType<GlobalSymbol>()],
+			Properties = [..members.OfType<PropertySymbol>()],
 			FieldForms = [..forms.OfType<FieldSymbol>()]
 		};
 		
-		foreach (var field in statics.Concat(formStatics))
-			field.ContainingType = record;
-		
-		foreach (var property in properties.Concat(forms.OfType<PropertySymbol>()))
-			property.ContainingType = record;
-		
-		_builder.DeclarationSymbols[node] = record;
-		_symbolsInFile.Add(record);
-		_typeStack.Pop();
-		_typeVisibilities.Pop();
-		_typeParameters.Pop();
-		
-		return record;
-	}
+		SetContainingType(members.Concat(forms), record);
+	});
 	
-	private static string GetMemberName(IDeclarationNode member) => member switch
+	private static void SetContainingType(IEnumerable<Symbol> members, NamedTypeSymbol type)
 	{
-		FunctionNode function => function.Identifier.Text,
-		ConstructorNode constructor => constructor.Keyword.Text,
-		DestructorNode destructor => destructor.Keyword.Text,
-		_ => throw new InvalidOperationException()
-	};
-	
-	public Symbol Visit(EnumNode node)
-	{
-		var cases = node.Cases.Select((e, i) =>
-			new EnumCaseSymbol(e, i, e.Payload.Select(f => (FieldSymbol)VisitNode(f))));
-		
-		var caseForms = node.CaseForms.Select(e =>
-			new EnumCaseSymbol(e, -1, e.Payload.Select(f => (FieldSymbol)VisitNode(f)))).ToList();
-		
-		_typeStack.Push(node.Identifier.Text);
-		_typeVisibilities.Push(Visibility.FromKeyword(node.Visibility));
-		var typeParameters = CreateAllTypeParameters(node.TypeParameters, node.Identifier.Text, []);
-		_typeParameters.Push(typeParameters);
-		var functions = new List<MethodSymbol>();
-		var statics = new List<GlobalSymbol>();
-		var properties = new List<PropertySymbol>();
-		foreach (var member in node.Members)
+		foreach (var member in members)
 		{
-			switch (VisitNode(member))
+			switch (member)
 			{
-				case FunctionSymbol function:
-					functions.Add(new MethodSymbol(GetMemberName(member), function));
-					break;
-				
 				case GlobalSymbol global:
-					statics.Add(global);
+					global.ContainingType = type;
 					break;
 				
 				case PropertySymbol property:
-					properties.Add(property);
+					property.ContainingType = type;
 					break;
 			}
 		}
-		
-		_typeStack.Pop();
-		_typeVisibilities.Pop();
-		_typeParameters.Pop();
-		var symbol = new EnumSymbol(node, cases, functions, typeParameters)
-		{
-			StaticFields = [..statics],
-			Properties = [..properties],
-			CaseForms = [..caseForms]
-		};
-		
-		foreach (var form in caseForms)
-			form.Type = symbol;
-		
-		foreach (var field in statics)
-			field.ContainingType = symbol;
-		
-		foreach (var property in properties)
-			property.ContainingType = symbol;
-		
-		_builder.DeclarationSymbols[node] = symbol;
-		_symbolsInFile.Add(symbol);
-		return symbol;
 	}
 	
-	public Symbol Visit(TraitNode node)
+	public Symbol Visit(EnumNode node) => Declare(node, () => new EnumSymbol(node,
+		CreateAllTypeParameters(node.TypeParameters, node.Identifier.Text, [])), enumType =>
+	{
+		ImmutableArray<EnumCaseSymbol> cases = [..node.Cases.Select((enumCase, i) => DeclareCase(enumCase, i))];
+		ImmutableArray<EnumCaseSymbol> forms = [..node.CaseForms.Select(form => DeclareCase(form, -1))];
+		foreach (var enumCase in cases.Concat(forms))
+			enumCase.Type = enumType;
+		
+		var members = VisitMembers(new(enumType.Name, enumType.Visibility, enumType.TypeParameters, []), node.Members);
+		enumType.Written = new()
+		{
+			Cases = cases,
+			CaseForms = forms,
+			Functions = [..members.OfType<FunctionSymbol>().Select(GetMethod)],
+			StaticFields = [..members.OfType<GlobalSymbol>()],
+			Properties = [..members.OfType<PropertySymbol>()]
+		};
+		
+		SetContainingType(members, enumType);
+	});
+	
+	private EnumCaseSymbol DeclareCase(EnumCaseNode node, int index)
+	{
+		var payload = node.Payload.Select(field => (FieldSymbol)VisitNode(field)).ToList();
+		if (!_knownCases.TryGetValue(node, out var enumCase))
+			_knownCases[node] = enumCase = new(node, index, payload);
+		
+		enumCase.Index = index;
+		return enumCase;
+	}
+	
+	public Symbol Visit(TraitNode node) => Declare(node, () => CreateTrait(node), trait =>
+	{
+		var context = new Owner(trait.Name, trait.Visibility, [trait.Self, ..trait.TypeParameters], []);
+		var members = VisitMembers(context, node.Members);
+		var forms = VisitMembers(context, node.Forms);
+		trait.Written = CreateMembers(members);
+		foreach (var constant in trait.Written.Constants.Concat(forms.OfType<GlobalSymbol>()))
+			constant.Trait = trait;
+		
+		foreach (var function in GetFunctions(members.Concat(forms)))
+			function.Trait = trait;
+		
+		foreach (var member in members.Concat(forms).OfType<PropertySymbol>())
+		{
+			member.ContainingType = trait.Self;
+			member.Trait = trait;
+		}
+	});
+	
+	private static TraitSymbol CreateTrait(TraitNode node)
 	{
 		var self = new TypeParameterSymbol(NativeSymbols.SelfName, GetConstraintKeywords(node.Requirements)
 			.Where(static keyword => keyword.Type != TokenType.KeywordTrait)) { IsSelf = true };
 		
-		var typeParameters = CreateAllTypeParameters(node.TypeParameters, node.Identifier.Text, [self.Name]);
-		_typeStack.Push(node.Identifier.Text);
-		_typeVisibilities.Push(Visibility.FromKeyword(node.Visibility));
-		_typeParameters.Push([self, ..typeParameters]);
-		var (functions, properties, constructors) = CollectMembers(node.Members);
-		var forms = node.Forms.Select(VisitNode).ToList();
-		var formProperties = forms.OfType<PropertySymbol>().ToList();
-		
-		_typeStack.Pop();
-		_typeVisibilities.Pop();
-		_typeParameters.Pop();
-		
-		var trait = new TraitSymbol(node, self, functions, properties, constructors)
+		return new(node, self)
 		{
-			TypeParameters = typeParameters,
-			Constants = [..GetConstants(node.Members)]
+			TypeParameters = CreateAllTypeParameters(node.TypeParameters, node.Identifier.Text, [self.Name])
 		};
-		
-		foreach (var constant in trait.Constants.Concat(forms.OfType<GlobalSymbol>()))
-			constant.Trait = trait;
-		
-		foreach (var function in GetMemberFunctions(functions, properties.Concat(formProperties)).Concat(constructors)
-			         .Concat(forms.OfType<FunctionSymbol>()))
-			function.Trait = trait;
-		
-		foreach (var property in properties.Concat(formProperties))
-		{
-			property.ContainingType = self;
-			property.Trait = trait;
-		}
-		
-		_builder.DeclarationSymbols[node] = trait;
-		_symbolsInFile.Add(trait);
-		return trait;
 	}
 	
-	public Symbol Visit(ImplNode node)
+	public Symbol Visit(ImplNode node) => Declare(node, () => CreateImpl(node), impl =>
 	{
-		var owner = GetImplOwner(node.Target);
-		var slots = CreateTypeParameters(node.TypeParameters, owner);
-		var nested = CreateTypeParameters([..TypeParameterNode.CollectNestedLeaves(node.TypeParameters)], owner);
-		var typeParameters = slots.AddRange(nested);
-		ImmutableArray<TypeParameterNode> declared = [..TypeParameterNode.CollectDeclared(node.TypeParameters)];
-		var free = CreateTypeParameters(declared, owner);
-		ImmutableArray<TypeParameterSymbol> candidates =
-		[
-			..TypeParameterNode.CollectBareNames(node.TypeParameters)
-				.Where(name => declared.All(parameter => parameter.Identifier.Text != name.Text))
-				.FirstOfEach(static name => name.Text)
-				.Select(name => new TypeParameterSymbol(name.Text, []) { Owner = owner, Definition = name })
-		];
-		
 		var target = node.IsBlanket
 			? $"[{node.Target.SourceLocation.GetText()}]"
 			: node.Target.SourceLocation.GetText().ToString();
 		
 		var traits = string.Join("+", node.Traits.Select(static trait => trait.SourceLocation.GetText().ToString()));
-		_typeStack.Push(node.Traits.IsEmpty ? target : $"{target}.{traits}");
-		_typeVisibilities.Push(Visibility.Public);
-		_typeParameters.Push(node.Traits.IsEmpty ? typeParameters : typeParameters.AddRange(free).AddRange(candidates));
-		_freeParameters.Push(node.Traits.IsEmpty ? free.AddRange(candidates) : []);
-		var (functions, properties, constructors) = CollectMembers(node.Members);
-		var forms = node.Forms.Select(VisitNode).ToList();
-		var formProperties = forms.OfType<PropertySymbol>().ToList();
-		_typeStack.Pop();
-		_typeVisibilities.Pop();
-		_typeParameters.Pop();
-		_freeParameters.Pop();
+		var free = impl.FreeParameters.AddRange(impl.FreeCandidates);
+		var context = node.Traits.IsEmpty
+			? new Owner(target, Visibility.Public, impl.TypeParameters, free)
+			: new Owner($"{target}.{traits}", Visibility.Public, impl.TypeParameters.AddRange(free), []);
 		
-		var impl = new ImplSymbol(node, typeParameters, functions, properties)
+		var members = VisitMembers(context, node.Members);
+		var forms = VisitMembers(context, node.Forms);
+		impl.Written = CreateMembers(members);
+		foreach (var constant in impl.Written.Constants.Concat(forms.OfType<GlobalSymbol>()))
+			constant.Impl = impl;
+		
+		foreach (var function in GetFunctions(members.Concat(forms)))
+			function.Impl = impl;
+		
+		foreach (var member in members.Concat(forms).OfType<PropertySymbol>())
+			member.Impl = impl;
+	});
+	
+	private static ImplSymbol CreateImpl(ImplNode node)
+	{
+		var owner = GetImplOwner(node.Target);
+		var slots = CreateTypeParameters(node.TypeParameters, owner);
+		var nested = CreateTypeParameters([..TypeParameterNode.CollectNestedLeaves(node.TypeParameters)], owner);
+		ImmutableArray<TypeParameterNode> declared = [..TypeParameterNode.CollectDeclared(node.TypeParameters)];
+		return new(node, slots.AddRange(nested))
 		{
-			Constants = [..GetConstants(node.Members)],
-			Constructors = [..constructors],
 			TargetArguments = [..slots],
 			NestedParameters = nested,
 			NestedArguments = [..nested],
-			FreeParameters = free,
-			FreeCandidates = candidates
+			FreeParameters = CreateTypeParameters(declared, owner),
+			FreeCandidates =
+			[
+				..TypeParameterNode.CollectBareNames(node.TypeParameters)
+					.Where(name => declared.All(parameter => parameter.Identifier.Text != name.Text))
+					.FirstOfEach(static name => name.Text)
+					.Select(name => new TypeParameterSymbol(name.Text, []) { Owner = owner, Definition = name })
+			]
 		};
-		
-		foreach (var constant in impl.Constants.Concat(forms.OfType<GlobalSymbol>()))
-			constant.Impl = impl;
-		
-		foreach (var function in GetMemberFunctions(functions, properties.Concat(formProperties)).Concat(constructors)
-			         .Concat(forms.OfType<FunctionSymbol>()))
-			function.Impl = impl;
-		
-		foreach (var property in properties.Concat(formProperties))
-			property.Impl = impl;
-		
-		_builder.DeclarationSymbols[node] = impl;
-		return impl;
 	}
 	
-	private (List<MethodSymbol> Functions, List<PropertySymbol> Properties, List<FunctionSymbol> Constructors)
-		CollectMembers(IEnumerable<IDeclarationNode> members)
+	private BlockMembers CreateMembers(List<Symbol> members) => new()
 	{
-		var functions = new List<MethodSymbol>();
-		var properties = new List<PropertySymbol>();
-		var constructors = new List<FunctionSymbol>();
-		foreach (var member in members)
+		Functions =
+		[
+			..members.OfType<FunctionSymbol>()
+				.Where(static function => function.Kind != FunctionKind.Constructor)
+				.Select(GetMethod)
+		],
+		Properties = [..members.OfType<PropertySymbol>()],
+		Constructors =
+			[..members.OfType<FunctionSymbol>().Where(static function => function.Kind == FunctionKind.Constructor)],
+		Constants = [..members.OfType<GlobalSymbol>().Where(static global => global.IsConstant)]
+	};
+	
+	private static IEnumerable<FunctionSymbol> GetFunctions(IEnumerable<Symbol> members) => members
+		.SelectMany(static IEnumerable<FunctionSymbol?> (member) => member switch
 		{
-			switch (VisitNode(member))
-			{
-				case FunctionSymbol { Kind: FunctionKind.Constructor } constructor:
-					constructors.Add(constructor);
-					break;
-				
-				case FunctionSymbol function:
-					functions.Add(new MethodSymbol(GetMemberName(member), function));
-					break;
-				
-				case PropertySymbol property:
-					properties.Add(property);
-					break;
-			}
-		}
-		
-		return (functions, properties, constructors);
-	}
+			FunctionSymbol function => [function],
+			PropertySymbol property =>
+				[(property.Getter as FunctionAccessor)?.Function, (property.Setter as FunctionAccessor)?.Function],
+			_ => []
+		})
+		.OfType<FunctionSymbol>();
 	
-	private static IEnumerable<FunctionSymbol> GetMemberFunctions(IEnumerable<MethodSymbol> functions,
-		IEnumerable<PropertySymbol> properties) =>
-	[
-		..functions.Select(static method => method.Function),
-		..properties.SelectMany(static property => new[] { property.Getter, property.Setter })
-			.OfType<FunctionAccessor>()
-			.Select(static accessor => accessor.Function)
-	];
+	public Symbol Visit(GlobalNode node) =>
+		Declare(node, () => new GlobalSymbol(node, GetMemberVisibility(node.Visibility)));
 	
-	private IEnumerable<GlobalSymbol> GetConstants(IEnumerable<IDeclarationNode> members) => members
-		.OfType<GlobalNode>()
-		.Select(member => _builder.DeclarationSymbols.GetValueOrDefault(member))
-		.OfType<GlobalSymbol>()
-		.Where(static global => global.IsConstant);
-	
-	public Symbol Visit(GlobalNode node)
-	{
-		var isMember = _typeStack.Count > 0;
-		var visibility = isMember ? GetMemberVisibility(node.Visibility) : Visibility.FromKeyword(node.Visibility);
-		var global = new GlobalSymbol(node, visibility);
-		_builder.DeclarationSymbols[node] = global;
-		if (!isMember)
-			_symbolsInFile.Add(global);
-		
-		return global;
-	}
-	
-	public Symbol Visit(FieldNode node)
-	{
-		var name = node.Identifier.Text;
-		var field = new FieldSymbol(name, node, true);
-		_builder.DeclarationSymbols[node] = field;
-		return field;
-	}
+	public Symbol Visit(FieldNode node) =>
+		Declare(node, () => new FieldSymbol(node.Identifier.Text, node, true));
 }

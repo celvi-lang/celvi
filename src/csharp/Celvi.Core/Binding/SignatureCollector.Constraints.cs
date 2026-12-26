@@ -11,64 +11,71 @@ public sealed partial class SignatureCollector
 {
 	private void RegisterConstraints(Batch batch)
 	{
-		foreach (var declaration in batch.Declarations)
+		using var frame = Own(batch.Owner);
+		var symbol = _symbolTable.DeclarationSymbols[batch.Owner];
+		if (batch.DeclaresOwner)
+			RegisterConstraints(batch.Owner, symbol, _declarations[symbol].Context);
+		
+		if (symbol is TraitSymbol trait && (trait.Node.RequirementTemplates.IsEmpty || !bodies!.IsWaiting(trait.Node)))
+			RegisterRequiredTraits(trait, trait.Node,
+				_declarations[symbol].Context with { ContainingType = trait.Self, Trait = trait });
+	}
+	
+	private void RegisterMemberConstraints(Batch batch)
+	{
+		using var frame = Own(batch.Owner);
+		if (batch.Owner is not ImplNode)
+			RegisterMemberBounds(batch.Members);
+	}
+	
+	private void RegisterConstraints(IDeclarationNode declaration, Symbol symbol, ResolutionContext context)
+	{
+		switch (declaration)
 		{
-			using var frame = Own(declaration);
-			var symbol = _symbolTable.DeclarationSymbols[declaration];
-			var context = _declarations[symbol].Context;
-			switch (declaration)
-			{
-				case RecordNode record:
-					RegisterBounds(record.TypeParameters, ((RecordSymbol)symbol).TypeParameters,
-						context with { ContainingType = (RecordSymbol)symbol }, symbol);
-					
-					RegisterMemberBounds(record.OwnedDeclarations);
-					RegisterConformances((NamedTypeSymbol)symbol, record.Traits, record.ConstantTraits, context);
-					break;
+			case RecordNode record:
+				RegisterBounds(record.TypeParameters, ((RecordSymbol)symbol).TypeParameters,
+					context with { ContainingType = (RecordSymbol)symbol }, symbol);
 				
-				case EnumNode enumNode:
-					RegisterBounds(enumNode.TypeParameters, ((EnumSymbol)symbol).TypeParameters,
-						context with { ContainingType = (EnumSymbol)symbol }, symbol);
-					
-					RegisterMemberBounds(enumNode.OwnedDeclarations);
-					RegisterConformances((NamedTypeSymbol)symbol, enumNode.Traits, enumNode.ConstantTraits, context);
-					break;
+				RegisterConformances((NamedTypeSymbol)symbol, record.Traits, record.ConstantTraits, context);
+				break;
+			
+			case EnumNode enumNode:
+				RegisterBounds(enumNode.TypeParameters, ((EnumSymbol)symbol).TypeParameters,
+					context with { ContainingType = (EnumSymbol)symbol }, symbol);
 				
-				case FunctionNode function:
-					RegisterBounds(function.TypeParameters, ((FunctionSymbol)symbol).DeclaredTypeParameters, context,
-						symbol);
-					
-					break;
+				RegisterConformances((NamedTypeSymbol)symbol, enumNode.Traits, enumNode.ConstantTraits, context);
+				break;
+			
+			case FunctionNode function:
+				RegisterBounds(function.TypeParameters, ((FunctionSymbol)symbol).DeclaredTypeParameters, context,
+					symbol);
 				
-				case TraitNode traitNode:
-					var trait = (TraitSymbol)symbol;
-					var traitContext = context with { ContainingType = trait.Self, Trait = trait };
-					_typePool.SetBounds(trait.Self, [_typePool.GetTraitType(trait, [..trait.TypeParameters])]);
-					RegisterBounds(traitNode.TypeParameters, trait.TypeParameters, traitContext, trait);
-					RegisterRequiredTraits(trait, traitNode, traitContext);
-					RegisterMemberBounds(traitNode.OwnedDeclarations);
-					break;
+				break;
+			
+			case TraitNode traitNode:
+				var trait = (TraitSymbol)symbol;
+				_typePool.SetBounds(trait.Self, [_typePool.GetTraitType(trait, [..trait.TypeParameters])]);
+				RegisterBounds(traitNode.TypeParameters, trait.TypeParameters,
+					context with { ContainingType = trait.Self, Trait = trait }, trait);
 				
-				case ImplNode implNode:
-					RegisterImpl((ImplSymbol)symbol, implNode, context);
-					break;
-			}
+				break;
+			
+			case ImplNode implNode:
+				RegisterImpl((ImplSymbol)symbol, implNode, context);
+				break;
 		}
 	}
 	
-	private void RegisterTraitTags(Batch batch)
+	private void RegisterTraitTag(Batch batch)
 	{
-		foreach (var traitNode in batch.Declarations.OfType<TraitNode>())
-		{
-			if (traitNode.Requirements.EnumTag is not { } tagNode)
-				continue;
-			
-			using var frame = Own(traitNode);
-			var trait = (TraitSymbol)_symbolTable.DeclarationSymbols[traitNode];
-			var context = _declarations[trait].Context with { ContainingType = trait.Self, Trait = trait };
-			if (_constraintLists.ResolveEnumTag(tagNode, context) is { } tag)
-				_typePool.SetEnumTag(trait.Self, tag);
-		}
+		if (batch is not { DeclaresOwner: true, Owner: TraitNode { Requirements.EnumTag: { } tagNode } traitNode })
+			return;
+		
+		using var frame = Own(traitNode);
+		var trait = (TraitSymbol)_symbolTable.DeclarationSymbols[traitNode];
+		var context = _declarations[trait].Context with { ContainingType = trait.Self, Trait = trait };
+		if (_constraintLists.ResolveEnumTag(tagNode, context) is { } tag)
+			_typePool.SetEnumTag(trait.Self, tag);
 	}
 	
 	private void RegisterMemberBounds(IEnumerable<IDeclarationNode> members)
@@ -157,6 +164,7 @@ public sealed partial class SignatureCollector
 		
 		_boundLists.Add((node, bounds, parameter, CurrentOwner));
 		_constrainedParameters.Add((node, parameter, bounds, CurrentOwner));
+		_openParameters.Add(parameter);
 		ImmutableArray<TypeParameterSymbol> traitParameters = [..bounds.OfType<TypeParameterSymbol>().ToOrderedSet()];
 		ImmutableArray<FunctionType> functions = [..bounds.OfType<FunctionType>().ToOrderedSet()];
 		if (functions.Length > 1)
@@ -236,6 +244,7 @@ public sealed partial class SignatureCollector
 		
 		_constraintLists.ReportKeywordConflicts(requirements.Keywords);
 		_typePool.SetRequiredTraits(trait, RegisterConstraintList(requirements, trait.Self, context, trait));
+		_openRequirements.Add(trait);
 		foreach (var form in node.RequirementForms)
 		{
 			using var part = OwnPart(form);
@@ -362,16 +371,11 @@ public sealed partial class SignatureCollector
 		}
 	}
 	
-	private void ReportRequirementCycles(ImmutableArray<Batch> batches)
+	private void ReportRequirementCycles()
 	{
-		var cyclic = batches
-			.SelectMany(static batch => batch.Declarations)
-			.Select(declaration => _symbolTable.DeclarationSymbols[declaration])
-			.OfType<TraitSymbol>()
-			.Where(RequiresItself)
-			.ToList();
-		
-		foreach (var trait in cyclic)
+		var added = _openRequirements.ToList();
+		_openRequirements.Clear();
+		foreach (var trait in added.Where(RequiresItself).ToList())
 		{
 			using var frame = Own(trait);
 			Diagnostics.Add(new(DiagnosticSeverity.Error, trait.Node.Identifier.SourceLocation,
@@ -402,7 +406,9 @@ public sealed partial class SignatureCollector
 	
 	private void RegisterConstructorBounds()
 	{
-		foreach (var (node, parameter, context, owner, errorOwner) in _pendingConstructorBounds)
+		var pending = _pendingConstructorBounds.ToList();
+		_pendingConstructorBounds.Clear();
+		foreach (var (node, parameter, context, owner, errorOwner) in pending)
 		{
 			using var frame = Own(errorOwner);
 			var deferring = context with { DeferConstraintCheck = DeferAlways };
@@ -424,8 +430,6 @@ public sealed partial class SignatureCollector
 			_typePool.SetConstructorBounds(parameter,
 				[..constructors.Where(static constructor => constructor.Signature.ParameterTypes.Length > 1)]);
 		}
-		
-		_pendingConstructorBounds.Clear();
 	}
 	
 	private bool DeferAlways(ConstraintCheck check)

@@ -1,0 +1,22 @@
+mod test.loopFields
+
+Point: rec
+{
+	x: i32
+	report: ptr[xReport]
+}
+
+for field in typeOf(Point).fields
+{
+	if sizeOf(Large) > 4
+		"{field.name}Report": rec
+		{
+			value: i32
+		}
+}
+
+if sizeOf(xReport) == 4
+	Large: rec
+	{
+		value: i64
+	}

@@ -1,0 +1,13 @@
+mod test.loopSizes
+
+if sizeOf(Right) > 4
+	Left: rec
+	{
+		a: i64
+	}
+
+if sizeOf(Left) > 4
+	Right: rec
+	{
+		a: i64
+	}

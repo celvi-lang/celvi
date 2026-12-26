@@ -347,7 +347,7 @@ public sealed partial class TypePool
 	private TypeFacts FindFacts(TypeSymbol type)
 	{
 		if (type is NamedTypeSymbol)
-			ReadLayout(type);
+			Open.ReliesOn(AnswerKind.Members, type);
 		
 		return type switch
 		{
@@ -375,7 +375,7 @@ public sealed partial class TypePool
 	private IEnumerable<TypeSymbol> GetParts(TypeSymbol type)
 	{
 		if (type is NamedTypeSymbol)
-			ReadLayout(type);
+			Open.ReliesOn(AnswerKind.Members, type);
 		
 		return type switch
 		{

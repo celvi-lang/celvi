@@ -1,0 +1,29 @@
+mod test.names
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Point: rec
+{
+	x: i32
+}
+
+for field in typeOf(aIndexed).fields
+	"{field.name}Last": const i32 = 7
+
+for field in typeOf(PointReport).fields
+{
+	"{field.name}Index": const i32 = 5
+	
+	"{field.name}Indexed": rec
+	{
+		b: i32
+	}
+}
+
+for type in modOf(test.names).types
+	"{typeOf(type).name}Report": rec
+	{
+		a: i32
+	}
+
+run: pub fun => printf("%d %d\n", aIndex, bLast)

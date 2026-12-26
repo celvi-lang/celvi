@@ -81,7 +81,7 @@ public sealed class TemplateTable
 		
 		Locals.AddRange(other.Locals);
 		foreach (var (owner, templates) in other.StandIns)
-			StandIns[owner] = templates;
+			StandIns.GetOrAdd(owner).AddRange(templates);
 	}
 }
 
@@ -222,16 +222,21 @@ public sealed class TemplateBinding
 			if (substitution is not null && version == current)
 				return substitution;
 			
-			var map = instance?.ToDictionary() ?? [];
-			foreach (var (loop, item) in _items)
-				map = typePool.ExtendCopy(map, loop, item);
-			
-			foreach (var (origin, narrowed) in _narrowings)
-				map.TryAdd(origin, narrowed);
-			
 			version = current;
-			return substitution = map;
+			return substitution = new TypeMap(CreateSubstitution);
 		}
+	}
+	
+	private Dictionary<TypeParameterSymbol, TypeSymbol> CreateSubstitution()
+	{
+		var map = instance?.ToDictionary() ?? [];
+		foreach (var (loop, item) in _items)
+			map = typePool.ExtendCopy(map, loop, item);
+		
+		foreach (var (origin, narrowed) in _narrowings)
+			map.TryAdd(origin, narrowed);
+		
+		return map;
 	}
 }
 

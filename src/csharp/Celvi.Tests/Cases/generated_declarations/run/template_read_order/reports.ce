@@ -1,0 +1,10 @@
+mod test.reports
+
+use test.reported.*
+
+for type in modOf(test.reported).types
+	"{typeOf(type).name}Report": pub rec
+	{
+		a: i64
+		b: i64
+	}

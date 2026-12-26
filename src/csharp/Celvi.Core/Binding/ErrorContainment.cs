@@ -54,6 +54,7 @@ public sealed class ErrorContainment : IDiagnosticGate
 	}
 	
 	public bool IsResolving { get; set; }
+	public SourceLocation? FirstFailure { get; set; }
 	
 	public IDeclarationNode? FindOwner(Diagnostic diagnostic) =>
 		_owners.TryGetValue(diagnostic, out var entry) ? entry.Owner.Declaration : null;
@@ -74,6 +75,21 @@ public sealed class ErrorContainment : IDiagnosticGate
 			}
 			
 			return default;
+		}
+	}
+	
+	public T Separate<T>(Func<T> find)
+	{
+		Owner[] outer = [.._frames];
+		_frames.Clear();
+		try
+		{
+			return find();
+		}
+		finally
+		{
+			_frames.Clear();
+			_frames.AddRange(outer);
 		}
 	}
 	
@@ -171,6 +187,7 @@ public sealed class ErrorContainment : IDiagnosticGate
 	public void Mark(IStatementNode statement)
 	{
 		_failedStatements.Add(statement);
+		FirstFailure ??= statement.SourceLocation;
 		for (var outer = _holders.GetValueOrDefault(statement);
 		     outer is not null;
 		     outer = _holders.GetValueOrDefault(outer))
@@ -203,7 +220,7 @@ public sealed class ErrorContainment : IDiagnosticGate
 	private bool HasOwnErrors(IStatementNode statement) =>
 		_brokenStatements.Contains(statement) || _failedStatements.Contains(statement);
 	
-	private void AddAccessors(IEnumerable<IDeclarationNode> declarations)
+	public void AddAccessors(IEnumerable<IDeclarationNode> declarations)
 	{
 		foreach (var declaration in declarations)
 		{

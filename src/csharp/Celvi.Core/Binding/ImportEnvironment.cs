@@ -6,13 +6,9 @@ using Celvi.Core.Text;
 
 namespace Celvi.Core.Binding;
 
-public sealed class ImportUse(ImportExpression import, Token? name)
-{
-	public ImportExpression Import { get; } = import;
-	public Token? Name { get; } = name;
-}
+public sealed record ImportUse(ImportExpression Import, Token? Name);
 
-public sealed class ImportEnvironment
+public sealed class ImportedNames
 (
 	IEnumerable<Symbol> importedSymbols,
 	IEnumerable<Symbol> explicitSymbols,
@@ -22,59 +18,77 @@ public sealed class ImportEnvironment
 	IReadOnlyCollection<(ModuleSymbol Module, ImportUse Use)> moduleSources
 )
 {
-	private readonly ImmutableHashSet<ModuleSymbol> _activatedModules = activatedModules.ToImmutableHashSet();
-	private readonly ILookup<Symbol, ImportUse> _sources = sources.ToLookup(static s => s.Symbol, static s => s.Use);
+	public ImmutableHashSet<ModuleSymbol> ActivatedModules { get; } = activatedModules.ToImmutableHashSet();
 	
-	private readonly ILookup<ModuleSymbol, ImportUse> _moduleSources =
+	public ILookup<Symbol, ImportUse> Sources { get; } =
+		sources.ToLookup(static s => s.Symbol, static s => s.Use);
+	
+	public ILookup<ModuleSymbol, ImportUse> ModuleSources { get; } =
 		moduleSources.ToLookup(static s => s.Module, static s => s.Use);
 	
-	private readonly OrderedSet<ImportUse> _uses = sources.Select(static s => s.Use)
+	public OrderedSet<ImportUse> Uses { get; } = sources.Select(static s => s.Use)
 		.Concat(moduleSources.Select(static s => s.Use))
 		.ToOrderedSet();
 	
-	private readonly HashSet<ImportUse> _used = [];
-	
-	public bool Activates(ModuleSymbol module)
-	{
-		if (!_activatedModules.Contains(module))
-			return false;
-		
-		MarkUsed(_moduleSources[module]);
-		return true;
-	}
-	
-	public IEnumerable<Symbol> ImportedSymbols => _importedSymbols.Values.SelectMany(static symbols => symbols);
-	
-	private readonly OrderedTable<string, ImmutableArray<Symbol>> _importedSymbols = importedSymbols
+	public OrderedTable<string, ImmutableArray<Symbol>> Imported { get; } = importedSymbols
 		.ToOrderedSet()
 		.GroupBy(static s => s.Name)
 		.Select(static g => KeyValuePair.Create(g.Key, g.ToImmutableArray()))
 		.ToOrderedTable();
 	
-	private readonly ImmutableHashSet<Symbol> _explicitSymbols = explicitSymbols.ToImmutableHashSet();
-	private readonly ILookup<string, Symbol> _hiddenSymbols = hiddenSymbols.ToLookup(static s => s.Name);
+	public ImmutableHashSet<Symbol> Explicit { get; } = explicitSymbols.ToImmutableHashSet();
+	public ILookup<string, Symbol> Hidden { get; } = hiddenSymbols.ToLookup(static s => s.Name);
+}
+
+public sealed class ImportEnvironment(Func<ImportedNames> collect)
+{
+	private readonly HashSet<ImportUse> _used = [];
+	private ImportedNames? names;
+	
+	public ImportedNames Names
+	{
+		get => names ??= collect();
+		set => names = value;
+	}
+	
+	public void Forget(ModuleSymbol changed)
+	{
+		if (names?.ActivatedModules.Contains(changed) == true)
+			names = null;
+	}
+	
+	public bool Activates(ModuleSymbol module)
+	{
+		if (!Names.ActivatedModules.Contains(module))
+			return false;
+		
+		MarkUsed(Names.ModuleSources[module]);
+		return true;
+	}
+	
+	public IEnumerable<Symbol> ImportedSymbols => Names.Imported.Values.SelectMany(static symbols => symbols);
 	
 	public ImmutableArray<Symbol> Resolve(string name) =>
-		_importedSymbols.GetValueOrDefault(name, ImmutableArray<Symbol>.Empty);
+		Names.Imported.GetValueOrDefault(name, ImmutableArray<Symbol>.Empty);
 	
-	public bool IsExplicit(Symbol symbol) => _explicitSymbols.Contains(symbol);
+	public bool IsExplicit(Symbol symbol) => Names.Explicit.Contains(symbol);
 	
 	public IEnumerable<Symbol> ResolveHidden(string name)
 	{
-		foreach (var symbol in _hiddenSymbols[name])
+		foreach (var symbol in Names.Hidden[name])
 			MarkResolved(symbol);
 		
-		return _hiddenSymbols[name];
+		return Names.Hidden[name];
 	}
 	
-	public void MarkResolved(Symbol symbol) => MarkUsed(_sources[symbol]);
+	public void MarkResolved(Symbol symbol) => MarkUsed(Names.Sources[symbol]);
 	
-	public IEnumerable<ImportUse> SourcesOf(Symbol symbol) => _sources[symbol];
+	public IEnumerable<ImportUse> SourcesOf(Symbol symbol) => Names.Sources[symbol];
 	
 	public IEnumerable<ImportUse> FindUnused()
 	{
 		lock (_used)
-			return _uses.Where(use => !_used.Contains(use)).ToList();
+			return Names.Uses.Where(use => !_used.Contains(use)).ToList();
 	}
 	
 	private void MarkUsed(IEnumerable<ImportUse> uses)

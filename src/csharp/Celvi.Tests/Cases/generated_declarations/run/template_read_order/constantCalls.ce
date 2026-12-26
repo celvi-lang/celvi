@@ -1,0 +1,48 @@
+mod test.constantCalls
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Area: trait
+{
+	area: const fun(self) -> i32
+}
+
+Tile: rec impl const Area
+{
+	size: i32
+	
+	area: const fun(self) -> i32 => self.size * self.size
+}
+
+Wide: rec
+{
+	size: i32
+}
+
+Wide: impl const Area
+{
+	area: const fun(self) -> i32 => self.size * 2
+}
+
+measure[T: const Area + copy]: const fun(value: T) -> i32 => value.area()
+
+Foo: rec
+{
+	if measure(Tile(2)) == 4
+	{
+		tileWorks: i32
+	}
+	
+	if measure(Wide(2)) == 4
+	{
+		wideWorks: i32
+	}
+}
+
+run: pub fun
+{
+	for field in typeOf(Foo).fields
+	{
+		printf("%s\n", cstr(field.name))
+	}
+}

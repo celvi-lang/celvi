@@ -25,50 +25,51 @@ public sealed partial class SignatureCollector
 	
 	private void RegisterDefaults(Batch batch)
 	{
-		foreach (var declaration in batch.Declarations)
+		using var frame = Own(batch.Owner);
+		if (batch.DeclaresOwner)
+			RegisterDefaults(batch.Owner);
+		
+		AddMemberDefaults(batch.Members);
+	}
+	
+	private void RegisterDefaults(IDeclarationNode declaration)
+	{
+		var symbol = _symbolTable.DeclarationSymbols[declaration];
+		var context = _declarations[symbol].Context;
+		switch (declaration)
 		{
-			using var frame = Own(declaration);
-			var symbol = _symbolTable.DeclarationSymbols[declaration];
-			var context = _declarations[symbol].Context;
-			switch (declaration)
-			{
-				case RecordNode record:
-					AddDefaults(record.TypeParameters, ((RecordSymbol)symbol).TypeParameters,
-						() => context with { ContainingType = (RecordSymbol)symbol });
-					
-					AddMemberDefaults(record.OwnedDeclarations);
-					break;
+			case RecordNode record:
+				AddDefaults(record.TypeParameters, ((RecordSymbol)symbol).TypeParameters,
+					() => context with { ContainingType = (RecordSymbol)symbol });
 				
-				case EnumNode enumNode:
-					AddDefaults(enumNode.TypeParameters, ((EnumSymbol)symbol).TypeParameters,
-						() => context with { ContainingType = (EnumSymbol)symbol });
-					
-					AddMemberDefaults(enumNode.OwnedDeclarations);
-					break;
+				break;
+			
+			case EnumNode enumNode:
+				AddDefaults(enumNode.TypeParameters, ((EnumSymbol)symbol).TypeParameters,
+					() => context with { ContainingType = (EnumSymbol)symbol });
 				
-				case FunctionNode function:
-					AddDefaults(function.TypeParameters, ((FunctionSymbol)symbol).DeclaredTypeParameters,
-						() => _declarations[symbol].Context);
-					
-					break;
+				break;
+			
+			case FunctionNode function:
+				AddDefaults(function.TypeParameters, ((FunctionSymbol)symbol).DeclaredTypeParameters,
+					() => _declarations[symbol].Context);
 				
-				case TraitNode traitNode:
-					AddDefaults(traitNode.TypeParameters, ((TraitSymbol)symbol).TypeParameters,
-						InTrait(context, (TraitSymbol)symbol));
-					
-					AddMemberDefaults(traitNode.OwnedDeclarations);
-					break;
+				break;
+			
+			case TraitNode traitNode:
+				AddDefaults(traitNode.TypeParameters, ((TraitSymbol)symbol).TypeParameters,
+					InTrait(context, (TraitSymbol)symbol));
 				
-				case ImplNode implNode:
-					foreach (var parameter in implNode.TypeParameters.Concat(
-						         TypeParameterNode.CollectNestedLeaves(implNode.TypeParameters)))
-						if (GetDefaultLocation(parameter) is { } location)
-							Diagnostics.Add(new(DiagnosticSeverity.Error, location,
-								"Cannot declare defaults in impl blocks"));
-					
-					AddMemberDefaults(implNode.OwnedDeclarations);
-					break;
-			}
+				break;
+			
+			case ImplNode implNode:
+				foreach (var parameter in implNode.TypeParameters.Concat(
+					         TypeParameterNode.CollectNestedLeaves(implNode.TypeParameters)))
+					if (GetDefaultLocation(parameter) is { } location)
+						Diagnostics.Add(new(DiagnosticSeverity.Error, location,
+							"Cannot declare defaults in impl blocks"));
+				
+				break;
 		}
 	}
 	

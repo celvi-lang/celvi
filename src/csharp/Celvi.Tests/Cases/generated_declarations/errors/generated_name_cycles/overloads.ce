@@ -1,0 +1,19 @@
+mod test.overloads
+
+size: const fun(value: i64) -> i32 => 1
+
+Foo: rec
+{
+	x: i64
+	
+	if size(i32(3)) == 1
+		"usesWritten": i32
+	else
+		"usesGenerated": i32
+}
+
+for field in typeOf(Foo).fields
+{
+	if field.type == i64
+		size: const fun(value: i32) -> i32 => 2
+}

@@ -9,12 +9,28 @@ namespace Celvi.Core.Binding;
 
 public sealed partial class SignatureCollector
 {
-	private ImportEnvironment CollectImports(FileNode node, ResolutionContext context)
+	private List<ModulePathSymbol?> ResolveImportPaths(FileNode node, ResolutionContext context)
 	{
-		var isFirstFile = projectModules is null;
-		projectModules ??= ResolveProjectImports(context);
-		if (isFirstFile)
+		if (projectModules is null)
+		{
+			projectModules = ResolveProjectImports(context);
 			RecordOwnPrelude(context);
+		}
+		
+		var modules = new List<ModulePathSymbol?>();
+		foreach (var import in node.Imports)
+		{
+			using var frame = Own(new ErrorContainment.Owner(null, import.HasSyntaxErrors));
+			modules.Add(ResolveImportPath(import, context));
+		}
+		
+		return modules;
+	}
+	
+	private ImportedNames CollectImports(FileNode node, ResolutionContext context, bool reports)
+	{
+		if (!reports)
+			context = context with { RecordName = null };
 		
 		var imports = new List<Symbol>();
 		var hidden = new List<Symbol>();
@@ -61,17 +77,15 @@ public sealed partial class SignatureCollector
 		
 		for (var i = 0; i < ProjectImports.Length; i++)
 		{
-			if (projectModules[i] is { } module)
-				Add(ProjectImports[i], module, diagnostic => _projectImportFailures.TryAdd(diagnostic.SourceLocation,
-					diagnostic), true);
+			if (projectModules![i] is { } module)
+				Add(ProjectImports[i], module, reports ? ReportProjectImport : Ignore, true);
 		}
 		
-		foreach (var import in node.Imports)
+		foreach (var (import, path) in node.Imports.Zip(_importPaths[node]))
 		{
 			using var frame = Own(new ErrorContainment.Owner(null, import.HasSyntaxErrors));
-			ProbeImport(import, context);
-			if (ResolveImportPath(import, context) is { } module)
-				Add(import, module, Diagnostics.Add, false);
+			if (path is { } module)
+				Add(import, module, reports ? Diagnostics.Add : Ignore, false);
 		}
 		
 		if (Modules.Find(context.File.Module.ModuleName.Text) is { } ownPath)
@@ -88,6 +102,13 @@ public sealed partial class SignatureCollector
 			activated.AddRange(Modules.GetModules(ownPath));
 		}
 		
+		var names = new ImportedNames(imports, explicitImports.Select(static entry => entry.Symbol), hidden, activated,
+			sources, moduleSources);
+		
+		if (!reports)
+			return names;
+		
+		var isFirstFile = _explicitImports.Count == 0;
 		foreach (var name in explicitImports
 			         .Where(entry => prelude.Contains(entry.Symbol) ||
 			                         !projectNames.Contains(entry.Name) && (projectImported.Contains(entry.Symbol) ||
@@ -111,8 +132,14 @@ public sealed partial class SignatureCollector
 		ReportRepeatedImports(ProjectImports.Where(static import => !import.IsPrelude), isFirstFile);
 		ReportRepeatedImports(node.Imports.Where(static import => !import.HasSyntaxErrors), true);
 		
-		return new(imports, explicitImports.Select(static entry => entry.Symbol), hidden, activated, sources,
-			moduleSources);
+		return names;
+		
+		void ReportProjectImport(Diagnostic diagnostic) =>
+			_projectImportFailures.TryAdd(diagnostic.SourceLocation, diagnostic);
+		
+		static void Ignore(Diagnostic diagnostic)
+		{
+		}
 	}
 	
 	private static void TrackUses(ImportExpression import, List<(Symbol Symbol, Token? Name)> named,

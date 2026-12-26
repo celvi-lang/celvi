@@ -1,0 +1,47 @@
+mod test.impls
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Base: trait
+{
+	base: fun(self) -> i32 => 1
+}
+
+Named: trait req Base
+{
+	label: fun(self) -> i32 => 2
+}
+
+Foo: rec
+{
+	x: i32
+}
+
+if Foo: Base
+	based: const i32 = 1
+else
+	based: const i32 = 0
+
+if Foo: Named
+{
+	Labeled: rec
+	{
+		label: i32
+	}
+	
+	Labeled: impl Base
+	{
+	}
+}
+
+if Labeled: Base
+	labeled: const i32 = 1
+else
+	labeled: const i32 = 0
+
+for type in modOf(test.impls).types
+	type: impl Named
+	{
+	}
+
+run: pub fun => printf("%d %d %d %d\n", based, labeled, Foo().label(), Labeled().base())

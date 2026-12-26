@@ -33,6 +33,7 @@ public sealed partial class SignatureCollector
 			}
 			
 			var memberFix = MatchRequirements(conformance);
+			conformance.IsMatched = true;
 			if (memberFix is not null)
 				memberFixes.Add(memberFix);
 			
@@ -47,6 +48,14 @@ public sealed partial class SignatureCollector
 		foreach (var impl in _impls)
 			ReportUnmatchedMembers(impl);
 	}
+	
+	void IDeclarations.FindWitnesses(Conformance conformance) => bodies!.Detach(() =>
+	{
+		foreach (var other in _typePool.GetConformancesOf(conformance.Target))
+			LinkRefinedDefaults(other.Trait);
+		
+		return MatchRequirements(conformance);
+	}, null, []);
 	
 	private void ReportNonConstantWitnesses(Conformance conformance)
 	{
@@ -141,21 +150,7 @@ public sealed partial class SignatureCollector
 			.ToList();
 		
 		foreach (var trait in traits)
-		{
-			using var frame = Own(trait);
-			var required = GetAllRequiredTraits(trait).ToList();
-			foreach (var method in trait.Functions)
-			{
-				if (FindRedeclaredRequirement(trait, method, required) is not var (parent, arguments, copies))
-					continue;
-				
-				method.Function.Refines = parent;
-				method.Function.RefinedArguments = arguments;
-				if (!copies && method.Function.Syntax is IFunctionNode node)
-					Diagnostics.Add(new(DiagnosticSeverity.Error, node.Identifier.SourceLocation,
-						$"'{method.Name}' doesn't match '{parent.Trait!.Name}.{method.Name}'"));
-			}
-		}
+			LinkRefinedDefaults(trait);
 		
 		foreach (var trait in traits)
 		{
@@ -166,6 +161,23 @@ public sealed partial class SignatureCollector
 		}
 		
 		ReportRequiredFunctionsOutsideTraits();
+	}
+	
+	private void LinkRefinedDefaults(TraitSymbol trait)
+	{
+		using var frame = Own(trait);
+		var required = GetAllRequiredTraits(trait).ToList();
+		foreach (var method in trait.Functions)
+		{
+			if (FindRedeclaredRequirement(trait, method, required) is not var (parent, arguments, copies))
+				continue;
+			
+			method.Function.Refines = parent;
+			method.Function.RefinedArguments = arguments;
+			if (!copies && method.Function.Syntax is IFunctionNode node)
+				Diagnostics.Add(new(DiagnosticSeverity.Error, node.Identifier.SourceLocation,
+					$"'{method.Name}' doesn't match '{parent.Trait!.Name}.{method.Name}'"));
+		}
 	}
 	
 	private (FunctionSymbol Parent, ImmutableArray<TypeSymbol> Arguments, bool Copies)? FindRedeclaredRequirement(
@@ -507,6 +519,8 @@ public sealed partial class SignatureCollector
 		if (self is InvalidType)
 			return null;
 		
+		conformance.Witnesses.Clear();
+		conformance.Deferred.Clear();
 		var trait = DescribeTrait(conformance);
 		var traitMap = CreateTraitMap(conformance, self);
 		var generated = _typePool.ExpandTrait(_typePool.GetConformanceTrait(conformance, self));
@@ -1228,8 +1242,8 @@ public sealed partial class SignatureCollector
 		TypeSymbol self)
 	{
 		var arguments = _typePool.GetConformanceTrait(conformance, self).Arguments;
-		var defaults = _typePool.Conformances
-			.Where(other => other.Target == conformance.Target && other.Trait != conformance.Trait)
+		var defaults = _typePool.GetConformancesOf(conformance.Target)
+			.Where(other => other.Trait != conformance.Trait)
 			.SelectMany(other => other.Trait.Functions
 				.Where(method => method.Function.Refines == requirement &&
 				                 (HasBody(method.Function) || FindRequiredKeyword(method.Function) is not null) &&

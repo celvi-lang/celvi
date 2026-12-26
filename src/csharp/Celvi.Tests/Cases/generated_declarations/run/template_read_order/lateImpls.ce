@@ -1,0 +1,29 @@
+mod test.lateImpls
+
+use test.lateTraits.*
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Point: pub rec
+{
+	x: i32
+}
+
+Point: impl xShows
+{
+	show: fun(self) -> i32 => self.x
+}
+
+Report: rec
+{
+	if Point: Base
+		"based": i32
+	else
+		"baseless": i32
+}
+
+run: pub fun
+{
+	for field in typeOf(Report).fields
+		printf("%s %d\n", cstr(field.name), Point(6).base())
+}

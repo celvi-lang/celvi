@@ -25,5 +25,8 @@ public sealed class TemplateNode(Token keyword, ImmutableArray<IDeclarationNode>
 	public required IReadOnlyDictionary<string, bool> Flags { get; init; }
 	public SourceLocation SourceLocation => Keyword.SourceLocation;
 	
+	public ImmutableArray<IDeclarationNode> Copies { get; set; } = [];
+	public IEnumerable<IDeclarationNode> OwnedDeclarations => Copies;
+	
 	public bool IsLoop => Keyword.Type == TokenType.KeywordFor;
 }

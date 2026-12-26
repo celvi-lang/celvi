@@ -1,0 +1,48 @@
+mod test.genericTypes
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Copied[T]: rec
+{
+	inner: T
+	for field in typeOf(T).fields
+		"{field.name}Copy": ptr[field.type]
+}
+
+Cases[T]: enum
+{
+	none
+	for field in typeOf(T).fields
+		"{field.name}Case"(value: field.type)
+}
+
+Point: rec
+{
+	x: i32
+	next: ptr[Choice]
+}
+
+Choice: rec
+{
+	if sizeOf(Copied[Point]) == 32
+		"isRecordRight": i32
+	else
+		"isRecordWrong": i64
+	if sizeOf(Cases[Point]) == 16
+		"isEnumRight": i32
+	else
+		"isEnumWrong": i64
+	if sizeOf(Copied[Copied[Copied[Copied[Copied[Copied[Copied[Copied[Copied[Copied[Copied[Copied[Point]]]]]]]]]]]]) > 700
+		"isNestedRight": i32
+	else
+		"isNestedWrong": i64
+}
+
+for field in typeOf(Choice).fields
+	"{field.name}": const usize = sizeOf(field.type)
+
+run: pub fun
+{
+	printf("%zu %zu %zu\n", sizeOf(Copied[Point]), sizeOf(Cases[Point]), sizeOf(Copied[Copied[Copied[Copied[Copied[Copied[Copied[Copied[Copied[Copied[Copied[Copied[Point]]]]]]]]]]]]))
+	printf("%zu %zu %zu\n", isRecordRight, isEnumRight, isNestedRight)
+}

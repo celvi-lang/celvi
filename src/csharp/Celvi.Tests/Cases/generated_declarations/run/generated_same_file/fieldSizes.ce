@@ -1,0 +1,30 @@
+mod test.fieldSizes
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Point: rec
+{
+	x: i32
+}
+
+Holder: rec
+{
+	x: i32
+	report: PointReport
+}
+
+for field in typeOf(Holder).fields
+{
+	if sizeOf(field.type) > 8
+		"{field.name}Large": const usize = sizeOf(field.type)
+}
+
+for type in modOf(test.fieldSizes).types
+	if typeOf(type).fields.length == 1
+		"{typeOf(type).name}Report": rec
+		{
+			a: i64
+			b: i64
+		}
+
+run: pub fun => printf("%zu\n", reportLarge)

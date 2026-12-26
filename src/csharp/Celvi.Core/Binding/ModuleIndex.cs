@@ -72,6 +72,19 @@ public sealed class ModuleIndex
 	public int GetDeclarationOrder(Symbol symbol) =>
 		(declarationOrder ??= RankDeclarations()).GetValueOrDefault(symbol, int.MaxValue);
 	
+	public void AddGenerated(FileSymbol file, Symbol symbol)
+	{
+		var path = _paths[file.Module.ModuleName.Text];
+		path.PrivateMembers.Remove(symbol.Name);
+		var members = path.Members.GetOrAdd(symbol.Name);
+		members.RemoveAll(member => FindAssembly(member) != AssemblyName);
+		members.Add(symbol);
+		_modules[symbol] = file.Module;
+		_assemblies[symbol] = AssemblyName;
+		_files[symbol] = file;
+		declarationOrder = null;
+	}
+	
 	private Dictionary<Symbol, int> RankDeclarations()
 	{
 		var ranks = new Dictionary<Symbol, int>();

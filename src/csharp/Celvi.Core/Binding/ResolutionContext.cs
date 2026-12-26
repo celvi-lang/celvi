@@ -210,9 +210,14 @@ public readonly struct ResolutionContext
 		       Modules?.Root.Children.GetValueOrDefault(name);
 	}
 	
-	public Symbol? ResolvePanic() => ResolveDeclared(TokenType.KeywordPanic.Representation,
-		File.Module.Files.SelectMany(static file => file.Symbols.Values).SelectMany(static symbols => symbols)
-			.Where(IsPanic), [..Imports?.ImportedSymbols.Where(IsPanic) ?? []]);
+	public Symbol? ResolvePanic()
+	{
+		var name = TokenType.KeywordPanic.Representation;
+		RequireName(name);
+		return ResolveDeclared(name,
+			File.Module.Files.SelectMany(static file => file.Symbols.Values).SelectMany(static symbols => symbols)
+				.Where(IsPanic), [..Imports?.ImportedSymbols.Where(IsPanic) ?? []]);
+	}
 	
 	public static bool IsPanic(Symbol symbol) => symbol is FunctionSymbol { Operator: TokenType.KeywordPanic };
 	
@@ -357,7 +362,18 @@ public readonly struct ResolutionContext
 			? item.DeclaredTypeParameters
 			: null;
 	
-	private Symbol? ResolveScoped(string name, Func<TypeSymbol, string, Symbol?>? findMember = null)
+	private Symbol? ResolveScoped(string name, Func<TypeSymbol, string, Symbol?>? findMember = null) =>
+		TypePool.Open.Bodies is { IsGenerating: true } bodies
+			? SearchScoped(bodies, name, findMember)
+			: FindScoped(name, findMember);
+	
+	private Symbol? SearchScoped(IBodies bodies, string name, Func<TypeSymbol, string, Symbol?>? findMember)
+	{
+		var context = this;
+		return bodies.Search(name, () => context.FindScoped(name, findMember));
+	}
+	
+	private Symbol? FindScoped(string name, Func<TypeSymbol, string, Symbol?>? findMember)
 	{
 		if (LocalScope?.Resolve(name) is { } localSymbol)
 			return localSymbol;
@@ -449,8 +465,23 @@ public readonly struct ResolutionContext
 		_ => null
 	};
 	
-	private IEnumerable<Symbol> GetModuleSymbols(string name) =>
-		File.Module.Files.SelectMany(file => file.Symbols.GetValueOrDefault(name, []));
+	private void RequireName(string name, ModulePathSymbol? module = null)
+	{
+		if (TypePool.Open.Bodies is not { IsGenerating: true } bodies)
+			return;
+		
+		IEnumerable<ModuleSymbol> modules = module is null
+			? [File.Module, ..Imports?.Names.ActivatedModules ?? []]
+			: Modules?.GetModules(module) ?? [];
+		
+		bodies.RequireName(name, modules.SelectMany(static searched => searched.Files));
+	}
+	
+	private IEnumerable<Symbol> GetModuleSymbols(string name)
+	{
+		RequireName(name);
+		return File.Module.Files.SelectMany(file => file.Symbols.GetValueOrDefault(name, []));
+	}
 	
 	public bool IsVisible(Symbol symbol) => Modules?.IsVisible(symbol, File) ?? true;
 	
@@ -486,11 +517,14 @@ public readonly struct ResolutionContext
 	public Symbol? ResolveMember(ModulePathSymbol module, string name) =>
 		TypeOverloads.ChooseBare(ResolveAllMembers(module, name));
 	
-	public Symbol? ResolveAllMembers(ModulePathSymbol module, string name) =>
-		module.Members.TryGetValue(name, out var members) &&
-		ResolveFrom(name, [..members.Where(IsVisible)]) is { } member
+	public Symbol? ResolveAllMembers(ModulePathSymbol module, string name)
+	{
+		RequireName(name, module);
+		return module.Members.TryGetValue(name, out var members) &&
+		       ResolveFrom(name, [..members.Where(IsVisible)]) is { } member
 			? member
 			: module.Children.GetValueOrDefault(name);
+	}
 	
 	public IEnumerable<FunctionSymbol> FindHiddenMembers(ModulePathSymbol module, string name)
 	{

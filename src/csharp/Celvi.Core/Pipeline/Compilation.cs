@@ -15,29 +15,26 @@ public sealed class Compilation
 	private readonly CompilationInput _input;
 	private readonly NamingChecker _naming;
 	private readonly List<DiagnosticList> _diagnostics;
-	private readonly TemplateTable _templates;
+	private readonly TemplateTable _templates = new();
+	private readonly StandInChecker _standIns;
 	private readonly Phases _phases;
 	private readonly Dictionary<string, List<(Token Name, Symbol Symbol)>> _names = [];
 	private readonly Dictionary<FileNode, FileModel> _models = [];
 	private readonly Action<Token, Symbol>? _recordName;
 	
-	private Compilation(CompilationInput input, NamingChecker naming, DiagnosticList namingDiagnostics,
-		TemplateTable templates)
+	private Compilation(CompilationInput input, NamingChecker naming)
 	{
 		_input = input;
 		_naming = naming;
-		_templates = templates;
-		_diagnostics = [input.ParseDiagnostics, namingDiagnostics, new(templates.Diagnostics)];
+		_diagnostics = [input.ParseDiagnostics, new(input.Files.SelectMany(naming.Check))];
 		_recordName = input.ModelPath is null ? null : RecordName;
-		_phases = new(input, templates, templates, _recordName, input.Probe);
+		_standIns = new(input);
+		_phases = new(input, _templates, _recordName, input.Probe);
 	}
 	
 	public static CompiledAssembly Compile(CompilationInput input, CancellationToken ct)
 	{
-		var naming = new NamingChecker(input.NamingRules);
-		var namingDiagnostics = new DiagnosticList(input.Files.SelectMany(naming.Check));
-		var templates = new TemplateExpander(input).Expand();
-		var compilation = new Compilation(input, naming, namingDiagnostics, templates);
+		var compilation = new Compilation(input, new(input.NamingRules));
 		var assembly = compilation.Declare();
 		if (compilation.Resolve(assembly, ct) is not var (files, panicAdapters))
 			return new(assembly, compilation._phases.Signatures.Modules);
@@ -61,7 +58,9 @@ public sealed class Compilation
 	
 	private AssemblySymbol Declare()
 	{
-		_phases.Declare();
+		_phases.Declare(true);
+		_standIns.Check(_templates, _phases.Resolver.Owners);
+		_diagnostics.Add(new(_templates.Diagnostics));
 		var signatures = _phases.Signatures;
 		_diagnostics.Add(new(_naming.CheckImplTypeParameters(_input.Files, signatures.DeclaresTypeParameter,
 			signatures.GetFreeParameterNames)));
@@ -146,11 +145,19 @@ public sealed class Compilation
 	private DiagnosticList MergeDiagnostics(FlowResult flow)
 	{
 		var containment = _phases.Containment;
-		return new(TemplateDiagnostics.Merge(_diagnostics.SelectMany(static list => list), _templates, _input.Files,
+		var diagnostics = new DiagnosticList(TemplateDiagnostics.Merge(_diagnostics.SelectMany(static list => list),
+				_templates, _input.Files,
 				diagnostic => containment.FindOwner(diagnostic) ?? flow.Owners.GetValueOrDefault(diagnostic),
 				containment.FindPart)
 			.Select(diagnostic => Lints.Apply(diagnostic, _input.LintLevels))
 			.OfType<Diagnostic>());
+		
+		if (_input.ModelPath is null && containment.FirstFailure is { } failure &&
+		    !diagnostics.Any(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error))
+			throw new InvalidOperationException(
+				$"'{failure.GetText()}' in '{failure.Source.FilePath}' failed without an error");
+		
+		return diagnostics;
 	}
 	
 	private ImmutableArray<FileModel> CreateModels() => _input.ModelPath is { } path

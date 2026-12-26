@@ -1,0 +1,26 @@
+mod test.lists
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Point: rec
+{
+	x: i32
+}
+
+for type in modOf(test.lists).types
+	"{typeOf(type).name}Report": rec
+	{
+		a: i32
+	}
+
+for type in modOf(test.lists).types
+	"{typeOf(type).name}Seen": const i32 = 1
+
+run: pub fun
+{
+	for type in modOf(test.lists).types
+		printf("%s\n", cstr(typeOf(type).name))
+	
+	for item in modOf(test.lists).constants
+		printf("%s\n", cstr(item.name))
+}

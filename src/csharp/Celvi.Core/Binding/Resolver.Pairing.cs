@@ -256,7 +256,7 @@ public sealed partial class Resolver
 			return null;
 		
 		var view = ViewFields(owner);
-		_typePool.ReadMembers(owner, view);
+		_typePool.RequireMembers(owner, view);
 		if (expandingOwner is { } expanding && GetDeclaration(owner.OriginalDefinition) == expanding)
 			return RejectPairing(name, DependsOnThemselves);
 		

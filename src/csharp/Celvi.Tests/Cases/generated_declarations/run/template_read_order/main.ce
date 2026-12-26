@@ -3,17 +3,26 @@ mod test
 use test.attributes
 use test.chains
 use test.conditions
+use test.constantCalls
 use test.constants
+use test.constrainedNames
 use test.enums
 use test.facts
+use test.fieldSizes
 use test.fieldTypes
+use test.impliedTraits
 use test.impls
 use test.instances
+use test.lateImpls
 use test.layouts
 use test.longChain
+use test.memberConstraints
 use test.modules
+use test.mutualLists
 use test.names
+use test.overloads
 use test.pointers
+use test.requiredTraits
 use test.sameFile
 use test.self_lists
 use test.serializers
@@ -41,4 +50,13 @@ main: fun
 	writtenImpls.run()
 	sameFile.run()
 	longChain.run()
+	overloads.run()
+	fieldSizes.run()
+	lateImpls.run()
+	constantCalls.run()
+	impliedTraits.run()
+	mutualLists.run()
+	constrainedNames.run()
+	requiredTraits.run()
+	memberConstraints.run()
 }

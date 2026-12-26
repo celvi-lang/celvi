@@ -110,22 +110,28 @@ public sealed partial class ConstantEvaluator
 		if (copy is not { IsEmpty: false })
 			return evaluate();
 		
-		var types = scope.Types?.ToDictionary() ?? [];
-		foreach (var (parameter, type) in copy.Substitution)
-			types[parameter] = type;
-		
+		var outer = scope.Types;
 		var items = scope.Items.ToDictionary();
 		foreach (var (loop, item) in copy.Items)
 			items.TryAdd(loop, item);
 		
 		var siblings = copy.Siblings?.Invoke() ?? scope.Siblings;
-		return Within(scope with { Types = types, Items = items, Siblings = siblings }, () =>
+		return Within(scope with { Types = new TypeMap(CreateTypes), Items = items, Siblings = siblings }, () =>
 		{
 			foreach (var (condition, _) in copy.Conditions.Where(static condition => condition.Holds))
 				Fold(condition);
 			
 			return evaluate();
 		});
+		
+		Dictionary<TypeParameterSymbol, TypeSymbol> CreateTypes()
+		{
+			var types = outer?.ToDictionary() ?? [];
+			foreach (var (parameter, type) in copy.Substitution)
+				types[parameter] = type;
+			
+			return types;
+		}
 	}
 	
 	public T Isolate<T>(Func<T> evaluate, bool wraps = false) =>

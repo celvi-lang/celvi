@@ -140,9 +140,9 @@ public sealed partial class TypePool
 	
 	private static bool IsMember(Symbol member, MetadataItem item) => member switch
 	{
-		MethodSymbol method => method.Function == item.Function?.Symbol,
+		MethodSymbol method => method.Function == item.Symbol,
 		PropertySymbol property => property.Getter is FunctionAccessor { Function: var getter } &&
-		                           getter == item.Function?.Symbol,
+		                           getter == item.Symbol,
 		GlobalSymbol global => global == item.Global?.Symbol,
 		_ => member == item.Field
 	};
@@ -152,6 +152,6 @@ public sealed partial class TypePool
 			? first.Index == second.Index
 			: IdentifyItem(first) is { } identity && identity == IdentifyItem(second);
 	
-	private static Symbol? IdentifyItem(MetadataItem item) => item.Field ?? item.Case ?? item.Function?.Symbol ??
+	private static Symbol? IdentifyItem(MetadataItem item) => item.Field ?? item.Case ?? item.Symbol ??
 		item.Global?.Symbol ?? item.Definition ?? item.Type;
 }

@@ -136,6 +136,7 @@ public sealed partial class TypePool
 		if (type is not EnumSymbol enumType)
 			return;
 		
+		_ = enumType.Listed;
 		if (enumType.IsMatch)
 			GetMatchedType(enumType);
 		

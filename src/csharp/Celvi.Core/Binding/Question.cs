@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Celvi.Core.Collections;
 
 namespace Celvi.Core.Binding;
@@ -9,16 +10,16 @@ public sealed class Question<TKey, TAnswer> where TKey : notnull
 	private readonly Func<TKey, TAnswer> _find;
 	private readonly Func<TKey, TAnswer> _cyclic;
 	private readonly bool _reportsCycles;
-	private readonly Func<TKey, AnswerScope>? _scope;
 	private readonly Dictionary<TKey, TAnswer> _answers = [];
+	private readonly Dictionary<TKey, ImmutableSortedSet<int>> _unfinished = [];
 	private int clearCount;
 	
 	public IReadOnlyCollection<TKey> Keys => _answers.Keys;
 	
 	public Question(OpenQuestions open, AnswerKind kind, Func<TKey, TAnswer> find, Func<TKey, TAnswer> cyclic,
-		bool reportsCycles = false, Func<TKey, AnswerScope>? scope = null)
+		bool reportsCycles = false)
 	{
-		(_open, _kind, _find, _cyclic, _reportsCycles, _scope) = (open, kind, find, cyclic, reportsCycles, scope);
+		(_open, _kind, _find, _cyclic, _reportsCycles) = (open, kind, find, cyclic, reportsCycles);
 		open.Add(Save);
 	}
 	
@@ -26,7 +27,9 @@ public sealed class Question<TKey, TAnswer> where TKey : notnull
 	{
 		if (_answers.TryGetValue(key, out var kept))
 		{
-			_open.Reads?.Recall(_kind, key);
+			if (_unfinished.TryGetValue(key, out var seen))
+				_open.SeeUnfinished(seen);
+			
 			return kept;
 		}
 		
@@ -44,28 +47,46 @@ public sealed class Question<TKey, TAnswer> where TKey : notnull
 	private TAnswer Find(TKey key)
 	{
 		var clearsBefore = clearCount;
-		var answer = _open.Answer(_kind, key, () => _find(key), _scope?.Invoke(key) ?? AnswerScope.Whole,
-			out var isFinal);
+		var answer = _open.Answer(_kind, key, () => _find(key), out var isFinal);
+		if (!_reportsCycles && !isFinal || clearsBefore != clearCount)
+			return answer;
 		
-		if ((_reportsCycles || isFinal) && clearsBefore == clearCount)
-			_answers[key] = answer;
+		Keep(key, answer);
+		if (_open.SawUnfinished)
+			_unfinished[key] = _open.KeepForRun(() => EndRun(key));
 		
 		return answer;
 	}
 	
-	public void Keep(TKey key, TAnswer answer) => _answers[key] = answer;
+	private void EndRun(TKey key)
+	{
+		if (_unfinished.ContainsKey(key))
+			Forget(key);
+	}
 	
-	public void Forget(TKey key) => _answers.Remove(key);
+	public void Keep(TKey key, TAnswer answer)
+	{
+		_answers[key] = answer;
+		_unfinished.Remove(key);
+	}
+	
+	public void Forget(TKey key)
+	{
+		_answers.Remove(key);
+		_unfinished.Remove(key);
+	}
 	
 	public void Clear()
 	{
 		_answers.Clear();
+		_unfinished.Clear();
 		clearCount++;
 	}
 	
 	private void Save(StateSnapshot snapshot)
 	{
 		snapshot.Save(_answers);
+		snapshot.Save(_unfinished);
 		snapshot.SaveValue(() => clearCount, value => clearCount = value);
 	}
 }

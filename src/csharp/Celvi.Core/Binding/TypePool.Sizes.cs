@@ -54,7 +54,7 @@ public sealed partial class TypePool
 	
 	private ISize? MeasureRecord(RecordSymbol record, bool isSmallest)
 	{
-		ReadLayout(record);
+		Open.ReliesOn(AnswerKind.Members, record);
 		var fields = GetMembers(record).OfType<FieldSymbol>().Select(GetTypeOfMember).ToList();
 		return record.IsUnion && fields.Count > 0
 			? FindPartSizes(fields, isSmallest) is { } sizes ? StorageSize.Max(sizes) : null
@@ -63,7 +63,7 @@ public sealed partial class TypePool
 	
 	private ISize? MeasureEnum(EnumSymbol enumType, bool isSmallest)
 	{
-		ReadLayout(enumType);
+		Open.ReliesOn(AnswerKind.Members, enumType);
 		if (enumType.IsMatch)
 			return MeasurePart(GetMatchedType(enumType), isSmallest);
 		

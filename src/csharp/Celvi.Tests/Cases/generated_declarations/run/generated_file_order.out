@@ -1,0 +1,21 @@
+Hint at parts.ce:4:1
+3 │ use test.checks.*
+4 │ use test.tokens.*
+    ╘═══════════════╛ Unused import
+
+Hint at tokens.ce:3:1
+2 │ 
+3 │ use test.checks.*
+    ╘═══════════════╛ Unused import
+
+Hint at tokens.ce:4:1
+3 │ use test.checks.*
+4 │ use test.parts.*
+    ╘══════════════╛ Unused import
+
+16 1 1
+16 1 1
+manyCases
+small
+4 8
+[exit code 0]

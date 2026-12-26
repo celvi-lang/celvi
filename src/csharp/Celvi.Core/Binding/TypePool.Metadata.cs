@@ -269,7 +269,7 @@ public sealed partial class TypePool
 	});
 	
 	private static Visibility GetDeclaredVisibility(MetadataItem item) =>
-		item.Field?.Visibility ?? item.Global?.Symbol.Visibility ?? item.Function!.Value.Symbol.Visibility;
+		item.Field?.Visibility ?? item.Global?.Symbol.Visibility ?? item.Symbol!.Visibility;
 	
 	private static Visibility GetMemberVisibility(Visibility visibility) =>
 		visibility == Visibility.Project ? Visibility.Public : visibility;
@@ -285,10 +285,19 @@ public sealed partial class TypePool
 		_memberTypes[member] = memberType;
 	}
 	
+	public void RequireMembers(TypeSymbol type, FieldView view)
+	{
+		if (type != Open.FindInnermost<NamedTypeSymbol>(AnswerKind.Members))
+			Open.ReliesOn(AnswerKind.Members, type);
+		
+		if (type is ModuleType { Index: var index } module && Open.Bodies is { IsGenerating: true } bodies)
+			bodies.RequireModule(index.GetModules(module.Path).SelectMany(static found => found.Files), view);
+	}
+	
 	public int CountItems(TypeSymbol type, MetadataListKind kind, FieldView view)
 	{
 		view = view.Of(type);
-		ReadMembers(type, view);
+		RequireMembers(type, view);
 		return type is ModuleType module ? CountModuleItems(module, kind, view) : CountTypeItems(type, kind, view);
 	}
 	
@@ -328,21 +337,25 @@ public sealed partial class TypePool
 			? InstantiateFunction(info, GetWitnessArguments(type, function, default, []))
 			: null;
 	
-	private IEnumerable<FunctionInfo> GetListedFunctions(TypeSymbol type, MetadataListKind kind, FieldView view) =>
-		type.Methods
-			.Select(static method => method.Function)
-			.Where(function => function is { Syntax: FunctionNode { Identifier.Type: TokenType.Identifier } } &&
-			                   function.Kind == (kind == MetadataListKind.Methods
-				                   ? FunctionKind.Method
-				                   : FunctionKind.Free) &&
-			                   view.CanUse(type, function.Visibility, function.Syntax))
-			.Select(function => FindSignature(function) is { } info
-				? InstantiateFunction(info,
-					GetWitnessArguments(type, function, default, function.DeclaredTypeParameters))
-				: (FunctionInfo?)null)
-			.OfType<FunctionInfo>()
-			.Where(static info => info.Symbol.Kind == FunctionKind.Free ||
-			                      info.DeclaredSignature.GetMode(0) != ParameterMode.Value);
+	private static IEnumerable<FunctionSymbol> GetListedFunctions(TypeSymbol type, MetadataListKind kind,
+		FieldView view) => type.Methods
+		.Select(static method => method.Function)
+		.Where(function => function is { Syntax: FunctionNode { Identifier.Type: TokenType.Identifier } } &&
+		                   (kind == MetadataListKind.Methods
+			                   ? function.Kind == FunctionKind.Method &&
+			                     function.Parameters[0].Mode != ParameterMode.Value
+			                   : function.Kind == FunctionKind.Free) &&
+		                   view.CanUse(type, function.Visibility, function.Syntax));
+	
+	private MetadataItem CreateFunctionItem(int index, FunctionSymbol function, Func<FunctionInfo> find) =>
+		new(index, function.DeclaredName, null, null, null)
+		{
+			Symbol = function,
+			FindFunction = find,
+			FindType = () => GetListedFunctionType(find()),
+			Declaration = function.Syntax,
+			Copy = function.Copy?.Binding
+		};
 	
 	public FunctionInfo? InstantiateItem(TypeSymbol owner, FunctionInfo item, ImmutableArray<TypeSymbol> arguments)
 	{
@@ -526,7 +539,7 @@ public sealed partial class TypePool
 		IReadOnlyDictionary<MetadataLoop, MetadataItem> active)
 	{
 		var view = loop.View.Of(described);
-		ReadMembers(described, view);
+		RequireMembers(described, view);
 		return described is ModuleType module
 			? FindModuleItems(loop, module, active)
 			: FindTypeItems(loop, described, active, view);
@@ -537,8 +550,10 @@ public sealed partial class TypePool
 	{
 		MetadataListKind.Fields =>
 		[
-			..GetRecordFields(described, view).Select((field, k) =>
-				new MetadataItem(k, field.Name, field, null, GetTypeOfMember(field)))
+			..GetRecordFields(described, view).Select((field, k) => new MetadataItem(k, field.Name, field, null, null)
+			{
+				FindType = () => FindListedType((RecordSymbol)described, field, view)
+			})
 		],
 		MetadataListKind.Cases => described is EnumSymbol enumType
 			?
@@ -550,13 +565,9 @@ public sealed partial class TypePool
 		MetadataListKind.TypeArguments => FindTypeArgumentItems(described),
 		MetadataListKind.Functions or MetadataListKind.Methods =>
 		[
-			..GetListedFunctions(described, loop.Kind, view).Select((function, k) =>
-				new MetadataItem(k, function.Symbol.DeclaredName, null, null, GetListedFunctionType(function))
-				{
-					Function = function,
-					Declaration = function.Symbol.Syntax,
-					Copy = function.Symbol.Copy?.Binding
-				})
+			..GetListedFunctions(described, loop.Kind, view).Select((function, k) => CreateFunctionItem(k, function,
+				() => InstantiateFunction(GetSignature(function),
+					GetWitnessArguments(described, function, default, function.DeclaredTypeParameters))))
 		],
 		MetadataListKind.Constants =>
 		[
@@ -689,7 +700,7 @@ public sealed partial class TypePool
 		
 		if (loop is null || item is null ||
 		    loop.Kind is not (MetadataListKind.TypeParameters or MetadataListKind.Functions
-			    or MetadataListKind.Methods) && item.Function?.Symbol.DeclaredTypeParameters.IsEmpty != false &&
+			    or MetadataListKind.Methods) && item.Symbol?.DeclaredTypeParameters.IsEmpty != false &&
 		    item.Type is { } type && ContainsTypeParameters(type) ||
 		    ContainsTypeParameters(Concrete(loop.Described)))
 			return null;
@@ -711,17 +722,17 @@ public sealed partial class TypePool
 				_ => item.Setter is not null
 			},
 			MetadataKind.AttributeTest => FindAttribute(item, null, Concrete(tested!)) is not null,
-			MetadataKind.TraitTest => item.Function is not { Symbol.DeclaredTypeParameters.IsEmpty: false } &&
+			MetadataKind.TraitTest => item.Symbol is not { DeclaredTypeParameters.IsEmpty: false } &&
 			                          Concrete(tested!) is TraitType trait && (requiresConstant
 				                          ? IsConstantConformance(item.Type!, trait)
 				                          : Conforms(item.Type!, trait)),
-			MetadataKind.ConstraintTest => item.Function is not { Symbol.DeclaredTypeParameters.IsEmpty: false } &&
+			MetadataKind.ConstraintTest => item.Symbol is not { DeclaredTypeParameters.IsEmpty: false } &&
 			                               FindConstraintViolation((TypeParameterSymbol)tested!, item.Type!,
 				                               substitution) is null,
-			MetadataKind.FunctionIsGeneric => item.Function?.Symbol.DeclaredTypeParameters.IsEmpty == false,
+			MetadataKind.FunctionIsGeneric => item.Symbol?.DeclaredTypeParameters.IsEmpty == false,
 			MetadataKind.FunctionHasResult => item.Function?.Signature.ReturnType is { } result &&
 			                                  result != NativeSymbols.Void,
-			MetadataKind.MethodIsMut => item.Function?.DeclaredSignature.GetMode(0) == ParameterMode.Mut,
+			MetadataKind.MethodIsMut => item.Symbol?.Parameters[0].Mode == ParameterMode.Mut,
 			MetadataKind.ArgumentIsValue => item.Type is ValueArgumentType or TypeParameterSymbol { IsValue: true },
 			_ => null
 		};
@@ -747,13 +758,7 @@ public sealed partial class TypePool
 		MetadataListKind.Functions =>
 		[
 			..GetModuleFunctions(module, loop.View).Select((function, k) =>
-				new MetadataItem(k, function.Symbol.DeclaredName, null, null, GetListedFunctionType(function))
-				{
-					Function = function,
-					Declaration = function.Symbol.Syntax,
-					Copy = function.Symbol.Copy?.Binding,
-					IsModuleLevel = true
-				})
+				CreateFunctionItem(k, function, () => GetSignature(function)) with { IsModuleLevel = true })
 		],
 		MetadataListKind.Constants or MetadataListKind.Variables =>
 		[
@@ -811,15 +816,13 @@ public sealed partial class TypePool
 		.Where(view.CanSee)
 		.OrderBy(module.Index.GetDeclarationOrder);
 	
-	private IEnumerable<FunctionInfo> GetModuleFunctions(ModuleType module, FieldView view) =>
+	private static IEnumerable<FunctionSymbol> GetModuleFunctions(ModuleType module, FieldView view) =>
 		GetModuleMembers(module, view)
 			.OfType<FunctionSymbol>()
 			.Where(static function => function is
 			{
 				Kind: FunctionKind.Free, Syntax: FunctionNode { Identifier.Type: TokenType.Identifier }
-			})
-			.Select(function => FindSignature(function))
-			.OfType<FunctionInfo>();
+			});
 	
 	private IEnumerable<GlobalInfo> GetModuleGlobals(ModuleType module, FieldView view, bool constants) =>
 		GetModuleMembers(module, view)

@@ -258,7 +258,28 @@ public sealed record LengthFact(MetadataListType? List, BigInteger Minimum, Meta
 
 public sealed record MetadataItem(int Index, string Name, FieldSymbol? Field, EnumCaseSymbol? Case, TypeSymbol? Type)
 {
-	public FunctionInfo? Function { get; init; }
+	public TypeSymbol? Type
+	{
+		get => field ??= FindType?.Invoke();
+		init;
+	} = Type;
+	
+	public Func<TypeSymbol>? FindType { get; init; }
+	
+	public FunctionInfo? Function
+	{
+		get => field ??= FindFunction?.Invoke();
+		init;
+	}
+	
+	public Func<FunctionInfo>? FindFunction { get; init; }
+	
+	public FunctionSymbol? Symbol
+	{
+		get => field ?? Function?.Symbol;
+		init;
+	}
+	
 	public FunctionInfo? Setter { get; init; }
 	public GlobalInfo? Global { get; init; }
 	public object? Declaration { get; init; }
@@ -271,7 +292,7 @@ public sealed record MetadataItem(int Index, string Name, FieldSymbol? Field, En
 	{
 		NamedTypeSymbol type => type.TypeParameters,
 		TraitSymbol trait => trait.TypeParameters,
-		_ => Function?.Symbol.DeclaredTypeParameters ?? []
+		_ => Symbol?.DeclaredTypeParameters ?? []
 	};
 }
 

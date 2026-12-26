@@ -50,40 +50,9 @@ public sealed partial class SignatureCollector
 	{
 		var implied = new List<Conformance>();
 		foreach (var conformance in _localConformances)
-		{
-			var self = GetConformanceSelf(conformance);
-			if (self is InvalidType)
-				continue;
-			
-			var visited = new HashSet<TraitType>();
-			var pending = new Queue<(TraitType Trait, bool IsConstant)>();
-			EnqueueRequired(pending, _typePool.GetTraitType(conformance.Trait, conformance.Arguments), self,
-				conformance.IsConstant);
-			
-			while (pending.TryDequeue(out var entry))
-			{
-				var required = entry.Trait;
-				if (!visited.Add(required) || _typePool.HasConformance(self, required) ||
-				    _foreignErrors.Keys.Any(written => written.Target == conformance.Target &&
-				                                       written.Trait == required.Trait))
-					continue;
-				
-				if (!implied.Any(existing => existing.Impl == conformance.Impl &&
-				                             existing.Target == conformance.Target &&
-				                             existing.Trait == required.Trait &&
-				                             existing.Arguments.SequenceEqual(required.Arguments)))
-					implied.Add(new(required.Trait, required.Arguments, conformance.Target, conformance.Parameters,
-						conformance.Impl, conformance.Location)
-					{
-						IsImplied = true,
-						IsConstant = entry.IsConstant,
-						Owner = conformance.Owner
-					});
-				
-				EnqueueRequired(pending, required, self, entry.IsConstant);
-			}
-		}
+			implied.AddRange(_typePool.GetImplied(conformance).Where(found => !implied.Any(found.Repeats)));
 		
+		_localConformances.ForEach(static conformance => conformance.ListsImplied = true);
 		foreach (var conformance in implied)
 		{
 			_localConformances.Add(conformance);
@@ -92,6 +61,44 @@ public sealed partial class SignatureCollector
 			else
 				_typePool.AddConformance(conformance);
 		}
+	}
+	
+	ImmutableArray<Conformance> IDeclarations.FindImplied(Conformance conformance)
+	{
+		var self = GetConformanceSelf(conformance);
+		if (self is InvalidType)
+			return [];
+		
+		var implied = new List<Conformance>();
+		var visited = new HashSet<TraitType>();
+		var pending = new Queue<(TraitType Trait, bool IsConstant)>();
+		EnqueueRequired(pending, _typePool.GetTraitType(conformance.Trait, conformance.Arguments), self,
+			conformance.IsConstant);
+		
+		while (pending.TryDequeue(out var entry))
+		{
+			var required = entry.Trait;
+			if (!visited.Add(required) || _typePool.HasWrittenConformance(self, required) ||
+			    _foreignErrors.Keys.Any(written => written.Target == conformance.Target &&
+			                                       written.Trait == required.Trait))
+				continue;
+			
+			var found = new Conformance(required.Trait, required.Arguments, conformance.Target, conformance.Parameters,
+				conformance.Impl, conformance.Location)
+			{
+				IsImplied = true,
+				IsConstant = entry.IsConstant,
+				Owner = conformance.Owner
+			};
+			
+			found.IsForeign = FindForeignError(found) is not null;
+			if (!implied.Any(found.Repeats))
+				implied.Add(found);
+			
+			EnqueueRequired(pending, required, self, entry.IsConstant);
+		}
+		
+		return [..implied];
 	}
 	
 	private string? FindForeignError(Conformance conformance)
@@ -158,10 +165,9 @@ public sealed partial class SignatureCollector
 		foreach (var (impl, unfinished) in _derivedTargets)
 			_unfinishedTargets.Add(impl, unfinished);
 		
-		foreach (var impl in _derivedTargets.Keys)
-			FinishTarget(impl);
-		
+		var added = _derivedTargets.Keys.ToList();
 		_derivedTargets.Clear();
+		added.ForEach(FinishTarget);
 	}
 	
 	void IDeclarations.FinishImpls(TypeSymbol definition)
@@ -171,13 +177,18 @@ public sealed partial class SignatureCollector
 		
 		foreach (var (impl, _) in _unfinishedTargets.Where(entry => entry.Value.Target == definition).ToList())
 			FinishTarget(impl);
+		
+		FinishSteps();
 	}
 	
 	private void FinishTarget(ImplSymbol impl)
 	{
-		if (!_unfinishedTargets.Remove(impl, out var unfinished))
-			return;
-		
+		if (_unfinishedTargets.Remove(impl, out var unfinished))
+			InHeader(AnswerKind.Header, impl.Node, () => FinishTarget(impl, unfinished));
+	}
+	
+	private void FinishTarget(ImplSymbol impl, UnfinishedTarget unfinished)
+	{
 		var (node, written, context, isNested) = unfinished;
 		using var frame = Own(node);
 		var target = isNested ? CompleteNestedTargets(impl, node, context) : written;
@@ -304,6 +315,7 @@ public sealed partial class SignatureCollector
 			..impl.FreeParameters.Concat(impl.FreeCandidates).Where(parameter => !unused.Contains(parameter))
 		];
 		
+		impl.FreeCandidates = [];
 		if (unused.Count > 0)
 			foreach (var function in GetBlockFunctions(impl))
 			{
@@ -312,9 +324,9 @@ public sealed partial class SignatureCollector
 			}
 	}
 	
-	private static IEnumerable<FunctionSymbol> GetBlockFunctions(ImplSymbol impl) => impl.Functions
+	private static IEnumerable<FunctionSymbol> GetBlockFunctions(ImplSymbol impl) => impl.Written.Functions
 		.Select(static method => method.Function)
-		.Concat(impl.Properties
+		.Concat(impl.Written.Properties
 			.SelectMany(static property => new[] { property.Getter, property.Setter })
 			.OfType<FunctionAccessor>()
 			.Select(static accessor => accessor.Function));
@@ -542,38 +554,38 @@ public sealed partial class SignatureCollector
 		return type;
 	}
 	
-	private void RegisterImplMembers(ImplSymbol impl)
+	private void RegisterImplMembers(Batch batch)
 	{
+		if (batch.Owner is not ImplNode node)
+			return;
+		
+		var impl = (ImplSymbol)_symbolTable.DeclarationSymbols[node];
+		if (_derivedTargets.Remove(impl, out var unfinished) || _unfinishedTargets.Remove(impl, out unfinished))
+			InHeader(AnswerKind.Header, node, () => FinishTarget(impl, unfinished));
+		
 		var declaration = _declarations[impl];
 		var target = GetImplTarget(impl);
 		if (target is NamedTypeSymbol { IsGenericDefinition: true } definition)
 			target = _typePool.Instantiate(definition, [..impl.TargetArguments]);
 		
 		_implTargets[impl] = target;
-		var node = (ImplNode)declaration.Node;
-		foreach (var property in impl.Properties.Concat(node.Forms.Select(form => _symbolTable.DeclarationSymbols[form])
-			         .OfType<PropertySymbol>()))
-			property.ContainingType = target;
-		
 		var memberContext = declaration.Context with { ContainingType = target, ImplBlock = impl };
-		_memberContexts[declaration.Node] = memberContext;
-		foreach (var member in node.Members.Concat(node.Forms))
+		_memberContexts[node] = memberContext;
+		foreach (var member in batch.Members)
 		{
-			var templated = WithTemplate(memberContext, member);
-			var memberSymbol = _symbolTable.DeclarationSymbols[member];
-			_declarations[memberSymbol] = new(member, WithTypeParameters(templated, memberSymbol));
-			if (member is FunctionNode function)
+			RegisterMember(member, memberContext);
+			switch (_symbolTable.DeclarationSymbols[member])
 			{
-				var parameters = ((FunctionSymbol)memberSymbol).DeclaredTypeParameters;
-				RegisterBounds(function.TypeParameters, parameters, _declarations[memberSymbol].Context);
-				GroupParameters(parameters);
+				case PropertySymbol property:
+					property.ContainingType = target;
+					break;
+				
+				case FunctionSymbol { DeclaredTypeParameters: var parameters } function
+					when member is FunctionNode written:
+					RegisterBounds(written.TypeParameters, parameters, _declarations[function].Context);
+					GroupParameters(parameters);
+					break;
 			}
-			
-			if (member is not PropertyNode property)
-				continue;
-			
-			foreach (var accessor in property.Accessors)
-				_declarations[_symbolTable.DeclarationSymbols[accessor]] = new(accessor, templated);
 		}
 	}
 	
@@ -583,8 +595,7 @@ public sealed partial class SignatureCollector
 			: context;
 	
 	private Constant? EvaluateConstant(IExpressionNode expression, ResolutionContext context, TypeSymbol? targetType) =>
-		_typePool.Track(AnswerKind.Constant, expression,
-			() => bodies!.EvaluateConstant(expression, context, targetType), AnswerScope.Constant);
+		bodies!.EvaluateConstant(expression, context, targetType);
 	
 	private ValueParameterUse? FindValueParameterUse(IExpressionNode expression, ResolutionContext context) =>
 		bodies!.FindValueParameterUse(expression, context);

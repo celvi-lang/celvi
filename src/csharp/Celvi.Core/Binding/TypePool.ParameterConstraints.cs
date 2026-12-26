@@ -10,10 +10,15 @@ public sealed partial class TypePool
 	private readonly Dictionary<TypeParameterSymbol, ParameterConstraints> _writtenConstraints = [];
 	private readonly Dictionary<TypeParameterSymbol, ParameterGroup> _parameterGroups = [];
 	
-	private ParameterConstraints GetWrittenConstraints(TypeParameterSymbol parameter) =>
-		_writtenConstraints.GetValueOrDefault(parameter) ?? (parameter.Keywords.IsEmpty
+	private ParameterConstraints GetWrittenConstraints(TypeParameterSymbol parameter)
+	{
+		if (Open.Bodies is { IsGenerating: true } bodies)
+			bodies.RequireConstraints(parameter);
+		
+		return _writtenConstraints.GetValueOrDefault(parameter) ?? (parameter.Keywords.IsEmpty
 			? ParameterConstraints.None
 			: new() { Keywords = [..parameter.DeclaredConstraints] });
+	}
 	
 	private void ClearConstraints()
 	{

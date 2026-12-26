@@ -221,12 +221,12 @@ public sealed partial class SignatureCollector
 	
 	void IDeclarations.ResolveFields(NamedTypeSymbol type, bool isGenerated)
 	{
-		if (!_declarations.TryGetValue(type, out var declaration))
+		if (!_declarations.ContainsKey(type))
 			return;
 		
 		using var frame = Own(type);
 		if (type is EnumSymbol enumType)
-			ResolvePayloads(enumType, declaration.Context with { ContainingType = enumType }, isGenerated);
+			ResolvePayloads(enumType, isGenerated);
 		else
 			ResolveFields((RecordSymbol)type, isGenerated);
 	}
@@ -245,20 +245,38 @@ public sealed partial class SignatureCollector
 		}
 	}
 	
-	private void ResolvePayloads(EnumSymbol enumType, ResolutionContext memberContext, bool isGenerated)
+	private void ResolvePayloads(EnumSymbol enumType, bool isGenerated)
 	{
-		var cases = enumType.Cases.Where(enumCase =>
-			bodies!.Templates.Hides(enumCase.Node, enumType.Node) == isGenerated);
+		foreach (var enumCase in isGenerated ? enumType.Cases : enumType.Written.Cases)
+			if (bodies!.Templates.Hides(enumCase.Node, enumType.Node) == isGenerated)
+				ResolvePayload(enumType, enumCase);
 		
-		foreach (var enumCase in isGenerated ? cases.Concat(enumType.CaseForms) : cases)
+		if (!isGenerated)
+			return;
+		
+		foreach (var form in enumType.CaseForms)
+			GetFormTypes(enumType, form);
+	}
+	
+	public IEnumerable<TypeSymbol> GetFormTypes(EnumSymbol enumType, EnumCaseSymbol form)
+	{
+		if (form.Fields.Any(field => _typePool.FindTypeOfMember(field) is null))
 		{
-			using var part = OwnPart(enumCase.Node);
-			var context = WithTemplate(memberContext, enumCase.Node);
-			foreach (var field in enumCase.Fields)
-				_typePool.RegisterFieldType(field, enumType.IsMatch
-					? _typePool.GetMatchedType(enumType)
-					: RejectValueDyn(field.Node!.Type, context.ResolveType(field.Node!.Type)));
+			using var frame = Own(enumType);
+			ResolvePayload(enumType, form);
 		}
+		
+		return form.Fields.Select(_typePool.GetTypeOfMember);
+	}
+	
+	private void ResolvePayload(EnumSymbol enumType, EnumCaseSymbol enumCase)
+	{
+		using var part = OwnPart(enumCase.Node);
+		var context = WithTemplate(_memberContexts[enumType.Node], enumCase.Node);
+		foreach (var field in enumCase.Fields)
+			_typePool.RegisterFieldType(field, enumType.IsMatch
+				? _typePool.GetMatchedType(enumType)
+				: RejectValueDyn(field.Node!.Type, context.ResolveType(field.Node!.Type)));
 	}
 	
 	private void CheckRecord(RecordSymbol record)

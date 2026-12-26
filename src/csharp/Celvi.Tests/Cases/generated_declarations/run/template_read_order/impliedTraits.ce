@@ -1,0 +1,40 @@
+mod test.impliedTraits
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Named: trait
+{
+}
+
+Fancy: trait req Named
+{
+}
+
+Cell: rec
+{
+	x: i32
+}
+
+Cell: impl Fancy
+{
+}
+
+Foo: rec
+{
+	if Cell: Named
+	{
+		isNamed: i32
+	}
+	else
+	{
+		isPlain: i32
+	}
+}
+
+run: pub fun
+{
+	for field in typeOf(Foo).fields
+	{
+		printf("%s\n", cstr(field.name))
+	}
+}

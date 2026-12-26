@@ -2831,7 +2831,7 @@ main: fun
 4 8
 ```
 
-Imports, modules and `ext` blocks can't be generated. A file's templates don't see what that file's own templates generate, so `modOf(example).types` in them doesn't list `KnightChanges`. The templates inside a generated type do.
+Imports, modules and `ext` blocks can't be generated. A file's templates see what its other templates generate, except in the lists of `modOf`: there, `modOf(example).types` doesn't list `KnightChanges`. In the templates inside a generated type, it does.
 
 ## Private fields
 

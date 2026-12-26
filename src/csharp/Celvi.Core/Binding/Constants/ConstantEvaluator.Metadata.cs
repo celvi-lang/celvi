@@ -15,10 +15,6 @@ public sealed partial class ConstantEvaluator
 		if (node.Loop is not null && item is null)
 			return null;
 		
-		if (typePool.FoldMetadataTest(node.Kind, node.Loop, item, scope.Types, node.Tested, node.Described,
-			    false) is { } test)
-			return BoolConstant.From(test);
-		
 		return node.Kind switch
 		{
 			MetadataKind.TypeName or MetadataKind.ModulePath => FoldConcrete(node.Described!, described =>
@@ -46,7 +42,10 @@ public sealed partial class ConstantEvaluator
 					? typePool.InstantiateItem(SubstituteType(node.Loop.Described), item!.Function!.Value,
 						[..instantiation.Arguments.Select(SubstituteType)])!.Value
 					: item!.Function!.Value, SubstituteType(node.Type)),
-			_ => null
+			_ => typePool.FoldMetadataTest(node.Kind, node.Loop, item, scope.Types, node.Tested, node.Described,
+				false) is { } test
+				? BoolConstant.From(test)
+				: null
 		};
 	}
 	

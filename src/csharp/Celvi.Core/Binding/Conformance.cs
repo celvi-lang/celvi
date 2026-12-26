@@ -28,6 +28,9 @@ public sealed class Conformance
 	public SourceLocation Location { get; } = location;
 	public bool IsImplied { get; init; }
 	public bool IsConstant { get; init; }
+	public bool IsForeign { get; set; }
+	public bool ListsImplied { get; set; }
+	public bool IsMatched { get; set; }
 	public Conformance? Template { get; init; }
 	public ImmutableArray<TypeSymbol> FreeArguments { get; init; } = [];
 	public bool IsBlanket => Target is TypeParameterSymbol;
@@ -39,6 +42,10 @@ public sealed class Conformance
 	
 	public HashSet<Symbol> Deferred => Template?._deferred ?? _deferred;
 	public ErrorContainment.Owner Owner { get; set; }
+	
+	public bool Repeats(Conformance other) =>
+		Impl == other.Impl && Target == other.Target && Trait == other.Trait &&
+		Arguments.SequenceEqual(other.Arguments);
 }
 
 public abstract record Witness;

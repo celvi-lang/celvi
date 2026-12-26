@@ -1,0 +1,26 @@
+mod test.shapesTwo
+
+T1: pub trait
+{
+	n: fun(self) -> i32 => 1
+}
+
+S0: pub rec
+{
+	a: i64
+	if S1: T1
+		"y": i32
+	else
+		"z": i64
+}
+
+S1: pub rec
+{
+	b: ptr[i32]
+}
+
+for type in modOf(test.shapesTwo).types
+	if typeOf(type).fields.length > 1
+		type: impl T1
+		{
+		}

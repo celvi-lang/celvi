@@ -1,0 +1,17 @@
+mod test.lateTraits
+
+Axis: rec
+{
+	x: i32
+}
+
+Base: pub trait
+{
+	base: fun(self) -> i32 => 5
+}
+
+for field in typeOf(Axis).fields
+	"{field.name}Shows": pub trait req Base
+	{
+		show: fun(self) -> i32
+	}

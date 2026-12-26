@@ -15,17 +15,15 @@ internal sealed class Phases
 {
 	private readonly CompilationInput _input;
 	
-	public Phases(CompilationInput input, TemplateTable templates, TemplateTable expansion,
+	public Phases(CompilationInput input, TemplateTable templates,
 		Action<Token, Symbol>? recordName = null, CompletionProbe? probe = null)
 	{
 		_input = input;
-		var symbolCollector = new SymbolCollector();
-		foreach (var file in input.Files)
-			symbolCollector.Collect(file);
-		
-		Symbols = symbolCollector.Build();
+		var symbols = new SymbolCollector();
+		symbols.Collect(input.Files);
+		Symbols = symbols.Table;
 		Containment = new(input.Files);
-		Signatures = new(input.AssemblyName, input.EntryPointName, Symbols, input.TypePool, input.Dependencies,
+		Signatures = new(input.AssemblyName, input.EntryPointName, symbols, input.TypePool, input.Dependencies,
 			input.ReachableDependencies.Except(input.Dependencies), input.Aliases, input.PointerBitSize)
 		{
 			QualifiesEntryPoint = input.QualifiesEntryPoint,
@@ -43,8 +41,7 @@ internal sealed class Phases
 			RecordName = recordName,
 			Probe = probe,
 			ProjectImports = input.ProjectImports,
-			Templates = templates,
-			Expansion = expansion
+			Templates = templates
 		};
 		
 		Resolver.Diagnostics.Gate = Containment;
@@ -56,9 +53,9 @@ internal sealed class Phases
 	public Resolver Resolver { get; }
 	public ErrorContainment Containment { get; }
 	
-	public void Declare()
+	public void Declare(bool generates)
 	{
-		Signatures.Collect([.._input.Files], Resolver);
+		Signatures.Collect([.._input.Files], Resolver, generates);
 		Resolver.SettleLocalMembers();
 	}
 	

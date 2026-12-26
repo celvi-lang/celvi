@@ -1,0 +1,48 @@
+mod test
+
+Copied[T]: rec
+{
+	xCopy: i32
+	for field in typeOf(T).fields
+		"{field.name}Copy": field.type
+}
+
+Point: rec
+{
+	x: i32
+}
+
+Linked: rec
+{
+	y: i32
+	next: ptr[Late]
+}
+
+Early: rec
+{
+	if sizeOf(Copied[Point]) == 4
+		"size": i32
+}
+
+divide: const fun(count: i32) -> i32
+{
+	if count == 0
+		ret i32(sizeOf(Linked)) / count
+	
+	ret divide(count - 1)
+}
+
+Late: rec
+{
+	if divide(3) == 1
+		"y": i32
+	else
+		"z": i32
+}
+
+for field in typeOf(Late).fields
+	"{field.name}Size": const usize = sizeOf(field.type)
+
+main: fun
+{
+}

@@ -1,0 +1,27 @@
+mod test.overloads
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Number: rec
+{
+	small: i32
+}
+
+size: const fun(value: i64) -> i32 => 1
+
+for field in typeOf(Number).fields
+	size: const fun(value: i32) -> i32 => 2
+
+Foo: rec
+{
+	if size(i32(3)) == 1
+		"usesWritten": i32
+	else
+		"usesGenerated": i32
+}
+
+run: pub fun
+{
+	for field in typeOf(Foo).fields
+		printf("%s %d\n", cstr(field.name), size(i32(3)))
+}

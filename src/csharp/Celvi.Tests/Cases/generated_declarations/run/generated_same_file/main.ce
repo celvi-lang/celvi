@@ -1,0 +1,22 @@
+mod test
+
+use test.discardedAttempts
+use test.fieldSizes
+use test.genericTypes
+use test.impls
+use test.lists
+use test.names
+use test.overloads
+use test.recordSizes
+
+main: fun
+{
+	names.run()
+	fieldSizes.run()
+	recordSizes.run()
+	overloads.run()
+	impls.run()
+	lists.run()
+	genericTypes.run()
+	discardedAttempts.run()
+}

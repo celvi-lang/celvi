@@ -1,0 +1,6 @@
+mod test.usedLater
+
+use test.shapesTwo.S0
+
+for field in typeOf(S0).fields
+	"{field.name}Later": pub const i32 = 1

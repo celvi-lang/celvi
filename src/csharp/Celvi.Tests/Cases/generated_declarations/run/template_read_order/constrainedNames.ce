@@ -1,0 +1,30 @@
+mod test.constrainedNames
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Shows: trait
+{
+	show: fun(self) -> i32 => 3
+}
+
+i32: impl Shows
+{
+}
+
+Foo[T: Shows]: rec
+{
+	x: T
+	for field in typeOf(Point).fields
+		"{field.name}Copy": field.type
+}
+
+Point: rec
+{
+	a: i64
+	b: i64
+}
+
+for field in typeOf(Foo[i32]).fields
+	"{field.name}": const usize = sizeOf(field.type)
+
+run: pub fun => printf("%zu %zu %zu\n", x, aCopy, bCopy)

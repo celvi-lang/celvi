@@ -1,0 +1,22 @@
+mod test.parts
+
+use test.checks.*
+use test.tokens.*
+
+Sized: pub trait
+{
+	count: fun(self) -> i32 => 1
+}
+
+Large: pub rec
+{
+	size: i64
+}
+
+Small: impl Sized
+{
+}
+
+Large: impl Sized
+{
+}

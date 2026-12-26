@@ -1,0 +1,42 @@
+mod test.discardedAttempts
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Kinds[T]: enum
+{
+	for field in typeOf(T).fields
+		"{field.name}Kind"
+}
+
+Report: rec
+{
+	value: i32
+}
+
+Holder: rec
+{
+	report: imm[Report]
+}
+
+Foo: rec
+{
+	if sizeOf(Holder) == 8
+		"x": imm[Report]
+}
+
+for field in typeOf(Foo).fields
+	"{field.name}Size": const usize = sizeOf(field.type)
+
+for kind in typeOf(Kinds[Foo]).cases
+	"{kind.name}Report": rec
+	{
+		value: i32
+	}
+
+run: pub fun
+{
+	val report = xKindReport(3)
+	val written = Report(4)
+	val foo = Foo(@written)
+	printf("%d %d %zu %zu\n", report.value, foo.x.value, sizeOf(Kinds[Foo]), xSize)
+}

@@ -15,6 +15,9 @@ public sealed class OrderedTable<TKey, TValue>(IEnumerable<KeyValuePair<TKey, TV
 	public IEnumerable<TValue> Values => _entries.Values;
 	public TValue this[TKey key] => _entries[key];
 	
+	internal void Set(TKey key, TValue value) => _entries[key] = value;
+	internal void Clear() => _entries.Clear();
+	
 	public bool ContainsKey(TKey key) => _entries.ContainsKey(key);
 	
 	public bool TryGetValue(TKey key, [MaybeNullWhen(false)] out TValue value) =>

@@ -1,0 +1,30 @@
+mod test.loopImpls
+
+First: trait
+{
+}
+
+Second: trait
+{
+}
+
+Foo: rec
+{
+	x: i32
+}
+
+if Foo: First
+{
+}
+else
+	Foo: impl Second
+	{
+	}
+
+if Foo: Second
+{
+}
+else
+	Foo: impl First
+	{
+	}

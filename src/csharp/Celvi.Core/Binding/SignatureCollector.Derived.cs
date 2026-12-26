@@ -13,10 +13,12 @@ public sealed partial class SignatureCollector
 	{
 		var symbols = GetSymbols(batch).ToList();
 		var removed = new HashSet<TypeParameterSymbol>();
-		foreach (var symbol in symbols.Where(_declarations.ContainsKey))
+		foreach (var symbol in symbols)
 		{
-			foreach (var function in GetDerivedOwners(symbol))
-				removed.UnionWith(FindReferences(GetOwnParameters(function), _declarations[symbol].Context));
+			var candidates = GetOwnParameters(symbol).Where(static parameter => parameter.IsImplicit).ToList();
+			var declared = symbol is FunctionSymbol { Impl: { } impl } ? impl : symbol;
+			if (candidates.Count > 0)
+				removed.UnionWith(FindReferences(candidates, _declarations[declared].Context));
 		}
 		
 		if (removed.Count > 0)
@@ -36,7 +38,7 @@ public sealed partial class SignatureCollector
 			return;
 		
 		_typePool.SetParameterGroup(new(parameters, derived));
-		_derivedParameters.AddRange(derived);
+		_openParameters.UnionWith(derived);
 	}
 	
 	private void RemoveParameters(List<Symbol> symbols, HashSet<TypeParameterSymbol> removed)
@@ -81,10 +83,6 @@ public sealed partial class SignatureCollector
 				.OfType<Token>()
 			: [];
 	
-	private static IEnumerable<Symbol> GetDerivedOwners(Symbol symbol) => symbol is ImplSymbol impl
-		? GetBlockFunctions(impl)
-		: [symbol];
-	
 	private static ImmutableArray<TypeParameterSymbol> GetOwnParameters(Symbol symbol) => symbol switch
 	{
 		FunctionSymbol function => function.DeclaredTypeParameters,
@@ -93,13 +91,9 @@ public sealed partial class SignatureCollector
 		_ => []
 	};
 	
-	private static IEnumerable<TypeParameterSymbol> FindReferences(ImmutableArray<TypeParameterSymbol> parameters,
+	private static IEnumerable<TypeParameterSymbol> FindReferences(List<TypeParameterSymbol> candidates,
 		ResolutionContext context)
 	{
-		var candidates = parameters.Where(static parameter => parameter.IsImplicit).ToList();
-		if (candidates.Count == 0)
-			return [];
-		
 		var outer = context with
 		{
 			TypeParameters = context.TypeParameters.IsDefault
@@ -164,7 +158,7 @@ public sealed partial class SignatureCollector
 	
 	private static void UpdateBlockParameters(ImplSymbol impl, OrderedSet<TypeParameterSymbol> bound)
 	{
-		foreach (var constructor in impl.Constructors)
+		foreach (var constructor in impl.Written.Constructors)
 			constructor.TypeParameters = impl.TypeParameters;
 		
 		impl.FreeParameters = [..impl.FreeParameters.Where(parameter => !bound.Contains(parameter))];

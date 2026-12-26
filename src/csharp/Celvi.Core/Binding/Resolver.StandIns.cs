@@ -15,7 +15,7 @@ public sealed partial class Resolver
 		foreach (var (owner, templates) in table.StandIns)
 		{
 			var used = new HashSet<string>();
-			foreach (var template in templates)
+			foreach (var template in templates.OrderBy(static template => template.SourceLocation.Range.Start))
 				AddStandIn(owner, template, template, [], table, used, added);
 		}
 		

@@ -1,0 +1,18 @@
+mod test
+
+use test.askedFirst.*
+use test.checks.*
+use test.shapesOne.R0
+use test.shapesTwo.S0
+use test.usedLater.*
+
+ext printf: fun(format: cstr, ...) -> i32
+
+main: fun
+{
+	printf("%zu %d %d\n", sizeOf(R0), aFirst, zFirst)
+	printf("%zu %d %d\n", sizeOf(S0), aLater, zLater)
+	for field in typeOf(Checked).fields
+		printf("%s\n", cstr(field.name))
+	printf("%zu %zu\n", sizeOf(Extra), size)
+}

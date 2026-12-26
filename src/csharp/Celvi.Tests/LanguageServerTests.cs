@@ -2789,6 +2789,33 @@ public sealed partial class LanguageServerTests : IAsyncDisposable
 	}
 	
 	[Fact]
+	public async Task CompletesGeneratedNamesInImports()
+	{
+		await WriteImportableModulesAsync();
+		await File.WriteAllTextAsync(Path.Combine(_directory, "reports.ce"), """
+		                                                                     mod game.reports
+		                                                                     
+		                                                                     use game.geometry.Shape
+		                                                                     
+		                                                                     total: fun -> i32 => sizeCount
+		                                                                     
+		                                                                     for field in typeOf(Shape).fields
+		                                                                     	"{field.name}Count": const i32 = 1
+		                                                                     
+		                                                                     """, Token);
+		
+		await InitializeAsync();
+		var listed = await CompleteInAsync("mod test\n\nuse game.reports.[total, si|]\n\nmain: fun -> i32 => 0\n");
+		Assert.Contains("sizeCount", listed.Keys);
+		Assert.DoesNotContain("total", listed.Keys);
+		
+		var single = await CompleteInAsync("mod test\n\nuse game.reports.si|\n\nmain: fun -> i32 => 0\n");
+		Assert.Contains("sizeCount", single.Keys);
+		Assert.Contains("total", single.Keys);
+		Assert.Equal(0, await ShutDownAsync());
+	}
+	
+	[Fact]
 	public async Task MergesImportsInSortedOrder()
 	{
 		await WriteImportableModulesAsync();

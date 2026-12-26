@@ -12,11 +12,13 @@ public sealed partial class TypePool
 	private readonly Question<TypeSymbol, ISize?> _smallestSizes;
 	private readonly Question<TypeSymbol, TypeFacts> _facts;
 	private readonly Question<(Conformance Written, TypeSymbol Type), ImmutableArray<Conformance>> _implementations;
+	private readonly Question<Conformance, ImmutableArray<Conformance>> _implied;
+	private readonly Question<Conformance, Conformance> _witnesses;
 	private readonly Question<TypeParameterSymbol, ImmutableArray<TraitType>> _blanketBounds;
 	private readonly Question<ParameterGroup, Dictionary<TypeParameterSymbol, ParameterConstraints>> _groupConstraints;
 	private readonly Question<TypeParameterSymbol, ParameterConstraints> _constraints;
 	private readonly Question<TypeSymbol, ImmutableArray<ImplSymbol>> _blocksOfTypes;
-	private readonly Question<NamedTypeSymbol, InstanceMembers?> _instanceMembers;
+	private readonly Question<NamedTypeSymbol, TypeMembers> _instanceMembers;
 	private readonly Question<NamedTypeSymbol, IReadOnlyList<FieldSymbol>> _writtenFields;
 	private readonly Question<NamedTypeSymbol, IReadOnlyList<FieldSymbol>> _fields;
 	private readonly Question<EnumSymbol, TypeSymbol> _matchedTypes;
@@ -47,19 +49,24 @@ public sealed partial class TypePool
 		_smallestSizes = new(Open, AnswerKind.SmallestSize, type => MeasureSize(type, true), static _ => null, true);
 		_facts = new(Open, AnswerKind.Facts, FindFacts, static _ => TypeFacts.Plain);
 		_implementations = new(Open, AnswerKind.Implementation, FindInstances, static _ => []);
+		_implied = new(Open, AnswerKind.Implied, conformance => Declarations!.FindImplied(conformance),
+			static _ => []);
+		
+		_witnesses = new(Open, AnswerKind.Witnesses, FindWitnesses, static conformance => conformance);
 		_blanketBounds = new(Open, AnswerKind.BlanketBounds, FindBlanketBounds, static _ => []);
 		_groupConstraints = new(Open, AnswerKind.GroupConstraints, FindGroupConstraints, ListWrittenConstraints);
 		_constraints = new(Open, AnswerKind.Constraints, FindConstraints, GetDeclaredConstraints);
 		_blocksOfTypes = new(Open, AnswerKind.MemberBlocks, ComputeMemberBlocks, static _ => []);
-		_instanceMembers = new(Open, AnswerKind.Members, CreateInstanceMembers, static _ => null, true);
-		_writtenFields = new(Open, AnswerKind.WrittenFields, FindWrittenFields, ListCyclicFields, true, GetScope);
-		_fields = new(Open, AnswerKind.Fields, FindFields, ListCyclicFields, true, GetScope);
-		_matchedTypes = new(Open, AnswerKind.MatchedType, FindMatchedType, static _ => NativeSymbols.Invalid, true,
-			GetScope);
+		_instanceMembers = new(Open, AnswerKind.Members, CreateInstanceMembers, static instance => instance.Written,
+			true);
 		
-		_tagTypes = new(Open, AnswerKind.CaseValues, FindTagType, static _ => NativeSymbols.UInt8, true, GetScope);
+		_writtenFields = new(Open, AnswerKind.WrittenFields, FindWrittenFields, ListCyclicFields, true);
+		_fields = new(Open, AnswerKind.Fields, FindFields, ListCyclicFields, true);
+		_matchedTypes = new(Open, AnswerKind.MatchedType, FindMatchedType, static _ => NativeSymbols.Invalid, true);
+		
+		_tagTypes = new(Open, AnswerKind.CaseValues, FindTagType, static _ => NativeSymbols.UInt8, true);
 		_signatures = new(Open, AnswerKind.Signature, function => Declarations!.ResolveSignature(function),
-			static function => FunctionInfo.CreateInvalid(function), true, static _ => AnswerScope.Declaration);
+			static function => FunctionInfo.CreateInvalid(function), true);
 		
 		_globalTypes = new(Open, AnswerKind.GlobalType, FindGlobalType, static _ => NativeSymbols.Invalid, true);
 		_globals = new(Open, AnswerKind.Global, FindGlobalInfo, static _ => null, true);
@@ -88,7 +95,4 @@ public sealed partial class TypePool
 		
 		CreateNativeMembers();
 	}
-	
-	private static AnswerScope GetScope(NamedTypeSymbol type) =>
-		type.IsGenericInstance ? AnswerScope.Whole : AnswerScope.Declaration;
 }

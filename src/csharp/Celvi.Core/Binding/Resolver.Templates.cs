@@ -24,8 +24,7 @@ public sealed partial class Resolver
 	public const string DependsOnThemselves = "Generated declarations depend on themselves";
 	
 	public TemplateTable Templates { get; init; } = new();
-	public TemplateTable Expansion { get; set; } = new();
-	public Dictionary<TemplateNode, HashSet<TemplateRead>> TemplateReads { get; } = [];
+	private TemplateTable Expansion { get; set; } = new();
 	
 	public ResolutionContext WithTemplate(ResolutionContext context, object member)
 	{
@@ -156,7 +155,14 @@ public sealed partial class Resolver
 		switch (owner)
 		{
 			case FileNode file:
-				file.Declarations = [..file.WrittenDeclarations.Where(static node => node is not TemplateNode)];
+				foreach (var loop in GetWrittenTemplates(file))
+					ResetTemplates(loop);
+				
+				file.Declarations = default;
+				break;
+			
+			case TemplateNode template:
+				template.Copies = [];
 				break;
 			
 			case RecordNode record:
@@ -184,24 +190,16 @@ public sealed partial class Resolver
 		}
 	}
 	
-	private readonly List<Action> _newForms = [];
-	
-	public void AddNewForms()
-	{
-		foreach (var add in _newForms)
-			add();
-	}
-	
-	private void ExpandTemplates(IDeclarationNode owner, ResolutionContext context)
+	private void ExpandTemplates(IDeclarationNode owner, IDeclarationNode container)
 	{
 		var previous = Diagnostics.Redirect(Expansion.Diagnostics);
-		Expansion.StandIns[owner] = [];
+		Expansion.StandIns[container] = [];
 		try
 		{
-			context = WithTemplate(context with { Diagnostics = Diagnostics }, owner);
+			var context = WithTemplate(_signatures.MemberContexts[container] with { Diagnostics = Diagnostics }, owner);
 			var names = context.Template?.Binding ?? new TemplateBinding(_typePool);
 			var outer = Templates.Choices.GetValueOrDefault(owner, []);
-			InOwner(owner, () =>
+			InOwner(container, () =>
 			{
 				ExpandMembers(owner, Templates.Identities.GetValueOrDefault(owner, owner), context, names, outer);
 				return true;
@@ -219,21 +217,17 @@ public sealed partial class Resolver
 		var written = GetWritten(identity);
 		switch (owner)
 		{
-			case FileNode file:
-				file.Declarations = ExpandList(file.WrittenDeclarations, written, context, names, outer,
-					new([], [], null, false) { AtTopLevel = true });
-				
+			case TemplateNode template:
+				var copies = new TemplateOutput([], [], null, false) { AtTopLevel = true };
+				ExpandTemplate(template, template, context, names, outer, copies);
+				template.Copies = [..copies.Members];
 				break;
 			
 			case RecordNode record:
 				var recordOutput = new TemplateOutput([], [], null, false);
 				record.Members = ExpandList(record.WrittenMembers, written, context, names, outer, recordOutput);
-				_newForms.Add(() =>
-				{
-					record.Forms = [..recordOutput.Forms];
-					record.FormSlots = recordOutput.FormSlots;
-				});
-				
+				record.Forms = [..recordOutput.Forms];
+				record.FormSlots = recordOutput.FormSlots;
 				break;
 			
 			case EnumNode enumNode:
@@ -247,18 +241,17 @@ public sealed partial class Resolver
 			case TraitNode trait:
 				var traitOutput = new TemplateOutput([], [], null, false);
 				trait.Members = ExpandList(trait.WrittenMembers, written, context, names, outer, traitOutput);
-				_newForms.Add(() =>
-					trait.Forms = [..traitOutput.Forms.Where(static form => form is not ConstructorNode)]);
+				trait.Forms = [..traitOutput.Forms.Where(static form => form is not ConstructorNode)];
 				
 				RejectForms(traitOutput.Forms.Where(static form => form is ConstructorNode));
 				
 				var requirements = new TemplateOutput([], [], null, false) { InRequirements = true };
 				var identities = ((TraitNode)identity).RequirementTemplates;
 				for (var k = 0; k < trait.RequirementTemplates.Length; k++)
-					ExpandWritten(trait.RequirementTemplates[k], identities[k], context, names, outer, requirements);
+					ExpandTemplate(trait.RequirementTemplates[k], identities[k], context, names, outer, requirements);
 				
 				trait.Requirements.Traits = [..trait.Requirements.WrittenTraits, ..requirements.Traits];
-				_newForms.Add(() => trait.RequirementForms = [..requirements.RequirementForms]);
+				trait.RequirementForms = [..requirements.RequirementForms];
 				break;
 			
 			case ImplNode impl:
@@ -268,7 +261,7 @@ public sealed partial class Resolver
 				
 				var implOutput = new TemplateOutput([], [], null, false);
 				impl.Members = ExpandList(impl.WrittenMembers, written, implContext, names, outer, implOutput);
-				_newForms.Add(() => impl.Forms = [..implOutput.Forms]);
+				impl.Forms = [..implOutput.Forms];
 				break;
 		}
 	}
@@ -297,7 +290,7 @@ public sealed partial class Resolver
 		for (var k = 0; k < written.Length; k++)
 		{
 			if (written[k] is TemplateNode template)
-				ExpandWritten(template, (TemplateNode)identities[k], context, names, outer, output);
+				ExpandTemplate(template, (TemplateNode)identities[k], context, names, outer, output);
 			else
 				output.Members.Add(written[k]);
 		}
@@ -308,6 +301,7 @@ public sealed partial class Resolver
 	public static IEnumerable<TemplateNode> GetWrittenTemplates(IDeclarationNode owner) => owner switch
 	{
 		FileNode file => file.WrittenDeclarations.OfType<TemplateNode>(),
+		TemplateNode template => [template],
 		RecordNode record => record.WrittenMembers.OfType<TemplateNode>(),
 		EnumNode enumNode => enumNode.WrittenMembers.OfType<TemplateNode>(),
 		TraitNode trait => [..trait.WrittenMembers.OfType<TemplateNode>(), ..trait.RequirementTemplates],
@@ -330,16 +324,6 @@ public sealed partial class Resolver
 		public Dictionary<IDeclarationNode, int> FormSlots { get; } = new(ReferenceEqualityComparer.Instance);
 		public List<EnumCaseNode> CaseForms { get; } = [];
 		public List<ITypeNode> RequirementForms { get; } = [];
-	}
-	
-	private void ExpandWritten(TemplateNode template, TemplateNode identity, ResolutionContext context,
-		TemplateBinding names, ImmutableArray<TemplateChoice> outer, TemplateOutput output)
-	{
-		if (_typePool.Reads is { } reads)
-			TemplateReads[template] =
-				reads.Gather(() => ExpandTemplate(template, identity, context, names, outer, output));
-		else
-			ExpandTemplate(template, identity, context, names, outer, output);
 	}
 	
 	private void ExpandTemplate(TemplateNode template, TemplateNode identity, ResolutionContext context,
@@ -396,7 +380,8 @@ public sealed partial class Resolver
 		var tokens = template.SourceTokens.ToBuilder();
 		foreach (var index in template.NameIndexes)
 		{
-			if (ComputeName(tokens[index], context) is not { } name)
+			var written = tokens[index];
+			if (CheckHeader(identity, () => ComputeName(written, context), null) is not { } name)
 				return;
 			
 			tokens[index] = new(TokenType.Identifier, tokens[index].SourceLocation, name);
@@ -409,7 +394,7 @@ public sealed partial class Resolver
 			ExpandTypeSplice = source => DescribeTypeSplice(context, source)
 		};
 		
-		var copy = ParseCopy(parser, template, output);
+		var copy = CheckHeader(identity, () => ParseCopy(parser, template, output), null);
 		if (template.IsElse)
 			copy = copy?.Else;
 		
@@ -561,6 +546,9 @@ public sealed partial class Resolver
 	
 	private void ReportInstanceErrors(TypeSymbol type, SourceLocation location)
 	{
+		if (isRereadingHeaders)
+			return;
+		
 		var errors = _typePool.TakeInstanceErrors(type);
 		if (errors.Count == 0)
 			return;
@@ -580,13 +568,13 @@ public sealed partial class Resolver
 		var inference = (survey, settledTypes, settledSurvey);
 		var targets = (storeTarget, placeTarget);
 		var undo = (journal, openCheckpoints);
-		var outerOwner = expandingOwner;
+		var outerNames = (expandingOwner, searchedName);
 		var capturedErrors = Diagnostics.Redirect(errors);
 		var capturedSignatureErrors = _signatures.Diagnostics.Redirect(errors);
 		(survey, settledTypes, settledSurvey) = (null, null, null);
 		(storeTarget, placeTarget) = (null, null);
 		(journal, openCheckpoints) = (null, 0);
-		expandingOwner = owner;
+		(expandingOwner, searchedName) = (owner, null);
 		try
 		{
 			return _evaluator.Isolate(resolve);
@@ -596,7 +584,7 @@ public sealed partial class Resolver
 			(survey, settledTypes, settledSurvey) = inference;
 			(storeTarget, placeTarget) = targets;
 			(journal, openCheckpoints) = undo;
-			expandingOwner = outerOwner;
+			(expandingOwner, searchedName) = outerNames;
 			Diagnostics.Redirect(capturedErrors);
 			_signatures.Diagnostics.Redirect(capturedSignatureErrors);
 		}
@@ -876,7 +864,7 @@ public sealed partial class Resolver
 		if (type is not NamedTypeSymbol { IsGenericInstance: true } named)
 			return;
 		
-		TypePool.ExpandMembers(named);
+		_ = named.Listed;
 		var impls = _typePool.Conformances
 			.Select(static conformance => (conformance.Impl, conformance.Target))
 			.Concat(_typePool.MemberBlocks.Select(static block => (Impl: (ImplSymbol?)block.Impl, block.Target)))
@@ -927,9 +915,8 @@ public sealed partial class Resolver
 			
 			copies.Add(matchedType is null
 				? new(copy, [
-					..form.Fields.Select(field =>
-						_typePool.Substitute(_typePool.FindTypeOfMember(field) ?? NativeSymbols.Invalid,
-							binding.Substitution))
+					.._signatures.GetFormTypes(definition, form)
+						.Select(type => _typePool.Substitute(type, binding.Substitution))
 				], [], binding.Items)
 				: new(copy, [..form.Fields.Select(_ => matchedType)],
 					EvaluateMatchCopy(instance, form, name, matchedType, binding), binding.Items));
@@ -1236,9 +1223,12 @@ public sealed partial class Resolver
 		return null;
 	}
 	
+	private bool isRereadingHeaders;
+	
 	private void ResolveTemplateHeaders(ImmutableArray<IDeclarationNode> written)
 	{
 		var previous = Diagnostics.Redirect([]);
+		isRereadingHeaders = true;
 		try
 		{
 			foreach (var template in written.OfType<TemplateNode>())
@@ -1246,6 +1236,7 @@ public sealed partial class Resolver
 		}
 		finally
 		{
+			isRereadingHeaders = false;
 			Diagnostics.Redirect(previous);
 		}
 	}
@@ -1287,10 +1278,6 @@ public sealed partial class Resolver
 		_resolutionContexts.Pop();
 	}
 	
-	private MetadataLoop? GetTemplateLoop(TemplateNode template, ResolutionContext context, TemplateBinding outer) =>
-		_typePool.Track(AnswerKind.Template, (template, FindGeneratedOwner(template)),
-			() => FindTemplateLoop(template, context, outer));
-	
 	private ResolutionContext WithHeader(ResolutionContext context, TemplateBinding outer) =>
 		context with { Template = TemplateScope.Of(outer.Generic), GenericTypes = [], Diagnostics = Diagnostics };
 	
@@ -1316,7 +1303,7 @@ public sealed partial class Resolver
 			? owner
 			: null;
 	
-	private MetadataLoop? FindTemplateLoop(TemplateNode template, ResolutionContext context, TemplateBinding outer)
+	private MetadataLoop? GetTemplateLoop(TemplateNode template, ResolutionContext context, TemplateBinding outer)
 	{
 		var key = (template, Owner: FindGeneratedOwner(template));
 		if (_templateLoops.TryGetValue(key, out var cached))
@@ -1327,7 +1314,9 @@ public sealed partial class Resolver
 		_resolutionContexts.Push(WithHeader(context, outer));
 		try
 		{
-			var source = VisitNode(template.Source!, null);
+			var source = CheckHeader(template, () => VisitNode(template.Source!, null),
+				new ResolvedInvalidExpressionNode(template.Source!, NativeSymbols.Invalid));
+			
 			if (source is not ResolvedTypeOfExpressionNode { Type: MetadataListType list })
 			{
 				if (!IsInvalid(source))
@@ -1353,11 +1342,6 @@ public sealed partial class Resolver
 	}
 	
 	private IResolvedExpressionNode GetTemplateCondition(TemplateNode template, ResolutionContext context,
-		TemplateBinding outer) =>
-		_typePool.Track(AnswerKind.Template, (template, FindGeneratedOwner(template)),
-			() => FindTemplateCondition(template, context, outer));
-	
-	private IResolvedExpressionNode FindTemplateCondition(TemplateNode template, ResolutionContext context,
 		TemplateBinding outer)
 	{
 		var syntax = template.Condition!;
@@ -1368,7 +1352,9 @@ public sealed partial class Resolver
 		var errors = new List<Diagnostic>();
 		var previous = Diagnostics.Redirect(errors);
 		_resolutionContexts.Push(WithHeader(context, outer));
-		condition = VisitNode(syntax, NativeSymbols.Bool);
+		condition = CheckHeader(template, () => VisitNode(syntax, NativeSymbols.Bool),
+			new ResolvedInvalidExpressionNode(syntax, NativeSymbols.Bool));
+		
 		if (DependsOnSelf(template, condition))
 			condition = new ResolvedInvalidExpressionNode(syntax, NativeSymbols.Bool);
 		
@@ -1418,10 +1404,7 @@ public sealed partial class Resolver
 	{
 		var condition = GetTemplateCondition(template, context, outer);
 		if (IsInvalid(condition))
-		{
-			_typePool.Reads?.Add(ReadKind.Failure);
 			return null;
-		}
 		
 		var (holds, error) = _typePool.Open.Enter(AnswerKind.Template, template, () => _evaluator.InCopy(outer, () =>
 			_evaluator.FindConstantError(condition) is { } found
@@ -1439,11 +1422,16 @@ public sealed partial class Resolver
 		
 		if (error is not null)
 			Diagnostics.Add(error);
-		
-		if (holds is null && !outer.IsOpenInstance)
-			_typePool.Reads?.Add(ReadKind.Failure);
+		else if (holds is null && !outer.IsOpenInstance)
+			_typePool.Open.Report(() => _signatures.Containment!.FirstFailure ??= condition.Syntax.SourceLocation);
 		
 		return holds;
+	}
+	
+	private T CheckHeader<T>(TemplateNode template, Func<T> find, T rejected)
+	{
+		var found = _typePool.Open.Enter(AnswerKind.Template, template, find, out var isFinal);
+		return isFinal ? found : RejectSelfReading(template, rejected);
 	}
 	
 	private T RejectSelfReading<T>(TemplateNode template, T result)

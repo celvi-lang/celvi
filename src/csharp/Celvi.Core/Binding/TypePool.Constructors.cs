@@ -43,7 +43,7 @@ public sealed partial class TypePool
 	private IEnumerable<(FunctionSymbol Function, ImmutableArray<TypeSymbol> Arguments)> FindConstructors(
 		RecordSymbol record, bool includesUnmet)
 	{
-		ReadLayout(record);
+		Open.ReliesOn(AnswerKind.Members, record);
 		var written = GetMemberFunctions(record, FunctionKind.Constructor);
 		var copies = ExpandInstance(record).Select(static copy => copy.Member).OfType<FunctionSymbol>()
 			.Where(static function => function.Kind == FunctionKind.Constructor);
@@ -72,12 +72,15 @@ public sealed partial class TypePool
 		.Select(static method => method.Function)
 		.Where(function => function.Kind == kind);
 	
-	private IEnumerable<ImplSymbol> GetConstructorBlocks(RecordSymbol record) => _memberBlocks
-		.Where(block => block.Target.OriginalDefinition == record.Definition && CanDeclareConstructors(block.Impl) &&
-		                (!block.Impl.Constructors.IsEmpty ||
-		                 block.Impl.Node.Forms.Any(static form => form is ConstructorNode)))
+	private IEnumerable<ImplSymbol> GetConstructorBlocks(RecordSymbol record) => GetBlocks(record, DeclaresConstructors)
+		.Where(block => block.Target.OriginalDefinition == record.Definition && DeclaresConstructors(block.Impl))
 		.Select(static block => block.Impl)
 		.Distinct();
+	
+	private static bool DeclaresConstructors(ImplSymbol impl) => CanDeclareConstructors(impl) &&
+	                                                             (!impl.Constructors.IsEmpty ||
+	                                                              impl.Node.Forms.Any(static form =>
+		                                                              form is ConstructorNode));
 	
 	private static bool CanDeclareConstructors(ImplSymbol impl) =>
 		impl.Node.Traits.IsEmpty && !impl.IsExtension && impl.FreeParameters.IsEmpty;
@@ -154,6 +157,11 @@ public sealed partial class TypePool
 		return Instantiate((destructor, record.IsGenericInstance ? record.TypeArguments : []));
 	}
 	
+	private static bool IsConversion(MethodSymbol method) => method.Function is
+	{
+		Kind: FunctionKind.Method, Syntax: FunctionNode { Identifier.Type: TokenType.KeywordNew }
+	};
+	
 	private IEnumerable<FunctionInfo> GetExplicitConversions(TypeSymbol type)
 	{
 		if (type is not NamedTypeSymbol named)
@@ -162,13 +170,11 @@ public sealed partial class TypePool
 		var definition = named.Definition;
 		ImmutableArray<TypeSymbol> arguments = named.IsGenericInstance ? named.TypeArguments : [];
 		return definition.Methods
-			.Concat(_memberBlocks.Where(block => block.Target == definition)
+			.Concat(GetBlocks(definition, static impl => impl.Functions.Any(IsConversion))
+				.Where(block => block.Target == definition)
 				.SelectMany(static block => block.Impl.Functions))
+			.Where(IsConversion)
 			.Select(static method => method.Function)
-			.Where(static function => function is
-			{
-				Kind: FunctionKind.Method, Syntax: FunctionNode { Identifier.Type: TokenType.KeywordNew }
-			})
 			.Select(function => Instantiate((function, arguments)))
 			.Where(static info => info.Signature.ReturnType is not InvalidType);
 	}

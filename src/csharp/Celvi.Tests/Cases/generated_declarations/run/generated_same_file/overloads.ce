@@ -1,0 +1,20 @@
+mod test.overloads
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Number: rec
+{
+	small: i32
+}
+
+size: const fun(value: i64) -> i32 => 1
+
+if size(i32(3)) == 1
+	chosen: const cstr = "written"
+else
+	chosen: const cstr = "generated"
+
+for field in typeOf(Number).fields
+	size: const fun(value: i32) -> i32 => 2
+
+run: pub fun => printf("%s %d\n", chosen, size(i32(3)))

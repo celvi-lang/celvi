@@ -48,6 +48,7 @@ public static class VisibilityExtensions
 public abstract class Symbol(string name)
 {
 	public string Name { get; } = name;
+	internal Action? Finish { get; set; }
 }
 
 public sealed class AssemblySymbol
@@ -82,18 +83,14 @@ public sealed class ModulePathSymbol(string name, string path, ModulePathSymbol?
 	public OrderedDictionary<string, ModulePathSymbol> Children { get; } = [];
 }
 
-public sealed class FileSymbol(FileNode syntax, ModuleSymbol module, IEnumerable<Symbol> symbols)
-	: Symbol(syntax.FileName)
+public sealed class FileSymbol(FileNode syntax, ModuleSymbol module) : Symbol(syntax.FileName)
 {
 	public FileNode Syntax { get; } = syntax;
 	public string FullPath { get; } = syntax.FullPath;
 	public ModuleSymbol Module { get; } = module;
 	
-	public OrderedTable<string, ImmutableArray<Symbol>> Symbols { get; } = symbols
-		.ToOrderedSet()
-		.GroupBy(static s => s.Name)
-		.Select(static g => KeyValuePair.Create(g.Key, g.ToImmutableArray()))
-		.ToOrderedTable();
+	public OrderedTable<string, ImmutableArray<Symbol>> Symbols { get; internal set; } =
+		OrderedTable<string, ImmutableArray<Symbol>>.Empty;
 }
 
 public enum FunctionKind
@@ -792,20 +789,20 @@ public abstract class NamedTypeSymbol : TypeSymbol, IExportable
 	public override TypeSymbol OriginalDefinition => Definition;
 	public bool IsGenericDefinition => !TypeParameters.IsEmpty;
 	public bool IsGenericInstance => Definition != this;
-	internal Func<NamedTypeSymbol, InstanceMembers?>? Expand { get; init; }
+	internal Func<NamedTypeSymbol, TypeMembers>? Expand { get; init; }
+	internal TypeMembers Written { get; set; } = new();
 	
-	public ImmutableArray<GlobalSymbol> StaticFields
+	internal TypeMembers Listed
 	{
-		get => Expand?.Invoke(this)?.StaticFields ?? field;
-		internal set;
-	} = [];
+		get
+		{
+			Finish?.Invoke();
+			return Expand?.Invoke(this) ?? Written;
+		}
+	}
 	
-	public ImmutableArray<PropertySymbol> Properties
-	{
-		get => Expand?.Invoke(this)?.Properties ?? field;
-		internal set;
-	} = [];
-	
+	public ImmutableArray<GlobalSymbol> StaticFields => Listed.StaticFields;
+	public ImmutableArray<PropertySymbol> Properties => Listed.Properties;
 	public Visibility Visibility { get; }
 	public abstract bool IsOwn { get; }
 	
@@ -837,7 +834,6 @@ public abstract class NamedTypeSymbol : TypeSymbol, IExportable
 		Definition = definition;
 		this.typeArguments = typeArguments;
 		Visibility = definition.Visibility;
-		Properties = definition.Properties;
 	}
 	
 	public static string DescribeInstance(string name, ImmutableArray<TypeSymbol> arguments, int shownArguments) =>
@@ -846,21 +842,25 @@ public abstract class NamedTypeSymbol : TypeSymbol, IExportable
 			: $"{name}[{string.Join(", ", arguments.Take(shownArguments).Select(static a => a.Name))}]";
 }
 
-public sealed record InstanceMembers
-(
-	ImmutableArray<MemberSymbol> Members,
-	ImmutableArray<EnumCaseSymbol> Cases,
-	ImmutableArray<GlobalSymbol> StaticFields,
-	ImmutableArray<PropertySymbol> Properties,
-	IReadOnlyList<InstanceCopy> Copies,
-	IReadOnlyList<CaseCopy> CaseCopies
-);
+public sealed class TypeMembers
+{
+	public ImmutableArray<MemberSymbol> Stored { get; init; } = [];
+	public ImmutableArray<EnumCaseSymbol> Cases { get; init; } = [];
+	public ImmutableArray<GlobalSymbol> StaticFields { get; init; } = [];
+	public ImmutableArray<PropertySymbol> Properties { get; init; } = [];
+	public ImmutableArray<MethodSymbol> Functions { get; init; } = [];
+	public ImmutableArray<FieldSymbol> FieldForms { get; init; } = [];
+	public ImmutableArray<EnumCaseSymbol> CaseForms { get; init; } = [];
+	public IReadOnlyList<InstanceCopy> Copies { get; init; } = [];
+	public IReadOnlyList<CaseCopy> CaseCopies { get; init; } = [];
+	public TypeMembers? Definition { get; init; }
+}
 
 public sealed class RecordSymbol : NamedTypeSymbol
 {
 	public RecordNode Node { get; }
-	public ImmutableArray<MemberSymbol> Members => Expand?.Invoke(this)?.Members ?? field;
-	public ImmutableArray<FieldSymbol> FieldForms { get; init; } = [];
+	public ImmutableArray<MemberSymbol> Members => Listed.Stored;
+	public ImmutableArray<FieldSymbol> FieldForms => ((RecordSymbol)Definition).Listed.FieldForms;
 	
 	public bool HasDestructor => ((RecordSymbol)Definition).Members
 		.Any(static m => m is MethodSymbol { Function.Kind: FunctionKind.Destructor });
@@ -872,54 +872,40 @@ public sealed class RecordSymbol : NamedTypeSymbol
 		.OfType<MethodSymbol>()
 		.Where(static method => method.Function.Kind is FunctionKind.Method or FunctionKind.Free);
 	
-	public RecordSymbol(string name, RecordNode node, IEnumerable<MemberSymbol> members,
-		ImmutableArray<TypeParameterSymbol> typeParameters)
-		: base(name, node.Visibility, typeParameters)
+	public RecordSymbol(RecordNode node, ImmutableArray<TypeParameterSymbol> typeParameters)
+		: base(node.Identifier.Text, node.Visibility, typeParameters)
 	{
 		Node = node;
-		Members = members.ToImmutableArray();
 	}
 	
-	public RecordSymbol(RecordSymbol definition, ImmutableArray<TypeSymbol> typeArguments,
-		IEnumerable<MemberSymbol> members, int shownArguments)
+	public RecordSymbol(RecordSymbol definition, ImmutableArray<TypeSymbol> typeArguments, int shownArguments)
 		: base(definition, typeArguments, shownArguments)
 	{
 		Node = definition.Node;
-		Members = members.ToImmutableArray();
-		FieldForms = definition.FieldForms;
 	}
 }
 
 public sealed class EnumSymbol : NamedTypeSymbol
 {
 	public EnumNode Node { get; }
-	public ImmutableArray<EnumCaseSymbol> Cases => Expand?.Invoke(this)?.Cases ?? field;
-	public ImmutableArray<EnumCaseSymbol> CaseForms { get; init; } = [];
-	public ImmutableArray<MethodSymbol> Functions { get; }
+	public ImmutableArray<EnumCaseSymbol> Cases => Listed.Cases;
+	public ImmutableArray<EnumCaseSymbol> CaseForms => ((EnumSymbol)Definition).Listed.CaseForms;
+	public ImmutableArray<MethodSymbol> Functions => ((EnumSymbol)Definition).Listed.Functions;
 	public bool HasPayload => Cases.Any(static c => c.Fields.Length > 0);
 	public bool IsExternal => Node.IsExternal;
 	public bool IsMatch => Node.IsMatch;
 	public override bool IsOwn => Node.IsOwn;
 	
-	public EnumSymbol(EnumNode node, IEnumerable<EnumCaseSymbol> cases, IEnumerable<MethodSymbol> functions,
-		ImmutableArray<TypeParameterSymbol> typeParameters)
+	public EnumSymbol(EnumNode node, ImmutableArray<TypeParameterSymbol> typeParameters)
 		: base(node.Identifier.Text, node.Visibility, typeParameters)
 	{
 		Node = node;
-		Cases = cases.ToImmutableArray();
-		Functions = functions.ToImmutableArray();
-		foreach (var enumCase in Cases)
-			enumCase.Type = this;
 	}
 	
-	public EnumSymbol(EnumSymbol definition, ImmutableArray<TypeSymbol> typeArguments,
-		IEnumerable<EnumCaseSymbol> cases, int shownArguments)
+	public EnumSymbol(EnumSymbol definition, ImmutableArray<TypeSymbol> typeArguments, int shownArguments)
 		: base(definition, typeArguments, shownArguments)
 	{
 		Node = definition.Node;
-		Cases = cases.ToImmutableArray();
-		CaseForms = definition.CaseForms;
-		Functions = definition.Functions;
 	}
 	
 	public override IEnumerable<MethodSymbol> Methods => Functions;
@@ -931,7 +917,7 @@ public sealed class EnumCaseSymbol(EnumCaseNode node, int index, IEnumerable<Fie
 	public EnumCaseNode Node { get; } = node;
 	public TemplateBinding? Copy { get; init; }
 	public EnumSymbol? Type { get; internal set; }
-	public int Index { get; } = index;
+	public int Index { get; internal set; } = index;
 	public ImmutableArray<FieldSymbol> Fields { get; } = fields.ToImmutableArray();
 }
 
@@ -977,22 +963,35 @@ public sealed class PropertySymbol(string name) : TypedMemberSymbol(name)
 	public bool IsStatic => (Getter ?? Setter) is FunctionAccessor { Function.Kind: FunctionKind.Free };
 }
 
-public sealed class TraitSymbol
-(
-	TraitNode node,
-	TypeParameterSymbol self,
-	IEnumerable<MethodSymbol> functions,
-	IEnumerable<PropertySymbol> properties,
-	IEnumerable<FunctionSymbol> constructors
-) : Symbol(node.Identifier.Text), IExportable
+public sealed class BlockMembers
+{
+	public ImmutableArray<MethodSymbol> Functions { get; init; } = [];
+	public ImmutableArray<PropertySymbol> Properties { get; init; } = [];
+	public ImmutableArray<FunctionSymbol> Constructors { get; init; } = [];
+	public ImmutableArray<GlobalSymbol> Constants { get; init; } = [];
+}
+
+public sealed class TraitSymbol(TraitNode node, TypeParameterSymbol self) : Symbol(node.Identifier.Text), IExportable
 {
 	public TraitNode Node { get; } = node;
 	public TypeParameterSymbol Self { get; } = self;
 	public ImmutableArray<TypeParameterSymbol> TypeParameters { get; internal set; } = [];
-	public ImmutableArray<MethodSymbol> Functions { get; } = functions.ToImmutableArray();
-	public ImmutableArray<PropertySymbol> Properties { get; } = properties.ToImmutableArray();
-	public ImmutableArray<FunctionSymbol> Constructors { get; } = constructors.ToImmutableArray();
-	public ImmutableArray<GlobalSymbol> Constants { get; init; } = [];
+	
+	internal BlockMembers Written { get; set; } = new();
+	
+	internal BlockMembers Listed
+	{
+		get
+		{
+			Finish?.Invoke();
+			return Written;
+		}
+	}
+	
+	public ImmutableArray<MethodSymbol> Functions => Listed.Functions;
+	public ImmutableArray<PropertySymbol> Properties => Listed.Properties;
+	public ImmutableArray<FunctionSymbol> Constructors => Listed.Constructors;
+	public ImmutableArray<GlobalSymbol> Constants => Listed.Constants;
 	public Visibility Visibility { get; } = Visibility.FromKeyword(node.Visibility);
 	
 	public GlobalSymbol? GetConstant(string name) => Constants.FirstOrDefault(c => c.Name == name);
@@ -1001,26 +1000,32 @@ public sealed class TraitSymbol
 	public PropertySymbol? GetProperty(string name) => Properties.FirstOrDefault(p => p.Name == name);
 }
 
-public sealed class ImplSymbol
-(
-	ImplNode node,
-	ImmutableArray<TypeParameterSymbol> typeParameters,
-	IEnumerable<MethodSymbol> functions,
-	IEnumerable<PropertySymbol> properties
-) : Symbol("impl")
+public sealed class ImplSymbol(ImplNode node, ImmutableArray<TypeParameterSymbol> typeParameters) : Symbol("impl")
 {
 	public ImplNode Node { get; } = node;
 	public ImmutableArray<TraitType> Traits { get; set; } = [];
 	public ImmutableArray<TypeParameterSymbol> TypeParameters { get; set; } = typeParameters;
 	public ImmutableArray<TypeSymbol> TargetArguments { get; set; } = [..typeParameters];
-	public ImmutableArray<MethodSymbol> Functions { get; } = functions.ToImmutableArray();
-	public ImmutableArray<PropertySymbol> Properties { get; } = properties.ToImmutableArray();
-	public ImmutableArray<GlobalSymbol> Constants { get; init; } = [];
-	public ImmutableArray<FunctionSymbol> Constructors { get; init; } = [];
+	
+	internal BlockMembers Written { get; set; } = new();
+	
+	internal BlockMembers Listed
+	{
+		get
+		{
+			Finish?.Invoke();
+			return Written;
+		}
+	}
+	
+	public ImmutableArray<MethodSymbol> Functions => Listed.Functions;
+	public ImmutableArray<PropertySymbol> Properties => Listed.Properties;
+	public ImmutableArray<GlobalSymbol> Constants => Listed.Constants;
+	public ImmutableArray<FunctionSymbol> Constructors => Listed.Constructors;
 	public ImmutableArray<TypeParameterSymbol> NestedParameters { get; init; } = [];
 	public ImmutableArray<TypeSymbol> NestedArguments { get; set; } = [];
 	public ImmutableArray<TypeParameterSymbol> FreeParameters { get; set; } = [];
-	public ImmutableArray<TypeParameterSymbol> FreeCandidates { get; init; } = [];
+	public ImmutableArray<TypeParameterSymbol> FreeCandidates { get; set; } = [];
 	public ImmutableArray<TypeParameterSymbol> TargetFreeParameters { get; set; } = [];
 	
 	public bool Declares(TypeParameterSymbol parameter) =>

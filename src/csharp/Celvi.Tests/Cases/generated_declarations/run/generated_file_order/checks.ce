@@ -1,0 +1,39 @@
+mod test.checks
+
+use test.parts.*
+use test.tokens.*
+
+Slot[T: Sized]: pub rec
+{
+	value: T
+}
+
+Small: pub rec
+{
+	a: i32
+}
+
+Checked: pub rec
+{
+	if typeOf(Token[Small]).cases.length > 1
+		"manyCases": i32
+	else
+		"oneCase": i64
+	if sizeOf(Small) > 16
+		"large": i32
+	else
+		"small": i64
+}
+
+Checked: impl Sized
+{
+}
+
+if Checked: copy
+	"Extra": pub rec
+	{
+		value: i32
+	}
+
+for field in typeOf(Large).fields
+	"{field.name}": pub const usize = sizeOf(field.type)

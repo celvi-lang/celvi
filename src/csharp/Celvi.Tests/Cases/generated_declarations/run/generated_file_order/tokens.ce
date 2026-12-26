@@ -1,0 +1,11 @@
+mod test.tokens
+
+use test.checks.*
+use test.parts.*
+
+Token[T]: pub enum
+{
+	end
+	for field in typeOf(T).fields
+		"{field.name}Token"(value: ptr[T])
+}

@@ -1,0 +1,111 @@
+Error at constantNames.ce:8:29
+7 │ 
+8 │ limit: const usize = sizeOf(PointReport)
+                                ╘═════════╛ Symbol 'PointReport' not found in this scope
+
+Error at importedNames.ce:3:21
+2 │ 
+3 │ use test.otherNames.Qother
+                        ╘════╛ 'Qother' is ambiguous
+                             | Also declared in 'test.importedNames'
+
+Error at importedNames.ce:9:2
+8 │ other: i32
+9 │ if sizeOf(Qother) == 8
+    ╘╛ Generated declarations depend on themselves
+
+Error at importedNames.ce:9:12
+8 │ other: i32
+9 │ if sizeOf(Qother) == 8
+              ╘════╛ Reference to 'Qother' is ambiguous
+
+Error at importedNames.ce:15:1
+14 │ 
+15 │ for field in typeOf(R0).fields
+     ╘═╛ Generated declarations depend on themselves
+
+Error at importedNames.ce:16:2
+15 │ for field in typeOf(R0).fields
+16 │     "Q{field.name}": pub const i32 = 1
+         ╘═════════════╛ 'Qother' is ambiguous
+                       | Also imported from 'test.otherNames'
+
+Error at loopFields.ce:6:14
+5 │ x: i32
+6 │ report: ptr[xReport]
+                ╘═════╛ Type 'xReport' not found in this scope
+
+Error at loopFields.ce:11:12
+10 │ {
+11 │     if sizeOf(Large) > 4
+                   ╘═══╛ Symbol 'Large' not found in this scope
+
+Error at loopFields.ce:11:12
+10 │ {
+11 │     if sizeOf(Large) > 4
+                   ╘═══╛ Symbol 'Large' not found in this scope
+                       | Did you mean 'Large''?
+
+Error at loopFields.ce:18:11
+17 │ 
+18 │ if sizeOf(xReport) == 4
+               ╘═════╛ Symbol 'xReport' not found in this scope
+
+Error at loopFunctions.ce:12:2
+11 │ for field in typeOf(One).fields
+12 │     if second(i32(3)) == 1
+         ╘╛ Generated declarations depend on themselves
+
+Error at loopFunctions.ce:16:2
+15 │ for field in typeOf(One).fields
+16 │     if first(i32(3)) == 1
+         ╘╛ Generated declarations depend on themselves
+
+Error at loopImpls.ce:16:1
+15 │ 
+16 │ if Foo: First
+     ╘╛ Generated declarations depend on themselves
+
+Error at loopImpls.ce:24:1
+23 │ 
+24 │ if Foo: Second
+     ╘╛ Generated declarations depend on themselves
+
+Error at loopImpls.ce:28:12
+27 │ else
+28 │     Foo: impl First
+                   ╘═══╛ 'Foo' implements 'First' more than once
+
+Error at loopSizes.ce:3:11
+2 │ 
+3 │ if sizeOf(Right) > 4
+              ╘═══╛ Symbol 'Right' not found in this scope
+
+Error at loopSizes.ce:3:11
+2 │ 
+3 │ if sizeOf(Right) > 4
+              ╘═══╛ Symbol 'Right' not found in this scope
+                  | Did you mean 'Right''?
+
+Error at loopSizes.ce:9:11
+8 │ 
+9 │ if sizeOf(Left) > 4
+              ╘══╛ Symbol 'Left' not found in this scope
+
+Error at loopSizes.ce:9:11
+8 │ 
+9 │ if sizeOf(Left) > 4
+              ╘══╛ Symbol 'Left' not found in this scope
+                 | Did you mean 'Left''?
+
+Error at overloads.ce:9:2
+8 │ 
+9 │ if size(i32(3)) == 1
+    ╘╛ Generated declarations depend on themselves
+
+Error at overloads.ce:15:1
+14 │ 
+15 │ for field in typeOf(Foo).fields
+     ╘═╛ Generated declarations depend on themselves
+
+[compilation failed]

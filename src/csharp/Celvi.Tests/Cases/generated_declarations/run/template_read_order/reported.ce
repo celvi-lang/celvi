@@ -1,0 +1,15 @@
+mod test.reported
+
+use test.reports.SmallReport
+
+Small: pub rec
+{
+	x: i32
+}
+
+Holder: pub rec
+{
+	x: i32
+	report: SmallReport
+	link: ptr[SmallReport]
+}

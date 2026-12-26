@@ -9,8 +9,29 @@ namespace Celvi.Core.Binding;
 public interface IBodies
 {
 	TemplateTable Templates { get; }
+	bool IsGenerating { get; }
 	
 	bool Declares(IDeclarationNode declaration);
+	
+	bool IsWaiting(IDeclarationNode owner);
+	
+	void Await(IEnumerable<IDeclarationNode> declarations);
+	
+	void Generate();
+	
+	void RequireName(string name, IEnumerable<FileSymbol> files);
+	
+	void RequireModule(IEnumerable<FileSymbol> files, FieldView view);
+	
+	void RequireImplementations(TypeSymbol type, TraitSymbol? trait);
+	
+	void RequireBlocks(TypeSymbol type, Func<ImplSymbol, bool> isRelevant);
+	
+	T Search<T>(string name, Func<T> find);
+	
+	void RequireRequirements(TraitSymbol trait);
+	
+	void RequireConstraints(TypeParameterSymbol parameter);
 	
 	ConstantBody? ResolveBody(FunctionSymbol function);
 	
@@ -34,6 +55,8 @@ public interface IBodies
 	MemberCopies ExpandTrait(TraitType trait);
 	
 	MemberCopies ExpandImpl(ImplSymbol impl, NamedTypeSymbol type);
+	
+	void Report(IReadOnlyCollection<Diagnostic> errors);
 	
 	T Detach<T>(Func<T> resolve, IDeclarationNode? owner = null, List<Diagnostic>? errors = null);
 }

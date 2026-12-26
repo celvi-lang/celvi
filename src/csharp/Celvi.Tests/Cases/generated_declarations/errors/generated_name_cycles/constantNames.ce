@@ -1,0 +1,17 @@
+mod test.constantNames
+
+Point: rec
+{
+	x: i32
+}
+
+limit: const usize = sizeOf(PointReport)
+
+for type in modOf(test.constantNames).types
+{
+	if limit > 4
+		"{typeOf(type).name}Report": rec
+		{
+			value: i64
+		}
+}

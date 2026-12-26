@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
 using Celvi.Core.Collections;
 using Celvi.Core.Symbols;
@@ -78,27 +79,28 @@ public sealed partial class TypePool
 		else
 			Declarations!.ResolveFields(type, false);
 		
-		return ListFields(type);
+		return ListWrittenFields(type);
 	}
 	
-	private IReadOnlyList<FieldSymbol> ListFields(NamedTypeSymbol type) => type is RecordSymbol record
-		?
-		[
-			..record.Members
-				.OfType<FieldSymbol>()
-				.Where(_memberTypes.ContainsKey)
-				.GroupBy(static field => field.Name)
-				.Select(static sameName => sameName.Last())
-		]
-		: [];
+	private IReadOnlyList<FieldSymbol> ListFields(NamedTypeSymbol type) =>
+		type is RecordSymbol record ? [..NameFields(record.Members).Where(_memberTypes.ContainsKey)] : [];
+	
+	private IReadOnlyList<FieldSymbol> ListWrittenFields(NamedTypeSymbol type) => type.IsGenericInstance
+		? ListFields(type)
+		: [..NameFields(type.Written.Stored).Where(_memberTypes.ContainsKey)];
+	
+	private static IEnumerable<FieldSymbol> NameFields(ImmutableArray<MemberSymbol> members) => members
+		.OfType<FieldSymbol>()
+		.GroupBy(static field => field.Name)
+		.Select(static sameName => sameName.Last());
 	
 	private IReadOnlyList<FieldSymbol> ListCyclicFields(NamedTypeSymbol type)
 	{
 		if (type is RecordSymbol record)
-			foreach (var field in record.Members.OfType<FieldSymbol>())
+			foreach (var field in (type.IsGenericInstance ? record.Members : type.Written.Stored).OfType<FieldSymbol>())
 				_memberTypes.TryAdd(field, NativeSymbols.Invalid);
 		
-		return ListFields(type);
+		return ListWrittenFields(type);
 	}
 	
 	private void RegisterSubstitutedFields(NamedTypeSymbol instance)
@@ -149,9 +151,14 @@ public sealed partial class TypePool
 	
 	public IEnumerable<FieldSymbol> GetRecordFields(TypeSymbol type, FieldView view) =>
 		type is RecordSymbol { IsUnion: false } record
-			? ((ReadsItself(record, view) ? _writtenFields.Ask(record) : GetFields(record)) ?? [])
-			.Where(field => view.CanRead(type, field))
+			? NameFields(record.Members).Where(field => view.CanRead(type, field))
 			: [];
+	
+	private TypeSymbol FindListedType(RecordSymbol record, FieldSymbol field, FieldView view)
+	{
+		_ = ReadsItself(record, view) ? _writtenFields.Ask(record) : GetFields(record);
+		return _memberTypes.GetValueOrDefault(field, NativeSymbols.Invalid);
+	}
 	
 	public bool IsResolvingFields(NamedTypeSymbol type) =>
 		Open.Contains(AnswerKind.Fields, type) || Open.Contains(AnswerKind.WrittenFields, type);

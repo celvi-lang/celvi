@@ -3,6 +3,16 @@ Hint at enums.ce:13:2
 13 │     End
          ╘═╛ 'End' doesn't match {camelCase}
 
+Hint at mutualLists.ce:37:6
+36 │ {
+37 │     var wrap = Wrap(Point())
+             ╘══╛ 'wrap' is never changed
+
+Hint at reports.ce:3:1
+2 │ 
+3 │ use test.reported.*
+    ╘═════════════════╛ Unused import
+
 Hint at self_lists.ce:1:10
 1 │ mod test.self_lists
              ╘════════╛ 'self_lists' doesn't match {camelCase}
@@ -77,7 +87,7 @@ wideCopy
 4 16
 7
 named
-2 2 1
+1 1 1
 before
 FooReport
 after
@@ -95,4 +105,14 @@ y3
 y2
 y1
 x
+usesGenerated 2
+4 16 8 32
+based 5
+tileWorks
+wideWorks
+isNamed
+point 16 8
+4 8 8
+8 8
+42
 [exit code 0]
