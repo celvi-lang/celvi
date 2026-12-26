@@ -16,9 +16,15 @@ public sealed partial class SignatureCollector
 		if (batch.DeclaresOwner)
 			RegisterConstraints(batch.Owner, symbol, _declarations[symbol].Context);
 		
-		if (symbol is TraitSymbol trait && (trait.Node.RequirementTemplates.IsEmpty || !bodies!.IsWaiting(trait.Node)))
-			RegisterRequiredTraits(trait, trait.Node,
-				_declarations[symbol].Context with { ContainingType = trait.Self, Trait = trait });
+		if (symbol is not TraitSymbol trait ||
+		    !trait.Node.RequirementTemplates.IsEmpty && bodies!.IsWaiting(trait.Node))
+			return;
+		
+		var context = _declarations[symbol].Context with { ContainingType = trait.Self, Trait = trait };
+		if (batch.Copy is not { } copy)
+			RegisterRequiredTraits(trait, trait.Node, context);
+		else
+			RegisterRequirementForms(trait, copy.Traits, context, _typePool.AddOpenRequirement);
 	}
 	
 	private void RegisterMemberConstraints(Batch batch)
@@ -245,11 +251,18 @@ public sealed partial class SignatureCollector
 		_constraintLists.ReportKeywordConflicts(requirements.Keywords);
 		_typePool.SetRequiredTraits(trait, RegisterConstraintList(requirements, trait.Self, context, trait));
 		_openRequirements.Add(trait);
-		foreach (var form in node.RequirementForms)
+		RegisterRequirementForms(trait, node.RequirementForms, context);
+	}
+	
+	private void RegisterRequirementForms(TraitSymbol trait, ImmutableArray<ITypeNode> forms,
+		ResolutionContext context, Action<TraitSymbol, ITypeNode, TraitType>? add = null)
+	{
+		foreach (var form in forms)
 		{
 			using var part = OwnPart(form);
-			WithTemplate(context with { TraitSelf = trait.Self, TraitPlace = CompletionPlace.Requirement }, form)
-				.ResolveTraitReference(form);
+			if (WithTemplate(context with { TraitSelf = trait.Self, TraitPlace = CompletionPlace.Requirement }, form)
+				    .ResolveTraitReference(form) is TraitType required)
+				add?.Invoke(trait, form, required);
 		}
 	}
 	

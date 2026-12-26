@@ -53,9 +53,9 @@ internal sealed class Phases
 	public Resolver Resolver { get; }
 	public ErrorContainment Containment { get; }
 	
-	public void Declare(bool generates)
+	public void Declare()
 	{
-		Signatures.Collect([.._input.Files], Resolver, generates);
+		Signatures.Collect([.._input.Files], Resolver);
 		Resolver.SettleLocalMembers();
 	}
 	
@@ -63,6 +63,12 @@ internal sealed class Phases
 	{
 		Containment.IsResolving = true;
 		return Resolver.Resolve(file);
+	}
+	
+	public ResolvedFileNode Resolve(OpenCopy copy)
+	{
+		Containment.IsResolving = true;
+		return Resolver.Resolve(copy);
 	}
 	
 	public TypeChecker CheckTypes(IReadOnlyCollection<ResolvedFileNode> files)

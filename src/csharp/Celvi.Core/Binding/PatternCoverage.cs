@@ -15,7 +15,7 @@ public sealed class PatternCoverage(TypePool typePool, ConstantEvaluator evaluat
 	public IEnumerable<EnumCaseSymbol> FindMissingCases(EnumSymbol type, IEnumerable<ResolvedPattern> patterns)
 	{
 		var rows = CreateRows(patterns);
-		return type.Cases
+		return typePool.GetCases(type)
 			.Where(enumCase => !CoversCase(rows, type, enumCase, []))
 			.FirstOfEach(enumCase => typePool.GetCaseValue(type, enumCase));
 	}
@@ -38,7 +38,7 @@ public sealed class PatternCoverage(TypePool typePool, ConstantEvaluator evaluat
 		switch (types[0])
 		{
 			case EnumSymbol { IsExternal: false } enumType:
-				return enumType.Cases.All(enumCase => CoversCase(rows, enumType, enumCase, rest));
+				return typePool.GetCases(enumType).All(enumCase => CoversCase(rows, enumType, enumCase, rest));
 			
 			case RecordSymbol record when rows.Any(static row => row[0] is { Record: not null, TestedType: null }):
 				return CoversFields(rows, record, rest);

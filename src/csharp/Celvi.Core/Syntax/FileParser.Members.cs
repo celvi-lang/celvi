@@ -326,16 +326,17 @@ public sealed partial class FileParser
 			var elseHeader = new TemplateHeader(null, null, null, condition, null);
 			if (Peek(index, TokenType.KeywordIf) && IsOnSameLine(index))
 				elseBranch = ParseTemplate(ref index, parseBody, isRequirement) is { } nested
-					? CreateTemplate(elseKeyword, start, isRequirement, ([nested], [], [], [], []), elseHeader, true)
+					? CreateTemplate(elseKeyword, start..index, isRequirement, ([nested], [], [], [], []), elseHeader,
+						true)
 					: null;
 			else if (ParseTemplateBranch(ref index, parseBody) is { } branch)
-				elseBranch = CreateTemplate(elseKeyword, start, isRequirement, branch, elseHeader, true);
+				elseBranch = CreateTemplate(elseKeyword, start..index, isRequirement, branch, elseHeader, true);
 			
 			if (elseBranch is null)
 				return null;
 		}
 		
-		return CreateTemplate(keyword, start, isRequirement, (members, cases, traits, names, locals),
+		return CreateTemplate(keyword, start..index, isRequirement, (members, cases, traits, names, locals),
 			new(binding, loopIndex, source, condition, elseBranch), false);
 	}
 	
@@ -348,29 +349,33 @@ public sealed partial class FileParser
 		TemplateNode? Else
 	);
 	
-	private TemplateNode CreateTemplate(Token keyword, int start, bool isRequirement,
+	private TemplateNode CreateTemplate(Token keyword, Range extent, bool isRequirement,
 		(List<IDeclarationNode> Members, List<EnumCaseNode> Cases, List<ITypeNode> Traits, List<int> Names,
 			List<int> Locals) body,
-		TemplateHeader header, bool isElse) =>
-		new(keyword, [..body.Members])
+		TemplateHeader header, bool isElse)
+	{
+		var (start, end) = (extent.Start.Value, extent.End.Value);
+		var first = Math.Max(start - 1, 0);
+		return new(keyword, [..body.Members])
 		{
 			Cases = [..body.Cases],
 			Traits = [..body.Traits],
 			IsRequirement = isRequirement,
-			NameIndexes = [..body.Names],
-			LocalNames = [..body.Locals],
+			NameIndexes = [..body.Names.Select(index => index - first)],
+			LocalNames = [..body.Locals.Select(index => index - first)],
 			Binding = header.Binding,
 			Index = header.Index,
 			Source = header.Source,
 			Condition = header.Condition,
 			Else = header.Else,
 			IsElse = isElse,
-			SourceTokens = Tokens,
-			Start = start,
+			SourceTokens = [..Tokens.AsSpan(first, end - first), CreateEnd(end)],
+			Start = start - first,
 			FileName = fileName,
 			FullPath = fullPath,
 			Flags = flags
 		};
+	}
 	
 	private (List<IDeclarationNode>, List<EnumCaseNode>, List<ITypeNode>, List<int>, List<int>)? ParseTemplateBranch(
 		ref int index, TemplateBodyParser parseBody)

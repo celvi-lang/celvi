@@ -107,6 +107,7 @@ public sealed partial class Resolver
 	private Symbol? FindDeclared(NamedTypeSymbol? owner, object declaration) => declaration switch
 	{
 		EnumCaseNode node when owner is EnumSymbol enumType => enumType.Cases.Concat(enumType.CaseForms)
+			.Concat(Templates.OpenCopies.GetValueOrDefault(node)?.CaseSymbols ?? [])
 			.FirstOrDefault(enumCase => enumCase.Node == node),
 		IDeclarationNode node => _symbolTable.DeclarationSymbols.GetValueOrDefault(node),
 		_ => null

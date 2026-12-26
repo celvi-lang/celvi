@@ -1,0 +1,79 @@
+mod test
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Foo: rec
+{
+	x: i32
+	y: i32
+
+	if sizeOf(i64) == 8
+	{
+		new: op(value: i64)
+		{
+			self.x = i32(value)
+			self.y = 2
+		}
+
+		make: fun -> Foo => Foo(i64(4))
+
+		+: op(a: Foo, b: Foo) -> Foo
+		{
+			var sum = a
+			sum.x += b.x
+			sum.y += b.y
+			ret sum
+		}
+
+		doubled: fun(self) -> Foo => self + self
+	}
+	else
+	{
+		new: op(value: i64)
+		{
+			self.x = 0
+			self.y = 0
+		}
+
+		new: op(value: cstr)
+		{
+			self.x = 1
+			self.y = 1
+		}
+
+		make: fun -> Foo => Foo("text")
+
+		-: op(a: Foo, b: Foo) -> Foo => a
+
+		zero: fun(self) -> Foo => self - self
+	}
+}
+
+Shape: enum
+{
+	dot
+
+	if sizeOf(i64) == 8
+	{
+		circle(radius: i32)
+		unit: fun -> Shape => Shape.circle(1)
+	}
+	else
+	{
+		square(side: i64)
+		unit: fun -> Shape => Shape.square(1)
+	}
+
+	~: op(self) -> Shape => Shape.dot
+}
+
+main: fun
+{
+	val foo = Foo.make().doubled()
+	printf("%d %d\n", foo.x, foo.y)
+	match Shape.unit()
+	{
+		circle(val radius) => printf("%d\n", radius)
+		else => printf("none\n")
+	}
+}

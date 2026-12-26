@@ -1,0 +1,67 @@
+mod test
+
+Shows: trait
+{
+	show: fun(self) -> i32
+}
+
+Foo: rec
+{
+	a: i32
+}
+
+Bar: rec
+{
+	a: i32
+}
+
+twice[T: Shows]: fun(value: T) -> i32 => value.show() * 2
+
+Foo: impl Shows
+{
+	show: fun(self) -> i32 => 1
+}
+
+if sizeOf(i64) == 4
+	Foo: impl Shows
+	{
+		show: fun(self) -> i32 => 2
+	}
+
+if sizeOf(i64) == 4
+{
+	Bar: impl Shows
+	{
+		show: fun(self) -> i64 => 1
+		extra: fun(self) -> i32 => 1
+	}
+
+	i32: impl Shows
+	{
+		show: fun(self) -> i32 => 1
+	}
+
+	i32: impl Shows
+	{
+		show: fun(self) -> i32 => 2
+	}
+}
+else
+	useBar: fun(bar: Bar) -> i32 => twice(bar)
+
+for T in modOf(test).types
+{
+	T: impl Shows
+	{
+		show: fun(self) -> i32 => 1
+	}
+
+	T: impl Shows
+	{
+		show: fun(self) -> i32 => 2
+	}
+}
+
+main: fun
+{
+}

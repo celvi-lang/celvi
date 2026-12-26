@@ -1,0 +1,42 @@
+Error at generated_branch_errors.ce:19:35
+18 │ 
+19 │ -: op(a: Foo, b: Foo) -> Foo => missingOperator
+                                     ╘═════════════╛ Symbol 'missingOperator' not found in this scope
+
+Error at generated_branch_errors.ce:21:31
+20 │ 
+21 │ broken: fun(self) -> Foo => self + self
+                                 ╘═════════╛ No operation defined for '+' between 'Foo' and 'Foo'
+
+Error at generated_branch_errors.ce:29:12
+28 │ {
+29 │     Foo: impl Shows
+                   ╘═══╛ 'Foo' needs 'Shows.name'
+
+Error at generated_branch_errors.ce:31:34
+30 │ {
+31 │     show: fun(self) -> i32 => self.missingField
+                                        ╘══════════╛ Type 'Foo' has no member 'missingField'
+
+Error at generated_branch_errors.ce:34:35
+33 │ 
+34 │ useFoo: fun(foo: Foo) -> cstr => twice(foo)
+                                      ╘════════╛ Cannot convert type 'i32' to 'cstr'
+
+Error at generated_branch_errors.ce:42:30
+41 │ show: fun(self) -> i32 => self.a
+42 │ name: fun(self) -> cstr => missingName
+                                ╘═════════╛ Symbol 'missingName' not found in this scope
+
+Error at generated_branch_errors.ce:46:11
+45 │ else
+46 │     u8: impl NoSuchTrait
+                  ╘═════════╛ Trait 'NoSuchTrait' not found in this scope
+
+Error at generated_branch_errors.ce:50:35
+49 │ 
+50 │ unknown: fun(value: u8) -> i32 => twice(value)
+                                       ╘═══╛ 'twice' requires 'T: Shows'
+                                           | 'u8' doesn't implement 'Shows'
+
+[compilation failed]

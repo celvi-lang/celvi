@@ -18,7 +18,7 @@ public sealed partial class Resolver
 		
 		var resolvedDeclarations = new List<IResolvedDeclarationNode>(node.Declarations.Length);
 		ResolveTemplateHeaders(node.WrittenDeclarations);
-		foreach (var declaration in node.Declarations)
+		foreach (var declaration in GetChecked(node, node.Declarations))
 			resolvedDeclarations.AddRange(InTemplate(declaration, written => [VisitNode(written)]));
 		
 		RecordPanicTarget(file, node);
@@ -176,7 +176,8 @@ public sealed partial class Resolver
 		
 		_resolutionContexts.Push(CurrentResolutionContext with { ContainingType = record });
 		ResolveTemplateHeaders(node.WrittenMembers);
-		foreach (var member in node.Members.Concat(node.Forms.Where(static form => form is not FieldNode)))
+		var checkedMembers = node.Members.Concat(node.Forms.Where(static form => form is not FieldNode));
+		foreach (var member in GetChecked(node, checkedMembers))
 			members.AddRange(InTemplate(member, VisitMember));
 		
 		_resolutionContexts.Pop();
@@ -190,7 +191,7 @@ public sealed partial class Resolver
 		
 		_resolutionContexts.Push(CurrentResolutionContext with { ContainingType = enumType });
 		ResolveTemplateHeaders(node.WrittenMembers);
-		foreach (var member in node.Members)
+		foreach (var member in GetChecked(node, node.Members))
 			members.AddRange(InTemplate(member, VisitMember));
 		
 		_resolutionContexts.Pop();
@@ -203,7 +204,7 @@ public sealed partial class Resolver
 		RegisterDynMembers(trait);
 		_resolutionContexts.Push(CurrentResolutionContext with { ContainingType = trait.Self, Trait = trait });
 		ResolveTemplateHeaders([..node.WrittenMembers, ..node.RequirementTemplates]);
-		var members = node.Members.Concat(node.Forms)
+		var members = GetChecked(node, node.Members.Concat(node.Forms))
 			.SelectMany(member => InTemplate(member, VisitTraitMember))
 			.ToList();
 		
@@ -217,7 +218,8 @@ public sealed partial class Resolver
 		var target = _signatures.GetImplTarget(impl);
 		_resolutionContexts.Push(WithImplBlock(CurrentResolutionContext, impl, target));
 		ResolveTemplateHeaders(node.WrittenMembers);
-		var members = node.Members.Concat(node.Forms).SelectMany(member => InTemplate(member, VisitImplMember))
+		var members = GetChecked(node, node.Members.Concat(node.Forms))
+			.SelectMany(member => InTemplate(member, VisitImplMember))
 			.ToList();
 		
 		_resolutionContexts.Pop();

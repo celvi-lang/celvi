@@ -98,6 +98,79 @@ public sealed class SymbolCollector : IDeclarationNodeVisitor<Symbol>
 			file.Symbols.Set(symbol.Name, [..file.Symbols.GetValueOrDefault(symbol.Name, []), symbol]);
 	}
 	
+	public void AddOpen(OpenCopy copy)
+	{
+		var symbol = Table.DeclarationSymbols[copy.Owner];
+		if (symbol is FileSymbol)
+		{
+			foreach (var member in copy.Members)
+				VisitNode(member);
+			
+			return;
+		}
+		
+		SetOwner(VisitMembers(CreateOwner(symbol), copy.Members), symbol);
+		copy.CaseSymbols = [..copy.Cases.Select(DeclareCase)];
+		foreach (var enumCase in copy.CaseSymbols)
+			enumCase.Type = (EnumSymbol)symbol;
+	}
+	
+	public void ListOpen(IDeclarationNode node, IReadOnlyList<OpenCopy> copies, Func<object, bool> hides)
+	{
+		ImmutableArray<IDeclarationNode> written = node switch
+		{
+			RecordNode record => record.Members,
+			EnumNode enumType => enumType.Members,
+			ImplNode impl => impl.Members,
+			_ => []
+		};
+		
+		var members = copies.SelectMany(static copy => copy.Members)
+			.Where(static member => member is not FieldNode)
+			.Concat(written.Where(member => member is FieldNode or GlobalNode || !hides(member)))
+			.Select(member => Table.DeclarationSymbols[member])
+			.ToList();
+		
+		switch (Table.DeclarationSymbols[node])
+		{
+			case RecordSymbol record:
+				SetMembers(record, members, record.Written.FieldForms);
+				break;
+			
+			case EnumSymbol enumType:
+				var cases = enumType.Written.Cases.Where(enumCase => enumType.Node.Cases.Contains(enumCase.Node));
+				SetMembers(enumType, members, [..cases, ..copies.SelectMany(static copy => copy.CaseSymbols)],
+					enumType.Written.CaseForms);
+				
+				break;
+			
+			case ImplSymbol impl:
+				impl.Written = CreateMembers(members);
+				break;
+		}
+	}
+	
+	private static Owner CreateOwner(Symbol symbol) => symbol switch
+	{
+		TraitSymbol trait => new(trait.Name, trait.Visibility, [trait.Self, ..trait.TypeParameters], []),
+		ImplSymbol impl => CreateOwner(impl, impl.Node),
+		NamedTypeSymbol type => new(type.Name, type.Visibility, type.TypeParameters, []),
+		_ => throw new ArgumentOutOfRangeException(nameof(symbol))
+	};
+	
+	private static Owner CreateOwner(ImplSymbol impl, ImplNode node)
+	{
+		var target = node.IsBlanket
+			? $"[{node.Target.SourceLocation.GetText()}]"
+			: node.Target.SourceLocation.GetText().ToString();
+		
+		var traits = string.Join("+", node.Traits.Select(static trait => trait.SourceLocation.GetText().ToString()));
+		var free = impl.FreeParameters.AddRange(impl.FreeCandidates);
+		return node.Traits.IsEmpty
+			? new(target, Visibility.Public, impl.TypeParameters, free)
+			: new($"{target}.{traits}", Visibility.Public, impl.TypeParameters.AddRange(free), []);
+	}
+	
 	private static bool IsListed(Symbol symbol) => symbol is not (ImplSymbol or InvalidType);
 	
 	private void ListSymbols(ModuleSymbol module) => Table.SymbolsByModule.Set(module,
@@ -281,9 +354,14 @@ public sealed class SymbolCollector : IDeclarationNodeVisitor<Symbol>
 	public Symbol Visit(RecordNode node) => Declare(node, () => new RecordSymbol(node,
 		CreateAllTypeParameters(node.TypeParameters, node.Identifier.Text, [])), record =>
 	{
-		var context = new Owner(record.Name, record.Visibility, record.TypeParameters, []);
+		var context = CreateOwner(record);
 		var members = VisitMembers(context, node.Members);
 		var forms = VisitMembers(context, node.Forms);
+		SetMembers(record, members, [..forms.OfType<FieldSymbol>()]);
+		SetOwner([..members, ..forms], record);
+	});
+	
+	private void SetMembers(RecordSymbol record, List<Symbol> members, ImmutableArray<FieldSymbol> forms) =>
 		record.Written = new()
 		{
 			Stored =
@@ -293,38 +371,45 @@ public sealed class SymbolCollector : IDeclarationNodeVisitor<Symbol>
 			],
 			StaticFields = [..members.OfType<GlobalSymbol>()],
 			Properties = [..members.OfType<PropertySymbol>()],
-			FieldForms = [..forms.OfType<FieldSymbol>()]
+			FieldForms = forms
 		};
-		
-		SetContainingType(members.Concat(forms), record);
-	});
 	
-	private static void SetContainingType(IEnumerable<Symbol> members, NamedTypeSymbol type)
+	private static void SetOwner(IReadOnlyCollection<Symbol> members, Symbol owner)
 	{
-		foreach (var member in members)
+		var (trait, impl) = (owner as TraitSymbol, owner as ImplSymbol);
+		foreach (var global in members.OfType<GlobalSymbol>())
+			(global.ContainingType, global.Trait, global.Impl) = (owner as NamedTypeSymbol, trait, impl);
+		
+		foreach (var property in members.OfType<PropertySymbol>())
 		{
-			switch (member)
-			{
-				case GlobalSymbol global:
-					global.ContainingType = type;
-					break;
-				
-				case PropertySymbol property:
-					property.ContainingType = type;
-					break;
-			}
+			(property.Trait, property.Impl) = (trait, impl);
+			if (impl is null)
+				property.ContainingType = trait?.Self ?? (TypeSymbol)owner;
 		}
+		
+		foreach (var function in GetFunctions(members))
+			(function.Trait, function.Impl) = (trait, impl);
 	}
 	
 	public Symbol Visit(EnumNode node) => Declare(node, () => new EnumSymbol(node,
 		CreateAllTypeParameters(node.TypeParameters, node.Identifier.Text, [])), enumType =>
 	{
-		ImmutableArray<EnumCaseSymbol> cases = [..node.Cases.Select((enumCase, i) => DeclareCase(enumCase, i))];
-		ImmutableArray<EnumCaseSymbol> forms = [..node.CaseForms.Select(form => DeclareCase(form, -1))];
+		ImmutableArray<EnumCaseSymbol> cases = [..node.Cases.Select(DeclareCase)];
+		ImmutableArray<EnumCaseSymbol> forms = [..node.CaseForms.Select(DeclareCase)];
 		foreach (var enumCase in cases.Concat(forms))
 			enumCase.Type = enumType;
 		
-		var members = VisitMembers(new(enumType.Name, enumType.Visibility, enumType.TypeParameters, []), node.Members);
+		var members = VisitMembers(CreateOwner(enumType), node.Members);
+		SetMembers(enumType, members, cases, forms);
+		SetOwner(members, enumType);
+	});
+	
+	private void SetMembers(EnumSymbol enumType, List<Symbol> members, ImmutableArray<EnumCaseSymbol> cases,
+		ImmutableArray<EnumCaseSymbol> forms)
+	{
+		for (var i = 0; i < cases.Length; i++)
+			cases[i].Index = i;
+		
 		enumType.Written = new()
 		{
 			Cases = cases,
@@ -333,37 +418,24 @@ public sealed class SymbolCollector : IDeclarationNodeVisitor<Symbol>
 			StaticFields = [..members.OfType<GlobalSymbol>()],
 			Properties = [..members.OfType<PropertySymbol>()]
 		};
-		
-		SetContainingType(members, enumType);
-	});
+	}
 	
-	private EnumCaseSymbol DeclareCase(EnumCaseNode node, int index)
+	private EnumCaseSymbol DeclareCase(EnumCaseNode node)
 	{
 		var payload = node.Payload.Select(field => (FieldSymbol)VisitNode(field)).ToList();
 		if (!_knownCases.TryGetValue(node, out var enumCase))
-			_knownCases[node] = enumCase = new(node, index, payload);
+			_knownCases[node] = enumCase = new(node, -1, payload);
 		
-		enumCase.Index = index;
 		return enumCase;
 	}
 	
 	public Symbol Visit(TraitNode node) => Declare(node, () => CreateTrait(node), trait =>
 	{
-		var context = new Owner(trait.Name, trait.Visibility, [trait.Self, ..trait.TypeParameters], []);
+		var context = CreateOwner(trait);
 		var members = VisitMembers(context, node.Members);
 		var forms = VisitMembers(context, node.Forms);
 		trait.Written = CreateMembers(members);
-		foreach (var constant in trait.Written.Constants.Concat(forms.OfType<GlobalSymbol>()))
-			constant.Trait = trait;
-		
-		foreach (var function in GetFunctions(members.Concat(forms)))
-			function.Trait = trait;
-		
-		foreach (var member in members.Concat(forms).OfType<PropertySymbol>())
-		{
-			member.ContainingType = trait.Self;
-			member.Trait = trait;
-		}
+		SetOwner([..members, ..forms], trait);
 	});
 	
 	private static TraitSymbol CreateTrait(TraitNode node)
@@ -379,27 +451,11 @@ public sealed class SymbolCollector : IDeclarationNodeVisitor<Symbol>
 	
 	public Symbol Visit(ImplNode node) => Declare(node, () => CreateImpl(node), impl =>
 	{
-		var target = node.IsBlanket
-			? $"[{node.Target.SourceLocation.GetText()}]"
-			: node.Target.SourceLocation.GetText().ToString();
-		
-		var traits = string.Join("+", node.Traits.Select(static trait => trait.SourceLocation.GetText().ToString()));
-		var free = impl.FreeParameters.AddRange(impl.FreeCandidates);
-		var context = node.Traits.IsEmpty
-			? new Owner(target, Visibility.Public, impl.TypeParameters, free)
-			: new Owner($"{target}.{traits}", Visibility.Public, impl.TypeParameters.AddRange(free), []);
-		
+		var context = CreateOwner(impl, node);
 		var members = VisitMembers(context, node.Members);
 		var forms = VisitMembers(context, node.Forms);
 		impl.Written = CreateMembers(members);
-		foreach (var constant in impl.Written.Constants.Concat(forms.OfType<GlobalSymbol>()))
-			constant.Impl = impl;
-		
-		foreach (var function in GetFunctions(members.Concat(forms)))
-			function.Impl = impl;
-		
-		foreach (var member in members.Concat(forms).OfType<PropertySymbol>())
-			member.Impl = impl;
+		SetOwner([..members, ..forms], impl);
 	});
 	
 	private static ImplSymbol CreateImpl(ImplNode node)

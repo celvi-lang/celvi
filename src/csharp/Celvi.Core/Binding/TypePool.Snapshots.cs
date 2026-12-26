@@ -62,6 +62,7 @@ public sealed partial class TypePool
 		snapshot.Save(_requiredTraits);
 		snapshot.Save(_allMemberBlocks);
 		snapshot.Save(_memberBlocks);
+		snapshot.SaveValue(() => openView, value => openView = value);
 		snapshot.SaveNested(_atomicRequirements);
 		snapshot.SaveNested(_typeConstantUses);
 		snapshot.Save(_enumOperations);

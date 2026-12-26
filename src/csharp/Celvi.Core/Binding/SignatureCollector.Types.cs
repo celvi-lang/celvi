@@ -282,48 +282,20 @@ public sealed partial class SignatureCollector
 	private void CheckRecord(RecordSymbol record)
 	{
 		var node = record.Node;
-		var destructors = node.Members.OfType<DestructorNode>().Select(static d => d.Keyword);
-		Diagnostics.AddRange(DiagnosticReporter.ReportDuplicates(destructors,
-			name => $"'{name}' is declared more than once in '{record.Name}'"));
-		
+		CheckDestructors(record, node.Members);
 		ReportTypeParameters(node.TypeParameters, node.Members);
 		_typePool.GetMembers(record);
 		foreach (var member in node.Members)
 		{
 			using var frame = Own(member);
 			var symbol = _symbolTable.DeclarationSymbols[member];
-			switch (member)
-			{
-				case FieldNode field:
-					CheckField(record, field, (FieldSymbol)symbol);
-					continue;
-				
-				case DestructorNode destructor when record.IsUnion:
-					Diagnostics.Add(new(DiagnosticSeverity.Error, destructor.Keyword.SourceLocation,
-						"Cannot declare destructors in unions"));
-					
-					break;
-				
-				case DestructorNode destructor when !node.IsOwn:
-					Diagnostics.Add(new(DiagnosticSeverity.Error, destructor.Keyword.SourceLocation,
-						"Cannot declare 'drop' in records that aren't 'own'"));
-					
-					break;
-			}
-			
-			Check(symbol);
-		}
-		
-		foreach (var form in node.Forms)
-		{
-			using var frame = Own(form);
-			var symbol = _symbolTable.DeclarationSymbols[form];
-			if (symbol is FieldSymbol field)
-				GetFormType(field);
+			if (member is FieldNode field)
+				CheckField(record, field, (FieldSymbol)symbol);
 			else
 				Check(symbol);
 		}
 		
+		CheckForms(node.Forms);
 		var parsed = ParsedMembers(node.Members);
 		var functions = parsed.OfType<FunctionNode>().ToLookup(IsModeOperator);
 		ReportMemberConflicts(record.Name, [
@@ -343,6 +315,34 @@ public sealed partial class SignatureCollector
 		
 		if (record.IsUnion)
 			ReportUnionMembers(node, _declarations[record].Context);
+	}
+	
+	private void CheckForms(IEnumerable<IDeclarationNode> forms)
+	{
+		foreach (var form in forms)
+		{
+			using var frame = Own(form);
+			var symbol = _symbolTable.DeclarationSymbols[form];
+			if (symbol is FieldSymbol field)
+				GetFormType(field);
+			else
+				Check(symbol);
+		}
+	}
+	
+	private void CheckDestructors(RecordSymbol record, IEnumerable<IDeclarationNode> members)
+	{
+		List<DestructorNode> destructors = [..members.OfType<DestructorNode>()];
+		Diagnostics.AddRange(DiagnosticReporter.ReportDuplicates(destructors.Select(static d => d.Keyword),
+			name => $"'{name}' is declared more than once in '{record.Name}'"));
+		
+		if (!record.IsUnion && record.Node.IsOwn)
+			return;
+		
+		foreach (var destructor in destructors)
+			ReportOn(destructor, new(DiagnosticSeverity.Error, destructor.Keyword.SourceLocation, record.IsUnion
+				? "Cannot declare destructors in unions"
+				: "Cannot declare 'drop' in records that aren't 'own'"));
 	}
 	
 	private void CheckField(RecordSymbol record, FieldNode node, FieldSymbol field)

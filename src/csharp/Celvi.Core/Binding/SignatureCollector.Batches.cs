@@ -13,7 +13,10 @@ public sealed partial class SignatureCollector
 		IDeclarationNode Owner,
 		ImmutableArray<IDeclarationNode> Members,
 		bool DeclaresOwner = true
-	);
+	)
+	{
+		public OpenCopy? Copy { get; init; }
+	}
 	
 	private readonly Queue<(AnswerKind Kind, Batch Batch, Action<Batch> Pass)?> _steps = [];
 	private readonly OrderedSet<TypeParameterSymbol> _openParameters = [];
@@ -145,7 +148,7 @@ public sealed partial class SignatureCollector
 		if (declaresOwner)
 			RegisterOwner(owner, symbol, _fileContexts[file]);
 		
-		if (symbol is EnumSymbol enumType && !bodies!.IsWaiting(owner))
+		if (symbol is EnumSymbol enumType && batch.Copy is null && !bodies!.IsWaiting(owner))
 			_typePool.AddEnumOperations(enumType);
 		
 		if (owner is not ImplNode)
@@ -179,7 +182,7 @@ public sealed partial class SignatureCollector
 	
 	private void RegisterLocalMembers(Batch batch)
 	{
-		if (!bodies!.IsWaiting(batch.Owner))
+		if (batch.Copy is null && !bodies!.IsWaiting(batch.Owner))
 			bodies.RegisterLocalMembers([batch.Owner]);
 	}
 	

@@ -193,7 +193,6 @@ public sealed partial class Resolver
 	private void ExpandTemplates(IDeclarationNode owner, IDeclarationNode container)
 	{
 		var previous = Diagnostics.Redirect(Expansion.Diagnostics);
-		Expansion.StandIns[container] = [];
 		try
 		{
 			var context = WithTemplate(_signatures.MemberContexts[container] with { Diagnostics = Diagnostics }, owner);
@@ -342,15 +341,19 @@ public sealed partial class Resolver
 			return;
 		}
 		
-		if (outer.IsEmpty && (identity.Binding is null
-			    ? !IsInvalid(GetTemplateCondition(identity, context, names))
-			    : GetTemplateLoop(identity, context, names) is not null))
-			Expansion.StandIns[expandingOwner!].Add(identity);
-		
 		if (template.Binding is not { } binding)
 		{
-			if (EvaluateCondition(identity, context, names) is not { } holds ||
-			    (holds ? template : template.Else) is not { } branch)
+			var result = EvaluateCondition(identity, context, names);
+			if (!IsInvalid(GetTemplateCondition(identity, context, names)))
+			{
+				if (result != true)
+					AddOpenRoot(identity, context, outer);
+				
+				if (result != false && identity.Else is { } otherwise)
+					AddOpenRoot(otherwise, context, outer);
+			}
+			
+			if (result is not { } holds || (holds ? template : template.Else) is not { } branch)
 				return;
 			
 			var branchIdentity = holds ? identity : identity.Else!;
@@ -364,6 +367,7 @@ public sealed partial class Resolver
 		if (GetTemplateLoop(identity, context, names) is not { } loop)
 			return;
 		
+		AddOpenRoot(identity, context, outer);
 		foreach (var item in FindTemplateItems(identity, loop, names))
 		{
 			var bound = names.With(binding.Text, GetTemplateName(loop, binding), loop, item,
@@ -609,7 +613,7 @@ public sealed partial class Resolver
 			Siblings = () => _typePool.GetInstanceCopies(instance)
 		};
 		
-		var forms = definition.Node.Forms.Where(form => !Templates.StandInDeclarations.Contains(form));
+		var forms = definition.Node.Forms;
 		foreach (var (node, binding) in BindForms(forms, static form => form.SourceLocation, context, instanceBinding))
 		{
 			var form = _symbolTable.DeclarationSymbols[node];
@@ -979,7 +983,7 @@ public sealed partial class Resolver
 			Siblings = () => TypePool.GetCopies(_typePool.ExpandTrait(trait))
 		};
 		
-		var forms = trait.Trait.Node.Forms.Where(form => !Templates.StandInDeclarations.Contains(form));
+		var forms = trait.Trait.Node.Forms;
 		foreach (var (form, binding) in BindForms(forms, static form => form.SourceLocation, context, instance))
 		{
 			if (ComputeName(Templates.FormNames[form], context with { Template = TemplateScope.Of(binding) }) is
@@ -1227,6 +1231,9 @@ public sealed partial class Resolver
 	
 	private void ResolveTemplateHeaders(ImmutableArray<IDeclarationNode> written)
 	{
+		if (checkedCopy is not null)
+			return;
+		
 		var previous = Diagnostics.Redirect([]);
 		isRereadingHeaders = true;
 		try

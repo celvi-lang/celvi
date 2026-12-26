@@ -33,7 +33,7 @@ public static class TemplateDiagnostics
 			    (copies.TryGetValue(owner, out var choices) ||
 			     findOwner(diagnostic) is { } declaration && copies.TryGetValue(declaration, out choices)))
 			{
-				if (!table.Failed.Contains(choices[0].Template))
+				if (!choices.Any(choice => table.Failed.Contains(choice.Template)))
 					groups.GetOrAdd((diagnostic, Shape(choices))).Add(choices);
 			}
 			else if (seen.Add((diagnostic, "")))

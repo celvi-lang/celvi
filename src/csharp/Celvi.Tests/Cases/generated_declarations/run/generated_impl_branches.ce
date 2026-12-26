@@ -1,0 +1,94 @@
+mod test
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Shows: trait
+{
+	show: fun(self) -> i32
+}
+
+Foo: rec
+{
+	a: i32
+
+	big: const fun(self) -> bool => self.a > 3
+}
+
+Bar: rec
+{
+	b: i32
+}
+
+first: const Foo = Foo(5)
+
+twice[T: Shows]: fun(value: T) -> i32 => value.show() * 2
+
+if sizeOf(Foo) == 4
+{
+	Foo: impl Shows
+	{
+		show: fun(self) -> i32 => self.a
+	}
+
+	useFoo: fun(foo: Foo) -> i32 => twice(foo) + foo.show()
+}
+else
+	Foo: impl Shows
+	{
+		show: fun(self) -> i32 => self.a + 100
+	}
+
+if first.big()
+	Bar: impl Shows
+	{
+		show: fun(self) -> i32 => self.b * 10
+	}
+
+if first.a == 5
+	useBar: fun(bar: Bar) -> i32 => twice(bar)
+
+if sizeOf(i64) == 8
+{
+	i32: impl
+	{
+		size: fun(self) -> u64 => 8
+	}
+}
+else
+{
+	i32: impl
+	{
+		size: fun(self) -> u32 => 4
+		both: fun(self) -> u32 => self.size() * 2
+	}
+}
+
+if sizeOf(i64) == 4
+{
+	u8: impl Shows
+	{
+		show: fun(self) -> i32 => 1
+	}
+
+	useByte: fun(value: u8) -> i32 => twice(value) + value.show()
+}
+
+Holder[T]: rec
+{
+	value: T
+}
+
+if sizeOf(Foo) == 4
+	Holder[T: Shows]: impl Shows
+	{
+		show: fun(self) -> i32 => self.value.show() + 1
+	}
+
+main: fun
+{
+	val foo = Foo(5)
+	printf("%d %d\n", foo.show(), useFoo(foo))
+	printf("%d %d\n", Bar(2).show(), useBar(Bar(2)))
+	printf("%d\n", i32(i32(1).size()))
+	printf("%d\n", twice(Holder(Foo(3))))
+}

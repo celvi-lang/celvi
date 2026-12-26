@@ -59,8 +59,15 @@ public sealed partial class TypePool
 		if (!enumCase.Fields.All(_memberTypes.ContainsKey))
 			GetFields(enumType);
 		
+		if (openView is not null && enumType.IsGenericInstance && !enumCase.Fields.All(_memberTypes.ContainsKey))
+			RegisterSubstitutedFields(enumType);
+		
 		return [..enumCase.Fields.Select(GetPayloadType)];
 	}
+	
+	public IReadOnlyList<EnumCaseSymbol> GetCases(EnumSymbol enumType) => openView is { } view
+		? [..enumType.Cases.Where(enumCase => !view.Hides(enumCase.Node))]
+		: enumType.Cases;
 	
 	public IEnumerable<FieldSymbol> GetPayloadFields(EnumSymbol enumType)
 	{

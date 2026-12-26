@@ -23,7 +23,7 @@ public interface IBodies
 	
 	void RequireModule(IEnumerable<FileSymbol> files, FieldView view);
 	
-	void RequireImplementations(TypeSymbol type, TraitSymbol? trait);
+	void RequireImplementations(TypeSymbol type, TraitSymbol trait);
 	
 	void RequireBlocks(TypeSymbol type, Func<ImplSymbol, bool> isRelevant);
 	

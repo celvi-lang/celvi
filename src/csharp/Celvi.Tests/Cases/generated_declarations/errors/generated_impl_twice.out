@@ -1,0 +1,41 @@
+Error at generated_impl_twice.ce:20:11
+19 │ 
+20 │ Foo: impl Shows
+               ╘═══╛ 'Foo' implements 'Shows' more than once
+
+Error at generated_impl_twice.ce:26:12
+25 │ if sizeOf(i64) == 4
+26 │     Foo: impl Shows
+                   ╘═══╛ 'Foo' implements 'Shows' more than once
+
+Error at generated_impl_twice.ce:35:3
+34 │ {
+35 │     show: fun(self) -> i64 => 1
+         ╘══╛ 'show' doesn't match 'Shows.show'
+
+Error at generated_impl_twice.ce:36:3
+35 │ show: fun(self) -> i64 => 1
+36 │ extra: fun(self) -> i32 => 1
+     ╘═══╛ 'extra' isn't a member of 'Shows'
+
+Error at generated_impl_twice.ce:39:12
+38 │ 
+39 │ i32: impl Shows
+               ╘═══╛ 'i32' implements 'Shows' more than once
+
+Error at generated_impl_twice.ce:44:12
+43 │ 
+44 │ i32: impl Shows
+               ╘═══╛ 'i32' implements 'Shows' more than once
+
+Error at generated_impl_twice.ce:54:10
+53 │ {
+54 │     T: impl Shows
+                 ╘═══╛ 'T' implements 'Shows' more than once
+
+Error at generated_impl_twice.ce:59:10
+58 │ 
+59 │ T: impl Shows
+             ╘═══╛ 'T' implements 'Shows' more than once
+
+[compilation failed]

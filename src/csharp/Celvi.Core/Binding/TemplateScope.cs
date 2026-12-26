@@ -29,6 +29,27 @@ public sealed record InstanceCopyKey(object Declaration, ImmutableArray<object> 
 
 public sealed record LocalName(string Name, Symbol Symbol, object Owner);
 
+public sealed class OpenCopy
+(
+	TemplateNode root,
+	FileNode file,
+	IDeclarationNode owner,
+	ImmutableArray<TemplateChoice> choices
+)
+{
+	public TemplateNode Root { get; } = root;
+	public FileNode File { get; } = file;
+	public IDeclarationNode Owner { get; } = owner;
+	public ImmutableArray<TemplateChoice> Choices { get; } = choices;
+	public ImmutableArray<IDeclarationNode> Members { get; init; } = [];
+	public ImmutableArray<EnumCaseNode> Cases { get; init; } = [];
+	public ImmutableArray<ITypeNode> Traits { get; init; } = [];
+	public ImmutableArray<EnumCaseSymbol> CaseSymbols { get; set; } = [];
+	public IEnumerable<object> Declarations => [..Members, ..Cases, ..Traits];
+	
+	public bool IsAround(OpenCopy copy) => TemplateTable.IsWithin(copy.Choices, Choices);
+}
+
 public sealed class TemplateTable
 {
 	public Dictionary<object, ImmutableArray<TemplateChoice>> Choices { get; } =
@@ -43,8 +64,8 @@ public sealed class TemplateTable
 	public Dictionary<object, Token> FormNames { get; } = new(ReferenceEqualityComparer.Instance);
 	public List<(ImmutableArray<TemplateChoice> Choices, object Declaration, Token Name)> Locals { get; } = [];
 	public List<Diagnostic> Diagnostics { get; } = [];
-	public Dictionary<IDeclarationNode, List<TemplateNode>> StandIns { get; } = new(ReferenceEqualityComparer.Instance);
-	public HashSet<IDeclarationNode> StandInDeclarations { get; } = new(ReferenceEqualityComparer.Instance);
+	public List<OpenCopy> OpenRoots { get; } = [];
+	public Dictionary<object, OpenCopy> OpenCopies { get; } = new(ReferenceEqualityComparer.Instance);
 	public HashSet<TemplateNode> Failed { get; } = new(ReferenceEqualityComparer.Instance);
 	
 	public void Add(object copy, ImmutableArray<TemplateChoice> choices, IDeclarationNode owner, int position)
@@ -56,8 +77,29 @@ public sealed class TemplateTable
 	
 	public bool IsForm(object? declaration) => declaration is not null && FormNames.ContainsKey(declaration);
 	
-	public bool IsStandIn(object declaration) =>
-		declaration is IDeclarationNode node && StandInDeclarations.Contains(node);
+	public bool IsOpen(object? declaration) => declaration is not null && OpenCopies.ContainsKey(declaration);
+	
+	public ImmutableArray<TemplateChoice> GetChoices(object? declaration) =>
+		declaration is not null && Choices.TryGetValue(declaration, out var choices) ? choices : [];
+	
+	public bool AreTogether(object? declaration, object? other) => !IsOpen(declaration) && !IsOpen(other) ||
+	                                                               IsWithin(GetChoices(declaration),
+		                                                               GetChoices(other)) || IsWithin(GetChoices(other),
+		                                                               GetChoices(declaration));
+	
+	public static bool IsWithin(ImmutableArray<TemplateChoice> choices, ImmutableArray<TemplateChoice> outer) =>
+		choices.Take(outer.Length).SequenceEqual(outer);
+	
+	public static bool Exclude(ImmutableArray<TemplateChoice> choices, ImmutableArray<TemplateChoice> others)
+	{
+		foreach (var (choice, other) in choices.Zip(others))
+		{
+			if (choice != other)
+				return choice.Template.Else == other.Template || other.Template.Else == choice.Template;
+		}
+		
+		return false;
+	}
 	
 	public bool Hides(object? declaration, IDeclarationNode owner) =>
 		declaration is not null && Owners.TryGetValue(declaration, out var found) && found == owner;
@@ -80,8 +122,7 @@ public sealed class TemplateTable
 			FormNames[form] = name;
 		
 		Locals.AddRange(other.Locals);
-		foreach (var (owner, templates) in other.StandIns)
-			StandIns.GetOrAdd(owner).AddRange(templates);
+		OpenRoots.AddRange(other.OpenRoots);
 	}
 }
 

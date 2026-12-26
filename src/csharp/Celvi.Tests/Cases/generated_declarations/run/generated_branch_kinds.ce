@@ -1,0 +1,137 @@
+mod test
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Shows: trait
+{
+	show: fun(self) -> i32
+}
+
+Box[T: copy]: rec
+{
+	value: T
+	count: i32
+
+	if sizeOf(i64) == 8
+	{
+		new: op(value: T)
+		{
+			self.value = value
+			self.count = 1
+		}
+
+		limit: const i32 = 3
+		size: get(self) -> i32 => self.count * 2
+		make: fun(value: T) -> Box[T] => Box[T](value)
+		infer: fun -> Box[i32] => Box(i32(4))
+		read: fun(box: Box[i32]) -> i32 => box.size + Box[i32].limit
+	}
+	else
+	{
+		new: op(value: T)
+		{
+			self.value = value
+			self.count = 2
+		}
+
+		limit: const i32 = 4
+		size: get(self) -> i32 => self.count * 3
+		+: op(a: Box[T], b: Box[T]) -> Box[T] => a
+		sum: fun(self) -> Box[T] => self + self
+		infer: fun -> Box[i32] => Box(i32(5)).sum()
+		read: fun(box: Box[i32]) -> i32 => box.sum().size + Box[i32].limit
+	}
+}
+
+if sizeOf(i64) == 8
+{
+	Box[T: copy]: impl Shows
+	{
+		show: fun(self) -> i32 => self.count
+	}
+
+	ask: fun(box: Box[u8]) -> i32 => box.show()
+}
+else if sizeOf(i64) == 4
+{
+	Box[T: copy]: impl Shows
+	{
+		show: fun(self) -> i32 => self.count * 2
+	}
+
+	ask: fun(box: Box[i32]) -> i32 => box.show() + box.count
+}
+else
+	ask: fun -> i32 => 5
+
+Shape[T]: enum
+{
+	dot
+
+	if sizeOf(i64) == 8
+	{
+		circle(radius: T)
+		area: fun(self) -> i32 => match self { dot => 0, circle(_) => 1 }
+		one: fun -> Shape[i32] => Shape[i32].circle(1)
+	}
+	else
+	{
+		circle(radius: T, center: i32)
+		line(length: i32)
+		area: fun(self) -> i32 => match self { dot => 0, circle(_, val center) => center, line(val length) => length }
+		one: fun -> Shape[i32] => Shape.circle(i32(1), 2)
+		two: fun -> Shape[u8] => Shape[u8].circle(1, 2)
+	}
+}
+
+Level: enum
+{
+	low = 0
+
+	if sizeOf(i64) == 8
+		top = low + 8
+	else
+	{
+		mid = low + 5
+		high = mid + 1
+		next: fun(self) -> Level => match self { low => mid, mid => high, high => low }
+	}
+}
+
+Code: enum match i32
+{
+	fine = 0
+
+	if sizeOf(i64) == 8
+		bad = 1, 2
+	else
+	{
+		worse = 3
+		isWorse: fun(self) -> bool => self is worse
+	}
+
+	other(value) = else
+}
+
+Ranks: trait
+{
+	rank: fun(self) -> i32
+}
+
+Sorts: trait req
+	if sizeOf(i64) == 4
+		Ranks
+{
+	order: fun(self) -> i32
+
+	if sizeOf(i64) == 4
+		best: fun(self) -> i32 => self.rank() + self.order()
+}
+
+main: fun
+{
+	val box = Box[i32].make(6)
+	printf("%d %d %d\n", box.size, Box[i32].read(Box[i32].infer()), ask(Box(u8(1))))
+	printf("%d %d\n", Shape[i32].one().area(), i32(Level.top))
+	printf("%s\n", match Code(2) { bad => cstr("bad"), else => cstr("else") })
+}

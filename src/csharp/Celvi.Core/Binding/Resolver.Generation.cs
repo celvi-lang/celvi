@@ -15,7 +15,8 @@ public sealed partial class Resolver
 		string? Name = null,
 		TypeSymbol? Type = null,
 		TraitSymbol? Trait = null,
-		Func<ImplSymbol, bool>? IsRelevant = null
+		Func<ImplSymbol, bool>? IsRelevant = null,
+		MethodQuery? Member = null
 	);
 	
 	private readonly record struct GeneratedImpl(OrderedSet<TraitSymbol>? Traits, TypeSymbol? Target, bool IsBlock);
@@ -37,8 +38,6 @@ public sealed partial class Resolver
 	private bool isListingImpls;
 	private bool isImplUnknown;
 	private bool isCheckingAssumption;
-	
-	public IReadOnlyList<IDeclarationNode> Owners => _owners;
 	
 	public bool IsGenerating => _waiting.Count > 0;
 	
@@ -261,13 +260,31 @@ public sealed partial class Resolver
 			return _typePool.GetMemberBlocks(type.OriginalDefinition)
 				.FirstOrDefault(impl => added.Contains(impl.Node) && isRelevant(impl))?.Node;
 		
-		var conformances = look.Trait is { } trait
-			? _typePool.FindConformances(type, trait)
-			: _typePool.FindConformances(type);
+		if (look.Member is { } member)
+			return _typePool.FindConformances(type).Where(conformance => Provides(conformance, type, member))
+				.Select(static conformance => conformance.Impl)
+				.Concat(_typePool.FindMemberBlocks(type).Where(block => Declares(block, type, member)))
+				.FirstOrDefault(impl => impl is not null && added.Contains(impl.Node))?.Node;
 		
-		return conformances.Select(static conformance => conformance.Impl).OfType<ImplSymbol>()
-			.FirstOrDefault(impl => added.Contains(impl.Node))?.Node;
+		return _typePool.FindConformances(type, look.Trait!).Select(static conformance => conformance.Impl)
+			.FirstOrDefault(impl => impl is not null && added.Contains(impl.Node))?.Node;
 	}
+	
+	private bool Provides(Conformance conformance, TypeSymbol type, MethodQuery query)
+	{
+		var trait = _typePool.GetConformanceTrait(conformance, type);
+		return conformance.Impl is { } impl && Declares(impl, type, query) || Declares(
+			trait.Trait.Functions, trait.Trait.Properties, trait.Trait.Constants, _typePool.ExpandTrait(trait), query);
+	}
+	
+	private bool Declares(ImplSymbol impl, TypeSymbol type, MethodQuery query) =>
+		Declares(impl.Functions, impl.Properties, impl.Constants, _typePool.ExpandImpl(impl, type), query);
+	
+	private static bool Declares(IEnumerable<MethodSymbol> functions, IEnumerable<PropertySymbol> properties,
+		IEnumerable<GlobalSymbol> constants, MemberCopies copies, MethodQuery query) =>
+		functions.Concat(copies.Functions).Any(query.Finds) || query.Name is { } name &&
+		(properties.Concat(copies.Properties).Any(property => property.Name == name) ||
+		 constants.Concat(copies.Constants).Any(constant => constant.Name == name));
 	
 	private void LookInto(EarlyLook look)
 	{
@@ -397,9 +414,15 @@ public sealed partial class Resolver
 			Finish(trait.Node);
 	}
 	
-	public void RequireImplementations(TypeSymbol type, TraitSymbol? trait) =>
-		LookForImpls(type, impl => !impl.IsBlock && (trait is null || impl.Traits?.Contains(trait) != false),
+	public void RequireImplementations(TypeSymbol type, TraitSymbol trait) =>
+		LookForImpls(type, impl => !impl.IsBlock && impl.Traits?.Contains(trait) != false,
 			new() { Type = type, Trait = trait });
+	
+	private void RequireMember(TypeSymbol type, MethodQuery query)
+	{
+		if (IsGenerating)
+			LookForImpls(type, static _ => true, new() { Type = type, Member = query });
+	}
 	
 	public void RequireBlocks(TypeSymbol type, Func<ImplSymbol, bool> isRelevant) =>
 		LookForImpls(type, static impl => impl.IsBlock, new() { Type = type, IsRelevant = isRelevant });

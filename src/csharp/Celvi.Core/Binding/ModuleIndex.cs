@@ -79,10 +79,15 @@ public sealed class ModuleIndex
 		var members = path.Members.GetOrAdd(symbol.Name);
 		members.RemoveAll(member => FindAssembly(member) != AssemblyName);
 		members.Add(symbol);
+		Place(file, symbol);
+		declarationOrder = null;
+	}
+	
+	public void Place(FileSymbol file, Symbol symbol)
+	{
 		_modules[symbol] = file.Module;
 		_assemblies[symbol] = AssemblyName;
 		_files[symbol] = file;
-		declarationOrder = null;
 	}
 	
 	private Dictionary<Symbol, int> RankDeclarations()

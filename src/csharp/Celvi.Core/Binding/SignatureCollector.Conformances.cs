@@ -14,15 +14,13 @@ public sealed partial class SignatureCollector
 	private void CheckConformances()
 	{
 		foreach (var sameTrait in _localConformances.GroupBy(static c =>
-			         (Target: c.Target is TypeParameterSymbol ? null : c.Target, c.Trait)))
+			         (Target: c.IsBlanket ? null : c.Target, c.Trait)))
 			ReportOverlaps([..sameTrait]);
-		
-		ReportRedundantConformances();
 		
 		var found = new List<Diagnostic>();
 		var memberFixes = new List<MemberFix>();
 		var previous = Diagnostics.Redirect(found);
-		foreach (var conformance in _localConformances)
+		foreach (var conformance in _localConformances.Where(static conformance => !conformance.IsMatched))
 		{
 			using var frame = Own(conformance.Owner);
 			if (_foreignErrors.TryGetValue(conformance, out var foreignError))
@@ -141,10 +139,9 @@ public sealed partial class SignatureCollector
 		}
 	}
 	
-	private void LinkRefinedDefaults(IEnumerable<FileNode> files)
+	private void LinkRefinedDefaults(IEnumerable<IDeclarationNode> declarations)
 	{
-		var traits = files
-			.SelectMany(static file => file.Declarations)
+		var traits = declarations
 			.Select(declaration => _symbolTable.DeclarationSymbols.GetValueOrDefault(declaration))
 			.OfType<TraitSymbol>()
 			.ToList();
@@ -340,7 +337,8 @@ public sealed partial class SignatureCollector
 	
 	private static bool IsPropertyForm(IDeclarationNode form) => form is PropertyNode;
 	
-	private static bool MayGenerate(Conformance conformance, Func<IDeclarationNode, bool> isKind) =>
+	private bool MayGenerate(Conformance conformance, Func<IDeclarationNode, bool> isKind) =>
+		conformance.Impl is { Node: var node } && bodies!.Templates.IsOpen(node) && Resolver.HasTemplates(node) ||
 		(conformance.Impl?.Node.Forms ?? [])
 		.Concat(conformance.Target.OriginalDefinition is RecordSymbol record ? record.Node.Forms : [])
 		.Any(isKind);
@@ -396,7 +394,8 @@ public sealed partial class SignatureCollector
 		foreach (var conformance in conformances)
 		{
 			var overlap = conformances
-				.Where(other => other != conformance && !AreRanked(conformance, other))
+				.Where(other => other != conformance && AreTogether(conformance.Impl, other.Impl) &&
+				                !AreRanked(conformance, other))
 				.Select(other => FindOverlap(conformance, other))
 				.FirstOrDefault(static found => found is not null);
 			
@@ -1317,7 +1316,7 @@ public sealed partial class SignatureCollector
 		{
 			if (function.Visibility == Visibility.Private || function.Kind == FunctionKind.Destructor ||
 			    _witnessMembers.Contains(function) ||
-			    bodies?.Templates.IsStandIn(function.Property?.Node ?? function.Syntax) == true)
+			    bodies!.Templates.IsOpen(function.Property?.Node ?? function.Syntax))
 				continue;
 			
 			using var frame = Own(function);
@@ -1326,7 +1325,7 @@ public sealed partial class SignatureCollector
 		}
 		
 		foreach (var constant in impl.Constants.Where(constant =>
-			         !_witnessConstants.Contains(constant) && bodies?.Templates.IsStandIn(constant.Syntax) != true))
+			         !_witnessConstants.Contains(constant) && !bodies!.Templates.IsOpen(constant.Syntax)))
 		{
 			using var frame = Own(constant);
 			Diagnostics.Add(new(DiagnosticSeverity.Error, constant.Syntax.Identifier.SourceLocation,

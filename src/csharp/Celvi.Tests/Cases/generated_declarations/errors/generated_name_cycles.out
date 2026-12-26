@@ -14,11 +14,6 @@ Error at importedNames.ce:9:2
 9 │ if sizeOf(Qother) == 8
     ╘╛ Generated declarations depend on themselves
 
-Error at importedNames.ce:9:12
-8 │ other: i32
-9 │ if sizeOf(Qother) == 8
-              ╘════╛ Reference to 'Qother' is ambiguous
-
 Error at importedNames.ce:15:1
 14 │ 
 15 │ for field in typeOf(R0).fields
@@ -39,12 +34,6 @@ Error at loopFields.ce:11:12
 10 │ {
 11 │     if sizeOf(Large) > 4
                    ╘═══╛ Symbol 'Large' not found in this scope
-
-Error at loopFields.ce:11:12
-10 │ {
-11 │     if sizeOf(Large) > 4
-                   ╘═══╛ Symbol 'Large' not found in this scope
-                       | Did you mean 'Large''?
 
 Error at loopFields.ce:18:11
 17 │ 
@@ -71,32 +60,15 @@ Error at loopImpls.ce:24:1
 24 │ if Foo: Second
      ╘╛ Generated declarations depend on themselves
 
-Error at loopImpls.ce:28:12
-27 │ else
-28 │     Foo: impl First
-                   ╘═══╛ 'Foo' implements 'First' more than once
-
 Error at loopSizes.ce:3:11
 2 │ 
 3 │ if sizeOf(Right) > 4
               ╘═══╛ Symbol 'Right' not found in this scope
 
-Error at loopSizes.ce:3:11
-2 │ 
-3 │ if sizeOf(Right) > 4
-              ╘═══╛ Symbol 'Right' not found in this scope
-                  | Did you mean 'Right''?
-
 Error at loopSizes.ce:9:11
 8 │ 
 9 │ if sizeOf(Left) > 4
               ╘══╛ Symbol 'Left' not found in this scope
-
-Error at loopSizes.ce:9:11
-8 │ 
-9 │ if sizeOf(Left) > 4
-              ╘══╛ Symbol 'Left' not found in this scope
-                 | Did you mean 'Left''?
 
 Error at overloads.ce:9:2
 8 │ 

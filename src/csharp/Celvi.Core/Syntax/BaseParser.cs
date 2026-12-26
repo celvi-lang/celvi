@@ -32,13 +32,14 @@ public abstract class BaseParser<T>(ImmutableArray<Token> tokens, List<Token>? c
 	protected ImmutableArray<Token> Bound(int limit)
 	{
 		var tokens = Tokens;
-		var cut = tokens[limit].SourceLocation;
-		Tokens =
-		[
-			..tokens.AsSpan(0, limit), Token.EndOfFile(cut.Source, cut.Range.Start) with { SourceLocation = cut }
-		];
-		
+		Tokens = [..tokens.AsSpan(0, limit), CreateEnd(limit)];
 		return tokens;
+	}
+	
+	protected Token CreateEnd(int index)
+	{
+		var cut = Tokens[index].SourceLocation;
+		return Token.EndOfFile(cut.Source, cut.Range.Start) with { SourceLocation = cut };
 	}
 	
 	protected ImmutableArray<Token> Delete(int index)

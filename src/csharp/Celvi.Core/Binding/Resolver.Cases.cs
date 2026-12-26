@@ -75,7 +75,7 @@ public sealed partial class Resolver
 	
 	private EnumCaseSymbol? FindNamedCase(TypeSymbol? type, string name) => type is EnumSymbol enumType
 		? FindLocal(enumType, name) as EnumCaseSymbol ??
-		  enumType.Cases.FirstOrDefault(enumCase => enumCase.Name == name)
+		  _typePool.GetCases(enumType).FirstOrDefault(enumCase => enumCase.Name == name)
 		: null;
 	
 	private EnumCaseSymbol? FindCase(EnumSymbol enumType, Token name)
@@ -84,7 +84,7 @@ public sealed partial class Resolver
 			return enumCase;
 		
 		Diagnostics.Add(DiagnosticReporter.ReportUndefinedCase(name.SourceLocation, enumType.Name, name.Text,
-			enumType.Cases.Select(static c => c.Name)));
+			_typePool.GetCases(enumType).Select(static c => c.Name)));
 		
 		return null;
 	}

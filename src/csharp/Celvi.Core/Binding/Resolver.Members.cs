@@ -212,8 +212,11 @@ public sealed partial class Resolver
 			? _typePool.GetBounds(parameter).Select(trait => _typePool.SubstituteTrait(trait, narrowings))
 			: _typePool.GetBounds(parameter);
 	
-	private TypeConstantUse[] FindTypeConstants(TypeSymbol type, string name) =>
-		[..GetTypeConstants(type).Where(use => use.Constant.Name == name)];
+	private TypeConstantUse[] FindTypeConstants(TypeSymbol type, string name)
+	{
+		RequireMember(type, new(name, null));
+		return [..GetTypeConstants(type).Where(use => use.Constant.Name == name)];
+	}
 	
 	private IEnumerable<TypeConstantUse> GetTypeConstants(TypeSymbol type)
 	{
@@ -400,6 +403,7 @@ public sealed partial class Resolver
 		if (FindLocalFunction(type, query) is { } local)
 			return [local];
 		
+		RequireMember(type, query);
 		if (methodCacheVersion != _typePool.ConformanceVersion)
 		{
 			_methodCache.Clear();
@@ -411,7 +415,7 @@ public sealed partial class Resolver
 			return cached;
 		
 		var found = _typePool.Open.Watch<List<MethodSymbol>>(() => [..FindMethods(type, query)], out var isFinal);
-		if (isFinal && methodCacheVersion == _typePool.ConformanceVersion)
+		if (isFinal && !_typePool.Open.SawUnfinished && methodCacheVersion == _typePool.ConformanceVersion)
 			_methodCache[key] = found;
 		
 		return found;
@@ -587,6 +591,7 @@ public sealed partial class Resolver
 		if ((FindLocal(type, name) as PropertySymbol ?? type.GetProperty(name)) is { } property)
 			return [property];
 		
+		RequireMember(type, new(name, null));
 		if (type is DynType dyn)
 			return GetDynTraits(dyn)
 				.Select(trait => GetInstanceProperty(trait, name))

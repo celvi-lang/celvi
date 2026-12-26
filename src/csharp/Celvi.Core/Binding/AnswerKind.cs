@@ -35,5 +35,6 @@ public enum AnswerKind
 	Header,
 	MemberHeaders,
 	Generated,
+	OpenCopy,
 	Template
 }

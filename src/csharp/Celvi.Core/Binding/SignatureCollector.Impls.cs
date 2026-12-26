@@ -49,7 +49,7 @@ public sealed partial class SignatureCollector
 	private void AddImpliedConformances()
 	{
 		var implied = new List<Conformance>();
-		foreach (var conformance in _localConformances)
+		foreach (var conformance in _localConformances.Where(static conformance => !conformance.ListsImplied))
 			implied.AddRange(_typePool.GetImplied(conformance).Where(found => !implied.Any(found.Repeats)));
 		
 		_localConformances.ForEach(static conformance => conformance.ListsImplied = true);
@@ -653,6 +653,7 @@ public sealed partial class SignatureCollector
 		foreach (var member in members)
 		{
 			if (!members.Any(other => other.Impl != member.Impl && other.Name == member.Name &&
+			                          AreTogether(other.Impl, member.Impl) &&
 			                          HaveSameParameters(other.Signature, member.Signature)))
 				continue;
 			
@@ -664,7 +665,8 @@ public sealed partial class SignatureCollector
 		
 		var constants = blocks.SelectMany(static impl => impl.Constants).ToList();
 		foreach (var constant in constants.Where(constant =>
-			         constants.Any(other => other.Impl != constant.Impl && other.Name == constant.Name)))
+			         constants.Any(other => other.Impl != constant.Impl && other.Name == constant.Name &&
+			                                AreTogether(other.Impl, constant.Impl))))
 		{
 			var target = DiagnosticReporter.DescribeType(GetImplTarget(constant.Impl!).OriginalDefinition);
 			using var frame = Own(constant);
@@ -774,6 +776,7 @@ public sealed partial class SignatureCollector
 			{
 				var isMemberBlock = member.Block is { } own && blocks.Contains(own);
 				var others = sameName.Where(other => other.Block != member.Block &&
+				                                     AreTogether(other.Block, member.Block) &&
 				                                     (isMemberBlock || other.Block is { } block &&
 					                                     blocks.Contains(block)))
 					.ToList();
@@ -817,6 +820,7 @@ public sealed partial class SignatureCollector
 		{
 			var others = constructors
 				.Where(other => other.Function != constructor.Function &&
+				                AreTogether(other.Block, constructor.Block) &&
 				                (constructor.Block is not null || other.Block is not null))
 				.Select(static other => other.Signature);
 			

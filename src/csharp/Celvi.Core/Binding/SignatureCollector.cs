@@ -130,16 +130,14 @@ public sealed partial class SignatureCollector : IDeclarations
 		Modules = new ModuleIndex(assemblyName, _symbolTable, dependencyList, indirectList, aliases);
 	}
 	
-	public void Collect(IReadOnlyCollection<FileNode> files, IBodies projectBodies, bool generates)
+	public void Collect(IReadOnlyCollection<FileNode> files, IBodies projectBodies)
 	{
 		bodies = projectBodies;
 		dropsEntryPoint = files.Any(file => file.DroppedNames.Any(name => IsEntryPointName(file, name)));
 		foreach (var file in files)
 			RegisterFile(file);
 		
-		if (generates)
-			bodies.Await([..files, ..files.SelectMany(static file => file.Declarations)]);
-		
+		bodies.Await([..files, ..files.SelectMany(static file => file.Declarations)]);
 		var isGenerating = bodies.IsGenerating;
 		if (!isGenerating)
 			ReportImports(files);
@@ -165,7 +163,11 @@ public sealed partial class SignatureCollector : IDeclarations
 			_typePool.GetDefaultArgument(parameter);
 		
 		AddImpliedConformances();
-		CheckDeclarations(files);
+		ReportRedundantKeywords();
+		ReportRedundantBounds();
+		CheckDeclarations([..files.SelectMany(static file => file.Declarations)]);
+		ReportRedundantRequirements();
+		ReportRedundantConformances();
 	}
 	
 	private void ReportImports(IReadOnlyCollection<FileNode> files)
@@ -180,24 +182,19 @@ public sealed partial class SignatureCollector : IDeclarations
 		}
 	}
 	
-	private void CheckDeclarations(IReadOnlyCollection<FileNode> files)
+	private void CheckDeclarations(IReadOnlyCollection<IDeclarationNode> declarations, Action? checkOpen = null)
 	{
 		ReportInheritedConflicts();
-		ReportRedundantKeywords();
-		ReportRedundantBounds();
-		foreach (var file in files)
+		foreach (var declaration in declarations)
 		{
-			foreach (var declaration in file.Declarations)
-			{
-				using var frame = Own(declaration);
-				Check(_symbolTable.DeclarationSymbols[declaration]);
-			}
+			using var frame = Own(declaration);
+			Check(_symbolTable.DeclarationSymbols[declaration]);
 		}
 		
-		ReportRedundantRequirements();
+		checkOpen?.Invoke();
 		CheckDefaults();
 		ReportDeferredChecks();
-		LinkRefinedDefaults(files);
+		LinkRefinedDefaults(declarations);
 		CheckConformances();
 		foreach (var global in _globalsToCheck)
 			_typePool.FindGlobal(global);

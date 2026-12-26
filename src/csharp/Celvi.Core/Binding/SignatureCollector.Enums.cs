@@ -130,7 +130,7 @@ public sealed partial class SignatureCollector
 		var node = enumType.Node;
 		var declaredTag = node.TagType is { } tagNode ? ResolveTagType(tagNode, context) : null;
 		var valueType = declaredTag ?? (enumType.IsExternal ? NativeSymbols.Int32 : null);
-		var values = CollectCaseValues(enumType, context, valueType);
+		var values = CollectCaseValues(enumType.Cases, enumType, context, valueType);
 		if (!enumType.IsExternal && !node.Cases.IsEmpty && !values.Contains(BigInteger.Zero))
 			Diagnostics.Add(new(DiagnosticSeverity.Error, node.Identifier.SourceLocation,
 				$"'{enumType.Name}' needs a case with the value 0"));
@@ -164,8 +164,27 @@ public sealed partial class SignatureCollector
 	private IntegerType ResolveMatchValues(EnumSymbol enumType, ResolutionContext context)
 	{
 		var matchedType = _typePool.GetMatchedType(enumType);
+		var listings = CollectMatchValues(enumType.Cases, matchedType, context);
+		foreach (var form in enumType.CaseForms)
+		{
+			using var part = OwnPart(form.Node);
+			var formContext = WithTemplate(context with { ContainingType = enumType }, form.Node);
+			_matchFormValues[form] =
+			[
+				..form.Node.Values.Select(expression =>
+					InCopy(formContext, () => bodies!.ResolveInitializer(expression, matchedType, formContext)))
+			];
+		}
+		
+		ReportMatchListings(enumType, matchedType, listings);
+		return _typePool.GetTagType(enumType);
+	}
+	
+	private List<(BigInteger Value, IExpressionNode Node)> CollectMatchValues(IEnumerable<EnumCaseSymbol> cases,
+		TypeSymbol matchedType, ResolutionContext context)
+	{
 		var listings = new List<(BigInteger Value, IExpressionNode Node)>();
-		foreach (var enumCase in enumType.Cases)
+		foreach (var enumCase in cases)
 		{
 			var node = enumCase.Node;
 			using var part = OwnPart(node);
@@ -190,19 +209,7 @@ public sealed partial class SignatureCollector
 			_typePool.RegisterMatchValues(enumCase, [..caseValues]);
 		}
 		
-		foreach (var form in enumType.CaseForms)
-		{
-			using var part = OwnPart(form.Node);
-			var formContext = WithTemplate(context with { ContainingType = enumType }, form.Node);
-			_matchFormValues[form] =
-			[
-				..form.Node.Values.Select(expression =>
-					InCopy(formContext, () => bodies!.ResolveInitializer(expression, matchedType, formContext)))
-			];
-		}
-		
-		ReportMatchListings(enumType, matchedType, listings);
-		return _typePool.GetTagType(enumType);
+		return listings;
 	}
 	
 	private readonly Dictionary<EnumCaseSymbol, ImmutableArray<IResolvedExpressionNode>> _matchFormValues = [];
@@ -343,13 +350,13 @@ public sealed partial class SignatureCollector
 		_ => false
 	};
 	
-	private ImmutableArray<BigInteger> CollectCaseValues(EnumSymbol enumType, ResolutionContext context,
-		IntegerType? valueType)
+	private List<BigInteger> CollectCaseValues(IEnumerable<EnumCaseSymbol> cases, EnumSymbol enumType,
+		ResolutionContext context, IntegerType? valueType)
 	{
 		var scope = Scope.Empty;
-		var values = ImmutableArray.CreateBuilder<BigInteger>(enumType.Cases.Length);
+		var values = new List<BigInteger>();
 		var next = BigInteger.Zero;
-		foreach (var enumCase in enumType.Cases)
+		foreach (var enumCase in cases)
 		{
 			var value = enumCase.Node.Value is { } expression
 				? EvaluateCaseValue(enumCase, expression,
@@ -372,7 +379,7 @@ public sealed partial class SignatureCollector
 			next = value + 1;
 		}
 		
-		return values.MoveToImmutable();
+		return values;
 	}
 	
 	private BigInteger? EvaluateCaseValue(EnumCaseSymbol enumCase, IExpressionNode expression,

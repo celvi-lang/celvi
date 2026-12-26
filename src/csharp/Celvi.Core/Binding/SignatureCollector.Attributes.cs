@@ -107,7 +107,7 @@ public sealed partial class SignatureCollector
 		var context = getContext();
 		using var frame = Own(owner);
 		var templates = bodies!.Templates;
-		var isForm = templates.IsForm(node) || templates.IsForm(owner) || templates.IsStandIn(owner) ||
+		var isForm = templates.IsForm(node) || templates.IsForm(owner) || templates.IsOpen(owner) ||
 		             context.Template?.Binding is { HasOpenLoops: true };
 		
 		var attributes = written

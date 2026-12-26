@@ -16,11 +16,11 @@ public sealed class Compilation
 	private readonly NamingChecker _naming;
 	private readonly List<DiagnosticList> _diagnostics;
 	private readonly TemplateTable _templates = new();
-	private readonly StandInChecker _standIns;
 	private readonly Phases _phases;
 	private readonly Dictionary<string, List<(Token Name, Symbol Symbol)>> _names = [];
 	private readonly Dictionary<FileNode, FileModel> _models = [];
 	private readonly Action<Token, Symbol>? _recordName;
+	private bool isCheckingOpenCopies;
 	
 	private Compilation(CompilationInput input, NamingChecker naming)
 	{
@@ -28,7 +28,10 @@ public sealed class Compilation
 		_naming = naming;
 		_diagnostics = [input.ParseDiagnostics, new(input.Files.SelectMany(naming.Check))];
 		_recordName = input.ModelPath is null ? null : RecordName;
-		_standIns = new(input);
+		foreach (var owner in input.Files.SelectMany(static file => file.WrittenDeclarations.Prepend(file))
+			         .Where(Resolver.HasTemplates))
+			Resolver.ResetTemplates(owner);
+		
 		_phases = new(input, _templates, _recordName, input.Probe);
 	}
 	
@@ -44,6 +47,7 @@ public sealed class Compilation
 		var modules = compilation._phases.Lower(files, functionValues);
 		ct.ThrowIfCancellationRequested();
 		var flow = compilation.AnalyzeFlow(modules, ct);
+		compilation.CheckOpenCopies(ct);
 		return new(assembly, compilation._phases.Signatures.Modules)
 		{
 			IsComplete = true,
@@ -58,9 +62,7 @@ public sealed class Compilation
 	
 	private AssemblySymbol Declare()
 	{
-		_phases.Declare(true);
-		_standIns.Check(_templates, _phases.Resolver.Owners);
-		_diagnostics.Add(new(_templates.Diagnostics));
+		_phases.Declare();
 		var signatures = _phases.Signatures;
 		_diagnostics.Add(new(_naming.CheckImplTypeParameters(_input.Files, signatures.DeclaresTypeParameter,
 			signatures.GetFreeParameterNames)));
@@ -105,7 +107,6 @@ public sealed class Compilation
 		}
 		
 		var (files, panicAdapters) = resolver.AddPanicAdapters([.._input.Files.Select(file => resolved[file])]);
-		resolver.Diagnostics.AddRange(resolver.FindUnreportedHeaders(_templates.Diagnostics));
 		resolver.ReportInfiniteInstantiations();
 		_input.TypePool.CheckInstances();
 		resolver.Diagnostics.AddRange(_input.TypePool.TakeInstanceErrors());
@@ -142,6 +143,15 @@ public sealed class Compilation
 		return flow;
 	}
 	
+	private void CheckOpenCopies(CancellationToken ct)
+	{
+		isCheckingOpenCopies = true;
+		new OpenCopyChecker(_input, _phases, _templates).Check(ct);
+		isCheckingOpenCopies = false;
+		_diagnostics.Add(new(_templates.Diagnostics));
+		_diagnostics.Add(new(_phases.Resolver.FindUnreportedHeaders(_templates.Diagnostics)));
+	}
+	
 	private DiagnosticList MergeDiagnostics(FlowResult flow)
 	{
 		var containment = _phases.Containment;
@@ -174,6 +184,9 @@ public sealed class Compilation
 			property => typePool.TryGetTypeOfMember(property, out var type) ? type : null);
 	}
 	
-	private void RecordName(Token name, Symbol symbol) =>
-		_names.GetOrAdd(name.SourceLocation.Source.FilePath).Add((name, symbol));
+	private void RecordName(Token name, Symbol symbol)
+	{
+		if (!isCheckingOpenCopies)
+			_names.GetOrAdd(name.SourceLocation.Source.FilePath).Add((name, symbol));
+	}
 }

@@ -1,0 +1,89 @@
+mod test
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Shows: trait
+{
+	show: fun(self) -> i32
+}
+
+Counts: trait
+{
+	a: fun(self) -> i32
+}
+
+Saved: rec
+Named: rec
+
+#Saved
+Foo: rec
+{
+	x: i32
+}
+
+#Named
+Bar: rec
+{
+	a: i32
+}
+
+twice[T: Shows]: fun(value: T) -> i32 => value.show() * 2
+
+for T in modOf(test).types
+	if T is #Saved
+	{
+		T: impl Shows
+		{
+			show: fun(self) -> i32 => 3
+		}
+
+		"use{typeOf(T).name}": fun(value: T) -> i32 => value.show() + twice(value)
+	}
+
+for T in modOf(test).types
+	if T is #Named
+		T: impl Shows
+		{
+			show: fun(self) -> i32 => 2
+		}
+
+Size: trait
+{
+	size: fun(self) -> i32
+}
+
+for T in modOf(test).types
+	if T is #Saved
+		T: impl Size
+		{
+			size: fun(self) -> i32 => 10
+		}
+	else
+	{
+		T: impl Size
+		{
+			size: fun(self) -> i32 => 20
+		}
+
+		i32: impl
+		{
+			"grow{typeOf(T).name}": fun(self) -> i32 => self + 1
+		}
+	}
+
+for T in modOf(test).types
+	if T is #Named
+		T: impl Counts
+		{
+			for field in typeOf(T).fields
+				"{field.name}": fun(self) -> i32 => 7
+		}
+
+count[T: Counts]: fun(value: T) -> i32 => value.a()
+
+main: fun
+{
+	printf("%d %d\n", useFoo(Foo(1)), twice(Bar(1)))
+	printf("%d %d %d\n", Foo(1).size(), Bar(1).size(), i32(4).growBar())
+	printf("%d\n", count(Bar(1)))
+}
