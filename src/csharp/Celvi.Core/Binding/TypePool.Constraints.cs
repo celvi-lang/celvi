@@ -109,7 +109,8 @@ public sealed partial class TypePool
 		(argument, parameter.ValueType) switch
 		{
 			(_, null or InvalidType) => null,
-			(ValueArgumentType value, IntegerStorageType type) when IntegerFits?.Invoke(value.Value, type) == false =>
+			(ValueArgumentType value, IntegerStorageType type) when !Declarations!.Evaluator.Arithmetic.Fits(
+					value.Value, type) =>
 				$"'{value.Value}' doesn't fit in '{type.Name}'",
 			(ValueArgumentType, _) => null,
 			(TypeParameterSymbol { IsValue: true, ValueType: var type }, var expected)

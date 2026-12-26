@@ -48,8 +48,6 @@ public sealed partial class TypePool
 		
 		var closure = new ClosureType(function, captureTypes, signature, definitionName);
 		_closureTypes.Add(closure);
-		SizeTable.Register(closure, () => GetPartSizes(captureTypes) is { } sizes ? StorageSize.Sum(sizes) : null);
-		
 		return closure;
 	}
 	
@@ -67,7 +65,6 @@ public sealed partial class TypePool
 		};
 		
 		_lambdaTypes[(shared, lambda)] = type;
-		SizeTable.Register(type, StorageSize.Sum(StorageSize.Ptr, StorageSize.Ptr));
 		return type;
 	}
 	
@@ -88,9 +85,6 @@ public sealed partial class TypePool
 			new FunctionType(isExternal, parameters, returnType, isVariadic, hasVariadicParameter);
 		
 		_functionTypes.Add(functionType);
-		var size = isExternal ? StorageSize.Ptr : (ISize)StorageSize.Sum(StorageSize.Ptr, StorageSize.Ptr);
-		SizeTable.Register(functionType, size);
-		
 		if (isExternal)
 		{
 			ConversionTable.Add(new FreeConversion(functionType, NativeSymbols.VoidPtr, ConversionKind.Explicit));
@@ -126,7 +120,6 @@ public sealed partial class TypePool
 		
 		if (baseType is DynType)
 		{
-			SizeTable.Register(ptrType, FatPointerSize);
 			ConversionTable.Add(new DynCastConversion(ptrType, voidPtr, ConversionKind.Implicit, 1));
 			if (!isReadOnly)
 				ConversionTable.Add(new DynCastConversion(ptrType, PointerType.ReadOnlyVoidPtr,
@@ -134,8 +127,6 @@ public sealed partial class TypePool
 			
 			return ptrType;
 		}
-		
-		SizeTable.Register(ptrType, StorageSize.Ptr);
 		
 		ConversionTable.Add(new NativeConversion(ptrType, voidPtr, ConversionKind.Implicit, 1));
 		ConversionTable.Add(new NativeConversion(voidPtr, ptrType, ConversionKind.Explicit, 0));
@@ -196,7 +187,6 @@ public sealed partial class TypePool
 		
 		var fstrType = new FStrType(value);
 		_fstrTypes[value] = fstrType;
-		SizeTable.Register(fstrType, StorageSize.Sum(StorageSize.Ptr, StorageSize.Ptr, StorageSize.Ptr));
 		var holes = new PropertySymbol("holes")
 		{
 			Getter = new NativeAccessor(NativeMemberIntrinsic.FStrHoles)
@@ -227,12 +217,9 @@ public sealed partial class TypePool
 		var signature = new FunctionSignature([type, NativeSymbols.UIntSize], result, false,
 			[ParameterMode.Imm, ParameterMode.Value]);
 		
-		_nativeFunctions[function] = new FunctionInfo($"{type.Name}.{name}", function, signature, null, null, null);
+		KeepSignature(new($"{type.Name}.{name}", function, signature, null, null, null));
 		return new MethodSymbol(name, function);
 	}
-	
-	public FunctionInfo? FindNativeFunction(FunctionSymbol function) =>
-		_nativeFunctions.TryGetValue(function, out var info) ? info : null;
 	
 	public TraitType GetTraitType(TraitSymbol trait, ImmutableArray<TypeSymbol> arguments)
 	{
@@ -259,7 +246,7 @@ public sealed partial class TypePool
 			..copies.Functions
 				.Select(static method => method.Function)
 				.Concat(copies.Properties.SelectMany(GetAccessorFunctions))
-				.Select(function => _functionCopies[function])
+				.Select(GetSignature)
 				.Where(IsDynCallable)
 		];
 	}
@@ -307,9 +294,6 @@ public sealed partial class TypePool
 		var arrayType = new ArrayType(elementType, length);
 		_arrayTypes[key] = arrayType;
 		CreateArrayMembers(arrayType);
-		SizeTable.Register(arrayType,
-			() => GetPartSizes([elementType]) is [var size] ? StorageSize.Product(size, length) : null);
-		
 		AddArrayPointerConversions(arrayType, elementType);
 		return arrayType;
 	}
@@ -352,20 +336,6 @@ public sealed partial class TypePool
 		
 		return argument;
 	}
-	
-	public bool IsTooLarge(TypeSymbol type, uint pointerBits) => !ContainsTypeParameters(type) &&
-	                                                             (type is ArrayType { Length: var length } &&
-	                                                              length > ulong.MaxValue ||
-	                                                              SizeTable.TryGetSize(type) is { } size &&
-	                                                              (size.CountBits(pointerBits) + 7) / 8 >=
-	                                                              BigInteger.One << ((int)pointerBits - 1));
-	
-	public bool ExceedsStaticStorage(TypeSymbol type, uint pointerBits) => !ContainsTypeParameters(type) &&
-	                                                                       SizeTable.TryGetSize(type) is { } size &&
-	                                                                       (size.CountBits(pointerBits) + 7) / 8 >=
-	                                                                       _maxStaticStorageBytes;
-	
-	private static readonly BigInteger _maxStaticStorageBytes = BigInteger.One << 31;
 	
 	public TypeSymbol GetLengthArgument(ArrayType array) =>
 		array.LengthParameter ?? (TypeSymbol)GetValueArgument(array.Length);

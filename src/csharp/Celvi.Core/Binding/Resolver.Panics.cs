@@ -251,7 +251,7 @@ public sealed partial class Resolver
 		var signature = new FunctionSignature([NativeSymbols.Str, NativeSymbols.Str], NativeSymbols.Never);
 		symbol.QualifiedName = context.Qualify(symbol);
 		var mangledName = Mangling.MangleAdapter(context.Modules?.AssemblyName, "panic",
-			_signatures.GetFunctionInfo(target).MangledName ?? target.Name);
+			_typePool.GetSignature(target).MangledName ?? target.Name);
 		
 		var info = new FunctionInfo(mangledName, symbol, signature, Scope.Empty.With(parameters), null, context.File);
 		var syntax = new VarExpressionNode(message);

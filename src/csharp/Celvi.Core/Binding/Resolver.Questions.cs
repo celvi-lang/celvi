@@ -85,7 +85,7 @@ public sealed partial class Resolver
 		
 		IsSoundQuestionBody(function, declaration, body);
 		if (_questionStatements.TryGetValue(function, out var resolvedStatement))
-			return new ResolvedFunctionNode(_signatures.GetFunctionInfo(function), resolvedStatement,
+			return new ResolvedFunctionNode(_typePool.GetSignature(function), resolvedStatement,
 				(FunctionNode)function.Syntax) { IsInline = true };
 		
 		if (!_questionDeclarations.TryGetValue(function, out var resolved))
@@ -94,7 +94,7 @@ public sealed partial class Resolver
 		var syntax = (FunctionNode)function.Syntax;
 		var statement = (ExpressionStatementNode)syntax.Body!;
 		var returned = new ResolvedReturnExpressionNode(resolved, statement.ExpressionNode);
-		return new ResolvedFunctionNode(_signatures.GetFunctionInfo(function),
+		return new ResolvedFunctionNode(_typePool.GetSignature(function),
 			new ResolvedExpressionStatementNode(returned, statement), syntax) { IsInline = true };
 	}
 	
@@ -135,8 +135,7 @@ public sealed partial class Resolver
 		
 		_questionBodies[function] = true;
 		using var frame = Own(function);
-		var info = _signatures.GetFunctionInfo(function);
-		var previous = Diagnostics.Redirect(null);
+		var info = _typePool.GetSignature(function);
 		var errors = Diagnostics.ErrorCount;
 		
 		_resolutionContexts.Push(WithResolverState(declaration) with
@@ -148,14 +147,14 @@ public sealed partial class Resolver
 		});
 		
 		if (body is IExpressionNode expression)
-			_questionDeclarations[function] = InferLocals(() => VisitNode(expression, info.Signature.ReturnType));
+			_questionDeclarations[function] =
+				Detach(() => InferLocals(() => VisitNode(expression, info.Signature.ReturnType)));
 		else if (body is IStatementNode statement)
-			_questionStatements[function] = InferLocals(() => VisitNode(statement));
+			_questionStatements[function] = Detach(() => InferLocals(() => VisitNode(statement)));
 		
 		_resolutionContexts.Pop();
 		
 		isSound = Diagnostics.ErrorCount == errors;
-		Diagnostics.Redirect(previous);
 		_questionBodies[function] = isSound;
 		return isSound;
 	}

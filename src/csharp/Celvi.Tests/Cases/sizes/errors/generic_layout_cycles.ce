@@ -1,0 +1,39 @@
+mod test
+
+headerSize: const fun -> usize => sizeOf(Header)
+
+Header: rec
+{
+	kind: u16
+	rest: Packet[u8]
+}
+
+Packet[T]: rec
+{
+	header: array[u8, headerSize()]
+	value: T
+}
+
+Padded[T]: rec
+{
+	value: T
+	padding: array[u8, sizeOf(Padded[T])]
+}
+
+Left[T]: rec
+{
+	bytes: array[u8, sizeOf(Right[T])]
+}
+
+Right[T]: rec
+{
+	bytes: array[u8, sizeOf(Left[T])]
+}
+
+main: fun -> i32
+{
+	var packet: Packet[u8]
+	var padded: Padded[u32]
+	var left: Left[u16]
+	ret i32(packet.value) + i32(padded.value) + i32(left.bytes.length)
+}

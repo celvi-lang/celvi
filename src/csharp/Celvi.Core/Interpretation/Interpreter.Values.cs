@@ -51,7 +51,7 @@ internal sealed partial class Interpreter
 		SizeOfValue v => MeasureLayout(v.Target, false),
 		AlignOfValue v => MeasureLayout(v.Target, true),
 		FunctionReferenceValue v => evaluator.ReferenceFunction(v.Function, v.Type),
-		TypeConstantValue v => Take(typePool.TypeConstantValue?.Invoke(v.Use) ?? default),
+		TypeConstantValue v => Take(typePool.GetTypeConstant(v.Use)),
 		FStrValue v => new TemplateConstant(v.Type, v.Texts, v.Text is null ? null : Evaluate(v.Text),
 			v.Values is null ? null : Evaluate(v.Values)),
 		CallValue v => Call(v),
@@ -75,7 +75,7 @@ internal sealed partial class Interpreter
 		if (!value.Global.Symbol.IsConstant)
 			return null;
 		
-		var global = findGlobal(value.Global.Symbol);
+		var global = typePool.FindGlobal(value.Global.Symbol);
 		return Take(new(global?.Value ?? InvalidConstant.Instance, global?.Fault));
 	}
 	
@@ -89,10 +89,13 @@ internal sealed partial class Interpreter
 			: Stop(FaultKind.Panic, fault.Message, fault.Location);
 	}
 	
-	private IntegerConstant? MeasureLayout(TypeSymbol type, bool isAlignment) =>
-		evaluator.MeasureLayout(type, isAlignment) is { } bytes
-			? new IntegerConstant(NativeSymbols.UIntSize, bytes)
-			: null;
+	private Constant? MeasureLayout(TypeSymbol type, bool isAlignment)
+	{
+		if (evaluator.MeasureLayout(type, isAlignment) is { } bytes)
+			return new IntegerConstant(NativeSymbols.UIntSize, bytes);
+		
+		return TypePool.ContainsTypeParameters(type) ? null : InvalidConstant.Instance;
+	}
 	
 	private IntegerConstant? FindProperty(AccessValue value) => value.Member switch
 	{
@@ -107,7 +110,7 @@ internal sealed partial class Interpreter
 	{
 		var function = call.Function;
 		if (TypePool.FoldsAsConstant(function.Symbol))
-			return evaluator.FoldFunction(function.Symbol);
+			return typePool.FoldFunction(function.Symbol);
 		
 		if (IsPanic(function))
 			throw Stop(FaultKind.Panic, call.Arguments is [var message, _] ? Describe(Evaluate(message)) ?? "" : "",
@@ -125,7 +128,7 @@ internal sealed partial class Interpreter
 					Function = frame.Name, Detail = DescribeMissingConformance(function)
 				};
 		
-		if (typePool.IsDefaultConstructor(function))
+		if (function.Symbol.IsDefaultConstructor)
 			return _void;
 		
 		return frame.IsExpression

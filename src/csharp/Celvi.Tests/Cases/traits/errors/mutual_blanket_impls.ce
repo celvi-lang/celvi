@@ -1,0 +1,36 @@
+mod test
+
+Shows: trait { shown: fun(self) -> i32 }
+
+Reads: trait { read: fun(self) -> i32 }
+
+[T: Shows]: impl Reads
+{
+	read: fun(self) -> i32 => self.shown() + 1
+}
+
+[T: Reads]: impl Shows
+{
+	shown: fun(self) -> i32 => self.read() + 10
+}
+
+Page: rec
+{
+	x: i32
+}
+
+Book: rec
+{
+	x: i32
+}
+
+showIt[T: Shows]: fun(value: T) -> i32 => value.shown()
+readIt[T: Reads]: fun(value: T) -> i32 => value.read()
+
+main: fun
+{
+	readIt(Page(5))
+	showIt(Page(5))
+	showIt(Book(7))
+	readIt(Book(7))
+}

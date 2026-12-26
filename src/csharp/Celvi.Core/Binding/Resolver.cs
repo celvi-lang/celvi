@@ -14,7 +14,7 @@ namespace Celvi.Core.Binding;
 
 public sealed partial class Resolver : IStatementNodeVisitor<IResolvedStatementNode>,
 	IExpressionNodeVisitor<IResolvedExpressionNode>, IDeclarationNodeVisitor<IResolvedDeclarationNode>,
-	IConstantResolver, ITemplateExpander
+	IBodies
 {
 	// Used to fold unary operations on literals
 	private sealed class UnaryOpJob(TokenType op)
@@ -103,11 +103,6 @@ public sealed partial class Resolver : IStatementNodeVisitor<IResolvedStatementN
 		_signatures = signatures;
 		_evaluator = signatures.Evaluator;
 		_arithmetic = _evaluator.Arithmetic;
-		typePool.ConstantBodies = ResolveConstantBody;
-		_evaluator.ResolveBody = function =>
-			ResolveConstantBody(function) ?? typePool.ConstantBodies?.Invoke(function);
-		
-		typePool.AddExpander(this);
 		_coverage = new PatternCoverage(typePool, _evaluator);
 	}
 	
@@ -324,7 +319,7 @@ public sealed partial class Resolver : IStatementNodeVisitor<IResolvedStatementN
 	
 	private TypeSymbol GetMemberType(MemberSymbol member)
 	{
-		if (member is FieldSymbol { Copy: null } field && IsForm(field.Node))
+		if (member is FieldSymbol { Copy: null } field && Templates.IsForm(field.Node))
 			return _signatures.GetFormType(field);
 		
 		return _typePool.TryGetTypeOfMember(member, out var type) ? type : NativeSymbols.Invalid;
@@ -366,7 +361,7 @@ public sealed partial class Resolver : IStatementNodeVisitor<IResolvedStatementN
 			Diagnostics.Add(new(DiagnosticSeverity.Error, name.SourceLocation, $"Cannot use '{name.Text}' as a name"));
 	}
 	
-	private FunctionInfo GetFunctionInfo(FunctionSymbol function) => _signatures.GetFunctionInfo(function);
+	private FunctionInfo GetFunctionInfo(FunctionSymbol function) => _typePool.GetSignature(function);
 	
 	private FunctionInfo GetFunctionInfo(FunctionSymbol function, TypeSymbol owner,
 		ImmutableArray<TypeSymbol> traitArguments = default) => _typePool.InstantiateFunction(GetFunctionInfo(function),

@@ -1,0 +1,16 @@
+Error at cyclic_default_type_arguments.ce:3:3
+2 │ 
+3 │ A[T = B]: rec
+      ^ 'T' depends on its own default
+
+Error at cyclic_default_type_arguments.ce:8:3
+7 │ 
+8 │ B[T = A]: rec
+      ^ 'T' depends on its own default
+
+Error at cyclic_default_type_arguments.ce:13:5
+12 │ 
+13 │ Own[T = Own]: rec
+         ^ 'T' depends on its own default
+
+[compilation failed]

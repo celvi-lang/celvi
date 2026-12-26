@@ -13,50 +13,27 @@ public enum ReadKind
 
 public readonly record struct TemplateRead(ReadKind Kind, IDeclarationNode? Declaration, TypeSymbol? Subject);
 
-public enum AnswerKind
-{
-	Size,
-	Facts,
-	Completion,
-	Signature,
-	Constant,
-	Global,
-	DefaultArgument,
-	ConstantBody,
-	ConstantSteps,
-	FoldedFunction,
-	Attributes,
-	Template
-}
-
-public enum AnswerScope
-{
-	Whole,
-	Constant,
-	Completion
-}
-
 public sealed class ReadLog
 {
-	private readonly Dictionary<object, Answer> _answers = [];
+	private readonly Dictionary<(AnswerKind, object), Answer> _answers = [];
 	private readonly Stack<Answer> _open = [];
 	
 	public void Add(ReadKind kind, IDeclarationNode? declaration = null, TypeSymbol? subject = null)
 	{
-		if (_open.TryPeek(out var open) && open.Scope != AnswerScope.Completion)
+		if (_open.TryPeek(out var open) && open.Scope != AnswerScope.Declaration)
 			open.Reads.Add(new(kind, declaration, subject));
 	}
 	
-	public void Recall(object key)
+	public void Recall(AnswerKind kind, object key)
 	{
-		if (_answers.TryGetValue(key, out var answer))
+		if (_answers.TryGetValue((kind, key), out var answer))
 			Link(answer);
 	}
 	
-	public T Track<T>(object key, Func<T> find, AnswerScope scope = AnswerScope.Whole)
+	public T Track<T>(AnswerKind kind, object key, Func<T> find, AnswerScope scope = AnswerScope.Whole)
 	{
-		if (!_answers.TryGetValue(key, out var answer))
-			_answers[key] = answer = new(scope);
+		if (!_answers.TryGetValue((kind, key), out var answer))
+			_answers[(kind, key)] = answer = new(scope);
 		
 		Link(answer);
 		_open.Push(answer);
@@ -72,7 +49,7 @@ public sealed class ReadLog
 	
 	public void Ignore(Action act)
 	{
-		_open.Push(new(AnswerScope.Completion));
+		_open.Push(new(AnswerScope.Declaration));
 		act();
 		_open.Pop();
 	}
@@ -106,7 +83,7 @@ public sealed class ReadLog
 	private void Link(Answer answer)
 	{
 		if (_open.TryPeek(out var open) &&
-		    (open.Scope != AnswerScope.Completion || answer.Scope == AnswerScope.Constant))
+		    (open.Scope != AnswerScope.Declaration || answer.Scope == AnswerScope.Constant))
 			open.Links.Add(answer);
 	}
 	

@@ -1,0 +1,54 @@
+mod test
+
+alone: const fun -> usize
+{
+	val values: array[u8, alone()] = [1]
+	ret values.length
+}
+
+sized: const fun(count: usize) -> usize
+{
+	val values: array[u8, sized(1)] = [1]
+	ret values.length + count
+}
+
+left: const fun(count: usize) -> usize
+{
+	val values: array[u8, right(1)] = [1]
+	ret values.length + count
+}
+
+right: const fun(count: usize) -> usize
+{
+	val values: array[u8, left(1)] = [1]
+	ret values.length + count
+}
+
+again: const fun -> i32 => again() + 1
+
+ping: const fun -> i32 => pong()
+pong: const fun -> i32 => ping()
+
+known: const i32 = again() + ping()
+
+Shape: trait
+{
+	area: const fun(self) -> usize
+	twice: const fun(self) -> usize
+	{
+		val values: array[u8, Square(2).twice()] = [1]
+		ret values.length + self.area()
+	}
+}
+
+Square: rec
+{
+	side: usize
+}
+
+Square: impl const Shape
+{
+	area: const fun(self) -> usize => self.side * self.side
+}
+
+main: fun -> i32 => i32(alone() + sized(2) + left(1)) + known + i32(Square(3).twice())

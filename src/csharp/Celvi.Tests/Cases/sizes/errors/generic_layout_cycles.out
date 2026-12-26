@@ -1,0 +1,31 @@
+Error at generic_layout_cycles.ce:3:1
+2 │ 
+3 │ headerSize: const fun -> usize => sizeOf(Header)
+    ╘════════╛ 'headerSize' depends on its own body
+
+Error at generic_layout_cycles.ce:5:1
+4 │ 
+5 │ Header: rec
+    ╘════╛ 'Header' depends on its own layout
+
+Error at generic_layout_cycles.ce:11:1
+10 │ 
+11 │ Packet[T]: rec
+     ╘════╛ 'Packet' depends on its own layout
+
+Error at generic_layout_cycles.ce:17:1
+16 │ 
+17 │ Padded[T]: rec
+     ╘════╛ 'Padded' depends on its own layout
+
+Error at generic_layout_cycles.ce:23:1
+22 │ 
+23 │ Left[T]: rec
+     ╘══╛ 'Left' depends on its own layout
+
+Error at generic_layout_cycles.ce:28:1
+27 │ 
+28 │ Right[T]: rec
+     ╘═══╛ 'Right' depends on its own layout
+
+[compilation failed]

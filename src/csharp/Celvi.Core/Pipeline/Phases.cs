@@ -48,6 +48,7 @@ internal sealed class Phases
 		};
 		
 		Resolver.Diagnostics.Gate = Containment;
+		input.TypePool.EnterProject(Signatures, Resolver);
 	}
 	
 	public SymbolTable Symbols { get; }
@@ -55,7 +56,11 @@ internal sealed class Phases
 	public Resolver Resolver { get; }
 	public ErrorContainment Containment { get; }
 	
-	public void Declare() => Signatures.Collect([.._input.Files], Resolver);
+	public void Declare()
+	{
+		Signatures.Collect([.._input.Files], Resolver);
+		Resolver.SettleLocalMembers();
+	}
 	
 	public ResolvedFileNode Resolve(FileNode file)
 	{
@@ -79,7 +84,7 @@ internal sealed class Phases
 		IReadOnlySet<FunctionSymbol> functionValues)
 	{
 		var lowerer = new Lowerer(Signatures.Evaluator, _input.TypePool,
-			global => Signatures.GetGlobalInfo(global)!.Value, Containment, functionValues);
+			_input.TypePool.GetGlobal, Containment, functionValues);
 		
 		foreach (var file in files)
 			lowerer.Lower(file);

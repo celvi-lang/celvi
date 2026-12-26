@@ -1,0 +1,6 @@
+mod test.second
+
+Token: pub rec
+{
+	y: i64
+}

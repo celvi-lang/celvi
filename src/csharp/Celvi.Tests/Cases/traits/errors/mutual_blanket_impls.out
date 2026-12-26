@@ -1,0 +1,25 @@
+Error at mutual_blanket_impls.ce:32:2
+31 │ {
+32 │     readIt(Page(5))
+         ╘════╛ 'readIt' requires 'T: Reads'
+              | 'Page' doesn't implement 'Reads'
+
+Error at mutual_blanket_impls.ce:33:2
+32 │ readIt(Page(5))
+33 │ showIt(Page(5))
+     ╘════╛ 'showIt' requires 'T: Shows'
+          | 'Page' doesn't implement 'Shows'
+
+Error at mutual_blanket_impls.ce:34:2
+33 │ showIt(Page(5))
+34 │ showIt(Book(7))
+     ╘════╛ 'showIt' requires 'T: Shows'
+          | 'Book' doesn't implement 'Shows'
+
+Error at mutual_blanket_impls.ce:35:2
+34 │ showIt(Book(7))
+35 │ readIt(Book(7))
+     ╘════╛ 'readIt' requires 'T: Reads'
+          | 'Book' doesn't implement 'Reads'
+
+[compilation failed]

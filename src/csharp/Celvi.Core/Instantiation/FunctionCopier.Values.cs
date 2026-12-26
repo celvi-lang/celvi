@@ -41,7 +41,7 @@ public sealed partial class FunctionCopier
 			ValueParameterValue v when MapType(v.Parameter) is ValueArgumentType { Value: var argument } =>
 				CreateInteger(v, argument),
 			TypeConstantValue v when KeepsNames => new TypeConstantValue(MapUse(v.Use), MapType(v.Type), location),
-			TypeConstantValue v => Fold(_typePool.TypeConstantValue!(MapUse(v.Use)), location),
+			TypeConstantValue v => Fold(_typePool.GetTypeConstant(MapUse(v.Use)), location),
 			DefaultArgumentValue v when KeepsNames => new DefaultArgumentValue(MapFunction(v.Function), v.Index,
 				MapType(v.Type), location),
 			DefaultArgumentValue v => Fold(_typePool.GetDefault(MapFunction(v.Function), v.Index), location),
@@ -116,7 +116,7 @@ public sealed partial class FunctionCopier
 		
 		return KeepsNames
 			? global with { Symbol = symbol, Type = MapType(global.Type) }
-			: _typePool.InstantiateGlobal(symbol, _modules);
+			: _typePool.GetGlobal(symbol);
 	}
 	
 	private Constant MapConstant(Constant constant) => types.Count == 0 && _siblings is null

@@ -1,0 +1,68 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+Shape: trait
+{
+	area: fun(self) -> i32
+}
+
+Square: rec
+{
+	side: i32
+}
+
+Square: impl const Shape
+{
+	area: const fun(self) -> i32 => self.side * self.side
+}
+
+Color: enum(u8)
+{
+	red
+	green
+}
+
+Callback[F: copy]: rec
+{
+	f: F
+}
+
+Callback[F: copy + fun[i32 -> i32]]: impl
+{
+	call: fun(self, x: i32) -> i32 => self.f(x)
+}
+
+Solid[T: Shape]: rec
+{
+	base: T
+}
+
+Solid[T: const Shape]: impl
+{
+	volume: const fun(self, height: i32) -> i32 => self.base.area() * height
+}
+
+Tagged[T: enum]: rec
+{
+	value: T
+}
+
+Tagged[T: enum(u8)]: impl
+{
+	tag: fun(self) -> u8 => u8(self.value)
+}
+
+twice: fun(x: i32) -> i32 => x * 2
+
+main: fun -> i32
+{
+	const volume = Solid(Square(3)).volume(2)
+	printf("%d\n", Callback(twice).call(21))
+	printf("%d\n", volume)
+	printf("%d\n", i32(Tagged(Color.green).tag()))
+	ret 0
+}

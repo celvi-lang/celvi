@@ -4,8 +4,6 @@ using System.Text;
 using Celvi.Compiler.Linking;
 using Celvi.Compiler.Projects;
 using Celvi.Core.Binding;
-using Celvi.Core.Binding.Conversions;
-using Celvi.Core.Binding.Operations;
 using Celvi.Core.Collections;
 
 namespace Celvi.Compiler.Building;
@@ -34,7 +32,7 @@ public sealed partial class Builder
 	{
 		if (typePool is null)
 		{
-			typePool = new TypePool(ConversionTable.CreateNative(), new OperatorRegistry(), new SizeTable());
+			typePool = new TypePool();
 			initialState = typePool.CreateSnapshot();
 		}
 		

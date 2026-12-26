@@ -65,7 +65,7 @@ public sealed unsafe partial class CodeGenerator
 	
 	private LLVMValueRef EmitSizeOf(SizeOfValue v)
 	{
-		var bits = _typePool.SizeTable.GetSize(v.Target).CountBits(_pointerSize * 8);
+		var bits = _typePool.GetSize(v.Target).CountBits(_pointerSize * 8);
 		return EmitSizeConstant((bits + 7) / 8, true);
 	}
 	
@@ -107,7 +107,7 @@ public sealed unsafe partial class CodeGenerator
 	
 	private LLVMValueRef EmitAlignOf(AlignOfValue v)
 	{
-		var bits = _typePool.SizeTable.GetSize(v.Target).CountAlignmentBits(_pointerSize * 8);
+		var bits = _typePool.GetSize(v.Target).CountAlignmentBits(_pointerSize * 8);
 		return EmitSizeConstant(new BigInteger((bits + 7) / 8), true);
 	}
 	

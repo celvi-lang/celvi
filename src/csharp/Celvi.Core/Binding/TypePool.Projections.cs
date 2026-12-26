@@ -1,4 +1,3 @@
-using System.Numerics;
 using Celvi.Core.Binding.Nodes;
 using Celvi.Core.Symbols;
 
@@ -7,8 +6,6 @@ namespace Celvi.Core.Binding;
 public sealed partial class TypePool
 {
 	private readonly Dictionary<MetadataProjection, TypeParameterSymbol> _metadataProjections = [];
-	
-	public Func<TypeSymbol, bool, BigInteger?>? MeasureLayout { get; set; }
 	
 	public TypeParameterSymbol? FindMetadataProjection(IResolvedExpressionNode node) => node switch
 	{
@@ -58,7 +55,7 @@ public sealed partial class TypePool
 			MetadataListType { Described: var described, Kind: var kind } =>
 				CountItems(described, kind, projection.View!),
 			_ when ContainsTypeParameters(subject) => null,
-			_ => MeasureLayout?.Invoke(subject, projection.Kind == ProjectionKind.Alignment)
+			_ => Declarations!.Evaluator.MeasureLayout(subject, projection.Kind == ProjectionKind.Alignment)
 		};
 		
 		if (value is { } known)

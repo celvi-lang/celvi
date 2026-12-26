@@ -81,7 +81,7 @@ public sealed partial class Resolver
 	private CompletionCandidate ToCandidate(Symbol symbol) => symbol switch
 	{
 		FunctionSymbol function => new(symbol, _signatures.FindFunctionInfo(function)),
-		GlobalSymbol global => new(symbol, Global: _signatures.GetGlobalInfo(global)),
+		GlobalSymbol global => new(symbol, Global: _signatures.FindGlobalInfo(global)),
 		ParameterSymbol parameter when CurrentResolutionContext.ContainingFunction is { } containing &&
 		                               containing.Symbol.Parameters.IndexOf(parameter) is >= 0 and var index &&
 		                               index < containing.Signature.ParameterTypes.Length =>

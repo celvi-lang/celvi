@@ -1,0 +1,50 @@
+mod test
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Written: rec
+{
+	first: i32
+	
+	for field in typeOf(Written).fields
+		"{field.name}Copy": i32
+}
+
+if sizeOf(i32) > 2
+	"Generated" Me: rec
+	{
+		first: i32
+		second: i64
+		
+		for field in typeOf(Me).fields
+			"{field.name}Copy": field.type
+	}
+
+Filled[T]: rec
+{
+	first: T
+	
+	for field in typeOf(Filled[T]).fields
+		"{field.name}Copy": field.type
+}
+
+main: fun
+{
+	printf("%d %d %d\n", i32(sizeOf(Written)), i32(sizeOf(Generated)), i32(sizeOf(Filled[i64])))
+	
+	for field in typeOf(Written).fields
+		printf("%s ", cstr(field.name))
+	
+	printf("\n")
+	
+	for field in typeOf(Generated).fields
+		printf("%s ", cstr(field.name))
+	
+	printf("\n")
+	
+	for field in typeOf(Filled[i64]).fields
+		printf("%s ", cstr(field.name))
+	
+	printf("\n")
+	printf("%d\n", Written().firstCopy + Generated().firstCopy + 1)
+}

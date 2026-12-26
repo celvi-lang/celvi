@@ -1,0 +1,61 @@
+Hint at layout_cycles_in_generic_code.ce:55:6
+54 │ {
+55 │     var measured = Measured[T]()
+             ╘══════╛ 'measured' is never used
+
+Hint at layout_cycles_in_generic_code.ce:61:6
+60 │ {
+61 │     var written: ptr[Written[T]]
+             ╘═════╛ 'written' is never used
+
+Hint at layout_cycles_in_generic_code.ce:62:6
+61 │ var written: ptr[Written[T]]
+62 │ var right: Right[T]
+         ╘═══╛ 'right' is never used
+
+Hint at layout_cycles_in_generic_code.ce:63:6
+62 │ var right: Right[T]
+63 │ var kind = Kinds[T].none
+         ╘══╛ 'kind' is never used
+
+Hint at layout_cycles_in_generic_code.ce:64:6
+63 │ var kind = Kinds[T].none
+64 │ var linked: Linked[T]
+         ╘════╛ 'linked' is never used
+
+Hint at layout_cycles_in_generic_code.ce:70:6
+69 │ {
+70 │     val direct = makeDirect[Fields]()
+             ╘════╛ 'direct' is never used
+
+Error at layout_cycles_in_generic_code.ce:9:1
+8 │ 
+9 │ Direct[T]: rec
+    ╘════╛ 'Direct' depends on its own layout
+
+Error at layout_cycles_in_generic_code.ce:15:1
+14 │ 
+15 │ Measured[T]: rec
+     ╘══════╛ 'Measured' depends on its own layout
+
+Error at layout_cycles_in_generic_code.ce:21:1
+20 │ 
+21 │ Written[T]: rec
+     ╘═════╛ 'Written' depends on its own layout
+
+Error at layout_cycles_in_generic_code.ce:27:1
+26 │ 
+27 │ Left[T]: rec
+     ╘══╛ 'Left' depends on its own layout
+
+Error at layout_cycles_in_generic_code.ce:33:1
+32 │ 
+33 │ Right[T]: rec
+     ╘═══╛ 'Right' depends on its own layout
+
+Error at layout_cycles_in_generic_code.ce:38:1
+37 │ 
+38 │ Kinds[T]: enum
+     ╘═══╛ 'Kinds' depends on its own layout
+
+[compilation failed]

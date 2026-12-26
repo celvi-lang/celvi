@@ -197,11 +197,11 @@ public sealed partial class Resolver
 	private IResolvedExpressionNode ResolveTypeConstant(IExpressionNode node, TypeConstantUse use)
 	{
 		MarkUsed(use.Constant);
-		if (!IsForm(use.Constant.Syntax) && TypePool.ContainsTypeParameters(use) &&
+		if (!Templates.IsForm(use.Constant.Syntax) && TypePool.ContainsTypeParameters(use) &&
 		    FindGenericCaller(CurrentResolutionContext) is { } caller)
 			AddTypeConstantUse(caller, use);
 		
-		if (_typePool.TypeConstantValue?.Invoke(use).Fault is not null)
+		if (_typePool.GetTypeConstant(use).Fault is not null)
 			return Error(node, $"'{use.Owner.Name}.{use.Constant.Name}' has no constant value", CurrentTargetType);
 		
 		return new ResolvedTypeConstantExpressionNode(use, _typePool.GetTypeConstantType(use), node);
@@ -251,7 +251,7 @@ public sealed partial class Resolver
 		
 		if (type.GetStaticField(node.Member.Text) is { } field)
 			return CanAccess(type, field.Visibility)
-				? _signatures.GetGlobalInfo(field) is { Fault: not null }
+				? _typePool.FindGlobal(field) is { Fault: not null }
 					? Error(node, $"'{type.Name}.{field.Name}' has no constant value", CurrentTargetType)
 					: ResolveSymbolValue(node, field)
 				: Error(node, DiagnosticReporter.ReportHidden(node.Member.SourceLocation, field.Name, field.Visibility,
@@ -354,7 +354,7 @@ public sealed partial class Resolver
 	
 	private bool HasLocalDefault(TypeSymbol type) =>
 		type is RecordSymbol && !_typePool.HasDefault(type) && _typePool.GetConstructors(type)
-			.Any(constructor => _typePool.IsDefaultConstructor(constructor) && CanAccess(type, constructor.Symbol));
+			.Any(constructor => constructor.Symbol.IsDefaultConstructor && CanAccess(type, constructor.Symbol));
 	
 	private bool CanAccess(TypeSymbol owner, Visibility visibility) =>
 		CurrentResolutionContext.CanAccess(owner, visibility);
@@ -410,10 +410,8 @@ public sealed partial class Resolver
 		if (_methodCache.TryGetValue(key, out var cached))
 			return cached;
 		
-		var isSettled = _typePool.IsSettled;
-		List<MethodSymbol> found = [..FindMethods(type, query)];
-		
-		if (isSettled && _typePool.IsSettled && methodCacheVersion == _typePool.ConformanceVersion)
+		var found = _typePool.Open.Watch<List<MethodSymbol>>(() => [..FindMethods(type, query)], out var isFinal);
+		if (isFinal && methodCacheVersion == _typePool.ConformanceVersion)
 			_methodCache[key] = found;
 		
 		return found;

@@ -54,6 +54,11 @@ public sealed class TemplateTable
 		Owners[copy] = owner;
 	}
 	
+	public bool IsForm(object? declaration) => declaration is not null && FormNames.ContainsKey(declaration);
+	
+	public bool IsStandIn(object declaration) =>
+		declaration is IDeclarationNode node && StandInDeclarations.Contains(node);
+	
 	public bool Hides(object? declaration, IDeclarationNode owner) =>
 		declaration is not null && Owners.TryGetValue(declaration, out var found) && found == owner;
 	

@@ -27,9 +27,6 @@ public sealed partial class Resolver
 	public TemplateTable Expansion { get; set; } = new();
 	public Dictionary<TemplateNode, HashSet<TemplateRead>> TemplateReads { get; } = [];
 	
-	public bool IsStandIn(object declaration) =>
-		declaration is IDeclarationNode node && Templates.StandInDeclarations.Contains(node);
-	
 	public ResolutionContext WithTemplate(ResolutionContext context, object member)
 	{
 		if (!Templates.Choices.TryGetValue(member, out var choices))
@@ -578,29 +575,18 @@ public sealed partial class Resolver
 		});
 	}
 	
-	public T Detach<T>(IDeclarationNode owner, Func<T> resolve, List<Diagnostic> diagnostics)
-	{
-		var previous = Diagnostics.Redirect(diagnostics);
-		var previousSignatures = _signatures.Diagnostics.Redirect(diagnostics);
-		try
-		{
-			return InOwner(owner, () => Detach(resolve));
-		}
-		finally
-		{
-			Diagnostics.Redirect(previous);
-			_signatures.Diagnostics.Redirect(previousSignatures);
-		}
-	}
-	
-	private T Detach<T>(Func<T> resolve)
+	public T Detach<T>(Func<T> resolve, IDeclarationNode? owner = null, List<Diagnostic>? errors = null)
 	{
 		var inference = (survey, settledTypes, settledSurvey);
 		var targets = (storeTarget, placeTarget);
 		var undo = (journal, openCheckpoints);
+		var outerOwner = expandingOwner;
+		var capturedErrors = Diagnostics.Redirect(errors);
+		var capturedSignatureErrors = _signatures.Diagnostics.Redirect(errors);
 		(survey, settledTypes, settledSurvey) = (null, null, null);
 		(storeTarget, placeTarget) = (null, null);
 		(journal, openCheckpoints) = (null, 0);
+		expandingOwner = owner;
 		try
 		{
 			return _evaluator.Isolate(resolve);
@@ -610,6 +596,9 @@ public sealed partial class Resolver
 			(survey, settledTypes, settledSurvey) = inference;
 			(storeTarget, placeTarget) = targets;
 			(journal, openCheckpoints) = undo;
+			expandingOwner = outerOwner;
+			Diagnostics.Redirect(capturedErrors);
+			_signatures.Diagnostics.Redirect(capturedSignatureErrors);
 		}
 	}
 	
@@ -701,7 +690,7 @@ public sealed partial class Resolver
 		var seen = new List<FunctionSignature>();
 		foreach (var constructor in constructors.Where(static function => function.Kind == FunctionKind.Constructor))
 		{
-			var signature = _signatures.GetFunctionInfo(constructor).Signature;
+			var signature = _typePool.GetSignature(constructor).Signature;
 			if (seen.Any(other => SignatureCollector.HasSameParameters(other, signature)))
 				_typePool.AddInstanceError(instance, Templates.FormNames[constructor.Syntax]
 						.SourceLocation, $"'{instance.Name}.new' is declared more than once with the same signature");
@@ -727,7 +716,7 @@ public sealed partial class Resolver
 		}
 		
 		FunctionSignature SubstituteSignature(MethodSymbol method) =>
-			_typePool.SubstituteSignature(_signatures.GetFunctionInfo(method.Function).Signature, map);
+			_typePool.SubstituteSignature(_typePool.GetSignature(method.Function).Signature, map);
 	}
 	
 	private PropertySymbol CopyProperty(PropertySymbol form, string name, TemplateBinding binding, TypeSymbol owner)
@@ -1179,8 +1168,6 @@ public sealed partial class Resolver
 			: new MethodSymbol(name, function);
 	}
 	
-	public bool IsForm(object? declaration) => declaration is not null && Templates.FormNames.ContainsKey(declaration);
-	
 	private static Token? GetDeclaredName(object declaration) => declaration switch
 	{
 		FieldNode field => field.Identifier,
@@ -1301,7 +1288,7 @@ public sealed partial class Resolver
 	}
 	
 	private MetadataLoop? GetTemplateLoop(TemplateNode template, ResolutionContext context, TemplateBinding outer) =>
-		_typePool.Track((AnswerKind.Template, (template, FindGeneratedOwner(template))),
+		_typePool.Track(AnswerKind.Template, (template, FindGeneratedOwner(template)),
 			() => FindTemplateLoop(template, context, outer));
 	
 	private ResolutionContext WithHeader(ResolutionContext context, TemplateBinding outer) =>
@@ -1367,7 +1354,7 @@ public sealed partial class Resolver
 	
 	private IResolvedExpressionNode GetTemplateCondition(TemplateNode template, ResolutionContext context,
 		TemplateBinding outer) =>
-		_typePool.Track((AnswerKind.Template, (template, FindGeneratedOwner(template))),
+		_typePool.Track(AnswerKind.Template, (template, FindGeneratedOwner(template)),
 			() => FindTemplateCondition(template, context, outer));
 	
 	private IResolvedExpressionNode FindTemplateCondition(TemplateNode template, ResolutionContext context,
@@ -1436,7 +1423,7 @@ public sealed partial class Resolver
 			return null;
 		}
 		
-		var ((holds, error), dependsOnSelf) = _typePool.Ask(() => _evaluator.InCopy(outer, () =>
+		var (holds, error) = _typePool.Open.Enter(AnswerKind.Template, template, () => _evaluator.InCopy(outer, () =>
 			_evaluator.FindConstantError(condition) is { } found
 				? (null, found)
 				: _evaluator.EvaluateRequired(condition) switch
@@ -1445,9 +1432,9 @@ public sealed partial class Resolver
 					null when !outer.IsOpenInstance => (null, new(DiagnosticSeverity.Error,
 						condition.Syntax.SourceLocation, "The condition must be a constant")),
 					_ => ((bool?)null, (Diagnostic?)null)
-				}));
+				}), out var isFinal);
 		
-		if (dependsOnSelf)
+		if (!isFinal)
 			return RejectSelfReading<bool?>(template, null);
 		
 		if (error is not null)
@@ -1506,8 +1493,10 @@ public sealed partial class Resolver
 	
 	private List<MetadataItem> FindTemplateItems(TemplateNode template, MetadataLoop loop, TemplateBinding outer)
 	{
-		var (items, dependsOnSelf) = _typePool.Ask(() => FindTemplateItems(loop, outer));
-		return dependsOnSelf ? RejectSelfReading<List<MetadataItem>>(template, []) : items;
+		var items = _typePool.Open.Enter(AnswerKind.Template, template, () => FindTemplateItems(loop, outer),
+			out var isFinal);
+		
+		return isFinal ? items : RejectSelfReading<List<MetadataItem>>(template, []);
 	}
 	
 	private List<MetadataItem> FindTemplateItems(MetadataLoop loop, TemplateBinding outer) =>

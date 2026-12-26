@@ -30,6 +30,7 @@ public sealed class Conformance
 	public bool IsConstant { get; init; }
 	public Conformance? Template { get; init; }
 	public ImmutableArray<TypeSymbol> FreeArguments { get; init; } = [];
+	public bool IsBlanket => Target is TypeParameterSymbol;
 	public bool IsTemplate => Template is null && Impl is { FreeParameters.IsEmpty: false };
 	public OrderedDictionary<FunctionSymbol, Witness> Witnesses => Template?._witnesses ?? _witnesses;
 	

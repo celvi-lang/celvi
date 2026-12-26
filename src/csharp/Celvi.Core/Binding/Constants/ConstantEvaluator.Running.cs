@@ -22,17 +22,31 @@ public sealed partial class ConstantEvaluator
 			: (Settle(value, location), error);
 	}
 	
-	private Outcome Interpret(IResolvedExpressionNode node) => Interpreter.EvaluateExpression(node,
+	private Outcome Interpret(IResolvedExpressionNode node) => Start(interpreter => interpreter.EvaluateExpression(node,
 		new(scope.Types ?? new Dictionary<TypeParameterSymbol, TypeSymbol>(), scope.Items, scope.Siblings)
 		{
 			MayBeOpen = true
-		}, scope.Bindings, Wraps);
+		}, scope.Bindings, Wraps));
+	
+	private T Start<T>(Func<Interpreter, T> evaluate)
+	{
+		var asker = running;
+		running = new(this, typePool, Report, asker);
+		try
+		{
+			return evaluate(running);
+		}
+		finally
+		{
+			running = asker;
+		}
+	}
 	
 	private bool MustRun(IResolvedExpressionNode node) => node switch
 	{
 		ResolvedFunctionCallExpressionNode n => !TypePool.FoldsAsConstant(n.Function.Symbol),
 		ResolvedMatchExpressionNode or ResolvedQuestionExpressionNode or ResolvedNewExpressionNode => true,
-		ResolvedConstructorCallExpressionNode n => !n.Arguments.IsEmpty || !typePool.IsDefaultConstructor(n.Function),
+		ResolvedConstructorCallExpressionNode n => !n.Arguments.IsEmpty || !n.Function.Symbol.IsDefaultConstructor,
 		ResolvedUnaryOpExpressionNode { Operation.Op: TokenType.OpAt } => true,
 		ResolvedIsExpressionNode { Pattern.HasBindings: true } => true,
 		ResolvedChainedExpressionNode n when n.Links.Any(static link => link.Function is not null) => true,
@@ -84,7 +98,7 @@ public sealed partial class ConstantEvaluator
 	private void ReportOnce(Diagnostic diagnostic)
 	{
 		if (_reportedFaults.Add((diagnostic.SourceLocation, diagnostic.Message)))
-			ReportFault?.Invoke(diagnostic);
+			diagnostics.Add(diagnostic);
 	}
 	
 	private StaticFault Report(EvaluationFault fault, FunctionInfo function, SourceLocation callSite)

@@ -560,11 +560,11 @@ public sealed partial class SignatureCollector
 			: context;
 	
 	private Constant? EvaluateConstant(IExpressionNode expression, ResolutionContext context, TypeSymbol? targetType) =>
-		_typePool.Track((AnswerKind.Constant, expression),
-			() => constants!.EvaluateConstant(expression, context, targetType), AnswerScope.Constant);
+		_typePool.Track(AnswerKind.Constant, expression,
+			() => bodies!.EvaluateConstant(expression, context, targetType), AnswerScope.Constant);
 	
 	private ValueParameterUse? FindValueParameterUse(IExpressionNode expression, ResolutionContext context) =>
-		constants!.FindValueParameterUse(expression, context);
+		bodies!.FindValueParameterUse(expression, context);
 	
 	private Constant? EvaluateChecked(IResolvedExpressionNode value)
 	{
@@ -646,7 +646,7 @@ public sealed partial class SignatureCollector
 			if (impl.TargetArguments[i] is TypeParameterSymbol parameter)
 				map[parameter] = reference.TargetArguments[i];
 		
-		return _typePool.SubstituteSignature(GetFunctionInfo(function).Signature, map);
+		return _typePool.SubstituteSignature(_typePool.GetSignature(function).Signature, map);
 	}
 	
 	private static bool HaveSameParameters(FunctionSignature a, FunctionSignature b) =>
@@ -688,10 +688,11 @@ public sealed partial class SignatureCollector
 		}
 		
 		var declared = target is NamedTypeSymbol named ? named.TypeParameters : [];
-		var map = TypePool.CreateMap(declared, [..impl.TypeParameters]);
+		var map = TypePool.CreateMap(impl.TypeParameters, [..declared]);
 		if (ReportParameterViolations(declared, impl, node) && !declared
 			    .Where((parameter, i) => impl.TargetArguments[i] is not TypeParameterSymbol ||
-			                             AddsBound(parameter, impl.TypeParameters[i], map))
+			                             _typePool.FindConstraintViolation(impl.TypeParameters[i], parameter, map) is
+				                             not null)
 			    .Any())
 			Diagnostics.Add(new(DiagnosticSeverity.Error, node.Keyword.SourceLocation,
 				"Cannot declare 'impl' blocks that add no bounds"));
@@ -716,23 +717,6 @@ public sealed partial class SignatureCollector
 		
 		return isValid;
 	}
-	
-	private bool AddsBound(TypeParameterSymbol declared, TypeParameterSymbol block,
-		Dictionary<TypeParameterSymbol, TypeSymbol> map) =>
-		block.IsValue && block.ValueType != declared.ValueType ||
-		block.HasNull && !declared.HasNull || block.IsCopy && !declared.IsCopy ||
-		block.HasDrop && !declared.HasDrop || block.HasNew && !_typePool.HasNew(declared) ||
-		block.HasDefault && !declared.HasDefault ||
-		block.IsAtomic && !declared.IsAtomic || block.IsExt && !declared.IsExt ||
-		_typePool.GetConstructorBounds(block).Any(constructor => !_typePool.GetConstructors(declared)
-			.Any(existing => TypePool.MatchesConstructor(_typePool.SubstituteSignature(existing.Signature, map),
-				constructor.Signature))) ||
-		_typePool.GetBounds(block)
-			.Except(_typePool.GetBounds(declared).Select(bound => _typePool.SubstituteTrait(bound, map)))
-			.Any() ||
-		_typePool.GetParameterBounds(block)
-			.Except(_typePool.GetParameterBounds(declared).Select(bound => map[bound]))
-			.Any();
 	
 	private void ReportMemberBlockConflicts(TypeSymbol target, IReadOnlyList<ImplSymbol> blocks,
 		IReadOnlyList<ImplSymbol> conformances)

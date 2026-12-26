@@ -40,7 +40,7 @@ public sealed partial class ConstantEvaluator
 		
 		var kept = current is UnionConstant union ? union.Bytes : [];
 		var bytes = new byte[Math.Max((int)start + written.Length, kept.Length)];
-		Interpreter.StepOver(bytes.Length);
+		running?.StepOver(bytes.Length);
 		kept.CopyTo(bytes);
 		written.CopyTo(bytes, (int)start);
 		return new UnionConstant(current.Type, [..bytes]);
@@ -54,7 +54,7 @@ public sealed partial class ConstantEvaluator
 		if (CountBytes(type) is not { } size)
 			return null;
 		
-		Interpreter.StepOver(size);
+		running?.StepOver(size);
 		return size <= MaxBytes ? new byte[(int)size] : null;
 	}
 	

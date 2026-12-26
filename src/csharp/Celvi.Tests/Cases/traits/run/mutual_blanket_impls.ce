@@ -1,0 +1,46 @@
+mod test
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Shows: trait { shown: fun(self) -> i32 }
+
+Reads: trait { read: fun(self) -> i32 }
+
+[T: Shows]: impl Reads
+{
+	read: fun(self) -> i32 => self.shown() + 1
+}
+
+[T: Reads]: impl Shows
+{
+	shown: fun(self) -> i32 => self.read() + 10
+}
+
+Page: rec
+{
+	x: i32
+}
+
+Page: impl Shows
+{
+	shown: fun(self) -> i32 => self.x
+}
+
+Book: rec
+{
+	x: i32
+}
+
+Book: impl Reads
+{
+	read: fun(self) -> i32 => self.x
+}
+
+showIt[T: Shows]: fun(value: T) -> i32 => value.shown()
+readIt[T: Reads]: fun(value: T) -> i32 => value.read()
+
+main: fun
+{
+	printf("%d %d\n", readIt(Page(5)), showIt(Page(5)))
+	printf("%d %d\n", showIt(Book(7)), readIt(Book(7)))
+}

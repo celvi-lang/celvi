@@ -10,28 +10,50 @@ namespace Celvi.Core.Binding;
 
 public sealed partial class SignatureCollector
 {
-	private readonly List<object> _attributeOrder = [];
+	private readonly OrderedDictionary<object, (IDeclarationNode Owner, ImmutableArray<AttributeNode> Written,
+		Func<ResolutionContext> Context)> _attributeOwners = [];
 	
-	private readonly Dictionary<object, (IDeclarationNode Owner, ImmutableArray<AttributeNode> Attributes,
-		ResolutionContext Context)> _pendingAttributes = [];
-	
-	private readonly HashSet<object> _evaluatingAttributes = [];
-	
-	private void AddAttributeOwner(object node, IDeclarationNode owner, ImmutableArray<AttributeNode> attributes,
-		ResolutionContext context)
+	private void RegisterAttributes(FileNode file)
 	{
-		_attributeOrder.Add(node);
-		_pendingAttributes[node] = (owner, attributes, context);
+		RegisterMemberAttributes(file.Declarations);
+		foreach (var declaration in file.Declarations)
+		{
+			var symbol = _symbolTable.DeclarationSymbols[declaration];
+			switch (declaration)
+			{
+				case RecordNode record:
+					AddAttributeOwner(record, record, record.Attributes, () => _declarations[symbol].Context);
+					RegisterMemberAttributes(record.Members.Concat(record.Forms));
+					break;
+				
+				case EnumNode enumNode:
+					AddAttributeOwner(enumNode, enumNode, enumNode.Attributes, () => _declarations[symbol].Context);
+					foreach (var enumCase in enumNode.Cases.Concat(enumNode.CaseForms))
+						AddAttributeOwner(enumCase, enumNode, enumCase.Attributes, () => WithTemplate(
+							_declarations[symbol].Context with { ContainingType = (EnumSymbol)symbol }, enumCase));
+					
+					RegisterMemberAttributes(enumNode.Members);
+					break;
+				
+				case TraitNode trait:
+					AddAttributeOwner(trait, trait, trait.Attributes, () => _declarations[symbol].Context);
+					break;
+			}
+		}
 	}
 	
-	private void AddMemberAttributes(IEnumerable<IDeclarationNode> members)
+	private void AddAttributeOwner(object node, IDeclarationNode owner, ImmutableArray<AttributeNode> attributes,
+		Func<ResolutionContext> context)
+	{
+		if (!attributes.IsEmpty)
+			_attributeOwners[node] = (owner, attributes, context);
+	}
+	
+	private void RegisterMemberAttributes(IEnumerable<IDeclarationNode> members)
 	{
 		foreach (var member in members)
 		{
-			if (!_symbolTable.DeclarationSymbols.TryGetValue(member, out var symbol) ||
-			    !_declarations.TryGetValue(symbol, out var declaration))
-				continue;
-			
+			var symbol = _symbolTable.DeclarationSymbols[member];
 			var attributes = member switch
 			{
 				FieldNode field => field.Attributes,
@@ -41,20 +63,17 @@ public sealed partial class SignatureCollector
 				_ => []
 			};
 			
-			if (!attributes.IsEmpty)
-				AddAttributeOwner(member, member, attributes, declaration.Context);
-			
+			AddAttributeOwner(member, member, attributes, () => _declarations[symbol].Context);
 			if (member is not FunctionNode owner)
 				continue;
 			
-			foreach (var parameter in owner.Parameters.Where(static parameter => !parameter.Attributes.IsEmpty))
-				AddAttributeOwner(parameter, owner, parameter.Attributes, declaration.Context);
+			foreach (var parameter in owner.Parameters)
+				AddAttributeOwner(parameter, owner, parameter.Attributes, () => _declarations[symbol].Context);
 		}
 	}
 	
 	private void ReportUnreadAttributes()
 	{
-		var registered = _attributeOrder.ToHashSet(ReferenceEqualityComparer.Instance);
 		foreach (var (_, declaration) in _declarations)
 		{
 			var node = declaration.Node;
@@ -66,7 +85,7 @@ public sealed partial class SignatureCollector
 				_ => []
 			};
 			
-			if (!attributes.IsEmpty && !registered.Contains(node))
+			if (!attributes.IsEmpty && !_attributeOwners.ContainsKey(node))
 				Diagnostics.Add(new(DiagnosticSeverity.Error, attributes[0].Hash.SourceLocation,
 					"Cannot give attributes to members of traits and 'impl' blocks"));
 			
@@ -74,78 +93,41 @@ public sealed partial class SignatureCollector
 				continue;
 			
 			foreach (var parameter in function.Parameters.Where(parameter =>
-				         !parameter.Attributes.IsEmpty && !registered.Contains(parameter)))
+				         !parameter.Attributes.IsEmpty && !_attributeOwners.ContainsKey(parameter)))
 				Diagnostics.Add(new(DiagnosticSeverity.Error, parameter.Attributes[0].Hash.SourceLocation,
 					"Cannot give attributes to these parameters"));
 		}
 	}
 	
-	private void EvaluateAttributes()
+	DeclaredAttributes IDeclarations.ResolveAttributes(object node)
 	{
-		foreach (var node in _attributeOrder)
-			EvaluateAttributes(node);
-	}
-	
-	private void EvaluateAttributes(object node)
-	{
-		if (_pendingAttributes.ContainsKey(node))
-			Evaluator.Isolate(() => _typePool.Track((AnswerKind.Attributes, node), () =>
-			{
-				EvaluatePendingAttributes(node);
-				return true;
-			}));
-	}
-	
-	private void EvaluatePendingAttributes(object node)
-	{
-		if (!_pendingAttributes.TryGetValue(node, out var pending))
-			return;
+		if (!_attributeOwners.TryGetValue(node, out var declared))
+			return DeclaredAttributes.None;
 		
-		var (owner, written, context) = pending;
+		var (owner, written, getContext) = declared;
+		var context = getContext();
 		using var frame = Own(owner);
-		if (!_evaluatingAttributes.Add(node))
-		{
-			Diagnostics.Add(new(DiagnosticSeverity.Error, written[0].Value.SourceLocation,
-				"Attributes cannot depend on themselves"));
-			
-			_pendingAttributes.Remove(node);
-			_typePool.SetAttributes(node, []);
-			return;
-		}
-		
-		var isForm = constants!.IsForm(node) || constants.IsForm(owner) || constants.IsStandIn(owner) ||
+		var templates = bodies!.Templates;
+		var isForm = templates.IsForm(node) || templates.IsForm(owner) || templates.IsStandIn(owner) ||
 		             context.Template?.Binding is { HasOpenLoops: true };
 		
-		var attributes = new List<(IResolvedExpressionNode Form, AttributeValue Value)>();
-		foreach (var attribute in written)
-		{
-			if (EvaluateAttribute(attribute, context, isForm) is { } evaluated)
-				attributes.Add(evaluated);
-		}
+		var attributes = written
+			.Select(attribute => EvaluateAttribute(attribute, context, isForm))
+			.OfType<(IResolvedExpressionNode Form, AttributeValue Value)>()
+			.ToList();
 		
-		_evaluatingAttributes.Remove(node);
-		if (!_pendingAttributes.Remove(node))
-			return;
-		
-		foreach (var group in attributes.Select(static attribute => attribute.Value)
+		foreach (var repeated in attributes.Select(static attribute => attribute.Value)
 			         .GroupBy(static attribute => attribute.Type)
-			         .Where(static g => g.Count() > 1))
-		{
-			foreach (var repeated in group)
-				Diagnostics.Add(new(DiagnosticSeverity.Error, repeated.Location,
-					$"'{repeated.Type.Name}' is given more than once"));
-		}
+			         .Where(static g => g.Count() > 1)
+			         .SelectMany(static g => g))
+			Diagnostics.Add(new(DiagnosticSeverity.Error, repeated.Location,
+				$"'{repeated.Type.Name}' is given more than once"));
 		
-		_typePool.SetAttributes(node, [..attributes.Select(static attribute => attribute.Value)]);
-		if (attributes.Any(static attribute => attribute.Value.Value is ParametricConstant))
-			_typePool.SetAttributeForms(node, [..attributes.Select(static attribute => attribute.Form)]);
+		return new([..attributes.Select(static attribute => attribute.Value)],
+			attributes.Any(static attribute => attribute.Value.Value is ParametricConstant)
+				? [..attributes.Select(static attribute => attribute.Form)]
+				: []);
 	}
-	
-	private (Constant? Value, bool Faults) FoldAttribute(IResolvedExpressionNode form, TemplateBinding copy) =>
-		Evaluator.Isolate(() => Evaluator.InCopy(copy, () =>
-			Evaluator.EvaluateInstance(form, copy.Substitution) is { } value
-				? (value, false)
-				: ((Constant?)null, Evaluator.FindInstanceFault(form, copy.Substitution) is not null)));
 	
 	private (IResolvedExpressionNode Form, AttributeValue Value)? EvaluateAttribute(AttributeNode attribute,
 		ResolutionContext context, bool isForm)
@@ -169,7 +151,7 @@ public sealed partial class SignatureCollector
 			};
 		
 		var errors = Diagnostics.ErrorCount;
-		var resolved = constants!.ResolveInitializer(value, null, context);
+		var resolved = bodies!.ResolveInitializer(value, null, context);
 		var constant = InCopy(context, () => EvaluateChecked(resolved));
 		if (isForm && (constant is null
 			    ? IsParametric(resolved)

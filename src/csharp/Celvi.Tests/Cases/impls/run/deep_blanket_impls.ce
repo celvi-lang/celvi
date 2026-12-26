@@ -1,0 +1,73 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+Shows[Q]: trait
+{
+	show: fun(self, value: imm[Q]) -> i32
+}
+
+Code: rec
+{
+	n: i32
+}
+
+Code: impl Shows[i64]
+{
+	show: fun(self, value: imm[i64]) -> i32 => self.n + i32(*value)
+}
+
+[T]: impl Shows[T]
+{
+	show: fun(self, value: imm[T]) -> i32 => 1
+}
+
+Holder[T]: rec
+{
+	value: T
+}
+
+Holder[T: Shows[Q]]: impl Shows[Q]
+{
+	show: fun(self, value: imm[Q]) -> i32 => self.value.show(value) + 1
+}
+
+main: fun -> i32
+{
+	val x = 5i64
+	val holder0 = Holder(Code(1))
+	val holder1 = Holder(holder0)
+	val holder2 = Holder(holder1)
+	val holder3 = Holder(holder2)
+	val holder4 = Holder(holder3)
+	val holder5 = Holder(holder4)
+	val holder6 = Holder(holder5)
+	val holder7 = Holder(holder6)
+	val holder8 = Holder(holder7)
+	val holder9 = Holder(holder8)
+	val holder10 = Holder(holder9)
+	val holder11 = Holder(holder10)
+	val holder12 = Holder(holder11)
+	val holder13 = Holder(holder12)
+	val holder14 = Holder(holder13)
+	val holder15 = Holder(holder14)
+	val holder16 = Holder(holder15)
+	val holder17 = Holder(holder16)
+	val holder18 = Holder(holder17)
+	val holder19 = Holder(holder18)
+	val holder20 = Holder(holder19)
+	val holder21 = Holder(holder20)
+	val holder22 = Holder(holder21)
+	val holder23 = Holder(holder22)
+	val holder24 = Holder(holder23)
+	val holder25 = Holder(holder24)
+	val holder26 = Holder(holder25)
+	val holder27 = Holder(holder26)
+	val holder28 = Holder(holder27)
+	val holder29 = Holder(holder28)
+	printf("%d\n", holder29.show(@x))
+	ret 0
+}

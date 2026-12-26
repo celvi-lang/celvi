@@ -47,6 +47,7 @@ public sealed partial class Instantiator
 			instantiator.AddWritten(module);
 		
 		instantiator.AddRequested();
+		typePool.CheckInstances();
 		return instantiator._program;
 	}
 	

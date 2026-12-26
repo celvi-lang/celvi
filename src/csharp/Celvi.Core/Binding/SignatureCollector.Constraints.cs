@@ -47,9 +47,6 @@ public sealed partial class SignatureCollector
 					RegisterBounds(traitNode.TypeParameters, trait.TypeParameters, traitContext, trait);
 					RegisterRequiredTraits(trait, traitNode, traitContext);
 					RegisterMemberBounds(traitNode.Members);
-					if (!traitNode.Attributes.IsEmpty)
-						AddAttributeOwner(traitNode, traitNode, traitNode.Attributes, context);
-					
 					break;
 				
 				case ImplNode implNode:

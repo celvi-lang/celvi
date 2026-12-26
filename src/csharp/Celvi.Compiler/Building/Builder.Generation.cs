@@ -34,7 +34,8 @@ public sealed partial class Builder
 			[..genericFunctions, ..build.AllDependencies.SelectMany(static d => d.GenericFunctions)], typePool, exports,
 			options.Target.PointerBitSize);
 		
-		if (ReportErrors(project, [program.Diagnostics, new(typePool.TakeInstanceErrors())]))
+		if (ReportErrors(project,
+			    [program.Diagnostics, new(typePool.TakeInstanceErrors()), new(compiled.LayoutCycles)]))
 			return checkedAssembly;
 		
 		if (options.Verbose)
@@ -46,7 +47,8 @@ public sealed partial class Builder
 			inputs);
 		
 		var generated = Generate(codeGenerator);
-		if (ReportErrors(project, [new(typePool.TakeInstanceErrors())]) || generated is null)
+		if (ReportErrors(project, [new(typePool.TakeInstanceErrors()), new(compiled.LayoutCycles)]) ||
+		    generated is null)
 			return checkedAssembly;
 		
 		var ownLibraries = FindOwnLibraries(build, compiled.Symbol, generated);

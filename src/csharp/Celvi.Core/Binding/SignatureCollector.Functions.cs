@@ -11,8 +11,27 @@ namespace Celvi.Core.Binding;
 
 public sealed partial class SignatureCollector
 {
-	private void CollectConstructor(FunctionSymbol function, ConstructorNode node, ResolutionContext context,
-		bool registers = true)
+	FunctionInfo? IDeclarations.ResolveSignature(FunctionSymbol function)
+	{
+		if (!_declarations.TryGetValue(function, out var declaration))
+			return _dependencyTable.Functions.TryGetValue(function, out var known) ? known : null;
+		
+		var context = declaration.Context;
+		if (declaration.Node is ConstructorNode && context.ImplBlock is { } block && !CanDeclareConstructors(block))
+			return FunctionInfo.CreateInvalid(function);
+		
+		using var frame = Own(function);
+		return _builder.Functions[function] = declaration.Node switch
+		{
+			FunctionNode node => CollectFunction(function, node, context),
+			ExternalFunctionNode node => CollectExternalFunction(function, node, context),
+			ConstructorNode node => CollectConstructor(function, node, context),
+			DestructorNode => CollectDestructor(function, context),
+			_ => throw new InvalidOperationException()
+		};
+	}
+	
+	private FunctionInfo CollectConstructor(FunctionSymbol function, ConstructorNode node, ResolutionContext context)
 	{
 		var containingType = context.ContainingType!;
 		var visibility = GetEffectiveVisibility(function, context);
@@ -50,25 +69,13 @@ public sealed partial class SignatureCollector
 		
 		var (mangledName, mangledBase) = context.Mangle(function, signature);
 		function.QualifiedName = context.Qualify(function);
-		var info = new FunctionInfo(mangledName, function, signature, Scope.Empty.With(function.Parameters), null,
-			context.File)
+		return new(mangledName, function, signature, Scope.Empty.With(function.Parameters), null, context.File)
 		{
 			MangledBase = mangledBase
 		};
-		
-		_builder.Functions[function] = info;
-		if (!registers)
-			return;
-		
-		if (context.Trait is { } trait)
-			_typePool.AddTraitConstructor(trait, info);
-		else if (context.ImplBlock is { } block)
-			_typePool.AddBlockConstructor(block, info);
-		else
-			_typePool.AddConstructor(containingType, info);
 	}
 	
-	private void CollectDestructor(FunctionSymbol function, ResolutionContext context)
+	private FunctionInfo CollectDestructor(FunctionSymbol function, ResolutionContext context)
 	{
 		var self = function.Parameters[0];
 		var selfType = _typePool.GetPointerType(context.ContainingType!);
@@ -77,14 +84,10 @@ public sealed partial class SignatureCollector
 		var signature = new FunctionSignature([selfType], NativeSymbols.Void, false, GetModes(function));
 		var (mangledName, mangledBase) = context.Mangle(function, signature);
 		function.QualifiedName = context.Qualify(function);
-		var info = new FunctionInfo(mangledName, function, signature, Scope.Empty.With(function.Parameters), null,
-			context.File)
+		return new(mangledName, function, signature, Scope.Empty.With(function.Parameters), null, context.File)
 		{
 			MangledBase = mangledBase
 		};
-		
-		_builder.Functions[function] = info;
-		_typePool.SetDestructor(context.ContainingType!, info);
 	}
 	
 	private FunctionInfo CollectFunction(FunctionSymbol function, FunctionNode node, ResolutionContext context)
@@ -244,56 +247,8 @@ public sealed partial class SignatureCollector
 		return new(null, function, signature, null, node.Origin, context.File);
 	}
 	
-	private static FunctionInfo CreateInvalidInfo(FunctionSymbol function, Declaration declaration)
-	{
-		var parameterTypes = function.Parameters.Select(static _ => (TypeSymbol)NativeSymbols.Invalid);
-		var signature = new FunctionSignature(parameterTypes, NativeSymbols.Invalid, false, GetModes(function));
-		return new(null, function, signature, Scope.Empty, null, declaration.Context.File);
-	}
-	
 	private static IEnumerable<ParameterMode> GetModes(FunctionSymbol function) =>
 		function.Parameters.Select(static p => p.Mode);
-	
-	private bool Enter(Symbol symbol, bool isValue)
-	{
-		var index = _inProgress.IndexOf((symbol, isValue));
-		if (index < 0)
-		{
-			_inProgress.Add((symbol, isValue));
-			Containment?.Enter(_declarations.TryGetValue(symbol, out var declaration) ? declaration.Node : null);
-			return true;
-		}
-		
-		var cycle = _inProgress.Skip(index).ToList();
-		foreach (var (member, _) in cycle)
-			if (_cyclic.Add(member))
-				ReportCycle(member, cycle.Contains((member, true)));
-		
-		return false;
-	}
-	
-	private void Exit()
-	{
-		_inProgress.RemoveAt(_inProgress.Count - 1);
-		Containment?.Exit();
-	}
-	
-	private void ReportCycle(Symbol symbol, bool isValue)
-	{
-		var (identifier, message) = symbol switch
-		{
-			GlobalSymbol global => (global.Syntax.Identifier, $"'{global.Name}' depends on its own value"),
-			RecordSymbol record => (record.Node.Identifier, $"'{record.Name}' depends on its own layout"),
-			EnumSymbol enumType => (enumType.Node.Identifier, isValue
-				? $"'{enumType.Name}' depends on its own values"
-				: $"'{enumType.Name}' depends on its own layout"),
-			FunctionSymbol function => (GetIdentifier(function.Syntax),
-				$"'{function.Name}' depends on its own signature"),
-			_ => throw new InvalidOperationException()
-		};
-		
-		Diagnostics.Add(new(DiagnosticSeverity.Error, identifier.SourceLocation, message));
-	}
 	
 	private void ReportVariadicParameters(ImmutableArray<ParameterNode> parameters, string? place)
 	{
@@ -360,7 +315,7 @@ public sealed partial class SignatureCollector
 				? InvalidConstant.Instance
 				: InCopy(context, () =>
 				{
-					var resolved = constants!.ResolveInitializer(value, type, context);
+					var resolved = bodies!.ResolveInitializer(value, type, context);
 					return EvaluateChecked(resolved) ??
 					       (IsParametric(resolved) ? new ParametricConstant(resolved) : null);
 				});
@@ -391,10 +346,10 @@ public sealed partial class SignatureCollector
 	
 	public void RegisterCopy(FunctionSymbol copy, IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol> map)
 	{
-		var form = GetFunctionInfo(copy.Form!);
+		var form = _typePool.GetSignature(copy.Form!);
 		var signature = _typePool.SubstituteSignature(form.Signature, map);
 		var (mangledName, mangledBase) = _declarations[copy.Form!].Context.Mangle(copy, signature);
-		_typePool.AddFunctionCopy(form with
+		_typePool.KeepSignature(form with
 		{
 			Symbol = copy,
 			Signature = signature,
@@ -435,7 +390,7 @@ public sealed partial class SignatureCollector
 		ResolvedConstructorCallExpressionNode { Function.Symbol.IsConstant: true } n =>
 			n.Arguments.All(IsParametricOperand),
 		ResolvedGlobalExpressionNode { Symbol: { IsConstant: true } global } =>
-			GetGlobalInfo(global)?.Value is ParametricConstant,
+			_typePool.FindGlobal(global)?.Value is ParametricConstant,
 		_ => false
 	};
 	

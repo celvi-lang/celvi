@@ -54,7 +54,7 @@ public sealed partial class SignatureCollector
 		
 		var signatures = sameName
 			.Select(d => (d.Declaration, Function: (FunctionSymbol)d.Symbol,
-				_builder.Functions[(FunctionSymbol)d.Symbol].Signature))
+				_typePool.GetSignature((FunctionSymbol)d.Symbol).Signature))
 			.ToList();
 		
 		foreach (var (declaration, function, signature) in signatures)
@@ -141,9 +141,9 @@ public sealed partial class SignatureCollector
 		var overloads = others.Cast<FunctionSymbol>().Where(other => HasReceiver(other) == HasReceiver(function))
 			.ToList();
 		
-		var message = DescribeConflict(function, _builder.Functions[function].Signature,
+		var message = DescribeConflict(function, _typePool.GetSignature(function).Signature,
 			overloads
-				.Select(other => AlignTypeParameters(function, other, _builder.Functions[other].Signature))
+				.Select(other => AlignTypeParameters(function, other, _typePool.GetSignature(other).Signature))
 				.OfType<FunctionSignature>()) ?? DescribeDefaultedConflict(function, overloads);
 		
 		return message is null ? null : new(DiagnosticSeverity.Error, location, message);
@@ -182,8 +182,8 @@ public sealed partial class SignatureCollector
 			return null;
 		
 		map = TypePool.CreateMap(extended, completed);
-		var aligned = _typePool.SubstituteSignature(_builder.Functions[longer].Signature, map);
-		var plain = _builder.Functions[shorter].Signature;
+		var aligned = _typePool.SubstituteSignature(_typePool.GetSignature(longer).Signature, map);
+		var plain = _typePool.GetSignature(shorter).Signature;
 		return longer == function ? (aligned, plain) : (plain, aligned);
 	}
 	

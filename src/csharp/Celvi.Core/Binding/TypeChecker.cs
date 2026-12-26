@@ -329,7 +329,7 @@ public sealed class TypeChecker
 			VisitNode(statement);
 			_returns.Pop();
 			if (TypePool.FoldsAsConstant(node.FunctionInfo.Symbol))
-				evaluator.FoldFunction(node.FunctionInfo.Symbol);
+				typePool.FoldFunction(node.FunctionInfo.Symbol);
 		});
 	}
 	

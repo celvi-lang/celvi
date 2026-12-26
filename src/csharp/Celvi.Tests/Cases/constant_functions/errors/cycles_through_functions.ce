@@ -1,0 +1,52 @@
+mod test
+
+A: rec
+{
+	pad: array[u8, size()]
+}
+
+size: const fun -> usize => measure(3)
+
+measure: const fun(x: usize) -> usize => x + helper[A]()
+
+helper[T]: const fun -> usize => sizeOf(T)
+
+B: rec
+{
+	size: const usize = C.size + 1
+	pad: array[u8, B.size]
+}
+
+C: rec
+{
+	size: const usize = twice(sizeOf(B))
+}
+
+twice: const fun(x: usize) -> usize => x * 2
+
+Kind: enum
+{
+	none = 0
+	one = i32(pick())
+	two
+}
+
+pick: const fun -> u8
+{
+	val kind = Kind.two
+	ret u8(i32(kind))
+}
+
+total: const i32 = compute()
+
+compute: const fun -> i32 => total
+
+first: const fun -> usize => second()
+
+second: const fun -> usize
+{
+	val values: array[u8, first()] = [1, 2, 3]
+	ret values.length
+}
+
+main: fun -> i32 => i32(sizeOf(A)) + i32(first())

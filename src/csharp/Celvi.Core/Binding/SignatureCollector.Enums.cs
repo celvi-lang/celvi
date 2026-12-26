@@ -11,27 +11,9 @@ namespace Celvi.Core.Binding;
 
 public sealed partial class SignatureCollector
 {
-	private void CompleteEnum(EnumSymbol enumType) => TrackCompletion(enumType, () => CollectEnum(enumType));
-	
-	private void CollectEnum(EnumSymbol enumType)
+	private void CheckEnum(EnumSymbol enumType)
 	{
-		if (_completedTypes.Contains(enumType) || !_declarations.TryGetValue(enumType, out var declaration) ||
-		    !Enter(enumType, false))
-			return;
-		
 		var node = enumType.Node;
-		var context = declaration.Context;
-		if (!node.Attributes.IsEmpty)
-			AddAttributeOwner(node, node, node.Attributes, context);
-		
-		var memberContext = context with { ContainingType = enumType };
-		foreach (var enumCase in node.Cases.Concat(node.CaseForms)
-			         .Where(static enumCase => !enumCase.Attributes.IsEmpty))
-		{
-			using var part = OwnPart(enumCase);
-			AddAttributeOwner(enumCase, node, enumCase.Attributes, WithTemplate(memberContext, enumCase));
-		}
-		
 		if (node.Cases.IsEmpty && node.CaseForms.IsEmpty)
 			Diagnostics.Add(new(DiagnosticSeverity.Error, node.Identifier.SourceLocation,
 				$"'{enumType.Name}' needs at least one case"));
@@ -49,76 +31,30 @@ public sealed partial class SignatureCollector
 		
 		ReportTypeParameters(node.TypeParameters, node.Members);
 		
-		var matchedType = node.MatchedType is { } matchedNode
-			? ResolveMatchedType(enumType, matchedNode, memberContext)
-			: null;
-		
-		var payloads = new Dictionary<EnumCaseSymbol, ImmutableArray<TypeSymbol>>();
+		_typePool.GetMembers(enumType);
+		_typePool.CheckCaseValues(enumType);
 		foreach (var enumCase in enumType.Cases)
 		{
 			using var part = OwnPart(enumCase.Node);
-			Diagnostics.AddRange(DiagnosticReporter.ReportDuplicates(
-				enumCase.Node.Payload.Select(static f => f.Identifier),
-				name => $"Payload '{name}' is declared more than once in '{enumCase.Name}'"));
-			
-			if (matchedType is not null)
-			{
-				foreach (var field in enumCase.Fields)
-					_typePool.RegisterPayloadField(field, matchedType);
-				
-				continue;
-			}
-			
-			ImmutableArray<TypeSymbol> types =
-			[
-				..enumCase.Fields.Select(f => RejectValueDyn(f.Node!.Type,
-					WithTemplate(memberContext, enumCase.Node).ResolveType(f.Node!.Type)))
-			];
-			
-			for (var i = 0; i < types.Length; i++)
-			{
-				_typePool.RegisterPayloadField(enumCase.Fields[i], types[i]);
-				ReportHiddenType(enumCase.Fields[i].Node!.Type, types[i], enumType.Visibility, enumType.Name);
-				if (!node.IsOwn && !node.IsExternal && _typePool.OwnsConcretely(types[i]))
-					Diagnostics.Add(new(DiagnosticSeverity.Error, enumCase.Fields[i].Node!.Type.SourceLocation,
-						"Cannot store owning values in enums that aren't 'own'"));
-			}
-			
-			payloads[enumCase] = types;
+			CheckCase(enumType, enumCase);
 		}
 		
-		foreach (var form in enumType.CaseForms)
+		foreach (var form in enumType.CaseForms.Where(form => enumType.IsMatch && form.Node.Values.IsEmpty))
 		{
 			using var part = OwnPart(form.Node);
-			var formContext = WithTemplate(memberContext, form.Node);
-			foreach (var field in form.Fields)
-				_typePool.RegisterPayloadField(field,
-					matchedType ?? RejectValueDyn(field.Node!.Type, formContext.ResolveType(field.Node!.Type)));
-			
-			if (matchedType is not null && form.Node.Values.IsEmpty)
-				Diagnostics.Add(new(DiagnosticSeverity.Error, form.Node.Identifier.SourceLocation,
-					$"Case '{form.Name}' needs a value"));
-			
-			if (matchedType is not null)
-				_matchFormValues[form] =
-				[
-					..form.Node.Values.Select(expression =>
-						InCopy(formContext, () => constants!.ResolveInitializer(expression, matchedType, formContext)))
-				];
+			Diagnostics.Add(new(DiagnosticSeverity.Error, form.Node.Identifier.SourceLocation,
+				$"Case '{form.Name}' needs a value"));
 		}
 		
-		if (matchedType is null)
-			CompletePlainEnum(enumType, context, payloads);
-		else
-			CompleteMatchEnum(enumType, matchedType, context);
-		
-		_completedTypes.Add(enumType);
-		Exit();
+		if (!enumType.IsMatch)
+			ReportSharedValues(enumType);
 		
 		foreach (var member in node.Members)
-			Complete(_symbolTable.DeclarationSymbols[member]);
+		{
+			using var frame = Own(member);
+			Check(_symbolTable.DeclarationSymbols[member]);
+		}
 		
-		AddMemberAttributes(node.Members);
 		var parsed = ParsedMembers(node.Members);
 		var functions = parsed.OfType<FunctionNode>().ToLookup(IsModeOperator);
 		ReportMemberConflicts(enumType.Name, [
@@ -132,6 +68,33 @@ public sealed partial class SignatureCollector
 		
 		ReportModeOperators(enumType, [..functions[true]]);
 		ReportOperators(enumType, functions[false]);
+	}
+	
+	private void CheckCase(EnumSymbol enumType, EnumCaseSymbol enumCase)
+	{
+		var node = enumCase.Node;
+		Diagnostics.AddRange(DiagnosticReporter.ReportDuplicates(node.Payload.Select(static f => f.Identifier),
+			name => $"Payload '{name}' is declared more than once in '{enumCase.Name}'"));
+		
+		if (enumType.IsMatch)
+			return;
+		
+		foreach (var field in enumCase.Fields)
+		{
+			var type = _typePool.GetTypeOfMember(field);
+			ReportHiddenType(field.Node!.Type, type, enumType.Visibility, enumType.Name);
+			if (enumType.Node is { IsOwn: false, IsExternal: false } && _typePool.OwnsConcretely(type))
+				Diagnostics.Add(new(DiagnosticSeverity.Error, field.Node!.Type.SourceLocation,
+					"Cannot store owning values in enums that aren't 'own'"));
+		}
+		
+		if (node.Values is [_, var second, ..])
+			Diagnostics.Add(new(DiagnosticSeverity.Error, second.SourceLocation,
+				"Cannot list several values outside 'enum match'"));
+		
+		if (node.Else is { } elseKeyword)
+			Diagnostics.Add(new(DiagnosticSeverity.Error, elseKeyword.SourceLocation,
+				"Cannot use 'else' outside 'enum match'"));
 	}
 	
 	private void ReportDefaultConstructor(RecordSymbol type, IEnumerable<IDeclarationNode> members)
@@ -151,38 +114,37 @@ public sealed partial class SignatureCollector
 				"Cannot use 'default' when fields have no default") { Hints = [..missing] });
 	}
 	
-	private void CompletePlainEnum(EnumSymbol enumType, ResolutionContext context,
-		IReadOnlyDictionary<EnumCaseSymbol, ImmutableArray<TypeSymbol>> payloads)
+	IntegerType IDeclarations.ResolveCaseValues(EnumSymbol enumType)
+	{
+		if (!_declarations.TryGetValue(enumType, out var declaration))
+			return NativeSymbols.UInt8;
+		
+		using var frame = Own(enumType);
+		return enumType.IsMatch
+			? ResolveMatchValues(enumType, declaration.Context)
+			: ResolvePlainValues(enumType, declaration.Context);
+	}
+	
+	private IntegerType ResolvePlainValues(EnumSymbol enumType, ResolutionContext context)
 	{
 		var node = enumType.Node;
-		foreach (var enumCase in node.Cases)
-		{
-			if (enumCase.Values is [_, var second, ..])
-				Diagnostics.Add(new(DiagnosticSeverity.Error, second.SourceLocation,
-					"Cannot list several values outside 'enum match'"));
-			
-			if (enumCase.Else is { } elseKeyword)
-				Diagnostics.Add(new(DiagnosticSeverity.Error, elseKeyword.SourceLocation,
-					"Cannot use 'else' outside 'enum match'"));
-		}
-		
-		var declaredTag = enumType.Node.TagType is { } tagNode ? ResolveTagType(tagNode, context) : null;
+		var declaredTag = node.TagType is { } tagNode ? ResolveTagType(tagNode, context) : null;
 		var valueType = declaredTag ?? (enumType.IsExternal ? NativeSymbols.Int32 : null);
-		Enter(enumType, true);
 		var values = CollectCaseValues(enumType, context, valueType);
-		Exit();
-		var tagType = GetTagType(enumType, valueType, values);
-		ReportSharedValues(enumType, values, payloads);
 		if (!enumType.IsExternal && !node.Cases.IsEmpty && !values.Contains(BigInteger.Zero))
 			Diagnostics.Add(new(DiagnosticSeverity.Error, node.Identifier.SourceLocation,
 				$"'{enumType.Name}' needs a case with the value 0"));
 		
-		_typePool.RegisterEnum(enumType, tagType, values);
+		return GetTagType(enumType, valueType, values);
 	}
 	
-	private TypeSymbol ResolveMatchedType(EnumSymbol enumType, ITypeNode node, ResolutionContext context)
+	TypeSymbol IDeclarations.ResolveMatchedType(EnumSymbol enumType)
 	{
-		var type = context.ResolveType(node);
+		if (enumType.Node.MatchedType is not { } node || !_declarations.TryGetValue(enumType, out var declaration))
+			return NativeSymbols.Invalid;
+		
+		using var frame = Own(enumType);
+		var type = (declaration.Context with { ContainingType = enumType }).ResolveType(node);
 		if (!IsMatchable(type))
 		{
 			Diagnostics.Add(new(DiagnosticSeverity.Error, node.SourceLocation,
@@ -199,9 +161,9 @@ public sealed partial class SignatureCollector
 		type is InvalidType or IntegerStorageType or TypeParameterSymbol || type == NativeSymbols.Bool ||
 		TypePool.HasNull(type);
 	
-	private void CompleteMatchEnum(EnumSymbol enumType, TypeSymbol matchedType, ResolutionContext context)
+	private IntegerType ResolveMatchValues(EnumSymbol enumType, ResolutionContext context)
 	{
-		var values = new List<ImmutableArray<BigInteger>>();
+		var matchedType = _typePool.GetMatchedType(enumType);
 		var listings = new List<(BigInteger Value, IExpressionNode Node)>();
 		foreach (var enumCase in enumType.Cases)
 		{
@@ -225,11 +187,22 @@ public sealed partial class SignatureCollector
 				listings.Add((value, expression));
 			}
 			
-			values.Add([..caseValues]);
+			_typePool.RegisterMatchValues(enumCase, [..caseValues]);
+		}
+		
+		foreach (var form in enumType.CaseForms)
+		{
+			using var part = OwnPart(form.Node);
+			var formContext = WithTemplate(context with { ContainingType = enumType }, form.Node);
+			_matchFormValues[form] =
+			[
+				..form.Node.Values.Select(expression =>
+					InCopy(formContext, () => bodies!.ResolveInitializer(expression, matchedType, formContext)))
+			];
 		}
 		
 		ReportMatchListings(enumType, matchedType, listings);
-		_typePool.RegisterMatchEnum(enumType, matchedType, values);
+		return _typePool.GetTagType(enumType);
 	}
 	
 	private readonly Dictionary<EnumCaseSymbol, ImmutableArray<IResolvedExpressionNode>> _matchFormValues = [];
@@ -259,7 +232,7 @@ public sealed partial class SignatureCollector
 			return null;
 		}
 		
-		var resolved = InCopy(context, () => constants!.ResolveInitializer(expression, matchedType, context));
+		var resolved = InCopy(context, () => bodies!.ResolveInitializer(expression, matchedType, context));
 		switch (InCopy(context, () => EvaluateChecked(resolved)))
 		{
 			case IntegerConstant constant:
@@ -405,7 +378,7 @@ public sealed partial class SignatureCollector
 	private BigInteger? EvaluateCaseValue(EnumCaseSymbol enumCase, IExpressionNode expression,
 		ResolutionContext context, IntegerType? valueType)
 	{
-		switch (InCopy(context, () => EvaluateChecked(constants!.ResolveInitializer(expression, valueType, context))))
+		switch (InCopy(context, () => EvaluateChecked(bodies!.ResolveInitializer(expression, valueType, context))))
 		{
 			case IntegerConstant constant when valueType is null || constant.Type is UntypedType ||
 			                                   constant.Type == valueType ||
@@ -468,23 +441,19 @@ public sealed partial class SignatureCollector
 		return null;
 	}
 	
-	private void ReportSharedValues(EnumSymbol enumType, IReadOnlyList<BigInteger> values,
-		IReadOnlyDictionary<EnumCaseSymbol, ImmutableArray<TypeSymbol>> payloads)
+	private void ReportSharedValues(EnumSymbol enumType)
 	{
-		var groups = enumType.Cases
-			.Select((enumCase, i) => (Case: enumCase, Value: values[i]))
-			.GroupBy(static c => c.Value);
-		
+		var groups = enumType.Cases.GroupBy(enumCase => _typePool.GetCaseValue(enumType, enumCase));
 		foreach (var group in groups)
 		{
-			var shape = payloads[group.First().Case];
-			if (group.All(c => payloads[c.Case].SequenceEqual(shape)))
+			var shape = _typePool.GetPayloadTypes(enumType, group.First());
+			if (group.All(enumCase => _typePool.GetPayloadTypes(enumType, enumCase).SequenceEqual(shape)))
 				continue;
 			
-			var names = DiagnosticReporter.JoinNames([..group.Select(static c => c.Case.Name)]);
-			foreach (var (enumCase, value) in group)
+			var names = DiagnosticReporter.JoinNames([..group.Select(static enumCase => enumCase.Name)]);
+			foreach (var enumCase in group)
 				Diagnostics.Add(new(DiagnosticSeverity.Error, enumCase.Node.Identifier.SourceLocation,
-					$"{names} share the value {value} but have different payloads"));
+					$"{names} share the value {group.Key} but have different payloads"));
 		}
 	}
 }

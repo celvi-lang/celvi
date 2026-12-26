@@ -512,6 +512,9 @@ public sealed partial class Resolver
 		var position = signature.RequiredCount + index;
 		var type = signature.ParameterTypes[position];
 		var (value, fault) = _typePool.GetDefault(info, index);
+		if (fault is { IsCyclic: true })
+			return new ResolvedInvalidExpressionNode(node, type);
+		
 		if (fault is { } failure)
 			return Error(node, new Diagnostic(DiagnosticSeverity.Error, node.SourceLocation,
 				$"The default value of '{info.Symbol.Parameters[position].Name}' has no constant value")

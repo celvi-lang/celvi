@@ -40,8 +40,9 @@ public sealed partial class SignatureCollector
 		var inward = new List<(FunctionNode Node, FunctionSignature Signature)>();
 		foreach (var conversion in conversions)
 		{
-			var info = _builder.Functions[(FunctionSymbol)_symbolTable.DeclarationSymbols[conversion]];
-			var signature = info.Signature;
+			var signature = _typePool.GetSignature((FunctionSymbol)_symbolTable.DeclarationSymbols[conversion])
+				.Signature;
+			
 			if (signature.ReturnType is InvalidType || signature.ParameterTypes.Any(static p => p is InvalidType))
 				continue;
 			
@@ -53,9 +54,6 @@ public sealed partial class SignatureCollector
 			}
 			
 			(conversion.Receiver is null ? inward : outward).Add((conversion, signature));
-			if (conversion.Identifier.Type == TokenType.KeywordNew &&
-			    type is (RecordSymbol or EnumSymbol) and not NamedTypeSymbol { IsGenericInstance: true })
-				_typePool.AddExplicitConversion(type, info);
 		}
 		
 		foreach (var sameTarget in outward.GroupBy(static c => GetIndexedType(c.Signature)))
@@ -154,7 +152,7 @@ public sealed partial class SignatureCollector
 		var valid = new List<(FunctionNode Node, FunctionSignature Signature)>();
 		foreach (var node in operators)
 		{
-			var signature = _builder.Functions[(FunctionSymbol)_symbolTable.DeclarationSymbols[node]].Signature;
+			var signature = _typePool.GetSignature((FunctionSymbol)_symbolTable.DeclarationSymbols[node]).Signature;
 			if (signature.ReturnType is InvalidType)
 				continue;
 			
@@ -216,7 +214,7 @@ public sealed partial class SignatureCollector
 		var valid = new List<(FunctionNode Node, FunctionSignature Signature)>();
 		foreach (var indexer in indexers)
 		{
-			var signature = _builder.Functions[(FunctionSymbol)_symbolTable.DeclarationSymbols[indexer]].Signature;
+			var signature = _typePool.GetSignature((FunctionSymbol)_symbolTable.DeclarationSymbols[indexer]).Signature;
 			if (signature.ReturnType is InvalidType)
 				continue;
 			
@@ -286,7 +284,9 @@ public sealed partial class SignatureCollector
 		var valid = new List<(FunctionNode Node, FunctionSignature Signature)>();
 		foreach (var dereference in dereferences)
 		{
-			var signature = _builder.Functions[(FunctionSymbol)_symbolTable.DeclarationSymbols[dereference]].Signature;
+			var signature = _typePool.GetSignature((FunctionSymbol)_symbolTable.DeclarationSymbols[dereference])
+				.Signature;
+			
 			if (signature.ReturnType is InvalidType)
 				continue;
 			
@@ -330,7 +330,9 @@ public sealed partial class SignatureCollector
 		foreach (var node in operators.Where(static node => !node.TypeParameters.IsEmpty))
 		{
 			var function = (FunctionSymbol)_symbolTable.DeclarationSymbols[node];
-			var operands = _builder.Functions[function].Signature.ParameterTypes.Skip(node.Receiver is null ? 0 : 1);
+			var operands = _typePool.GetSignature(function).Signature.ParameterTypes
+				.Skip(node.Receiver is null ? 0 : 1);
+			
 			var inferred = operands.SelectMany(TypePool.FindTypeParameters).ToHashSet();
 			for (var i = 0; i < node.TypeParameters.Length && i < function.DeclaredTypeParameters.Length; i++)
 			{
@@ -350,7 +352,7 @@ public sealed partial class SignatureCollector
 		ReportOperatorParameters(operators);
 		foreach (var node in operators)
 		{
-			var signature = _builder.Functions[(FunctionSymbol)_symbolTable.DeclarationSymbols[node]].Signature;
+			var signature = _typePool.GetSignature((FunctionSymbol)_symbolTable.DeclarationSymbols[node]).Signature;
 			var error = FindOperatorError(type, node, signature) ?? FindBuiltInOperator(node, signature);
 			if (error is var (location, message))
 				ReportOn(node, new(DiagnosticSeverity.Error, location, message));

@@ -7,7 +7,7 @@ namespace Celvi.Core.Binding;
 
 public sealed partial class SignatureCollector
 {
-	private void CompleteProperty(PropertySymbol property)
+	private void CheckProperty(PropertySymbol property)
 	{
 		var node = property.Node!;
 		using var frame = Own(node);
@@ -24,7 +24,7 @@ public sealed partial class SignatureCollector
 		
 		foreach (var accessor in node.Accessors)
 		{
-			var info = GetFunctionInfo((FunctionSymbol)_symbolTable.DeclarationSymbols[accessor]);
+			var info = _typePool.GetSignature((FunctionSymbol)_symbolTable.DeclarationSymbols[accessor]);
 			ReportAccessor(accessor, info.Signature, type, node.Type);
 		}
 	}

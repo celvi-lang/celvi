@@ -14,8 +14,8 @@ internal sealed partial class Interpreter
 (
 	ConstantEvaluator evaluator,
 	TypePool typePool,
-	Func<GlobalSymbol, GlobalInfo?> findGlobal,
-	Func<EvaluationFault, FunctionInfo, SourceLocation, StaticFault> report
+	Func<EvaluationFault, FunctionInfo, SourceLocation, StaticFault> report,
+	Interpreter? asker
 )
 {
 	private const int StepLimit = 16_000_000;
@@ -23,7 +23,7 @@ internal sealed partial class Interpreter
 	
 	private static readonly Constant _void = new ZeroConstant(NativeSymbols.Void);
 	
-	private readonly RunnableSteps _runnable = new(evaluator, typePool);
+	private readonly int _nesting = asker is null ? 0 : asker._nesting + (asker.depth > 0 ? 1 : 0);
 	private Frame frame = null!;
 	private int steps;
 	private int depth;
@@ -31,7 +31,11 @@ internal sealed partial class Interpreter
 	public Outcome EvaluateExpression(IResolvedExpressionNode node, CopyScope scope,
 		IReadOnlyDictionary<LocalVariableSymbol, Constant> bindings, bool wraps) => evaluator.Isolate(() =>
 	{
-		var expression = new Frame(_runnable.OfExpression(node, scope), scope.Types) { IsExpression = true };
+		var expression = new Frame(RunnableSteps.OfExpression(node, scope, evaluator, typePool), scope.Types)
+		{
+			IsExpression = true
+		};
+		
 		foreach (var (symbol, value) in bindings)
 			expression.Variables[symbol] = value is ReferenceConstant reference && symbol.Type is not PointerType
 				? reference.Place
@@ -77,7 +81,6 @@ internal sealed partial class Interpreter
 	
 	private Constant? CallOutermost(FunctionInfo function, Constant[] arguments, SourceLocation location)
 	{
-		var outerSteps = steps;
 		steps = 0;
 		try
 		{
@@ -87,24 +90,20 @@ internal sealed partial class Interpreter
 		{
 			throw new AbortedEvaluation(report(fault, function, location));
 		}
-		finally
-		{
-			steps = outerSteps;
-		}
 	}
 	
 	private Constant? Call(FunctionInfo function, Constant[] arguments, SourceLocation location)
 	{
-		if (evaluator.ResolveBody?.Invoke(function.Symbol) is not { } body)
+		if (typePool.GetConstantBody(function.Symbol) is not { } body)
 			return null;
 		
-		if (!body.IsValid)
+		if (!body.IsValid || typePool.GetConstantSteps(function) is not { } steps)
 			throw new AbortedEvaluation();
 		
-		if (depth >= DepthLimit)
+		if (depth >= DepthLimit || _nesting >= DepthLimit)
 			throw new EvaluationFault(FaultKind.Depth, "", location);
 		
-		var entered = new Frame(_runnable.OfFunction(function, body), TemplateScope.CreateMap(function));
+		var entered = new Frame(steps, TemplateScope.CreateMap(function));
 		for (var i = 0; i < arguments.Length; i++)
 			entered.Variables[function.Symbol.Parameters[i]] =
 				TypePool.PassesByPointer(function, i) && arguments[i] is ReferenceConstant reference

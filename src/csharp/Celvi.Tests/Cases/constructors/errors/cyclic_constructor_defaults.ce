@@ -1,0 +1,32 @@
+mod test
+
+Direct: rec
+{
+	x: i32
+	new: op(x: i32 = first())
+	{
+		self.x = x
+	}
+}
+
+first: const fun -> i32 => Direct().x
+
+Left: rec
+{
+	x: i32
+	new: op(x: i32 = Right().x)
+	{
+		self.x = x
+	}
+}
+
+Right: rec
+{
+	x: i32
+	new: op(x: i32 = Left().x)
+	{
+		self.x = x
+	}
+}
+
+main: fun -> i32 => Direct().x + Left().x

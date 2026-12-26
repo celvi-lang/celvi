@@ -6,25 +6,19 @@ using Celvi.Core.Syntax.Nodes;
 
 namespace Celvi.Core.Binding;
 
+public sealed record DeclaredAttributes
+(
+	ImmutableArray<AttributeValue> Values,
+	ImmutableArray<IResolvedExpressionNode> Forms
+)
+{
+	public static DeclaredAttributes None { get; } = new([], []);
+}
+
+public sealed record AttributeCopy(object Node, TemplateBinding Binding, string Name);
+
 public sealed partial class TypePool
 {
-	private readonly Dictionary<object, ImmutableArray<AttributeValue>> _attributes =
-		new(ReferenceEqualityComparer.Instance);
-	
-	private readonly Dictionary<object, ImmutableArray<IResolvedExpressionNode>> _attributeForms =
-		new(ReferenceEqualityComparer.Instance);
-	
-	private readonly Dictionary<(object Node, TemplateBinding Copy), ImmutableArray<AttributeValue>?> _copyAttributes =
-		[];
-	
-	public Action<object>? ResolveAttributes { get; set; }
-	public Func<IResolvedExpressionNode, TemplateBinding, (Constant? Value, bool Faults)>? FoldAttribute { get; set; }
-	
-	public void SetAttributes(object node, ImmutableArray<AttributeValue> attributes) => _attributes[node] = attributes;
-	
-	public void SetAttributeForms(object node, ImmutableArray<IResolvedExpressionNode> forms) =>
-		_attributeForms[node] = forms;
-	
 	public ImmutableArray<AttributeValue> GetAttributes(FieldSymbol field) =>
 		GetAttributes(field.Node, field.Name, field.Copy);
 	
@@ -39,10 +33,13 @@ public sealed partial class TypePool
 		_ => []
 	};
 	
-	public void CheckCopyAttributes()
+	public void CheckInstances()
 	{
-		foreach (var type in _instanceCopies.Keys.Concat<TypeSymbol>(_caseCopies.Keys).ToList())
+		foreach (var type in _instanceMembers.Keys.ToList())
+		{
+			FindSize(type);
 			CheckCopyAttributes(type);
+		}
 	}
 	
 	public void CheckCopyAttributes(TypeSymbol type)
@@ -81,59 +78,59 @@ public sealed partial class TypePool
 		}
 	}
 	
+	public DeclaredAttributes GetDeclaredAttributes(object node) => _attributes.Ask(node);
+	
 	private ImmutableArray<AttributeValue> GetAttributes(object? node, string name, TemplateBinding? copy)
 	{
 		if (node is null)
 			return [];
 		
-		Reads?.Recall((AnswerKind.Attributes, node));
-		if (!_attributes.ContainsKey(node))
-			ResolveAttributes?.Invoke(node);
-		
-		return copy is { Instance: { } instance } && _attributeForms.TryGetValue(node, out var forms)
-			? Track((AnswerKind.Attributes, node, copy), () => GetCopyAttributes((node, copy), name, instance, forms))
-			: _attributes.GetValueOrDefault(node, []);
+		var declared = GetDeclaredAttributes(node);
+		return copy is { Instance: not null } && !declared.Forms.IsEmpty
+			? _copyAttributes.Ask(new(node, copy, name))
+			: declared.Values;
 	}
 	
-	private ImmutableArray<AttributeValue> GetCopyAttributes((object Node, TemplateBinding Copy) key, string name,
-		TypeSymbol instance, ImmutableArray<IResolvedExpressionNode> forms)
+	private ImmutableArray<AttributeValue> ReportAttributeCycle(AttributeCopy copy)
 	{
-		if (_copyAttributes.TryGetValue(key, out var existing))
-		{
-			if (existing is null)
-				AddInstanceError(instance, forms[0].Syntax.SourceLocation, "Attributes cannot depend on themselves");
-			
-			return existing ?? [];
-		}
+		AddInstanceError(copy.Binding.Instance!, GetDeclaredAttributes(copy.Node).Forms[0].Syntax.SourceLocation,
+			"Attributes cannot depend on themselves");
 		
-		_copyAttributes[key] = null;
+		return [];
+	}
+	
+	private ImmutableArray<AttributeValue> FoldCopyAttributes(AttributeCopy copy)
+	{
+		var instance = copy.Binding.Instance!;
+		var map = copy.Binding.Substitution;
 		var attributes = new List<AttributeValue>();
-		foreach (var form in forms)
+		foreach (var form in GetDeclaredAttributes(copy.Node).Forms)
 		{
 			var location = form.Syntax.SourceLocation;
-			var type = Substitute(form.Type, key.Copy.Substitution);
-			switch (FoldAttribute!(form, key.Copy))
+			switch (Fold(copy.Binding, evaluator => evaluator.EvaluateInstance(form, map)))
 			{
-				case (InvalidConstant, _):
+				case InvalidConstant:
 					break;
 				
-				case ({ } value, _) when attributes.Any(attribute => attribute.Type == value.Type):
-					AddInstanceError(instance, location, $"'{value.Type.Name}' is given more than once to '{name}'");
+				case { } value when attributes.Any(attribute => attribute.Type == value.Type):
+					AddInstanceError(instance, location,
+						$"'{value.Type.Name}' is given more than once to '{copy.Name}'");
+					
 					break;
 				
-				case ({ } value, _):
+				case { } value:
 					attributes.Add(new(value.Type, value, location));
 					break;
 				
-				case var (_, faults):
+				default:
+					var faults = Fold(copy.Binding, evaluator => evaluator.FindInstanceFault(form, map)) is not null;
 					AddInstanceError(instance, location,
-						$"The '{type.Name}' attribute of '{name}' {(faults ? "overflows" : "must be a constant")}");
+						$"The '{Substitute(form.Type, map).Name}' attribute of '{copy.Name}' {(faults ? "overflows" : "must be a constant")}");
 					
 					break;
 			}
 		}
 		
-		_copyAttributes[key] = [..attributes];
 		return [..attributes];
 	}
 }

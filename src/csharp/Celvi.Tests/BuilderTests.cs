@@ -8,8 +8,6 @@ using Celvi.Compiler;
 using Celvi.Compiler.Building;
 using Celvi.Compiler.Projects;
 using Celvi.Core.Binding;
-using Celvi.Core.Binding.Conversions;
-using Celvi.Core.Binding.Operations;
 using Celvi.Core.CodeGen;
 using Celvi.Core.Symbols;
 using Celvi.Diagnostics;
@@ -1049,7 +1047,7 @@ public sealed class BuilderTests : IDisposable
 	[Fact]
 	public void SnapshotsCoverEveryField()
 	{
-		var typePool = new TypePool(ConversionTable.CreateNative(), new OperatorRegistry(), new SizeTable());
+		var typePool = new TypePool();
 		var missing = new List<string>();
 		foreach (var (owner, field) in FindStateFields(typePool))
 		{
@@ -1108,6 +1106,8 @@ public sealed class BuilderTests : IDisposable
 		not null when !type.IsValueType => null,
 		null when typeof(Delegate).IsAssignableFrom(type) => CreateDelegate(type),
 		null when type.IsClass && !type.IsAbstract => RuntimeHelpers.GetUninitializedObject(type),
+		null when type.IsInterface => RuntimeHelpers.GetUninitializedObject(type.Assembly.GetTypes()
+			.First(candidate => candidate is { IsClass: true, IsAbstract: false } && type.IsAssignableFrom(candidate))),
 		_ => throw new InvalidOperationException($"Can't change {name}")
 	};
 	

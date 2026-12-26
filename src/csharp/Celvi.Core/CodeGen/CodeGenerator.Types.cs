@@ -80,7 +80,10 @@ public sealed partial class CodeGenerator
 		var created = _context.CreateNamedStruct(enumType.Name);
 		var tagType = MapTypeSymbol(_typePool.GetTagType(enumType));
 		LLVMTypeRef[] payloads =
-			[..enumType.Cases.Where(static enumCase => enumCase.Fields.Length > 0).Select(GetPayloadType)];
+		[
+			..enumType.Cases.Where(static enumCase => enumCase.Fields.Length > 0)
+				.Select(enumCase => GetPayloadType(enumType, enumCase))
+		];
 		
 		created.StructSetBody(payloads.Length == 0 ? [tagType] : [tagType, CreateSharedStorage(payloads)], false);
 		return created;
@@ -94,6 +97,6 @@ public sealed partial class CodeGenerator
 		return LLVMTypeRef.CreateArray(_context.GetIntType(alignment * 8), count);
 	}
 	
-	private LLVMTypeRef GetPayloadType(EnumCaseSymbol enumCase) => _context.GetStructType(
-		[..enumCase.Fields.Select(field => MapTypeSymbol(_typePool.GetTypeOfMember(field)))], false);
+	private LLVMTypeRef GetPayloadType(EnumSymbol enumType, EnumCaseSymbol enumCase) => _context.GetStructType(
+		[.._typePool.GetPayloadTypes(enumType, enumCase).Select(MapTypeSymbol)], false);
 }

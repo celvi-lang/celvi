@@ -122,7 +122,7 @@ public sealed partial class CodeGenerator
 			..contents.Calls.Select(function => GetDynCallEntry(function, objectType))
 		];
 		
-		var size = _typePool.SizeTable.GetSize(objectType);
+		var size = _typePool.GetSize(objectType);
 		var table = current.Module.AddGlobal(target is TraitType trait ? GetDynTableType(trait) : FunctionDynTableType,
 			name);
 		

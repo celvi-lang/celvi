@@ -1,0 +1,45 @@
+mod test
+
+ext printf: fun(format: cstr, ...) -> i32
+
+count: const fun(n: i32) -> i32
+{
+	if n == 0
+		ret 0
+	
+	ret count(n - 1) + 1
+}
+
+deep: const fun -> i32 => count(150)
+
+callDeep: const fun(n: i32) -> i32
+{
+	if n == 0
+		ret deep()
+	
+	ret callDeep(n - 1) + 1
+}
+
+readDeep: const fun(n: i32) -> i32
+{
+	if n == 0
+		ret level + Box[u8].level + defaulted[u8]()
+	
+	ret readDeep(n - 1) + 1
+}
+
+Box[T]: rec
+{
+	level: const i32 = count(150) + i32(sizeOf(T))
+}
+
+defaulted[T]: const fun(n: i32 = count(150) + i32(sizeOf(T))) -> i32 => n
+
+called: const i32 = callDeep(150)
+read: const i32 = readDeep(150)
+level: const i32 = deep()
+
+main: fun
+{
+	printf("%d %d %d\n", called, read, level)
+}

@@ -9,7 +9,6 @@ namespace Celvi.Core.Binding;
 public sealed partial class SignatureCollector
 {
 	private readonly OrderedDictionary<TypeParameterSymbol, PendingDefault> _pendingDefaults = [];
-	private readonly HashSet<TypeParameterSymbol> _resolvingDefaults = [];
 	
 	private readonly List<(TypeParameterSymbol Parameter, PendingDefault Pending, SourceLocation Location)>
 		_defaultChecks = [];
@@ -126,22 +125,10 @@ public sealed partial class SignatureCollector
 	private static SourceLocation? GetDefaultLocation(TypeParameterNode node) =>
 		node.DefaultType?.SourceLocation ?? node.DefaultValue?.SourceLocation;
 	
-	private void ResolveDefaults()
+	TypeSymbol? IDeclarations.ResolveDefaultArgument(TypeParameterSymbol parameter)
 	{
-		foreach (var parameter in _pendingDefaults.Keys.ToList())
-			ResolveDefault(parameter);
-	}
-	
-	private TypeSymbol? ResolveDefault(TypeParameterSymbol parameter)
-	{
-		if (parameter.DefaultArgument is { } resolved)
-			return resolved;
-		
 		if (!_pendingDefaults.TryGetValue(parameter, out var pending))
 			return null;
-		
-		if (!_resolvingDefaults.Add(parameter))
-			return NativeSymbols.Invalid;
 		
 		using var frame = Own(pending.Owner);
 		var location = GetDefaultLocation(pending.Node)!.Value;
@@ -155,12 +142,12 @@ public sealed partial class SignatureCollector
 				? $"Cannot use '{later.Name}' in its own default"
 				: $"Cannot use '{later.Name}' in defaults of earlier parameters"));
 			
-			fallback = NativeSymbols.Invalid;
+			return NativeSymbols.Invalid;
 		}
-		else if (fallback is not InvalidType)
+		
+		if (fallback is not InvalidType)
 			_defaultChecks.Add((parameter, pending, location));
 		
-		parameter.DefaultArgument = fallback;
 		return fallback;
 	}
 	
@@ -170,7 +157,7 @@ public sealed partial class SignatureCollector
 		{
 			var parameters = pending.Parameters;
 			var inferred = FixOtherParameters(parameters, pending.Index);
-			inferred[pending.Index] = parameter.DefaultArgument;
+			inferred[pending.Index] = _typePool.GetDefaultArgument(parameter);
 			new TypeInference(_typePool).InferFromBounds(parameters, inferred);
 			var map = parameters.Select((other, i) => (other, inferred[i] ?? other))
 				.ToDictionary(static pair => pair.other, static pair => pair.Item2);

@@ -383,8 +383,8 @@ public sealed partial class Resolver
 	private IResolvedExpressionNode ResolveBinaryOperation(IExpressionNode node, Token op, IResolvedExpressionNode left,
 		IResolvedExpressionNode right)
 	{
-		_typePool.CompleteGenericInstance(left.Type);
-		_typePool.CompleteGenericInstance(right.Type);
+		_typePool.RegisterConversions(left.Type);
+		_typePool.RegisterConversions(right.Type);
 		var candidates = _operatorRegistry.GetBinaryCandidates(op.Type);
 		if (AnyInvalid(left, right))
 			return new ResolvedInvalidExpressionNode(node, CurrentTargetType);

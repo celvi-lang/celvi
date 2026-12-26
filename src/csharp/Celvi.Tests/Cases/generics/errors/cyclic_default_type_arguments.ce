@@ -1,0 +1,26 @@
+mod test
+
+A[T = B]: rec
+{
+	x: ptr[T]
+}
+
+B[T = A]: rec
+{
+	x: ptr[T]
+}
+
+Own[T = Own]: rec
+{
+	x: ptr[T]
+}
+
+Plain[T = i32]: rec
+{
+	x: T
+}
+
+main: fun -> i32
+{
+	ret i32(sizeOf(Plain)) + i32(sizeOf(A)) + i32(sizeOf(Own))
+}

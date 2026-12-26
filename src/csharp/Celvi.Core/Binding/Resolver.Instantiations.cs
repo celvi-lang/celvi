@@ -148,7 +148,7 @@ public sealed partial class Resolver
 	
 	private void RecordSignatureInstantiations(FunctionSymbol function, FunctionNode node)
 	{
-		var signature = _signatures.GetFunctionInfo(function).Signature;
+		var signature = _typePool.GetSignature(function).Signature;
 		var offset = signature.ParameterTypes.Length - node.Parameters.Length;
 		for (var i = 0; i < node.Parameters.Length && offset >= 0; i++)
 			RecordInstantiations(function, function.TypeParameters, signature.GetDeclaredType(i + offset),

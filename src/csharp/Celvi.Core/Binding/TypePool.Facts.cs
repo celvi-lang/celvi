@@ -3,21 +3,12 @@ using System.Numerics;
 using Celvi.Core.Binding.Conversions;
 using Celvi.Core.Collections;
 using Celvi.Core.Symbols;
-using Celvi.Core.Syntax.Nodes;
 using Celvi.Diagnostics;
 
 namespace Celvi.Core.Binding;
 
 public sealed partial class TypePool
 {
-	public void SetDestructor(TypeSymbol type, FunctionInfo info) => _destructors[type] = info;
-	
-	public FunctionInfo? GetDestructor(TypeSymbol type)
-	{
-		Complete(type);
-		return _destructors.TryGetValue(type, out var info) ? info : null;
-	}
-	
 	public bool NeedsDrop(TypeSymbol type) => GetFacts(type).NeedsDrop;
 	public bool IsCopy(TypeSymbol type) => GetFacts(type).IsCopy;
 	public bool HasDefault(TypeSymbol type) => GetFacts(type).HasDefault;
@@ -115,20 +106,6 @@ public sealed partial class TypePool
 		RecordSymbol when DeclaresConstructors(type) => FindNewConstructor(type) is not null,
 		_ => HasDefault(type)
 	};
-	
-	public bool DeclaresConstructors(TypeSymbol type) => type is NamedTypeSymbol &&
-	                                                     (GetConstructors(type).Count > 0 ||
-	                                                      _blockConstructors.Any(block => IsBlockOf(block.Impl, type)));
-	
-	public bool IsDefaultConstructor(FunctionInfo constructor) =>
-		constructor.Symbol.Syntax is ConstructorNode { Default: not null };
-	
-	private bool HasDefaultConstructor(TypeSymbol type)
-	{
-		var floor = GetConstructorFloor(type);
-		return GetConstructors(type)
-			.Any(constructor => IsDefaultConstructor(constructor) && constructor.Symbol.Visibility >= floor);
-	}
 	
 	public FunctionInfo? FindNewConstructor(TypeSymbol type) =>
 		FindConstructorWitness(type, new FunctionSignature([GetPointerType(type)], NativeSymbols.Void, false,
@@ -279,25 +256,6 @@ public sealed partial class TypePool
 			.FirstOrDefault();
 	}
 	
-	private IReadOnlyList<FunctionInfo> GetExplicitConversions(TypeSymbol type)
-	{
-		Complete(type);
-		if (_explicitConversions.TryGetValue(type, out var list))
-			return list;
-		
-		if (type is not NamedTypeSymbol { IsGenericInstance: true } instance)
-			return [];
-		
-		list =
-		[
-			..GetExplicitConversions(instance.Definition)
-				.Select(conversion => InstantiateFunction(conversion, instance.TypeArguments))
-		];
-		
-		_explicitConversions[type] = list;
-		return list;
-	}
-	
 	public Witness? FindConstructionWitness(TypeSymbol self, FunctionSignature expected)
 	{
 		if (expected.HasVariadicParameter)
@@ -384,24 +342,7 @@ public sealed partial class TypePool
 			.FirstOrDefault(static found => found is not null);
 	}
 	
-	private TypeFacts GetFacts(TypeSymbol type)
-	{
-		if (_facts.TryGetValue(type, out var facts))
-		{
-			Reads?.Recall((AnswerKind.Facts, type));
-			return facts;
-		}
-		
-		var questions = openQuestionCount;
-		_facts[type] = TypeFacts.Plain;
-		facts = Track((AnswerKind.Facts, type), () => FindFacts(type));
-		if (questions == openQuestionCount)
-			_facts[type] = facts;
-		else
-			_facts.Remove(type);
-		
-		return facts;
-	}
+	private TypeFacts GetFacts(TypeSymbol type) => _facts.Ask(type);
 	
 	private TypeFacts FindFacts(TypeSymbol type)
 	{

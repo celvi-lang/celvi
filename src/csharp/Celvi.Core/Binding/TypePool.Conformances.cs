@@ -22,37 +22,21 @@ public sealed partial class TypePool
 {
 	public int ConformanceVersion { get; private set; }
 	
-	private void InvalidateConformanceCache()
+	private void ClearTraitAnswers()
 	{
-		_conformanceCache.Clear();
-		_memberBlockCache.Clear();
-		_conformanceInstances.Clear();
+		_implementations.Clear();
+		_blanketBounds.Clear();
+		_blocksOfTypes.Clear();
+		_typeConstants.Clear();
 		ConformanceVersion++;
 	}
 	
-	public bool IsSettled => _blanketBoundsInProgress.Count == 0 && _blanketLookupsInProgress.Count == 0 &&
-	                         _instancesInProgress.Count == 0;
-	
-	private IReadOnlyList<T> Memoize<T>(Dictionary<TypeSymbol, IReadOnlyList<T>> cache, TypeSymbol type,
-		Func<TypeSymbol, IEnumerable<T>> compute)
+	public void EnterProject(IDeclarations declarations, IBodies bodies)
 	{
-		if (cache.TryGetValue(type, out var cached))
-		{
-			Reads?.Recall((cache, type));
-			return cached;
-		}
-		
-		var isSettled = IsSettled;
-		var computed = Track<IReadOnlyList<T>>((cache, type), () => [..compute(type)]);
-		if (isSettled && IsSettled)
-			cache[type] = computed;
-		
-		return computed;
-	}
-	
-	public void EnterProject(IReadOnlySet<string> files)
-	{
-		InvalidateConformanceCache();
+		(Open.Declarations, Open.Bodies) = (declarations, bodies);
+		_projects.Add(bodies);
+		var files = declarations.Modules.ProjectFiles;
+		ClearTraitAnswers();
 		_conformances.Clear();
 		_conformancesByTarget.Clear();
 		_arrayConformances.Clear();
@@ -69,7 +53,7 @@ public sealed partial class TypePool
 	
 	public void AddConformance(Conformance conformance)
 	{
-		InvalidateConformanceCache();
+		ClearTraitAnswers();
 		_allConformances.Add(conformance);
 		IndexConformance(conformance);
 	}
@@ -87,51 +71,25 @@ public sealed partial class TypePool
 			_conformancesByTarget.GetOrAdd(conformance.Target).Add(conformance);
 	}
 	
-	private IEnumerable<Conformance> GetConformanceCandidates(TypeSymbol type) =>
-		type is TypeParameterSymbol ? [] : GetExplicitCandidates(type).Concat(GetBlanketCandidates(type));
+	private IEnumerable<Conformance> GetWritten(TypeSymbol type) =>
+		type is TypeParameterSymbol ? [] : GetWrittenForShape(type).Concat(_blanketConformances);
 	
-	private IEnumerable<Conformance> GetExplicitCandidates(TypeSymbol type) => Expand(type switch
+	private IReadOnlyList<Conformance> GetWrittenForShape(TypeSymbol type) => type switch
 	{
 		ArrayType => _arrayConformances,
 		_ when IsTypedPointer(type) => _pointerConformances,
 		_ => _conformancesByTarget.GetValueOrDefault(type.OriginalDefinition) ?? []
-	}, type);
+	};
 	
-	private IEnumerable<Conformance> GetBlanketCandidates(TypeSymbol type) => Expand(_blanketConformances, type);
+	private ImmutableArray<Conformance> FindInstances((Conformance Written, TypeSymbol Type) key) =>
+	[
+		..(key.Written.IsTemplate ? CreateInstances(key.Written, key.Type) : [key.Written])
+		.Where(conformance => Matches(conformance, key.Type))
+	];
 	
-	private IEnumerable<Conformance> Expand(IEnumerable<Conformance> conformances, TypeSymbol type) =>
-		conformances.SelectMany(conformance =>
-			conformance.IsTemplate ? GetInstances(conformance, type) : [conformance]);
-	
-	private IReadOnlyList<Conformance> GetInstances(Conformance template, TypeSymbol type)
-	{
-		if (type is TypeParameterSymbol)
-			return [];
-		
-		if (_conformanceInstances.TryGetValue((template, type), out var cached))
-		{
-			Reads?.Recall((template, type));
-			return cached;
-		}
-		
-		if (!_instancesInProgress.Add((template, type)))
-			return [];
-		
-		IReadOnlyList<Conformance> instances;
-		try
-		{
-			instances = Track<IReadOnlyList<Conformance>>((template, type), () => [..CreateInstances(template, type)]);
-		}
-		finally
-		{
-			_instancesInProgress.Remove((template, type));
-		}
-		
-		if (IsSettled)
-			_conformanceInstances[(template, type)] = instances;
-		
-		return instances;
-	}
+	private static readonly IEqualityComparer<ImmutableArray<TypeSymbol>> _sameTypes =
+		EqualityComparer<ImmutableArray<TypeSymbol>>.Create(static (left, right) => left.SequenceEqual(right),
+			static types => types.Aggregate(0, HashCode.Combine));
 	
 	private IEnumerable<Conformance> CreateInstances(Conformance template, TypeSymbol type)
 	{
@@ -149,7 +107,7 @@ public sealed partial class TypePool
 			.Select(binding => impl.FreeParameters.Select(parameter => binding.GetValueOrDefault(parameter)).ToList())
 			.Where(values => values.All(static value => value is not null))
 			.Select(static values => values.Select(static value => value!).ToImmutableArray())
-			.FirstOfEach(static values => string.Join(",", values.Select(static value => value.Name)))
+			.FirstOfEach(static values => values, _sameTypes)
 			.Select(values => new Conformance(template.Trait, template.Arguments, template.Target,
 				[..template.Parameters, ..impl.FreeParameters], impl, template.Location)
 			{
@@ -160,59 +118,44 @@ public sealed partial class TypePool
 			});
 	}
 	
-	public IEnumerable<Conformance> FindConformances(TypeSymbol type) => type is TypeParameterSymbol
-		? []
-		: Memoize(_conformanceCache, type, ComputeConformances);
+	public IEnumerable<Conformance> FindConformances(TypeSymbol type) => FindImplementations(GetWritten(type), type);
 	
 	public IEnumerable<Conformance> FindConformances(TypeSymbol type, TraitSymbol trait)
 	{
 		ReadConformance(type, trait);
-		return FindConformances(type).Where(conformance => conformance.Trait == trait);
+		return FindImplementations(GetWritten(type).Where(written => written.Trait == trait), type);
 	}
 	
-	private IEnumerable<Conformance> ComputeConformances(TypeSymbol type)
+	private List<Conformance> FindImplementations(IEnumerable<Conformance> written, TypeSymbol type)
 	{
-		var explicitOnes = GetExplicitCandidates(type).Where(conformance => Matches(conformance, type)).ToList();
-		
-		var blankets = GetBlanketCandidates(type).Where(blanket => Matches(blanket, type)).ToList();
-		return explicitOnes.Concat(blankets.Where(blanket =>
-			!explicitOnes.Any(conformance => Overrides(conformance, blanket, type)) &&
-			!blankets.Any(other => Overrides(other, blanket, type) && IsMoreConstrained(other, blanket))));
+		var found = written.SelectMany(candidate => _implementations.Ask((candidate, type))).ToList();
+		var blankets = found.Where(static conformance => conformance.IsBlanket).ToList();
+		return blankets.Count == 0
+			? found
+			: [..found.Where(conformance => !conformance.IsBlanket || !IsOverridden(conformance, found, type))];
 	}
+	
+	private bool IsOverridden(Conformance blanket, IEnumerable<Conformance> found, TypeSymbol type) =>
+		found.Any(other => other != blanket && other.Trait == blanket.Trait &&
+		                   GetConformanceArguments(other, type).SequenceEqual(GetConformanceArguments(blanket, type)) &&
+		                   (!other.IsBlanket || IsMoreConstrained(other, blanket)));
 	
 	public bool IsMoreConstrained(Conformance blanket, Conformance other) =>
 		blanket.Parameters is [var parameter] && other.Parameters is [var otherParameter] &&
 		Satisfies(other.Parameters, [parameter]) && !Satisfies(blanket.Parameters, [otherParameter]);
 	
-	private bool Overrides(Conformance conformance, Conformance blanket, TypeSymbol type) =>
-		conformance.Trait == blanket.Trait &&
-		GetConformanceArguments(conformance, type).SequenceEqual(GetConformanceArguments(blanket, type));
+	private ImmutableArray<TraitType> GetBlanketBounds(TypeParameterSymbol parameter) =>
+		_blanketConformances.Count == 0 || parameter.IsValue || parameter.IsTrait ? [] : _blanketBounds.Ask(parameter);
 	
-	private IEnumerable<TraitType> GetBlanketTraits(TypeParameterSymbol parameter)
-	{
-		if (_blanketConformances.Count == 0 || parameter.IsValue || parameter.IsTrait ||
-		    !_blanketBoundsInProgress.Add(parameter))
-			return [];
-		
-		try
-		{
-			return _blanketConformances
-				.Where(blanket => Satisfies(blanket.Parameters, [parameter]))
-				.Select(blanket => GetTraitType(blanket.Trait, GetConformanceArguments(blanket, parameter)))
-				.ToList();
-		}
-		finally
-		{
-			_blanketBoundsInProgress.Remove(parameter);
-		}
-	}
+	private ImmutableArray<TraitType> FindBlanketBounds(TypeParameterSymbol parameter) =>
+	[
+		.._blanketConformances
+			.Where(blanket => Satisfies(blanket.Parameters, [parameter]))
+			.Select(blanket => GetTraitType(blanket.Trait, GetConformanceArguments(blanket, parameter)))
+	];
 	
-	public TypeSymbol GetTypeConstantType(TypeConstantUse use)
-	{
-		return GlobalTypeOf?.Invoke(use.Constant) is { } declared
-			? Substitute(declared, GetTypeConstantMap(use))
-			: NativeSymbols.Invalid;
-	}
+	public TypeSymbol GetTypeConstantType(TypeConstantUse use) =>
+		Substitute(GetGlobalType(use.Constant), GetTypeConstantMap(use));
 	
 	public TypeParameterSymbol GetConstantProjection(TypeConstantUse use)
 	{
@@ -250,7 +193,7 @@ public sealed partial class TypePool
 		if (ContainsTypeParameters(substituted))
 			return substituted == use ? parameter : GetConstantProjection(substituted);
 		
-		return TypeConstantValue?.Invoke(substituted).Value is Constants.IntegerConstant { Value: var value }
+		return GetTypeConstant(substituted).Value is Constants.IntegerConstant { Value: var value }
 			? GetValueArgument(value)
 			: NativeSymbols.Invalid;
 	}
@@ -269,7 +212,7 @@ public sealed partial class TypePool
 	
 	public void SetBounds(TypeParameterSymbol parameter, ImmutableArray<TraitType> traits)
 	{
-		InvalidateConformanceCache();
+		ClearTraitAnswers();
 		_bounds[parameter] = traits;
 	}
 	
@@ -277,18 +220,18 @@ public sealed partial class TypePool
 		_bounds.GetValueOrDefault(parameter, []);
 	
 	public ImmutableArray<TraitType> GetBounds(TypeParameterSymbol parameter) =>
-		AddRequiredTraits([..GetDeclaredBounds(parameter).Concat(GetBlanketTraits(parameter)).ToOrderedSet()],
+		AddRequiredTraits([..GetDeclaredBounds(parameter).Concat(GetBlanketBounds(parameter)).ToOrderedSet()],
 			parameter);
 	
 	public void SetParameterBounds(TypeParameterSymbol parameter, ImmutableArray<TypeParameterSymbol> traits)
 	{
-		InvalidateConformanceCache();
+		ClearTraitAnswers();
 		_parameterBounds[parameter] = traits;
 	}
 	
 	public void SetFunctionBounds(TypeParameterSymbol parameter, ImmutableArray<FunctionType> functions)
 	{
-		InvalidateConformanceCache();
+		ClearTraitAnswers();
 		_functionBounds[parameter] = functions;
 	}
 	
@@ -315,7 +258,7 @@ public sealed partial class TypePool
 	
 	public void SetConstructorBounds(TypeParameterSymbol parameter, ImmutableArray<FunctionInfo> constructors)
 	{
-		InvalidateConformanceCache();
+		ClearTraitAnswers();
 		_constructorBounds[parameter] = constructors;
 	}
 	
@@ -324,7 +267,7 @@ public sealed partial class TypePool
 	
 	public void SetRequiredTraits(TraitSymbol trait, ImmutableArray<TraitType> required)
 	{
-		InvalidateConformanceCache();
+		ClearTraitAnswers();
 		_requiredTraits[trait] = required;
 	}
 	
@@ -435,21 +378,11 @@ public sealed partial class TypePool
 			return null;
 		
 		ReadConformance(type, trait.Trait);
-		if (GetExplicitCandidates(type).FirstOrDefault(conformance => Provides(conformance, type, trait)) is { } found)
-			return found;
+		return FindAmong(GetWrittenForShape(type)) ?? FindAmong(_blanketConformances);
 		
-		if (!_blanketLookupsInProgress.Add((type, trait.Trait)))
-			return null;
-		
-		try
-		{
-			var blankets = GetBlanketCandidates(type).Where(blanket => Provides(blanket, type, trait)).ToList();
-			return blankets.FirstOrDefault(blanket => !blankets.Any(other => IsMoreConstrained(other, blanket)));
-		}
-		finally
-		{
-			_blanketLookupsInProgress.Remove((type, trait.Trait));
-		}
+		Conformance? FindAmong(IEnumerable<Conformance> written) =>
+			FindImplementations(written.Where(candidate => MayProvide(candidate, type, trait)), type)
+				.FirstOrDefault(conformance => Provides(conformance, type, trait));
 	}
 	
 	public bool HasConformance(TypeSymbol type, TraitType trait, Conformance? except = null)
@@ -457,16 +390,19 @@ public sealed partial class TypePool
 		ReadConformance(type, trait.Trait);
 		return type is TypeParameterSymbol parameter
 			? AddRequiredTraits(GetDeclaredBounds(parameter), parameter).Contains(trait) ||
-			  _blanketConformances.Any(blanket => blanket != except && blanket.Trait == trait.Trait &&
-			                                      Satisfies(blanket.Parameters, [parameter]) &&
-			                                      GetConformanceArguments(blanket, parameter)
-				                                      .SequenceEqual(trait.Arguments))
-			: GetConformanceCandidates(type).Any(conformance => conformance != except &&
-			                                                    Provides(conformance, type, trait));
+			  _blanketConformances.Any(blanket => blanket != except && Provides(blanket, parameter, trait) &&
+			                                      Satisfies(blanket.Parameters, [parameter]))
+			: GetWritten(type)
+				.Where(written => MayProvide(written, type, trait))
+				.SelectMany(written => _implementations.Ask((written, type)))
+				.Any(conformance => conformance != except && Provides(conformance, type, trait));
 	}
 	
+	private bool MayProvide(Conformance written, TypeSymbol type, TraitType trait) =>
+		written.IsTemplate ? written.Trait == trait.Trait : Provides(written, type, trait);
+	
 	private bool Provides(Conformance conformance, TypeSymbol type, TraitType trait) =>
-		conformance.Trait == trait.Trait && Matches(conformance, type) &&
+		conformance.Trait == trait.Trait &&
 		GetConformanceArguments(conformance, type).SequenceEqual(trait.Arguments);
 	
 	public ImmutableArray<TypeSymbol> GetConformanceArguments(Conformance conformance, TypeSymbol type)
@@ -481,22 +417,20 @@ public sealed partial class TypePool
 	public TraitType GetConformanceTrait(Conformance conformance, TypeSymbol type) =>
 		GetTraitType(conformance.Trait, GetConformanceArguments(conformance, type));
 	
-	private bool Matches(Conformance conformance, TypeSymbol type) => !conformance.IsTemplate &&
-	                                                                  (conformance.Target is TypeParameterSymbol
-		                                                                  ? type is not TypeParameterSymbol &&
-		                                                                    Satisfies(conformance.Parameters,
-			                                                                    [type, ..conformance.FreeArguments])
-		                                                                  : type is not TypeParameterSymbol &&
-		                                                                    HasShape(conformance.Target, type) &&
-		                                                                    (conformance.Impl is null
-			                                                                    ? GetShapeArguments(type)
-			                                                                    : BindBlock(conformance.Impl,
-				                                                                    GetShapeArguments(type)))
-		                                                                    is { } arguments &&
-		                                                                    Satisfies(conformance.Parameters,
-		                                                                    [
-			                                                                    ..arguments, ..conformance.FreeArguments
-		                                                                    ]));
+	private bool Matches(Conformance conformance, TypeSymbol type)
+	{
+		if (conformance.IsBlanket)
+			return Satisfies(conformance.Parameters, [type, ..conformance.FreeArguments]);
+		
+		if (!HasShape(conformance.Target, type))
+			return false;
+		
+		var arguments = conformance.Impl is null
+			? GetShapeArguments(type)
+			: BindBlock(conformance.Impl, GetShapeArguments(type));
+		
+		return arguments is { } bound && Satisfies(conformance.Parameters, [..bound, ..conformance.FreeArguments]);
+	}
 	
 	private static bool HasShape(TypeSymbol target, TypeSymbol type) =>
 		target is ArrayType
@@ -639,21 +573,24 @@ public sealed partial class TypePool
 	
 	public void AddMemberBlock(ImplSymbol impl, TypeSymbol target)
 	{
-		InvalidateConformanceCache();
+		ClearTraitAnswers();
 		_allMemberBlocks.Add((impl, target));
 		_memberBlocks.Add((impl, target));
 	}
 	
 	public IEnumerable<ImplSymbol> FindMemberBlocks(TypeSymbol type) =>
-		Memoize(_memberBlockCache, type, ComputeMemberBlocks);
+		_blocksOfTypes.Ask(type);
 	
-	private IEnumerable<ImplSymbol> ComputeMemberBlocks(TypeSymbol type) => _memberBlocks
-		.Where(block => block.Target is TypeParameterSymbol
-			? Satisfies(block.Impl.TypeParameters, [type])
-			: type is not TypeParameterSymbol && HasShape(block.Target, type) &&
-			  BindBlock(block.Impl, GetShapeArguments(type)) is { } arguments &&
-			  SatisfiesBlock(block.Impl, arguments))
-		.Select(static block => block.Impl);
+	private ImmutableArray<ImplSymbol> ComputeMemberBlocks(TypeSymbol type) =>
+	[
+		.._memberBlocks
+			.Where(block => block.Target is TypeParameterSymbol
+				? Satisfies(block.Impl.TypeParameters, [type])
+				: type is not TypeParameterSymbol && HasShape(block.Target, type) &&
+				  BindBlock(block.Impl, GetShapeArguments(type)) is { } arguments &&
+				  SatisfiesBlock(block.Impl, arguments))
+			.Select(static block => block.Impl)
+	];
 	
 	public TypeSymbol? GetMemberBlockTarget(ImplSymbol impl) =>
 		_memberBlocks.FirstOrDefault(block => block.Impl == impl).Target;
@@ -784,7 +721,7 @@ public sealed partial class TypePool
 	
 	public FunctionWitness? FindCopyWitness(TypeSymbol self, FunctionSymbol requirement, Conformance conformance)
 	{
-		if (self is not NamedTypeSymbol named || FunctionInfos?.Invoke(requirement)?.Signature is not { } required)
+		if (self is not NamedTypeSymbol named || FindSignature(requirement)?.Signature is not { } required)
 			return null;
 		
 		var expected = SubstituteSignature(required, CreateTraitMap(GetConformanceTrait(conformance, self), self));
@@ -800,7 +737,7 @@ public sealed partial class TypePool
 		
 		var map = CreateMap(named.Definition.TypeParameters, named.TypeArguments);
 		return candidates
-			.Select(function => FunctionInfos?.Invoke(function))
+			.Select(function => FindSignature(function))
 			.OfType<FunctionInfo>()
 			.Where(info => SubstituteSignature(info.Signature, map) is var actual &&
 			               actual.ReturnType == expected.ReturnType &&
@@ -891,8 +828,9 @@ public sealed partial class TypePool
 	
 	private Conformance? FindConformance(TypeSymbol self, ImplSymbol impl, ImmutableArray<TypeSymbol> traitArguments)
 	{
-		var matching = GetConformanceCandidates(self)
-			.Where(conformance => conformance.Impl == impl && Matches(conformance, self))
+		var matching = GetWritten(self)
+			.Where(written => written.Impl == impl)
+			.SelectMany(written => _implementations.Ask((written, self)))
 			.ToList();
 		
 		return traitArguments.IsDefaultOrEmpty
@@ -900,112 +838,6 @@ public sealed partial class TypePool
 			: matching.FirstOrDefault(conformance =>
 				  GetConformanceArguments(conformance, self).SequenceEqual(traitArguments)) ??
 			  matching.FirstOrDefault();
-	}
-	
-	public IReadOnlyList<FunctionInfo> GetConstructors(TypeSymbol type)
-	{
-		if (type is NamedTypeSymbol)
-			ReadLayout(type);
-		
-		return type is TypeParameterSymbol parameter
-			? GetParameterConstructors(parameter)
-			: FindConstructors(type, false);
-	}
-	
-	public IReadOnlyList<(FunctionInfo Info, TypeSymbol Owner)> GetDeclaredConstructors(RecordSymbol definition) =>
-	[
-		..FindConstructors(definition, true).Select(info => (info, (TypeSymbol)definition)),
-		..GetInstanceBlockConstructors(definition)
-	];
-	
-	private IEnumerable<(FunctionInfo Info, TypeSymbol Owner)> GetInstanceBlockConstructors(RecordSymbol definition)
-	{
-		var arguments = GetShapeArguments(definition);
-		foreach (var block in _blockConstructors)
-		{
-			if (!IsBlockOf(block.Impl, definition) || BindBlock(block.Impl, arguments) is not null)
-				continue;
-			
-			var owner = Instantiate(definition, GetOpenTarget(block.Impl, definition));
-			if (BindBlock(block.Impl, GetShapeArguments(owner)) is { } bound)
-				yield return (InstantiateFunction(block.Info, bound), owner);
-		}
-	}
-	
-	private ImmutableArray<TypeSymbol> GetOpenTarget(ImplSymbol impl, RecordSymbol definition)
-	{
-		var slots = new Dictionary<TypeParameterSymbol, TypeSymbol>();
-		for (var i = 0; i < impl.TargetArguments.Length; i++)
-		{
-			if (impl.TargetArguments[i] is TypeParameterSymbol slot && !impl.NestedParameters.Contains(slot))
-				slots.TryAdd(slot, definition.TypeParameters[i]);
-		}
-		
-		return [..impl.TargetArguments.Select(argument => Substitute(argument, slots))];
-	}
-	
-	public IEnumerable<(FunctionInfo Constructor, DiagnosticText Violation)> FindUnmetConstructors(TypeSymbol type) =>
-		type is TypeParameterSymbol
-			? []
-			: GetBlockConstructors(type)
-				.Select(block => (block.Info, Arguments: BindArguments(block.Impl, GetShapeArguments(type)),
-					block.Impl))
-				.Select(block => (block.Info, block.Arguments,
-					Violation: FindViolation(block.Impl.TypeParameters, block.Arguments, "new")))
-				.Where(static block => block.Violation is not null)
-				.Select(block => (InstantiateFunction(block.Info, block.Arguments), block.Violation!));
-	
-	private IReadOnlyList<FunctionInfo> GetBodyConstructors(TypeSymbol type)
-	{
-		Complete(type);
-		return _constructors.TryGetValue(type, out var list) ? list : [];
-	}
-	
-	private IReadOnlyList<FunctionInfo> FindConstructors(TypeSymbol type, bool includesUnmet)
-	{
-		var declared = GetBodyConstructors(type);
-		if (_blockConstructors.Count == 0)
-			return declared;
-		
-		List<FunctionInfo> blocks =
-		[
-			..GetBlockConstructors(type)
-				.Select(block => (block.Impl, block.Info,
-					Arguments: BindArguments(block.Impl, GetShapeArguments(type))))
-				.Where(block => includesUnmet || Satisfies(block.Impl.TypeParameters, block.Arguments))
-				.Select(block => InstantiateFunction(block.Info, block.Arguments))
-		];
-		
-		return blocks.Count == 0 ? declared : [..declared, ..blocks];
-	}
-	
-	private IEnumerable<(ImplSymbol Impl, FunctionInfo Info)> GetBlockConstructors(TypeSymbol type) =>
-		_blockConstructors.Where(block =>
-			IsBlockOf(block.Impl, type) && BindBlock(block.Impl, GetShapeArguments(type)) is not null);
-	
-	private bool IsBlockOf(ImplSymbol impl, TypeSymbol type) =>
-		GetMemberBlockTarget(impl) is { } target and not TypeParameterSymbol &&
-		target.OriginalDefinition == type.OriginalDefinition;
-	
-	private List<FunctionInfo> GetParameterConstructors(TypeParameterSymbol parameter)
-	{
-		var constructors = new List<FunctionInfo>();
-		var traitConstructors = GetBounds(parameter).SelectMany(bound => GetTraitConstructors(bound.Trait)
-			.Select(constructor => InstantiateFunction(constructor, [parameter, ..bound.Arguments])));
-		
-		foreach (var constructor in GetConstructorBounds(parameter).Concat(traitConstructors))
-		{
-			if (!constructors.Any(existing => MatchesConstructor(existing.Signature, constructor.Signature)))
-				constructors.Add(constructor);
-		}
-		
-		return constructors;
-	}
-	
-	private IEnumerable<FunctionInfo> GetTraitConstructors(TraitSymbol trait)
-	{
-		TraitCompleter?.Invoke(trait);
-		return _traitConstructors.TryGetValue(trait, out var constructors) ? constructors : [];
 	}
 	
 	public static bool MatchesConstructor(FunctionSignature candidate, FunctionSignature expected,

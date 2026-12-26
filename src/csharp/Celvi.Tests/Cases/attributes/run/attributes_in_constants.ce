@@ -1,0 +1,63 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+Label: rec
+{
+	size: usize
+}
+
+total: const usize = countLabels()
+
+Early: rec
+{
+	pad: array[u8, countLabels()]
+	fields: array[u8, countFields()]
+}
+
+countLabels: const fun -> usize
+{
+	var total: usize = 0
+	for f in modOf(test).functions
+	{
+		if f is #Label label
+			total += label.size
+	}
+	ret total
+}
+
+countFields: const fun -> usize
+{
+	var total: usize = 0
+	for f in typeOf(Late).fields
+	{
+		if f is #Label label
+			total += label.size
+	}
+	ret total
+}
+
+#Label(4)
+marked: fun -> i32 => 4
+
+#Label(size + 1)
+second: fun -> i32 => 4
+
+size: const usize = 6
+
+Late: rec
+{
+	#Label(3)
+	a: i32
+	#Label(size)
+	b: i32
+}
+
+main: fun -> i32
+{
+	printf("%d %d %d\n", i32(total), i32(countLabels()), i32(sizeOf(Early)))
+	ret 0
+}

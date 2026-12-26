@@ -9,13 +9,13 @@ namespace Celvi.Tests;
 [SupportedOSPlatform("windows")]
 internal static partial class WindowsProcess
 {
+	private const uint CreateSuspended = 0x00000004;
 	private const uint ExtendedStartupInfoPresent = 0x00080000;
 	private const int UseStandardHandles = 0x00000100;
 	private const uint HandleFlagInherit = 0x00000001;
 	private const nint HandleListAttribute = 0x00020002;
+	private const int ProcessErrorMode = 12;
 	private const uint NoCrashReports = 0x00000002;
-	
-	static WindowsProcess() => _ = SetErrorMode(GetErrorMode() | NoCrashReports);
 	
 	public static async Task<(int ExitCode, string Output, string Error)> RunAsync(string executablePath,
 		IEnumerable<string> arguments, TimeSpan timeout, CancellationToken cancellationToken)
@@ -107,10 +107,13 @@ internal static partial class WindowsProcess
 					var line = (commandLine + '\0').ToCharArray();
 					fixed (char* text = line)
 					{
-						if (!CreateProcessW(null, text, null, null, true, ExtendedStartupInfoPresent, null, null,
-							    &startup, out var information))
+						if (!CreateProcessW(null, text, null, null, true, ExtendedStartupInfoPresent | CreateSuspended,
+							    null, null, &startup, out var information))
 							throw new Win32Exception();
 						
+						var errorMode = NoCrashReports;
+						_ = NtSetInformationProcess(information.Process, ProcessErrorMode, &errorMode, sizeof(uint));
+						_ = ResumeThread(information.Thread);
 						return information;
 					}
 				}
@@ -241,11 +244,11 @@ internal static partial class WindowsProcess
 		public int ThreadId;
 	}
 	
-	[LibraryImport("kernel32.dll")]
-	private static partial uint GetErrorMode();
+	[LibraryImport("ntdll.dll")]
+	private static unsafe partial int NtSetInformationProcess(nint process, int kind, uint* value, int size);
 	
 	[LibraryImport("kernel32.dll")]
-	private static partial uint SetErrorMode(uint mode);
+	private static partial uint ResumeThread(nint thread);
 	
 	[LibraryImport("kernel32.dll", SetLastError = true)]
 	[return: MarshalAs(UnmanagedType.Bool)]

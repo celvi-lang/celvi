@@ -1,9 +1,5 @@
 ﻿using System.Collections.Immutable;
-using System.Diagnostics.CodeAnalysis;
-using System.Numerics;
 using Celvi.Core.Binding.Constants;
-using Celvi.Core.Binding.Nodes;
-using Celvi.Core.Binding.Operations;
 using Celvi.Core.Collections;
 using Celvi.Core.Symbols;
 using Celvi.Core.Syntax.Nodes;
@@ -12,26 +8,6 @@ namespace Celvi.Core.Binding;
 
 public sealed partial class TypePool
 {
-	private void Complete(TypeSymbol type)
-	{
-		if (type is NamedTypeSymbol { IsGenericInstance: true } instance)
-			CompleteInstance(instance);
-		else if (type is NamedTypeSymbol)
-		{
-			TypeCompleter?.Invoke(type);
-			Reads?.Recall((AnswerKind.Completion, type));
-		}
-	}
-	
-	public void CompleteGenericInstance(TypeSymbol type)
-	{
-		if (type is not NamedTypeSymbol { IsGenericInstance: true } instance)
-			return;
-		
-		InvalidateConformanceCache();
-		CompleteInstance(instance);
-	}
-	
 	public TypeSymbol Instantiate(NamedTypeSymbol definition, ImmutableArray<TypeSymbol> typeArguments)
 	{
 		if (typeArguments.Any(static argument => argument is InvalidType))
@@ -71,69 +47,37 @@ public sealed partial class TypePool
 		return created;
 	}
 	
-	private InstanceMembers? FindInstanceMembers(NamedTypeSymbol instance)
+	private InstanceMembers? FindInstanceMembers(NamedTypeSymbol instance) =>
+		Open.Contains(AnswerKind.Members, instance) ? null : _instanceMembers.Ask(instance);
+	
+	private bool IsExpanding(NamedTypeSymbol type)
 	{
-		if (_instanceMembers.TryGetValue(instance, out var members))
-		{
-			Reads?.Recall((AnswerKind.Completion, (TypeSymbol)instance));
-			return members;
-		}
-		
-		if (_expandingInstances.Contains(instance))
-			return null;
-		
-		_expandingInstances.Add(instance);
-		try
-		{
-			RegisterWrittenTypes(instance);
-			return _instanceMembers[instance] = Track((AnswerKind.Completion, (TypeSymbol)instance),
-				() => CreateInstanceMembers(instance));
-		}
-		finally
-		{
-			_expandingInstances.Remove(instance);
-		}
+		ExpandMembers(type);
+		return Open.Contains(AnswerKind.Members, type);
 	}
 	
 	private InstanceMembers CreateInstanceMembers(NamedTypeSymbol instance)
 	{
+		_writtenFields.Ask(instance);
 		if (instance is EnumSymbol enumType)
-			return new([], [..enumType.Cases, ..CreateCopies(enumType).Select(static copy => copy.Case)],
-				instance.StaticFields, instance.Properties);
+		{
+			var caseCopies = Expand<IReadOnlyList<CaseCopy>>(enumType, enumType.Node, [],
+				bodies => bodies.ExpandEnumInstance(enumType));
+			
+			return new([], [..enumType.Cases, ..caseCopies.Select(static copy => copy.Case)], instance.StaticFields,
+				instance.Properties, [], caseCopies);
+		}
 		
 		var record = (RecordSymbol)instance;
-		var copies = CreateCopies(record);
+		var copies = Expand<IReadOnlyList<InstanceCopy>>(record, record.Node, [],
+			bodies => bodies.ExpandInstance(record));
+		
 		foreach (var global in copies.Select(static copy => copy.Member).OfType<GlobalSymbol>())
 			global.ContainingType = record;
 		
 		var nodes = record.Node.Members;
 		return new(PlaceCopies(record.Members, nodes, copies), [], PlaceCopies(record.StaticFields, nodes, copies),
-			PlaceCopies(record.Properties, nodes, copies));
-	}
-	
-	private void RegisterWrittenTypes(NamedTypeSymbol instance)
-	{
-		var map = CreateMap(instance.Definition.TypeParameters, instance.TypeArguments);
-		if (instance is EnumSymbol { Definition: EnumSymbol definition } enumType)
-		{
-			for (var i = 0; i < definition.Cases.Length; i++)
-			{
-				var payloadTypes = GetPayloadTypes(definition, definition.Cases[i]);
-				for (var j = 0; j < payloadTypes.Length; j++)
-					RegisterPayloadField(enumType.Cases[i].Fields[j], Substitute(payloadTypes[j], map));
-			}
-			
-			return;
-		}
-		
-		var fields = ((RecordSymbol)instance).Members
-			.OfType<FieldSymbol>()
-			.Where(static field => field.Copy is null)
-			.FirstOfEach(static field => field.Name)
-			.ToDictionary(static field => field.Name);
-		
-		foreach (var field in GetMembers(instance.Definition).OfType<FieldSymbol>())
-			RegisterFieldType(fields[field.Name], Substitute(GetTypeOfMember(field), map));
+			PlaceCopies(record.Properties, nodes, copies), copies, []);
 	}
 	
 	private static ImmutableArray<TMember> PlaceCopies<TMember>(ImmutableArray<TMember> written,
@@ -204,153 +148,8 @@ public sealed partial class TypePool
 	
 	private static FieldSymbol CopyField(FieldSymbol field) => new(field.Name, field.Node, field.IsMutable);
 	
-	private void CompleteInstance(NamedTypeSymbol instance)
-	{
-		if (_completedInstances.Contains(instance) || _expandingInstances.Contains(instance))
-			return;
-		
-		instance.Expand?.Invoke(instance);
-		if (!_completedInstances.Add(instance))
-			return;
-		
-		Track((AnswerKind.Completion, (TypeSymbol)instance), () => RegisterInstance(instance));
-	}
-	
-	private bool RegisterInstance(NamedTypeSymbol instance)
-	{
-		RegisterWrittenTypes(instance);
-		var map = CreateMap(instance.Definition.TypeParameters, instance.TypeArguments);
-		switch (instance)
-		{
-			case RecordSymbol record:
-				CompleteRecordInstance(record, (RecordSymbol)record.Definition);
-				break;
-			
-			case EnumSymbol enumType:
-				CompleteEnumInstance(enumType, (EnumSymbol)enumType.Definition, map);
-				break;
-		}
-		
-		return true;
-	}
-	
-	private void CompleteRecordInstance(RecordSymbol instance, RecordSymbol definition)
-	{
-		foreach (var copy in ExpandInstance(instance))
-		{
-			if (copy.Member is FieldSymbol field)
-				RegisterFieldType(field, copy.Type!);
-		}
-		
-		foreach (var field in instance.Members.OfType<FieldSymbol>())
-		{
-			if (FindTypeOfMember(field) is { } type)
-				RegisterMember(instance, field, type);
-		}
-		
-		RegisterRecord(instance);
-		foreach (var constructor in GetBodyConstructors(definition))
-			AddConstructor(instance, InstantiateFunction(constructor, instance.TypeArguments));
-		
-		foreach (var copy in ExpandInstance(instance))
-		{
-			if (copy.Member is FunctionSymbol { Kind: FunctionKind.Constructor } constructor &&
-			    FunctionInfos?.Invoke(constructor) is { } info)
-				AddConstructor(instance, InstantiateFunction(info, instance.TypeArguments));
-		}
-		
-		AddBlockConstructorCopies(instance);
-		if (GetDestructor(definition) is { } destructor)
-			SetDestructor(instance, InstantiateFunction(destructor, instance.TypeArguments));
-	}
-	
-	private void AddBlockConstructorCopies(RecordSymbol instance)
-	{
-		var blocks = _memberBlocks.Select(static block => block.Impl)
-			.Where(impl => impl.Node.Forms.Any(static form => form is ConstructorNode) && IsBlockOf(impl, instance))
-			.Distinct()
-			.ToList();
-		
-		foreach (var block in blocks)
-		{
-			if (BindBlock(block, GetShapeArguments(instance)) is not { } bound ||
-			    !Satisfies(block.TypeParameters, bound))
-				continue;
-			
-			foreach (var constructor in ExpandImpl(block, instance).Constructors)
-			{
-				if (FunctionInfos?.Invoke(constructor) is { } info)
-					AddConstructor(instance, InstantiateFunction(info, bound));
-			}
-		}
-	}
-	
-	private void CompleteEnumInstance(EnumSymbol instance, EnumSymbol definition,
-		Dictionary<TypeParameterSymbol, TypeSymbol> map)
-	{
-		var copies = ExpandEnumInstance(instance);
-		foreach (var (copy, payload, _, _) in copies)
-		{
-			for (var j = 0; j < payload.Length; j++)
-				RegisterPayloadField(copy.Fields[j], payload[j]);
-		}
-		
-		if (definition.IsMatch)
-		{
-			RegisterMatchEnum(instance, Substitute(GetMatchedType(definition), map),
-			[
-				..definition.Cases.Select(enumCase => GetMatchValues(definition, enumCase)),
-				..copies.Select(static copy => copy.Values)
-			]);
-			
-			return;
-		}
-		
-		List<BigInteger> values = [..definition.Cases.Select(enumCase => GetCaseValue(definition, enumCase))];
-		var next = values.Count == 0 ? BigInteger.Zero : values.Max() + 1;
-		foreach (var _ in copies)
-			values.Add(next++);
-		
-		RegisterEnum(instance, GetInstanceTag(instance, definition, copies, values), values);
-		
-		if (!instance.HasPayload)
-			RegisterEnumConversions(instance);
-	}
-	
-	private IntegerType GetInstanceTag(EnumSymbol instance, EnumSymbol definition, IReadOnlyList<CaseCopy> copies,
-		List<BigInteger> values)
-	{
-		if (copies.Count == 0)
-			return GetTagType(definition);
-		
-		if (definition.Node.TagType is null)
-			return FindSmallestTag(values);
-		
-		var tagType = GetTagType(definition);
-		foreach (var (copy, value) in copies.Zip(values.Skip(definition.Cases.Length)))
-		{
-			if (IntegerFits!(value, tagType))
-				continue;
-			
-			AddInstanceError(instance, copy.Case.Node.Identifier.SourceLocation,
-				$"'{copy.Case.Name}' is {value}, which doesn't fit in '{tagType.Name}'");
-		}
-		
-		return tagType;
-	}
-	
-	public IntegerType FindSmallestTag(IReadOnlyList<BigInteger> values)
-	{
-		IntegerType[] candidates = values.Any(static value => value.Sign < 0)
-			? [NativeSymbols.Int8, NativeSymbols.Int16, NativeSymbols.Int32, NativeSymbols.Int64]
-			: [NativeSymbols.UInt8, NativeSymbols.UInt16, NativeSymbols.UInt32, NativeSymbols.UInt64];
-		
-		return candidates.FirstOrDefault(type => values.All(value => IntegerFits!(value, type)))
-		       ?? NativeSymbols.Int128;
-	}
-	
 	public TypeSymbol? GetDefaultArgument(TypeParameterSymbol parameter) =>
-		parameter.DefaultArgument ?? (parameter.DeclaresDefault ? DefaultResolver?.Invoke(parameter) : null);
+		parameter.DeclaresDefault ? _defaultTypeArguments.Ask(parameter) : null;
 	
 	public int CountShownArguments(ImmutableArray<TypeParameterSymbol> parameters,
 		ImmutableArray<TypeSymbol> arguments)
@@ -759,86 +558,4 @@ public sealed partial class TypePool
 			_ => constant
 		};
 	}
-	
-	public Func<IResolvedExpressionNode, IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol>, TemplateBinding?,
-		Constant?>? FoldParametric { get; set; }
-	
-	public Func<IResolvedExpressionNode, IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol>, TemplateBinding?,
-		StaticFault?>? FindParametricFault { get; set; }
-	
-	public void RegisterGenericGlobal(GlobalInfo definition) => _genericGlobals[definition.Symbol] = definition;
-	
-	public GlobalInfo InstantiateGlobal(GlobalSymbol global, ModuleIndex? modules)
-	{
-		if (_globalInstances.TryGetValue(global, out var existing))
-		{
-			Reads?.Recall((AnswerKind.Global, global));
-			return existing;
-		}
-		
-		return Track((AnswerKind.Global, global), () => CreateGlobalInstance(global, modules));
-	}
-	
-	private GlobalInfo CreateGlobalInstance(GlobalSymbol global, ModuleIndex? modules)
-	{
-		var instance = (NamedTypeSymbol)global.ContainingType!;
-		var definition = _genericGlobals[global.Definition!];
-		var map = global.Copy?.Substitution ?? CreateMap(instance.Definition.TypeParameters, instance.TypeArguments);
-		var type = Substitute(definition.Type, map);
-		var (value, fault) = FindInstanceValue(definition.Value, type, map, global.Copy, definition.File,
-			ContainsTypeParameters(instance));
-		
-		var mangledBase = global.Copy is null ? definition.MangledName : $"{definition.MangledName}.{global.Name}";
-		var instantiated = definition with
-		{
-			MangledName = Mangling.MangleInstantiation(mangledBase, instance.TypeArguments, modules),
-			Symbol = global,
-			Type = type,
-			Value = value,
-			Fault = fault
-		};
-		
-		_globalInstances[global] = instantiated;
-		return instantiated;
-	}
-	
-	public InstanceValue FindInstanceValue(Constant? value, TypeSymbol type,
-		IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol> map, TemplateBinding? copy, FileSymbol? file, bool isOpen)
-	{
-		if (value is not ParametricConstant { Value: var expression })
-			return new(value is null ? null : SubstituteConstant(value, map));
-		
-		if (FoldParametric?.Invoke(expression, map, copy) is { } folded and not InvalidConstant)
-			return new(folded);
-		
-		var fault = FindParametricFault?.Invoke(expression, map, copy);
-		if (fault is null && isOpen)
-			return new(value);
-		
-		fault ??= new StaticFault(PanicMessages.ConstantOverflow, expression.Syntax.SourceLocation);
-		return new(new ZeroConstant(type), fault.Value with { File = file });
-	}
-	
-	public GlobalSymbol SubstituteStatic(GlobalSymbol global, IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol> map,
-		IReadOnlyDictionary<MetadataLoop, MetadataItem> items)
-	{
-		if (global.ContainingType is not NamedTypeSymbol owner || !ContainsTypeParameters(owner) ||
-		    Substitute(owner, map) is not NamedTypeSymbol instance || instance == owner)
-			return global;
-		
-		var declared = global.Definition ?? global;
-		return FindFormCopy(instance, declared, items) as GlobalSymbol ??
-		       instance.StaticFields.First(field => field.Definition == declared);
-	}
-	
-	public bool TryGetTypeOfMember(MemberSymbol member, [NotNullWhen(true)] out TypeSymbol? type)
-	{
-		if (member is TypedMemberSymbol m)
-			return _memberTypes.TryGetValue(m, out type);
-		
-		type = null;
-		return false;
-	}
-	
-	public TypeSymbol GetTypeOfMember(TypedMemberSymbol member) => _memberTypes[member];
 }

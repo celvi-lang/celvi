@@ -8,57 +8,46 @@ namespace Celvi.Core.Binding;
 
 public sealed partial class SignatureCollector
 {
-	private void Complete(Symbol symbol)
+	private void Check(Symbol symbol)
 	{
 		switch (symbol)
 		{
-			case TypeSymbol type when _completedTypes.Contains(type):
-				_typePool.Reads?.Recall((AnswerKind.Completion, type));
-				break;
-			
 			case FunctionSymbol function:
-				GetFunctionInfo(function);
+				_typePool.GetSignature(function);
 				break;
 			
 			case RecordSymbol record:
-				CompleteRecord(record);
+				CheckRecord(record);
 				break;
 			
 			case EnumSymbol enumType:
-				CompleteEnum(enumType);
-				break;
-			
-			case GlobalSymbol global when deferredGlobals is { } deferred:
-				GetGlobalType(global);
-				deferred.Add(global);
+				CheckEnum(enumType);
 				break;
 			
 			case GlobalSymbol global:
-				GetGlobalInfo(global);
+				_typePool.GetGlobalType(global);
+				_globalsToCheck.Add(global);
 				break;
 			
 			case PropertySymbol property:
-				CompleteProperty(property);
+				CheckProperty(property);
 				break;
 			
 			case TraitSymbol trait:
-				CompleteTrait(trait);
+				CheckTrait(trait);
 				break;
 			
 			case ImplSymbol impl:
-				CompleteImpl(impl);
+				CheckImpl(impl);
 				break;
 		}
 	}
 	
-	private void CompleteTrait(TraitSymbol trait)
+	private void CheckTrait(TraitSymbol trait)
 	{
-		if (!_declarations.TryGetValue(trait, out var declaration) || !_completedSymbols.Add(trait))
-			return;
-		
-		var node = (TraitNode)declaration.Node;
+		var node = trait.Node;
 		ReportTypeParameters(node.TypeParameters, node.Members);
-		CompleteMembers(node.Members.Concat(node.Forms), "traits");
+		CheckMembers(node.Members.Concat(node.Forms), "traits");
 		foreach (var constructor in node.Members.OfType<ConstructorNode>().Where(static c => c.Body is not null))
 			Diagnostics.Add(constructor.Default is { } defaultKeyword
 				? new(DiagnosticSeverity.Error, defaultKeyword.SourceLocation, "Cannot use 'default' in traits")
@@ -83,13 +72,10 @@ public sealed partial class SignatureCollector
 		ReportConstructorConflicts(ParsedMembers(node.Members));
 	}
 	
-	private void CompleteImpl(ImplSymbol impl)
+	private void CheckImpl(ImplSymbol impl)
 	{
-		if (!_declarations.TryGetValue(impl, out var declaration) || !_completedSymbols.Add(impl))
-			return;
-		
-		var node = (ImplNode)declaration.Node;
-		CompleteMembers(node.Members.Concat(node.Forms), "impl blocks");
+		var node = impl.Node;
+		CheckMembers(node.Members.Concat(node.Forms), "impl blocks");
 		var target = GetImplTarget(impl);
 		ReportMembers(target.Name, target, node.Members);
 		ReportUnusedFreeParameters(impl, node);
@@ -120,7 +106,7 @@ public sealed partial class SignatureCollector
 	
 	private TypeParameterSymbol? FindUnusedFreeParameter(ImplSymbol impl, FunctionSymbol function)
 	{
-		var used = GetFunctionInfo(function).Signature.ParameterTypes
+		var used = _typePool.GetSignature(function).Signature.ParameterTypes
 			.Skip(function.Kind == FunctionKind.Method ? 1 : 0)
 			.SelectMany(TypePool.FindTypeParameters)
 			.SelectMany(parameter => _typePool.GetFunctionBounds(parameter)
@@ -131,13 +117,12 @@ public sealed partial class SignatureCollector
 		return impl.FreeParameters.FirstOrDefault(parameter => !used.Contains(parameter));
 	}
 	
-	private void CompleteMembers(IEnumerable<IDeclarationNode> members, string kind)
+	private void CheckMembers(IEnumerable<IDeclarationNode> members, string kind)
 	{
 		foreach (var member in members)
 		{
 			using var frame = Own(member);
 			var symbol = _symbolTable.DeclarationSymbols[member];
-			var context = _declarations[symbol].Context;
 			switch (member)
 			{
 				case FieldNode field:
@@ -148,7 +133,7 @@ public sealed partial class SignatureCollector
 				
 				case GlobalNode { IsConstant: true } when symbol is GlobalSymbol { Trait: not null } or
 					GlobalSymbol { Impl.Node.Traits.IsEmpty: false } or GlobalSymbol { Impl.IsExtension: true }:
-					Complete(symbol);
+					Check(symbol);
 					break;
 				
 				case GlobalNode global:
@@ -163,23 +148,15 @@ public sealed partial class SignatureCollector
 					
 					break;
 				
-				case ConstructorNode constructor when context.ImplBlock is { } block:
-					if (DescribeConstructorPlace(block) is { } place)
-						Diagnostics.Add(new(DiagnosticSeverity.Error, constructor.Keyword.SourceLocation,
-							$"Cannot declare constructors in {place}"));
-					else
-						CollectBlockConstructors(block);
-					
-					break;
-				
-				case ConstructorNode constructor:
-					if (!_builder.Functions.ContainsKey((FunctionSymbol)symbol))
-						CollectConstructor((FunctionSymbol)symbol, constructor, context);
+				case ConstructorNode constructor when symbol is FunctionSymbol { Impl: { } block } &&
+				                                      DescribeConstructorPlace(block) is { } place:
+					Diagnostics.Add(new(DiagnosticSeverity.Error, constructor.Keyword.SourceLocation,
+						$"Cannot declare constructors in {place}"));
 					
 					break;
 				
 				default:
-					Complete(symbol);
+					Check(symbol);
 					break;
 			}
 		}
@@ -192,22 +169,8 @@ public sealed partial class SignatureCollector
 		: GetImplTarget(impl).OriginalDefinition is EnumSymbol ? "enums"
 		: null;
 	
-	private void CollectBlockConstructors(ImplSymbol impl)
-	{
-		if (GetImplTarget(impl).OriginalDefinition is not RecordSymbol || DescribeConstructorPlace(impl) is not null)
-			return;
-		
-		var forms = impl.Node.Forms.OfType<ConstructorNode>()
-			.Select(form => (FunctionSymbol)_symbolTable.DeclarationSymbols[form]);
-		
-		foreach (var constructor in impl.Constructors.Concat(forms)
-			         .Where(constructor => !_builder.Functions.ContainsKey(constructor)))
-		{
-			using var frame = Own(constructor);
-			CollectConstructor(constructor, (ConstructorNode)constructor.Syntax, _declarations[constructor].Context,
-				impl.Constructors.Contains(constructor));
-		}
-	}
+	private bool CanDeclareConstructors(ImplSymbol impl) =>
+		GetImplTarget(impl).OriginalDefinition is RecordSymbol && DescribeConstructorPlace(impl) is null;
 	
 	private ImmutableArray<IDeclarationNode> ParsedMembers(ImmutableArray<IDeclarationNode> members) =>
 		[..members.Where(member => Containment?.HasBrokenSyntax(member) != true)];
@@ -239,7 +202,7 @@ public sealed partial class SignatureCollector
 	private FunctionSignature GetDeclaredSignature(FunctionSymbol function, ImplSymbol? block,
 		ImmutableArray<TypeParameterSymbol> declared)
 	{
-		var signature = GetFunctionInfo(function).Signature;
+		var signature = _typePool.GetSignature(function).Signature;
 		return block is null
 			? signature
 			: _typePool.SubstituteSignature(signature, TypePool.CreateMap(block.TypeParameters, [..declared]));
@@ -256,80 +219,66 @@ public sealed partial class SignatureCollector
 		return type;
 	}
 	
-	private void CompleteRecord(RecordSymbol record) => TrackCompletion(record, () => CollectRecord(record));
-	
-	private void TrackCompletion(NamedTypeSymbol type, Action complete) => _typePool.Track(
-		(AnswerKind.Completion, (TypeSymbol)type), () =>
-		{
-			complete();
-			return true;
-		}, AnswerScope.Completion);
-	
-	private void CollectRecord(RecordSymbol record)
+	void IDeclarations.ResolveFields(NamedTypeSymbol type, bool isGenerated)
 	{
-		if (_completedTypes.Contains(record) || !_declarations.TryGetValue(record, out var declaration) ||
-		    !Enter(record, false))
+		if (!_declarations.TryGetValue(type, out var declaration))
 			return;
 		
-		var node = (RecordNode)declaration.Node;
-		if (!node.Attributes.IsEmpty)
-			AddAttributeOwner(node, node, node.Attributes, declaration.Context);
+		using var frame = Own(type);
+		if (type is EnumSymbol enumType)
+			ResolvePayloads(enumType, declaration.Context with { ContainingType = enumType }, isGenerated);
+		else
+			ResolveFields((RecordSymbol)type, isGenerated);
+	}
+	
+	private void ResolveFields(RecordSymbol record, bool isGenerated)
+	{
+		foreach (var field in record.Node.Members.OfType<FieldNode>())
+		{
+			if (bodies!.Templates.Hides(field, record.Node) != isGenerated)
+				continue;
+			
+			using var frame = Own(field);
+			var symbol = (FieldSymbol)_symbolTable.DeclarationSymbols[field];
+			_typePool.RegisterFieldType(symbol,
+				RejectValueDyn(field.Type, _declarations[symbol].Context.ResolveType(field.Type)));
+		}
+	}
+	
+	private void ResolvePayloads(EnumSymbol enumType, ResolutionContext memberContext, bool isGenerated)
+	{
+		var cases = enumType.Cases.Where(enumCase =>
+			bodies!.Templates.Hides(enumCase.Node, enumType.Node) == isGenerated);
 		
+		foreach (var enumCase in isGenerated ? cases.Concat(enumType.CaseForms) : cases)
+		{
+			using var part = OwnPart(enumCase.Node);
+			var context = WithTemplate(memberContext, enumCase.Node);
+			foreach (var field in enumCase.Fields)
+				_typePool.RegisterFieldType(field, enumType.IsMatch
+					? _typePool.GetMatchedType(enumType)
+					: RejectValueDyn(field.Node!.Type, context.ResolveType(field.Node!.Type)));
+		}
+	}
+	
+	private void CheckRecord(RecordSymbol record)
+	{
+		var node = record.Node;
 		var destructors = node.Members.OfType<DestructorNode>().Select(static d => d.Keyword);
 		Diagnostics.AddRange(DiagnosticReporter.ReportDuplicates(destructors,
 			name => $"'{name}' is declared more than once in '{record.Name}'"));
 		
 		ReportTypeParameters(node.TypeParameters, node.Members);
-		
-		AddMemberAttributes(node.Members.Concat(node.Forms));
-		var storedTypes = new List<(FieldNode Field, ITypeNode Node, TypeSymbol Type)>();
-		var signatures = new List<Symbol>();
-		var written = new Dictionary<FieldNode, TypeSymbol>(ReferenceEqualityComparer.Instance);
-		foreach (var field in node.Members.OfType<FieldNode>())
-		{
-			var fieldSymbol = (FieldSymbol)_symbolTable.DeclarationSymbols[field];
-			if (_declarations[fieldSymbol].Context.Template is not null)
-				continue;
-			
-			using var frame = Own(field);
-			written[field] = RejectValueDyn(field.Type, _declarations[fieldSymbol].Context.ResolveType(field.Type));
-			_typePool.RegisterFieldType(fieldSymbol, written[field]);
-		}
-		
-		_typePool.SetFieldsInProgress(record, true);
+		_typePool.GetMembers(record);
 		foreach (var member in node.Members)
 		{
 			using var frame = Own(member);
 			var symbol = _symbolTable.DeclarationSymbols[member];
-			var context = _declarations[symbol].Context;
-			
 			switch (member)
 			{
 				case FieldNode field:
-					var fieldSymbol = (FieldSymbol)symbol;
-					if (field is { Visibility: null, WriteVisibility: { } scope } &&
-					    record.Node.Visibility is { } typeVisibility &&
-					    Visibility.FromKeyword(scope) >= record.Visibility)
-						Diagnostics.Add(new(DiagnosticSeverity.Error, scope.SourceLocation,
-							$"Cannot use '{scope.Text} set' in '{typeVisibility.Text}' types"));
-					
-					var fieldType = written.TryGetValue(field, out var known)
-						? known
-						: RejectValueDyn(field.Type, context.ResolveType(field.Type));
-					
-					_typePool.RegisterMember(record, fieldSymbol, fieldType);
-					if (fieldSymbol.IsRequired)
-						_requiredFields.Add((field, fieldType));
-					
-					ReportHiddenType(field.Type, fieldType, GetEffectiveVisibility(fieldSymbol.Visibility, record),
-						field.Identifier.Text);
-					
-					storedTypes.Add((field, field.Type, fieldType));
-					break;
-				
-				case ConstructorNode constructor:
-					CollectConstructor((FunctionSymbol)symbol, constructor, context);
-					break;
+					CheckField(record, field, (FieldSymbol)symbol);
+					continue;
 				
 				case DestructorNode destructor when record.IsUnion:
 					Diagnostics.Add(new(DiagnosticSeverity.Error, destructor.Keyword.SourceLocation,
@@ -337,47 +286,24 @@ public sealed partial class SignatureCollector
 					
 					break;
 				
-				case DestructorNode destructor:
-					if (!node.IsOwn)
-						Diagnostics.Add(new(DiagnosticSeverity.Error, destructor.Keyword.SourceLocation,
-							"Cannot declare 'drop' in records that aren't 'own'"));
+				case DestructorNode destructor when !node.IsOwn:
+					Diagnostics.Add(new(DiagnosticSeverity.Error, destructor.Keyword.SourceLocation,
+						"Cannot declare 'drop' in records that aren't 'own'"));
 					
-					CollectDestructor((FunctionSymbol)symbol, context);
-					break;
-				
-				case GlobalNode:
-					break;
-				
-				default:
-					signatures.Add(symbol);
 					break;
 			}
+			
+			Check(symbol);
 		}
 		
-		_typePool.SetFieldsInProgress(record, false);
-		_typePool.RegisterRecord(record);
-		_completedTypes.Add(record);
-		Exit();
-		foreach (var form in node.Forms.OfType<FieldNode>())
+		foreach (var form in node.Forms)
 		{
 			using var frame = Own(form);
-			GetFormType((FieldSymbol)_symbolTable.DeclarationSymbols[form]);
-		}
-		
-		foreach (var form in node.Forms.OfType<ConstructorNode>())
-		{
-			using var frame = Own(form);
-			var constructor = (FunctionSymbol)_symbolTable.DeclarationSymbols[form];
-			CollectConstructor(constructor, form, _declarations[constructor].Context, false);
-		}
-		
-		foreach (var symbol in signatures)
-			Complete(symbol);
-		
-		foreach (var form in node.Forms.Where(static form => form is not (FieldNode or ConstructorNode)))
-		{
-			using var frame = Own(form);
-			Complete(_symbolTable.DeclarationSymbols[form]);
+			var symbol = _symbolTable.DeclarationSymbols[form];
+			if (symbol is FieldSymbol field)
+				GetFormType(field);
+			else
+				Check(symbol);
 		}
 		
 		var parsed = ParsedMembers(node.Members);
@@ -392,9 +318,6 @@ public sealed partial class SignatureCollector
 			..functions[false].Select(static f => (f.Identifier, (IDeclarationNode?)f, MemberKind.Function))
 		]);
 		
-		foreach (var block in _typePool.GetMemberBlocks(record))
-			CollectBlockConstructors(block);
-		
 		ReportConstructorConflicts(parsed);
 		ReportModeOperators(record, [..functions[true]]);
 		ReportOperators(record, functions[false]);
@@ -402,18 +325,23 @@ public sealed partial class SignatureCollector
 		
 		if (record.IsUnion)
 			ReportUnionMembers(node, _declarations[record].Context);
-		else
-		{
-			foreach (var (member, typeNode, type) in storedTypes)
-			{
-				if (!node.IsOwn && _typePool.OwnsConcretely(type))
-					ReportOn(member, new(DiagnosticSeverity.Error, typeNode.SourceLocation,
-						"Cannot store owning values in records that aren't 'own'"));
-			}
-		}
+	}
+	
+	private void CheckField(RecordSymbol record, FieldNode node, FieldSymbol field)
+	{
+		if (node is { Visibility: null, WriteVisibility: { } scope } && record.Node.Visibility is { } typeVisibility &&
+		    Visibility.FromKeyword(scope) >= record.Visibility)
+			Diagnostics.Add(new(DiagnosticSeverity.Error, scope.SourceLocation,
+				$"Cannot use '{scope.Text} set' in '{typeVisibility.Text}' types"));
 		
-		foreach (var field in node.Members.OfType<GlobalNode>())
-			Complete(_symbolTable.DeclarationSymbols[field]);
+		var type = _typePool.GetTypeOfMember(field);
+		if (field.IsRequired)
+			_requiredFields.Add((node, type));
+		
+		ReportHiddenType(node.Type, type, GetEffectiveVisibility(field.Visibility, record), node.Identifier.Text);
+		if (record is { IsUnion: false, Node.IsOwn: false } && _typePool.OwnsConcretely(type))
+			Diagnostics.Add(new(DiagnosticSeverity.Error, node.Type.SourceLocation,
+				"Cannot store owning values in records that aren't 'own'"));
 	}
 	
 	private void ReportUnionMembers(RecordNode node, ResolutionContext context)
@@ -511,11 +439,13 @@ public sealed partial class SignatureCollector
 		foreach (var type in _symbolTable.DeclarationSymbols.Values.OfType<TypeSymbol>())
 		{
 			using var frame = Own(type);
+			var isReported = _cyclic.Contains(type);
 			foreach (var (field, fieldType) in GetStoredFields(type))
 			{
-				if (!ContainsType(fieldType, type))
+				if (isReported || !ContainsType(fieldType, type))
 					continue;
 				
+				_cyclic.Add(type);
 				var kind = type is EnumSymbol ? "Payload" : "Field";
 				Diagnostics.Add(new(DiagnosticSeverity.Error, field.Node!.Type.SourceLocation,
 					$"{kind} '{field.Name}' of type '{DiagnosticReporter.DescribeType(fieldType)}' causes a cycle in the memory layout"));

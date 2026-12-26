@@ -26,6 +26,10 @@ public readonly record struct FunctionInfo
 	public bool IsOpen => !Symbol.TypeParameters.IsEmpty &&
 	                      (!IsCopy || TypeArguments.Any(TypePool.ContainsTypeParameters));
 	
+	public static FunctionInfo CreateInvalid(FunctionSymbol function) => new(null, function,
+		new FunctionSignature(function.Parameters.Select(static _ => (TypeSymbol)NativeSymbols.Invalid),
+			NativeSymbols.Invalid, false, function.Parameters.Select(static p => p.Mode)), Scope.Empty, null, null);
+	
 	public DynType? DynReceiver => Symbol.Trait is not null && IsCopy ? TypeArguments[0] as DynType : null;
 	
 	public bool Equals(FunctionInfo other) =>
@@ -62,6 +66,7 @@ public readonly record struct StaticFault(string Message, SourceLocation Locatio
 	public Constant? Wrapped { get; init; }
 	public FileSymbol? File { get; init; }
 	public bool IsReported { get; init; }
+	public bool IsCyclic { get; init; }
 }
 
 public readonly record struct InstanceValue(Constant? Value, StaticFault? Fault = null)

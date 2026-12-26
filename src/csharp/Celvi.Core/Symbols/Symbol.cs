@@ -141,6 +141,7 @@ public sealed class FunctionSymbol
 		syntax is FunctionNode { Identifier.Type: not TokenType.Identifier and var type } ? type : null;
 	
 	public bool IsConversion => Operator is TokenType.KeywordAs or TokenType.KeywordNew;
+	public bool IsDefaultConstructor => Syntax is ConstructorNode { Default: not null };
 	
 	public bool IsConstant => Syntax switch
 	{
@@ -205,7 +206,6 @@ public sealed class TypeParameterSymbol(string name, IEnumerable<Token> keywords
 	public bool IsModule { get; init; }
 	
 	public bool DeclaresDefault { get; init; }
-	public TypeSymbol? DefaultArgument { get; internal set; }
 	public Token? Definition { get; init; }
 	public SpliceGroup? Splice { get; init; }
 	public int SpliceIndex { get; init; }
@@ -851,7 +851,9 @@ public sealed record InstanceMembers
 	ImmutableArray<MemberSymbol> Members,
 	ImmutableArray<EnumCaseSymbol> Cases,
 	ImmutableArray<GlobalSymbol> StaticFields,
-	ImmutableArray<PropertySymbol> Properties
+	ImmutableArray<PropertySymbol> Properties,
+	IReadOnlyList<InstanceCopy> Copies,
+	IReadOnlyList<CaseCopy> CaseCopies
 );
 
 public sealed class RecordSymbol : NamedTypeSymbol

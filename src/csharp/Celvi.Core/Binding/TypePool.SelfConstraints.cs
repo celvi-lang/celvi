@@ -15,7 +15,7 @@ public sealed partial class TypePool
 	
 	public void InheritSelfConstraints(TypeParameterSymbol parameter)
 	{
-		InvalidateConformanceCache();
+		ClearTraitAnswers();
 		var traits = GetInheritedTraits(parameter);
 		parameter.InheritedConstraints =
 		[
@@ -95,7 +95,7 @@ public sealed partial class TypePool
 	
 	public void ResetFacts()
 	{
-		InvalidateConformanceCache();
+		ClearTraitAnswers();
 		_facts.Clear();
 		_storedFields.Clear();
 	}

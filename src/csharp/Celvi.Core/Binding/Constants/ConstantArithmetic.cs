@@ -168,7 +168,7 @@ public sealed partial class ConstantArithmetic(TypePool typePool, uint pointerBi
 		return _limits[type] = type.IsSigned ? (-half, half - 1) : (BigInteger.Zero, 2 * half - 1);
 	}
 	
-	public uint CountBits(TypeSymbol type) => (uint)typePool.SizeTable.GetSize(type).CountBits(pointerBitSize);
+	public uint CountBits(TypeSymbol type) => (uint)typePool.GetSize(type).CountBits(pointerBitSize);
 	
 	private static IntegerConstant? ToInteger(TypeSymbol type, BigInteger? value) =>
 		value is { } number ? new(type, number) : null;

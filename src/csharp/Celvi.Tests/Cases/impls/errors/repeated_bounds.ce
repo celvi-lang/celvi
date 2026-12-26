@@ -1,0 +1,38 @@
+mod test
+
+Shape: trait
+{
+	area: fun(self) -> i32
+}
+
+Callback[F: fun[i32 -> i32]]: rec
+{
+	f: F
+}
+
+Callback[F: fun[i32 -> i32]]: impl
+{
+	call: fun(self, x: i32) -> i32 => self.f(x)
+}
+
+Solid[T: const Shape]: rec
+{
+	base: T
+}
+
+Solid[T: const Shape]: impl
+{
+	area: fun(self) -> i32 => self.base.area()
+}
+
+Tagged[T: enum(u8)]: rec
+{
+	value: T
+}
+
+Tagged[T: enum]: impl
+{
+	get: fun(self) -> T => self.value
+}
+
+main: fun {}

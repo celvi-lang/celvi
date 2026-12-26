@@ -482,7 +482,7 @@ public sealed partial class Resolver
 		if (target is NeverType)
 			return Error(node, $"'{target.Name}' has no {(isAlignment ? "alignment" : "size")}", CurrentTargetType);
 		
-		if (IsInvalid(target) || _typePool.SizeTable.TryGetSize(target) is not { } size)
+		if (IsInvalid(target) || _typePool.FindSize(target) is not { } size)
 			return new ResolvedInvalidExpressionNode(node) { Parts = parts };
 		
 		var bits = isAlignment ? size.CountAlignmentBits(_pointerBitSize) : size.CountBits(_pointerBitSize);

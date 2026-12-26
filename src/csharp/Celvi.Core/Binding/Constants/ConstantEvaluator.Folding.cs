@@ -16,14 +16,15 @@ public sealed partial class ConstantEvaluator
 		
 		if (_cache.TryGetValue(node, out var cached))
 		{
-			typePool.Reads?.Recall(node);
+			typePool.Reads?.Recall(AnswerKind.FoldedExpression, node);
 			return cached;
 		}
 		
-		var result = typePool.Reads is { } reads ? reads.Track(node, () => FoldUncached(node)) : FoldUncached(node);
-		_cache[node] = result;
-		return result;
+		return _cache[node] = FoldTracked(node);
 	}
+	
+	private Constant? FoldTracked(IResolvedExpressionNode node) =>
+		typePool.Track(AnswerKind.FoldedExpression, node, () => FoldUncached(node));
 	
 	private Constant? FoldUncached(IResolvedExpressionNode node) => node switch
 	{
@@ -57,9 +58,9 @@ public sealed partial class ConstantEvaluator
 		ResolvedArrayExpressionNode { Type: ArrayType } n =>
 			FoldAll(n.Values, values => new ArrayConstant((ArrayType)SubstituteType(n.Type), values)),
 		ResolvedConstructorCallExpressionNode { Arguments.IsEmpty: true } n when
-			typePool.IsDefaultConstructor(n.Function) => Constant.Zero(SubstituteType(n.Type)),
+			n.Function.Symbol.IsDefaultConstructor => Constant.Zero(SubstituteType(n.Type)),
 		ResolvedFunctionCallExpressionNode n when TypePool.FoldsAsConstant(n.Function.Symbol) =>
-			FoldFunction(typePool.FindFunctionCopy(n.Function, scope.Siblings, scope.Items).Symbol),
+			typePool.FoldFunction(typePool.FindFunctionCopy(n.Function, scope.Siblings, scope.Items).Symbol),
 		ResolvedOwnExpressionNode n => Fold(n.Value),
 		ResolvedTemporaryExpressionNode n => Fold(n.Value),
 		ResolvedNewExpressionNode n when SubstituteType(n.Type) is var type &&
@@ -124,7 +125,7 @@ public sealed partial class ConstantEvaluator
 			? node.Use
 			: typePool.Substitute(node.Use, scope.Types), scope.Siblings, scope.Items);
 		
-		return typePool.TypeConstantValue?.Invoke(use).Fold(Wraps);
+		return typePool.GetTypeConstant(use).Fold(Wraps);
 	}
 	
 	private Constant? FoldGlobal(GlobalSymbol global)
@@ -133,7 +134,7 @@ public sealed partial class ConstantEvaluator
 		if (isInstance && scope.Types is not null)
 			global = typePool.SubstituteStatic(global, scope.Types, scope.Items);
 		
-		return findGlobal(global) switch
+		return typePool.FindGlobal(global) switch
 		{
 			{ Fault: { } fault } => Wraps ? fault.Wrapped : null,
 			{ Value: ParametricConstant } when isInstance => null,

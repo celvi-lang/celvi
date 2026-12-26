@@ -105,7 +105,7 @@ public sealed partial class SignatureCollector
 	
 	private void ReportNonConstantDefault(Conformance conformance, FunctionSymbol function, string name)
 	{
-		var body = Evaluator.ResolveBody?.Invoke(function);
+		var body = _typePool.GetConstantBody(function);
 		if (conformance.IsConstant && body is { IsValid: true })
 			return;
 		
@@ -171,11 +171,11 @@ public sealed partial class SignatureCollector
 	private (FunctionSymbol Parent, ImmutableArray<TypeSymbol> Arguments, bool Copies)? FindRedeclaredRequirement(
 		TraitSymbol trait, MethodSymbol method, List<TraitType> required)
 	{
-		var signature = GetFunctionInfo(method.Function).Signature;
+		var signature = _typePool.GetSignature(method.Function).Signature;
 		var matches = required
 			.SelectMany(parent => parent.Trait.GetFunctions(method.Name)
 				.Select(other => (Parent: parent, other.Function,
-					Expected: _typePool.SubstituteSignature(GetFunctionInfo(other.Function).Signature,
+					Expected: _typePool.SubstituteSignature(_typePool.GetSignature(other.Function).Signature,
 						TypePool.CreateTraitMap(parent, trait.Self)))))
 			.Where(entry => entry.Expected.ReturnType == signature.ReturnType &&
 			                RedeclaresParameters(signature, entry.Expected))
@@ -303,8 +303,8 @@ public sealed partial class SignatureCollector
 			}
 			
 			_witnessConstants.Add(candidate);
-			var expected = _typePool.Substitute(GetGlobalType(requirement), traitMap);
-			if (!candidate.IsConstant || GetGlobalType(candidate) is var actual && actual != expected &&
+			var expected = _typePool.Substitute(_typePool.GetGlobalType(requirement), traitMap);
+			if (!candidate.IsConstant || _typePool.GetGlobalType(candidate) is var actual && actual != expected &&
 			    actual is not InvalidType && expected is not InvalidType)
 			{
 				ReportConformance(candidate.Syntax.Identifier.SourceLocation,
@@ -321,7 +321,7 @@ public sealed partial class SignatureCollector
 		
 		var traitType = _typePool.GetConformanceTrait(conformance, self);
 		foreach (var requirement in conformance.ConstantWitnesses.Keys)
-			EvaluateTypeConstant(new(self, traitType, requirement));
+			_typePool.GetTypeConstant(new(self, traitType, requirement));
 	}
 	
 	private static bool IsFunctionForm(IDeclarationNode form) => form is FunctionNode;
@@ -333,7 +333,7 @@ public sealed partial class SignatureCollector
 		.Concat(conformance.Target.OriginalDefinition is RecordSymbol record ? record.Node.Forms : [])
 		.Any(isKind);
 	
-	private static GlobalSymbol? FindConstantCandidate(Conformance conformance, string name) =>
+	public static GlobalSymbol? FindConstantCandidate(Conformance conformance, string name) =>
 		conformance.Impl?.Constants.FirstOrDefault(constant => constant.Name == name) ??
 		conformance.Target.OriginalDefinition.GetStaticField(name);
 	
@@ -515,7 +515,7 @@ public sealed partial class SignatureCollector
 		
 		var requirements = TypePool.GetRequirements(conformance.Trait).Concat(copies).Select(entry =>
 		{
-			var info = GetFunctionInfo(entry.Function);
+			var info = _typePool.GetSignature(entry.Function);
 			var candidates = FindCandidates(conformance, self, entry.Name, entry.Function).ToList();
 			var matches = candidates
 				.Where(candidate => SignaturesMatch(candidate.Signature, info.Signature, entry.Function,
@@ -546,7 +546,7 @@ public sealed partial class SignatureCollector
 			{
 				case 1:
 					conformance.Witnesses[requirement] =
-						new FunctionWitness(matches[0].Function, GetFunctionInfo(matches[0].Function));
+						new FunctionWitness(matches[0].Function, _typePool.GetSignature(matches[0].Function));
 					
 					_witnessMembers.Add(matches[0].Function);
 					if (narrowChecked.Add((object?)GetVisibilityKeyword(matches[0].Function) ?? matches[0].Function))
@@ -572,7 +572,7 @@ public sealed partial class SignatureCollector
 					break;
 				
 				case 0 when FindRefinedDefaults(conformance, requirement, self) is [var refined] && HasBody(refined):
-					conformance.Witnesses[requirement] = new FunctionWitness(refined, GetFunctionInfo(refined));
+					conformance.Witnesses[requirement] = new FunctionWitness(refined, _typePool.GetSignature(refined));
 					break;
 				
 				case 0 when FindRefinedDefaults(conformance, requirement, self) is [var removal, ..] removals &&
@@ -1051,7 +1051,7 @@ public sealed partial class SignatureCollector
 	private FunctionInfo? FindConstructorWitness(FunctionSymbol requirement, IReadOnlyList<FunctionInfo> declared,
 		Dictionary<TypeParameterSymbol, TypeSymbol> traitMap)
 	{
-		var signature = GetFunctionInfo(requirement).Signature;
+		var signature = _typePool.GetSignature(requirement).Signature;
 		var matches = declared
 			.Where(constructor => SignaturesMatch(constructor.Signature, signature, requirement, constructor.Symbol,
 				traitMap))
@@ -1070,7 +1070,7 @@ public sealed partial class SignatureCollector
 		IReadOnlyList<FunctionInfo> declared, List<FunctionInfo> unused,
 		Dictionary<TypeParameterSymbol, TypeSymbol> traitMap, bool isNewMissing, ref bool reported)
 	{
-		var expected = _typePool.SubstituteSignature(GetFunctionInfo(requirement).Signature, traitMap);
+		var expected = _typePool.SubstituteSignature(_typePool.GetSignature(requirement).Signature, traitMap);
 		var hidesConstruction = declared.Count > 0 && self is RecordSymbol;
 		if (!hidesConstruction && _typePool.FindConstructionWitness(self, expected) is { } construction)
 		{
@@ -1127,7 +1127,7 @@ public sealed partial class SignatureCollector
 		}
 		
 		foreach (var member in blockMembers)
-			yield return (member, GetFunctionInfo(member).Signature);
+			yield return (member, _typePool.GetSignature(member).Signature);
 		
 		var map = conformance.Target is NamedTypeSymbol { IsGenericDefinition: true } definition && impl is not null
 			? TypePool.CreateMap(definition.TypeParameters, self.TypeArguments)
@@ -1135,7 +1135,7 @@ public sealed partial class SignatureCollector
 		
 		foreach (var member in typeMembers)
 		{
-			var signature = GetFunctionInfo(member).Signature;
+			var signature = _typePool.GetSignature(member).Signature;
 			yield return (member, map.Count == 0 ? signature : _typePool.SubstituteSignature(signature, map));
 		}
 	}
@@ -1149,7 +1149,7 @@ public sealed partial class SignatureCollector
 	private bool IsModeOverloaded(string name, FunctionSymbol requirement, FunctionSignature signature) =>
 		requirement.Trait is { } trait && trait.Functions
 			.Where(other => other.Function != requirement && other.Name == name)
-			.Select(other => GetFunctionInfo(other.Function).Signature)
+			.Select(other => _typePool.GetSignature(other.Function).Signature)
 			.Any(other => HasSameParameters(other, signature) &&
 			              !other.ParameterModes.SequenceEqual(signature.ParameterModes));
 	
@@ -1303,7 +1303,7 @@ public sealed partial class SignatureCollector
 		{
 			if (function.Visibility == Visibility.Private || function.Kind == FunctionKind.Destructor ||
 			    _witnessMembers.Contains(function) ||
-			    constants?.IsStandIn(function.Property?.Node ?? function.Syntax) == true)
+			    bodies?.Templates.IsStandIn(function.Property?.Node ?? function.Syntax) == true)
 				continue;
 			
 			using var frame = Own(function);
@@ -1312,7 +1312,7 @@ public sealed partial class SignatureCollector
 		}
 		
 		foreach (var constant in impl.Constants.Where(constant =>
-			         !_witnessConstants.Contains(constant) && constants?.IsStandIn(constant.Syntax) != true))
+			         !_witnessConstants.Contains(constant) && bodies?.Templates.IsStandIn(constant.Syntax) != true))
 		{
 			using var frame = Own(constant);
 			Diagnostics.Add(new(DiagnosticSeverity.Error, constant.Syntax.Identifier.SourceLocation,
@@ -1331,7 +1331,7 @@ public sealed partial class SignatureCollector
 	
 	private bool MentionsPending(TypeSymbol type) => type switch
 	{
-		NamedTypeSymbol named => _inProgress.Any(entry => entry.Symbol == named.Definition) ||
+		NamedTypeSymbol named => _typePool.IsResolvingFields(named.Definition) ||
 		                         named.TypeArguments.Any(MentionsPending),
 		PointerType pointer => MentionsPending(pointer.BaseType),
 		ArrayType array => MentionsPending(array.ElementType),

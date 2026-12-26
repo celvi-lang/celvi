@@ -1,0 +1,99 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+Own: rec
+{
+	x: i64
+	size: usize
+	new: op(size: usize = sizeOf(Own))
+	{
+		self.x = 1
+		self.size = size
+	}
+}
+
+Through: rec
+{
+	a: i32
+	size: usize
+	new: op(size: usize = measureThrough())
+	{
+		self.a = 2
+		self.size = size
+	}
+}
+
+measureThrough: const fun -> usize => sizeOf(Through)
+
+First: rec
+{
+	x: i32
+	y: i32
+	new: op(size: usize = sizeOf(Second))
+	{
+		self.x = i32(size)
+		self.y = 0
+	}
+}
+
+Second: rec
+{
+	x: i32
+	new: op(size: usize = sizeOf(First))
+	{
+		self.x = i32(size)
+	}
+}
+
+Listed: rec
+{
+	a: i32
+	b: i32
+	count: usize
+	new: op(count: usize = typeOf(Listed).fields.length)
+	{
+		self.a = 3
+		self.b = 4
+		self.count = count
+	}
+}
+
+Dropped: own rec
+{
+	id: i32
+	new: op(id: i32 = i32(sizeOf(Dropped)))
+	{
+		self.id = id
+	}
+	drop: op
+	{
+		printf("drop %d\n", self.id)
+	}
+}
+
+Box[T]: rec
+{
+	value: T
+	size: usize
+	new: op(value: T, size: usize = sizeOf(Box[T]))
+	{
+		self.value = value
+		self.size = size
+	}
+}
+
+main: fun -> i32
+{
+	printf("%d\n", i32(Own().size))
+	printf("%d\n", i32(Through().size))
+	printf("%d %d\n", First().x, Second().x)
+	printf("%d\n", i32(Listed().count))
+	printf("%d\n", i32(Box(5).size))
+	val dropped = Dropped()
+	printf("end\n")
+	ret 0
+}

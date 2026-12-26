@@ -95,12 +95,12 @@ public sealed partial class Resolver
 	private ResolvedFunctionNode ResolveFunction(IDeclarationNode node, IStatementNode? body)
 	{
 		var function = (FunctionSymbol)_symbolTable.DeclarationSymbols[node];
-		if (_typePool.GetConstantBody(function) is { Node: var resolved } && resolved.Syntax == node)
-			return resolved;
-		
-		var info = _signatures.GetFunctionInfo(function);
-		var mark = Diagnostics.Mark;
-		
+		return _typePool.GetConstantBody(function)?.Node ?? ResolveFunction(function, node, body);
+	}
+	
+	private ResolvedFunctionNode ResolveFunction(FunctionSymbol function, IDeclarationNode node, IStatementNode? body)
+	{
+		var info = _typePool.GetSignature(function);
 		var resolutionContext = CurrentResolutionContext with
 		{
 			ContainingFunction = info,
@@ -114,28 +114,22 @@ public sealed partial class Resolver
 			ReportPanicDeclaration(panic, info);
 		
 		var resolvedBody = body is null ? null : InferLocals(() => VisitNode(body));
-		var result = new ResolvedFunctionNode(info, resolvedBody, node);
-		if (function.IsConstant)
-			RegisterConstantBody(result, mark);
-		else if (TypePool.IsTraitDefault(function))
-			RegisterDefaultBody(result, function.Trait!, mark);
-		
 		Containment?.Exit();
 		_resolutionContexts.Pop();
-		return result;
+		return new ResolvedFunctionNode(info, resolvedBody, node);
 	}
 	
 	public IResolvedDeclarationNode Visit(ExternalFunctionNode node)
 	{
 		var function = (FunctionSymbol)_symbolTable.DeclarationSymbols[node];
-		var info = _signatures.GetFunctionInfo(function);
+		var info = _typePool.GetSignature(function);
 		return new ResolvedExternalFunctionNode(info, node);
 	}
 	
 	public IResolvedDeclarationNode Visit(GlobalNode node)
 	{
 		var global = (GlobalSymbol)_symbolTable.DeclarationSymbols[node];
-		var info = _signatures.GetGlobalInfo(global)!.Value;
+		var info = _typePool.GetGlobal(global);
 		if (!global.IsImport && _typePool.ExceedsStaticStorage(info.Type, _pointerBitSize))
 			Diagnostics.Add(new(DiagnosticSeverity.Error, node.Identifier.SourceLocation,
 				$"Module variable '{global.Name}' is too large"));

@@ -1,33 +1,42 @@
 using Celvi.Core.Binding.Constants;
 using Celvi.Core.Binding.Nodes;
+using Celvi.Core.Symbols;
 
 namespace Celvi.Core.Binding;
 
 public sealed partial class TypePool
 {
-	private readonly Dictionary<(FunctionInfo Function, int Index), InstanceValue> _defaultArguments = [];
-	
 	public InstanceValue GetDefault(FunctionInfo function, int index)
 	{
 		var value = function.Signature.Defaults[index];
-		var map = TemplateScope.CreateMap(function);
 		if (value is not ParametricConstant { Value: var expression })
-			return new(SubstituteConstant(value, map));
+			return new(SubstituteConstant(value, TemplateScope.CreateMap(function)));
 		
-		var type = Substitute(expression.Type, map);
-		var copy = TemplateScope.FindCopy(function.Symbol);
-		if (function.IsOpen || copy is { HasOpenLoops: true })
-			return new(new ParametricConstant(new ResolvedDefaultArgumentExpressionNode(function, index, type,
-				expression.Syntax)));
+		if (!function.IsOpen && TemplateScope.FindCopy(function.Symbol) is not { HasOpenLoops: true })
+			return _defaultArguments.Ask((function, index));
 		
-		var key = (AnswerKind.DefaultArgument, function, index);
-		if (_defaultArguments.TryGetValue((function, index), out var existing))
+		return new(new ParametricConstant(new ResolvedDefaultArgumentExpressionNode(function, index,
+			Substitute(expression.Type, TemplateScope.CreateMap(function)), expression.Syntax)));
+	}
+	
+	private InstanceValue FindDefault((FunctionInfo Function, int Index) key)
+	{
+		var (function, index) = key;
+		var value = (ParametricConstant)function.Signature.Defaults[index];
+		var map = TemplateScope.CreateMap(function);
+		return FindInstanceValue(value, Substitute(value.Value.Type, map), map, TemplateScope.FindCopy(function.Symbol),
+			function.File, false);
+	}
+	
+	public static ParameterSymbol GetDefaultedParameter(FunctionInfo function, int index) =>
+		function.Symbol.Parameters[function.Signature.RequiredCount + index];
+	
+	private static InstanceValue CreateCyclicDefault((FunctionInfo Function, int Index) key)
+	{
+		var parameter = GetDefaultedParameter(key.Function, key.Index);
+		return new(InvalidConstant.Instance, new($"'{parameter.Name}' depends on its own default", parameter.Definition)
 		{
-			Reads?.Recall(key);
-			return existing;
-		}
-		
-		return _defaultArguments[(function, index)] = Track(key,
-			() => FindInstanceValue(value, type, map, copy, function.File, false));
+			File = key.Function.File, IsReported = true, IsCyclic = true
+		});
 	}
 }

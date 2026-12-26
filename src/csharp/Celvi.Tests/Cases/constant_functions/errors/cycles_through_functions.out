@@ -1,0 +1,56 @@
+Error at cycles_through_functions.ce:3:1
+2 │ 
+3 │ A: rec
+    ^ 'A' depends on its own layout
+
+Error at cycles_through_functions.ce:8:1
+7 │ 
+8 │ size: const fun -> usize => measure(3)
+    ╘══╛ 'size' depends on its own value
+
+Error at cycles_through_functions.ce:14:1
+13 │ 
+14 │ B: rec
+     ^ 'B' depends on its own layout
+
+Error at cycles_through_functions.ce:16:2
+15 │ {
+16 │     size: const usize = C.size + 1
+         ╘══╛ 'size' depends on its own value
+
+Error at cycles_through_functions.ce:22:2
+21 │ {
+22 │     size: const usize = twice(sizeOf(B))
+         ╘══╛ 'size' depends on its own value
+
+Error at cycles_through_functions.ce:27:1
+26 │ 
+27 │ Kind: enum
+     ╘══╛ 'Kind' depends on its own values
+
+Error at cycles_through_functions.ce:34:1
+33 │ 
+34 │ pick: const fun -> u8
+     ╘══╛ 'pick' depends on its own value
+
+Error at cycles_through_functions.ce:40:1
+39 │ 
+40 │ total: const i32 = compute()
+     ╘═══╛ 'total' depends on its own value
+
+Error at cycles_through_functions.ce:42:1
+41 │ 
+42 │ compute: const fun -> i32 => total
+     ╘═════╛ 'compute' depends on its own value
+
+Error at cycles_through_functions.ce:44:1
+43 │ 
+44 │ first: const fun -> usize => second()
+     ╘═══╛ 'first' depends on its own value
+
+Error at cycles_through_functions.ce:46:1
+45 │ 
+46 │ second: const fun -> usize
+     ╘════╛ 'second' depends on its own body
+
+[compilation failed]

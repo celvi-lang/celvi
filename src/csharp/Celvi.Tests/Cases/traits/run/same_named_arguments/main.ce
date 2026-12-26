@@ -1,0 +1,51 @@
+mod test
+
+use test.first
+use test.second
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+Shows[Q]: trait
+{
+	show: fun(self, value: imm[Q]) -> i32
+}
+
+Code: rec
+{
+	n: i32
+}
+
+Code: impl Shows[first.Token]
+{
+	show: fun(self, value: imm[first.Token]) -> i32 => value.x
+}
+
+Code: impl Shows[second.Token]
+{
+	show: fun(self, value: imm[second.Token]) -> i32 => i32(value.y) * 10
+}
+
+Holder[T]: rec
+{
+	value: T
+}
+
+Holder[T: Shows[Q]]: impl Shows[Q]
+{
+	show: fun(self, value: imm[Q]) -> i32 => self.value.show(value) + 1
+}
+
+both[Q, S: Shows[Q]]: fun(shower: imm[S], value: imm[Q]) -> i32 => shower.show(value)
+
+main: fun -> i32
+{
+	val holder = Holder[Code](Code(1))
+	val a = first.Token(5)
+	val b = second.Token(7)
+	printf("%d\n", both[first.Token, Holder[Code]](@holder, @a))
+	printf("%d\n", both[second.Token, Holder[Code]](@holder, @b))
+	ret 0
+}

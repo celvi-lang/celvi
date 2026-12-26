@@ -3,19 +3,12 @@ using Celvi.Core.Symbols;
 
 namespace Celvi.Core.Binding.Conversions;
 
-public sealed class ConversionTable
+public sealed class ConversionTable(TypePool typePool)
 {
+	private readonly TypePool _typePool = typePool;
 	private readonly Dictionary<(TypeSymbol From, TypeSymbol To), Conversion> _conversions = [];
 	
-	public Action<TypeSymbol>? Completer { get; set; }
-	public Func<TypeSymbol, TypeSymbol>? RemoveNarrowing { get; set; }
-	
-	internal void Save(StateSnapshot snapshot)
-	{
-		snapshot.Save(_conversions);
-		snapshot.SaveValue(() => Completer, value => Completer = value);
-		snapshot.SaveValue(() => RemoveNarrowing, value => RemoveNarrowing = value);
-	}
+	internal void Save(StateSnapshot snapshot) => snapshot.Save(_conversions);
 	
 	public void Add(Conversion conversion) => _conversions[(conversion.From, conversion.To)] = conversion;
 	
@@ -29,7 +22,7 @@ public sealed class ConversionTable
 	
 	private Conversion? FindNarrowedConversion(TypeSymbol from, TypeSymbol to)
 	{
-		if (from == to || RemoveNarrowing is not { } remove || remove(from) != remove(to))
+		if (from == to || _typePool.RemoveNarrowing(from) != _typePool.RemoveNarrowing(to))
 			return null;
 		
 		var conversion = new FreeConversion(from, to, ConversionKind.Implicit);
@@ -48,8 +41,8 @@ public sealed class ConversionTable
 	
 	private void Complete(TypeSymbol from, TypeSymbol to)
 	{
-		Completer?.Invoke(from);
-		Completer?.Invoke(to);
+		_typePool.RegisterConversions(from);
+		_typePool.RegisterConversions(to);
 	}
 	
 	public static bool ConstructsItself(TypeSymbol type) =>
@@ -90,9 +83,9 @@ public sealed class ConversionTable
 			? new DiscardConversion(source, target)
 			: new FreeConversion(source, target, ConversionKind.Implicit);
 	
-	public static ConversionTable CreateNative()
+	public static ConversionTable CreateNative(TypePool typePool)
 	{
-		var table = new ConversionTable();
+		var table = new ConversionTable(typePool);
 		
 		// Create types sorted by size (ascending)
 		var intTypes = new (IntegerType S, IntegerType U)[]

@@ -1,0 +1,23 @@
+mod test
+
+plain: const fun(n: i32 = callPlain()) -> i32 => n
+callPlain: const fun -> i32 => plain()
+
+open[T]: const fun(n: usize = callOpen[T]()) -> usize => n
+callOpen[T]: const fun -> usize => open[T]()
+
+first[T]: const fun(a: usize = sizeOf(T), b: usize = second[T]()) -> usize => a + b
+second[T]: const fun(c: usize = first[T]()) -> usize => c
+
+fine[T]: const fun(n: usize = callFine[T]()) -> usize => n
+callFine[T]: const fun -> usize => fine[T](3)
+
+main: fun -> i32
+{
+	val a = plain()
+	val b = open[u8]()
+	val c = first[u8]()
+	val d = first[u8](1, 2)
+	val e = fine[u8]()
+	ret a + i32(b + c + d + e)
+}

@@ -244,12 +244,13 @@ public sealed partial class Resolver
 			                                                   FindRequirement(impl, target, constant.Name) is { } use:
 				return ResolveTypeConstant(node, use);
 			
-			case GlobalSymbol { Impl: { } impl } constant when (impl.IsExtension || IsForm(constant.Syntax)) &&
-			                                                   CurrentResolutionContext.ContainingType is { } target:
+			case GlobalSymbol { Impl: { } impl } constant
+				when (impl.IsExtension || Templates.IsForm(constant.Syntax)) &&
+				     CurrentResolutionContext.ContainingType is { } target:
 				return ResolveTypeConstant(node, new(target, null, constant));
 			
 			case GlobalSymbol g:
-				return new ResolvedGlobalExpressionNode(g, _signatures.GetGlobalType(g), node);
+				return new ResolvedGlobalExpressionNode(g, _typePool.GetGlobalType(g), node);
 			
 			case PropertySymbol property:
 				return ResolvePropertyUse(node, node.SourceLocation, property, property.ContainingType!, null);

@@ -1,0 +1,60 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+open[T]: const fun(n: usize = callOpen[T]()) -> usize => n
+callOpen[T]: const fun -> usize => open[T]()
+
+fine[T]: const fun(n: usize = callFine[T]()) -> usize => n
+callFine[T]: const fun -> usize => fine[T](sizeOf(T))
+
+show[T]: fun
+{
+	printf("%d\n", i32(fine[T]()))
+	printf("%d\n", i32(open[T](2)))
+	printf("%d\n", i32(open[T]()))
+}
+
+main: fun -> i32
+{
+	show[i32]()
+	ret 0
+}
+
+ext
+{
+	fflush: fun(stream: ptr) -> i32
+	exit: fun(code: i32) -> never
+}
+
+when windows
+{
+	ext
+	{
+		write: ext("_write") fun(fd: i32, data: imm, count: u32) -> i32
+	}
+}
+else
+{
+	ext
+	{
+		write: fun(fd: i32, data: imm, count: u32) -> i32
+	}
+}
+
+panic: op(message: str, location: str) -> never
+{
+	val prefix = "Panic at "
+	val separator = ": "
+	val newline = "\n"
+	fflush(null)
+	write(2, prefix.data, u32(prefix.byteLength))
+	write(2, location.data, u32(location.byteLength))
+	write(2, separator.data, u32(separator.byteLength))
+	write(2, message.data, u32(message.byteLength))
+	write(2, newline.data, u32(newline.byteLength))
+	exit(101)
+}

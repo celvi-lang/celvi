@@ -1,0 +1,41 @@
+Error at functions_needing_themselves.ce:3:1
+2 │ 
+3 │ alone: const fun -> usize
+    ╘═══╛ 'alone' depends on its own body
+
+Error at functions_needing_themselves.ce:9:1
+8 │ 
+9 │ sized: const fun(count: usize) -> usize
+    ╘═══╛ 'sized' depends on its own body
+
+Error at functions_needing_themselves.ce:15:1
+14 │ 
+15 │ left: const fun(count: usize) -> usize
+     ╘══╛ 'left' depends on its own body
+
+Error at functions_needing_themselves.ce:21:1
+20 │ 
+21 │ right: const fun(count: usize) -> usize
+     ╘═══╛ 'right' depends on its own body
+
+Error at functions_needing_themselves.ce:27:1
+26 │ 
+27 │ again: const fun -> i32 => again() + 1
+     ╘═══╛ 'again' depends on its own value
+
+Error at functions_needing_themselves.ce:29:1
+28 │ 
+29 │ ping: const fun -> i32 => pong()
+     ╘══╛ 'ping' depends on its own value
+
+Error at functions_needing_themselves.ce:30:1
+29 │ ping: const fun -> i32 => pong()
+30 │ pong: const fun -> i32 => ping()
+     ╘══╛ 'pong' depends on its own value
+
+Error at functions_needing_themselves.ce:37:2
+36 │ area: const fun(self) -> usize
+37 │ twice: const fun(self) -> usize
+     ╘═══╛ 'Shape.twice' depends on its own body
+
+[compilation failed]

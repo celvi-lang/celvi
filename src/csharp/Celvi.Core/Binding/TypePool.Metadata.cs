@@ -281,21 +281,9 @@ public sealed partial class TypePool
 		TypeSymbol memberType)
 	{
 		var member = new PropertySymbol(name) { Getter = new NativeAccessor(intrinsic) };
-		_members.GetOrAdd(type)[member.Name] = member;
+		_nativeMembers.GetOrAdd(type)[member.Name] = member;
 		_memberTypes[member] = memberType;
 	}
-	
-	public IEnumerable<FieldSymbol> GetRecordFields(TypeSymbol type, FieldView view) => type switch
-	{
-		RecordSymbol { IsUnion: false } record when IsIncomplete(record) => record.Members
-			.OfType<FieldSymbol>().Where(field => _memberTypes.ContainsKey(field) && view.CanRead(type, field)),
-		RecordSymbol { IsUnion: false } => GetMembers(type).OfType<FieldSymbol>()
-			.Where(field => view.CanRead(type, field)),
-		_ => []
-	};
-	
-	private bool IsIncomplete(RecordSymbol record) =>
-		_fieldsInProgress.Contains(record) || _expandingInstances.Contains(record);
 	
 	public int CountItems(TypeSymbol type, MetadataListKind kind, FieldView view)
 	{
@@ -315,14 +303,11 @@ public sealed partial class TypePool
 		_ => throw new InvalidOperationException()
 	};
 	
-	public Func<FunctionSymbol, FunctionInfo?>? FunctionInfos { get; set; }
-	public Func<GlobalSymbol, GlobalInfo?>? GlobalInfos { get; set; }
-	
 	private IEnumerable<GlobalInfo> GetListedConstants(TypeSymbol type, FieldView view) =>
 		type is NamedTypeSymbol named
 			? named.StaticFields
 				.Where(global => global.IsConstant && view.CanUse(type, global.Visibility, global.Syntax))
-				.Select(global => GlobalInfos?.Invoke(global))
+				.Select(global => FindGlobal(global))
 				.OfType<GlobalInfo>()
 			: [];
 	
@@ -339,7 +324,7 @@ public sealed partial class TypePool
 	
 	private FunctionInfo? FindAccessor(TypeSymbol type, AccessorImpl? accessor, FieldView view, object? property) =>
 		accessor is FunctionAccessor { Function: var function } && view.CanUse(type, function.Visibility, property) &&
-		FunctionInfos?.Invoke(function) is { } info
+		FindSignature(function) is { } info
 			? InstantiateFunction(info, GetWitnessArguments(type, function, default, []))
 			: null;
 	
@@ -351,7 +336,7 @@ public sealed partial class TypePool
 				                   ? FunctionKind.Method
 				                   : FunctionKind.Free) &&
 			                   view.CanUse(type, function.Visibility, function.Syntax))
-			.Select(function => FunctionInfos?.Invoke(function) is { } info
+			.Select(function => FindSignature(function) is { } info
 				? InstantiateFunction(info,
 					GetWitnessArguments(type, function, default, function.DeclaredTypeParameters))
 				: (FunctionInfo?)null)
@@ -364,7 +349,7 @@ public sealed partial class TypePool
 		var symbol = item.Symbol;
 		var declared = symbol.DeclaredTypeParameters;
 		if (declared.Length == 0 || declared.Length != arguments.Length ||
-		    arguments.Any(ContainsTypeParameters) || FunctionInfos?.Invoke(symbol) is not { } definition)
+		    arguments.Any(ContainsTypeParameters) || FindSignature(symbol) is not { } definition)
 			return null;
 		
 		var all = GetWitnessArguments(owner, symbol, default, arguments);
@@ -485,7 +470,7 @@ public sealed partial class TypePool
 		var type = GetFunctionType(false, [..signature.ParameterTypes.Skip(receivers)], signature.ReturnType,
 			signature.IsVariadic, signature.HasVariadicParameter);
 		
-		return receivers == 0 && FunctionInfos?.Invoke(function.Symbol)?.MangledName is { } name
+		return receivers == 0 && FindSignature(function.Symbol)?.MangledName is { } name
 			? GetLambdaType(type, function, name)
 			: type;
 	}
@@ -833,14 +818,14 @@ public sealed partial class TypePool
 			{
 				Kind: FunctionKind.Free, Syntax: FunctionNode { Identifier.Type: TokenType.Identifier }
 			})
-			.Select(function => FunctionInfos?.Invoke(function))
+			.Select(function => FindSignature(function))
 			.OfType<FunctionInfo>();
 	
 	private IEnumerable<GlobalInfo> GetModuleGlobals(ModuleType module, FieldView view, bool constants) =>
 		GetModuleMembers(module, view)
 			.OfType<GlobalSymbol>()
 			.Where(global => global.IsConstant == constants && !global.IsImport)
-			.Select(global => GlobalInfos?.Invoke(global))
+			.Select(global => FindGlobal(global))
 			.OfType<GlobalInfo>();
 	
 	private static IEnumerable<NamedTypeSymbol> GetModuleTypes(ModuleType module, FieldView view) =>

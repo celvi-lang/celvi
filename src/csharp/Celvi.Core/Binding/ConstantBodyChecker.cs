@@ -274,7 +274,7 @@ public sealed class ConstantBodyChecker(TypePool typePool, DiagnosticList diagno
 	{
 		if (node.Function.Symbol.Syntax is ConstructorConstraintNode)
 			Report(node.Syntax.SourceLocation, $"Cannot construct '{node.Type.Name}' in constant functions");
-		else if (!typePool.IsDefaultConstructor(node.Function))
+		else if (!node.Function.Symbol.IsDefaultConstructor)
 			CheckCall(node.Function, node.Syntax);
 		
 		VisitAll(node.Arguments);

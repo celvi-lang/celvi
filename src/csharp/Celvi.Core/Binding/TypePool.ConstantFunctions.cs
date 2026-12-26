@@ -1,5 +1,7 @@
 ﻿using Celvi.Core.Binding.Constants;
 using Celvi.Core.Binding.Nodes;
+using Celvi.Core.Instantiation;
+using Celvi.Core.Interpretation;
 using Celvi.Core.Lowering;
 using Celvi.Core.Symbols;
 using Celvi.Diagnostics;
@@ -9,37 +11,29 @@ namespace Celvi.Core.Binding;
 public sealed record ConstantBody(ResolvedFunctionNode Node, bool IsValid)
 {
 	public Diagnostic? Problem { get; init; }
+	
+	public static ConstantBody CreateInvalid(FunctionSymbol function) =>
+		new(new(FunctionInfo.CreateInvalid(function), null, function.Syntax), false);
 }
 
 public sealed partial class TypePool
 {
-	private readonly Dictionary<FunctionSymbol, ConstantBody> _constantBodies = [];
-	private readonly Dictionary<FunctionSymbol, Constant?> _foldedFunctions = [];
-	private readonly Dictionary<FunctionSymbol, LoweredFunction> _constantSteps = [];
-	private readonly Dictionary<FunctionInfo, LoweredFunction> _constantStepCopies = [];
+	public ConstantBody? GetConstantBody(FunctionSymbol function) =>
+		function.Body is var written && (written.IsConstant || IsTraitDefault(written))
+			? _constantBodies.Ask(written)
+			: null;
 	
-	public Func<FunctionSymbol, ConstantBody?>? ConstantBodies { get; set; }
+	public Constant? FoldFunction(FunctionSymbol function) => _foldedFunctions.Ask(function);
 	
-	public ConstantBody? GetConstantBody(FunctionSymbol function) => _constantBodies.GetValueOrDefault(function);
+	internal LoweredFunction? GetConstantSteps(FunctionInfo function) => _constantSteps.Ask(function);
 	
-	public void RegisterConstantBody(ConstantBody body) => _constantBodies[body.Node.FunctionInfo.Symbol] = body;
+	private LoweredFunction? LowerBody(FunctionSymbol function) =>
+		GetConstantBody(function) is { } body ? RunnableSteps.Lower(body.Node, Declarations!.Evaluator, this) : null;
 	
-	internal LoweredFunction GetConstantSteps(FunctionInfo function, Func<LoweredFunction> lower,
-		Func<LoweredFunction, LoweredFunction> copy) => Track((AnswerKind.ConstantSteps, function), () =>
-	{
-		if (_constantStepCopies.TryGetValue(function, out var steps))
-			return steps;
-		
-		if (!_constantSteps.TryGetValue(function.Symbol.Body, out var source))
-			_constantSteps[function.Symbol.Body] = source = lower();
-		
-		return _constantStepCopies[function] = copy(source);
-	});
-	
-	public bool TryGetFoldedFunction(FunctionSymbol function, out Constant? value) =>
-		_foldedFunctions.TryGetValue(function, out value);
-	
-	public void RegisterFoldedFunction(FunctionSymbol function, Constant? value) => _foldedFunctions[function] = value;
+	private LoweredFunction? CopySteps(FunctionInfo function) =>
+		_loweredBodies.Ask(function.Symbol.Body) is { } steps
+			? FunctionCopier.CopyToInterpret(steps, function, CopyScope.Of(function, this), this)
+			: null;
 	
 	public bool IsConstantCall(FunctionInfo function) => function.Symbol is { IsConstant: true } or { Trait: null } ||
 	                                                     function.TypeArguments is [var self, ..] &&

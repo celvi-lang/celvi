@@ -1,0 +1,6 @@
+Error at errors_behind_lambdas.ce:16:16
+15 │ {
+16 │     val x: bool = 5
+                       ^ Cannot convert type 'integer literal' to 'bool'
+
+[compilation failed]

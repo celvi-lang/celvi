@@ -1,0 +1,18 @@
+mod test
+
+main: fun -> i32
+{
+	val add = fun(v: i32) -> i32
+	{
+		var i = 0
+		val a: array[u8, size()] = [1, 2, 3]
+		ret v + i32(a.length) + i
+	}
+	ret add(2)
+}
+
+size: const fun -> usize
+{
+	val x: bool = 5
+	ret 3
+}

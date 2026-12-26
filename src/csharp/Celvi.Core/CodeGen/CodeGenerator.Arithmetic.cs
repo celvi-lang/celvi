@@ -41,7 +41,7 @@ public sealed partial class CodeGenerator
 			return byteDiff;
 		
 		var element = v.PointerType.BaseType;
-		var elementBits = _typePool.SizeTable.GetSize(element).CountBits(_pointerSize * 8);
+		var elementBits = _typePool.GetSize(element).CountBits(_pointerSize * 8);
 		var elementBytes = (elementBits + 7) / 8;
 		
 		if (elementBytes == 0)

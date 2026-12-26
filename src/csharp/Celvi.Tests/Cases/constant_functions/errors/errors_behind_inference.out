@@ -1,0 +1,61 @@
+Error at errors_behind_inference.ce:15:16
+14 │ {
+15 │     val x: bool = 5
+                       ^ Cannot convert type 'integer literal' to 'bool'
+
+Error at errors_behind_inference.ce:23:16
+22 │ {
+23 │     val y: bool = "text"
+                       ╘════╛ Cannot convert type 'string literal' to 'bool'
+
+Error at errors_behind_inference.ce:30:6
+29 │ val f = fun(y: usize) -> usize => y
+30 │ ret f(3)
+         ╘══╛ Cannot call function values in constant functions
+
+Error at errors_behind_inference.ce:35:6
+34 │ {
+35 │     ret missing
+             ╘═════╛ Symbol 'missing' not found in this scope
+
+Error at errors_behind_inference.ce:54:44
+53 │ 
+54 │ hasDefault: const fun(x: usize, y: usize = missingDefault) -> usize => x + y
+                                                ╘════════════╛ Symbol 'missingDefault' not found in this scope
+
+Error at errors_behind_inference.ce:64:15
+63 │ {
+64 │     x: array[u8, missingLength + 1]
+                      ╘═══════════╛ Symbol 'missingLength' not found in this scope
+
+Error at errors_behind_inference.ce:73:39
+72 │ 
+73 │ hasParameter: const fun(x: array[i32, missingParameter + 1]) -> usize => 3
+                                           ╘══════════════╛ Symbol 'missingParameter' not found in this scope
+
+Error at errors_behind_inference.ce:85:36
+84 │ 
+85 │ value: const fun(self, y: usize = missingArgument) -> usize => 3 + y
+                                       ╘═════════════╛ Symbol 'missingArgument' not found in this scope
+
+Hint at errors_behind_inference.ce:90:6
+89 │ {
+90 │     var i = 0
+             ^ 'i' is never changed
+
+Error at errors_behind_inference.ce:94:28
+93 │ 
+94 │ hasConstant: const usize = missingValue
+                                ╘══════════╛ Symbol 'missingValue' not found in this scope
+
+Hint at errors_behind_inference.ce:102:22
+101 │ 
+102 │ HasArgument[T, const N: usize = missingCount + 1]: rec
+                           ^ 'N' doesn't match {camelCase}
+
+Error at errors_behind_inference.ce:102:33
+101 │ 
+102 │ HasArgument[T, const N: usize = missingCount + 1]: rec
+                                      ╘══════════╛ Symbol 'missingCount' not found in this scope
+
+[compilation failed]

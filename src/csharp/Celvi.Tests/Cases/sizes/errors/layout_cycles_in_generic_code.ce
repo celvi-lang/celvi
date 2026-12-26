@@ -1,0 +1,72 @@
+mod test
+
+Fields: rec
+{
+	x: u32
+	y: u16
+}
+
+Direct[T]: rec
+{
+	for field in typeOf(T).fields
+		"{field.name}Next": Direct[T]
+}
+
+Measured[T]: rec
+{
+	for field in typeOf(T).fields
+		"{field.name}Bytes": array[u8, sizeOf(Measured[T])]
+}
+
+Written[T]: rec
+{
+	value: T
+	bytes: array[u8, sizeOf(Written[T])]
+}
+
+Left[T]: rec
+{
+	for field in typeOf(T).fields
+		"{field.name}Right": Right[T]
+}
+
+Right[T]: rec
+{
+	left: Left[T]
+}
+
+Kinds[T]: enum
+{
+	none
+	for field in typeOf(T).fields
+		"{field.name}"(next: Kinds[T])
+}
+
+Linked[T]: rec
+{
+	for field in typeOf(T).fields
+		"{field.name}Next": ptr[Linked[T]]
+}
+
+makeDirect[T]: fun -> Direct[T] => Direct[T]()
+
+measure[T]: fun -> usize
+{
+	var measured = Measured[T]()
+	ret sizeOf(Measured[T])
+}
+
+count[T]: fun -> usize
+{
+	var written: ptr[Written[T]]
+	var right: Right[T]
+	var kind = Kinds[T].none
+	var linked: Linked[T]
+	ret sizeOf(Written[T])
+}
+
+main: fun -> i32
+{
+	val direct = makeDirect[Fields]()
+	ret i32(measure[Fields]() + count[Fields]())
+}

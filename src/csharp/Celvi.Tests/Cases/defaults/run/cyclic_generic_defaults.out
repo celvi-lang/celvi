@@ -1,0 +1,5 @@
+4
+2
+[stderr]
+Panic at cyclic_generic_defaults.ce:8:20: 'n' depends on its own default
+[exit code 101]

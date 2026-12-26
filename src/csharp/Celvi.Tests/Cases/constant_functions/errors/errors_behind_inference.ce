@@ -1,0 +1,105 @@
+mod test
+
+main: fun -> i32
+{
+	var i = 0
+	val a: array[u8, wrongBody()] = [1, 2, 3]
+	val b: array[u8, callsWrong()] = [1, 2, 3]
+	val c: array[u8, callsValue()] = [1, 2, 3]
+	const d: usize = wrongConstant()
+	ret i32(a.length + b.length + c.length + d) + i
+}
+
+wrongBody: const fun -> usize
+{
+	val x: bool = 5
+	ret 3
+}
+
+callsWrong: const fun -> usize => wrongInner(3)
+
+wrongInner: const fun(x: usize) -> usize
+{
+	val y: bool = "text"
+	ret x
+}
+
+callsValue: const fun -> usize
+{
+	val f = fun(y: usize) -> usize => y
+	ret f(3)
+}
+
+wrongConstant: const fun -> usize
+{
+	ret missing
+}
+
+Sized: rec
+{
+	defaults: array[u8, usesDefault()]
+	fields: array[u8, usesField()]
+	parameters: array[u8, usesParameter()]
+	methods: array[u8, usesMethod()]
+	constants: array[u8, usesConstant()]
+	arguments: array[u8, usesArgument()]
+}
+
+usesDefault: const fun -> usize
+{
+	var i = 0
+	ret hasDefault(3) + usize(i)
+}
+
+hasDefault: const fun(x: usize, y: usize = missingDefault) -> usize => x + y
+
+usesField: const fun -> usize
+{
+	var i = 0
+	ret sizeOf(HasField) + usize(i)
+}
+
+HasField: rec
+{
+	x: array[u8, missingLength + 1]
+}
+
+usesParameter: const fun -> usize
+{
+	var i = 0
+	ret hasParameter([1, 2]) + usize(i)
+}
+
+hasParameter: const fun(x: array[i32, missingParameter + 1]) -> usize => 3
+
+usesMethod: const fun -> usize
+{
+	var i = 0
+	ret HasMethod(1).value() + usize(i)
+}
+
+HasMethod: rec
+{
+	x: i32
+	
+	value: const fun(self, y: usize = missingArgument) -> usize => 3 + y
+}
+
+usesConstant: const fun -> usize
+{
+	var i = 0
+	ret hasConstant + usize(i)
+}
+
+hasConstant: const usize = missingValue
+
+usesArgument: const fun -> usize
+{
+	var i = 0
+	ret sizeOf(HasArgument[i32]) + usize(i)
+}
+
+HasArgument[T, const N: usize = missingCount + 1]: rec
+{
+	x: array[T, N]
+}

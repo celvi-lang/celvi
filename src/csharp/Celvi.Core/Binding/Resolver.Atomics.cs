@@ -99,7 +99,7 @@ public sealed partial class Resolver
 		} while (changed);
 		
 		foreach (var use in concrete)
-			_typePool.TypeConstantValue?.Invoke(use);
+			_typePool.GetTypeConstant(use);
 	}
 	
 	private static TypeSymbol? FindArgument(GenericUse use, AtomicRequirement requirement)

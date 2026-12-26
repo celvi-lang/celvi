@@ -11,7 +11,7 @@ public sealed partial class ConstantEvaluator
 (
 	TypePool typePool,
 	uint pointerBitSize,
-	Func<GlobalSymbol, GlobalInfo?> findGlobal
+	DiagnosticList diagnostics
 )
 {
 	public const int MaxBytes = 16 << 20;
@@ -20,20 +20,15 @@ public sealed partial class ConstantEvaluator
 	private readonly ConstantArithmetic _wrappingArithmetic = new(typePool, pointerBitSize, true);
 	private readonly Dictionary<IResolvedExpressionNode, Constant?> _cache = new(ReferenceEqualityComparer.Instance);
 	private readonly HashSet<(SourceLocation, string)> _reportedFaults = [];
-	private readonly HashSet<FunctionSymbol> _foldingFunctions = [];
 	private readonly HashSet<FunctionSymbol> _functionValues = [];
 	
 	private FoldingScope scope = FoldingScope.Empty;
+	private Interpreter? running;
 	
 	public ConstantArithmetic Arithmetic { get; } = new(typePool, pointerBitSize);
 	
 	internal bool Wraps => scope.Wraps;
 	internal ConstantArithmetic ActiveArithmetic => Wraps ? _wrappingArithmetic : Arithmetic;
-	
-	private Interpreter Interpreter => field ??= new(this, typePool, findGlobal, Report);
-	
-	public Func<FunctionSymbol, ConstantBody?>? ResolveBody { get; set; }
-	public Action<Diagnostic>? ReportFault { get; init; }
 	
 	public IReadOnlySet<FunctionSymbol> FunctionValues => _functionValues;
 	
@@ -88,37 +83,15 @@ public sealed partial class ConstantEvaluator
 			? value
 			: null;
 	
-	public Constant? FoldFunction(FunctionSymbol function)
-	{
-		if (typePool.TryGetFoldedFunction(function, out var folded))
-		{
-			typePool.Reads?.Recall((AnswerKind.FoldedFunction, function));
-			return folded;
-		}
-		
-		if (!_foldingFunctions.Add(function))
-			return null;
-		
-		try
-		{
-			var value = typePool.Track((AnswerKind.FoldedFunction, function), () =>
-				ResolveBody?.Invoke(function) is { } body
-					? Settle(Interpreter.EvaluateFunction(body.Node.FunctionInfo, function.Definition),
-						function.Definition)
-					: null);
-			
-			typePool.RegisterFoldedFunction(function, value);
-			return value;
-		}
-		finally
-		{
-			_foldingFunctions.Remove(function);
-		}
-	}
+	internal Constant? RunFunction(FunctionSymbol function) => typePool.GetConstantBody(function) is { } body
+		? Settle(
+			Start(interpreter => interpreter.EvaluateFunction(body.Node.FunctionInfo, function.Definition)),
+			function.Definition)
+		: null;
 	
 	public BigInteger? MeasureLayout(TypeSymbol type, bool isAlignment)
 	{
-		if (typePool.SizeTable.TryGetSize(type) is not { } size)
+		if (typePool.FindSize(type) is not { } size)
 			return null;
 		
 		var bits = isAlignment ? size.CountAlignmentBits(pointerBitSize) : size.CountBits(pointerBitSize);
@@ -126,10 +99,10 @@ public sealed partial class ConstantEvaluator
 	}
 	
 	public BigInteger? FindSmallestByteSize(TypeSymbol type) =>
-		typePool.SizeTable.FindSmallestSize(type) is { } size ? (size.CountBits(pointerBitSize) + 7) / 8 : null;
+		typePool.FindSmallestSize(type) is { } size ? (size.CountBits(pointerBitSize) + 7) / 8 : null;
 	
 	public bool HasNoSize(TypeSymbol type) => !TypePool.ContainsTypeParameters(type) &&
-	                                          typePool.SizeTable.TryGetSize(type) is { } size &&
+	                                          typePool.FindSize(type) is { } size &&
 	                                          size.CountBits(pointerBitSize).IsZero;
 	
 	public T InCopy<T>(TemplateBinding? copy, Func<T> evaluate)

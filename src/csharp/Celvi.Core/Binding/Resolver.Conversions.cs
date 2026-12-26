@@ -374,7 +374,7 @@ public sealed partial class Resolver
 		
 		foreach (var (impl, method) in conversions)
 		{
-			var signature = _signatures.GetFunctionInfo(method.Function).Signature;
+			var signature = _typePool.GetSignature(method.Function).Signature;
 			var variables = new OrderedSet<TypeParameterSymbol>(impl.TypeParameters);
 			var bindings = new Dictionary<TypeParameterSymbol, TypeSymbol>();
 			if (_typePool.TryUnify(signature.ReturnType, target, variables, bindings) &&

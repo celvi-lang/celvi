@@ -1,0 +1,71 @@
+mod test
+
+measure: const fun -> usize
+{
+	var message = Message()
+	message.length = 4
+	ret usize(message.length) + sizeOf(Message)
+}
+
+Message: rec
+{
+	length: u32
+	bytes: array[u8, measure()]
+}
+
+count: const fun -> usize
+{
+	var list: List[u8]
+	list.first = 2
+	ret usize(list.first) + list.items.length
+}
+
+List[T]: rec
+{
+	items: array[T, count()]
+	first: T
+}
+
+choose: const fun -> usize
+{
+	val choice = Choice.many(3)
+	ret match choice
+	{
+		one(_) => 1
+		many(val amount) => usize(amount)
+	}
+}
+
+Choice: enum
+{
+	one(bytes: array[u8, choose()])
+	many(amount: u32)
+}
+
+Fields: rec
+{
+	x: u32
+	y: u16
+}
+
+Copied[T]: rec
+{
+	for field in typeOf(T).fields
+		"{field.name}Bytes": array[u8, sizeOf(Copied[T])]
+}
+
+main: fun -> i32
+{
+	var message = Message()
+	var list = List[u8]()
+	var copied = Copied[Fields]()
+	message.length = 1
+	list.first = 2
+	copied.xBytes[0] = 1
+	val choice = Choice.many(5)
+	ret match choice
+	{
+		one(_) => 1
+		many(val amount) => i32(amount) + i32(list.first) + i32(message.length)
+	}
+}

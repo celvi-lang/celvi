@@ -1,0 +1,49 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+walk: const fun(steps: i32) -> i32
+{
+	if steps > 0
+		ret start() + steps
+	
+	ret 1
+}
+
+start: const fun -> i32 => walk(0)
+
+isEven: const fun(n: i32) -> bool => n == 0 || isOdd(n - 1)
+isOdd: const fun(n: i32) -> bool => n != 0 && isEven(n - 1)
+
+count: const fun(n: usize) -> usize
+{
+	val values: array[u8, small()] = [1, 2]
+	if n > values.length
+		ret count(n - values.length) + 1
+	
+	ret n
+}
+
+small: const fun -> usize => large(1)
+
+large: const fun(n: usize) -> usize
+{
+	if n > 1
+		ret count(n)
+	
+	ret 2
+}
+
+walked: const i32 = walk(5)
+even: const bool = isEven(10)
+
+main: fun -> i32
+{
+	printf("%d %d %d\n", walked, walk(2), start())
+	printf("%d %d\n", even, isOdd(4))
+	printf("%d %d\n", i32(count(9)), i32(large(7)))
+	ret 0
+}

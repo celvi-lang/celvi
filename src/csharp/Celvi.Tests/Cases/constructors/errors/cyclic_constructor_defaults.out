@@ -1,0 +1,21 @@
+Error at cyclic_constructor_defaults.ce:6:2
+5 │ x: i32
+6 │ new: op(x: i32 = first())
+    ╘═╛ 'Direct.new' depends on its own signature
+
+Error at cyclic_constructor_defaults.ce:12:1
+11 │ 
+12 │ first: const fun -> i32 => Direct().x
+     ╘═══╛ 'first' depends on its own body
+
+Error at cyclic_constructor_defaults.ce:17:2
+16 │ x: i32
+17 │ new: op(x: i32 = Right().x)
+     ╘═╛ 'Left.new' depends on its own signature
+
+Error at cyclic_constructor_defaults.ce:26:2
+25 │ x: i32
+26 │ new: op(x: i32 = Left().x)
+     ╘═╛ 'Right.new' depends on its own signature
+
+[compilation failed]

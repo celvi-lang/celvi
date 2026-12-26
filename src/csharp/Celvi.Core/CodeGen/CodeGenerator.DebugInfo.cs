@@ -578,14 +578,15 @@ public sealed unsafe partial class CodeGenerator
 		[
 			CreateMember(scope, "case", tag, MapTypeSymbol(tagType), 0),
 			..enumType.Cases.Where(static enumCase => enumCase.Fields.Length > 0).Select(enumCase =>
-				CreateMember(scope, enumCase.Name, CreateCaseType(enumType, enumCase), GetPayloadType(enumCase),
+				CreateMember(scope, enumCase.Name, CreateCaseType(enumType, enumCase),
+					GetPayloadType(enumType, enumCase),
 					payloadOffset))
 		]);
 	}
 	
 	private LLVMMetadataRef CreateCaseType(EnumSymbol enumType, EnumCaseSymbol enumCase)
 	{
-		var mapped = GetPayloadType(enumCase);
+		var mapped = GetPayloadType(enumType, enumCase);
 		return CreateCompositeType(enumType, DwarfStructure, mapped,
 			[
 				..enumCase.Fields.Select((field, i) => CreateMember(current.DebugFile, field.Name,

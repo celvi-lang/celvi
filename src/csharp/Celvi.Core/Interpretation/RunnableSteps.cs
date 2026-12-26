@@ -9,13 +9,10 @@ using Celvi.Core.Syntax.Nodes;
 
 namespace Celvi.Core.Interpretation;
 
-internal sealed class RunnableSteps(ConstantEvaluator evaluator, TypePool typePool)
+internal static class RunnableSteps
 {
-	public LoweredFunction OfFunction(FunctionInfo function, ConstantBody body) => typePool.GetConstantSteps(function,
-		() => Lower(body.Node),
-		source => FunctionCopier.CopyToInterpret(source, function, CopyScope.Of(function, typePool), typePool));
-	
-	public LoweredFunction OfExpression(IResolvedExpressionNode node, CopyScope scope)
+	public static LoweredFunction OfExpression(IResolvedExpressionNode node, CopyScope scope,
+		ConstantEvaluator evaluator, TypePool typePool)
 	{
 		var syntax = new GeneratedNode(node.Syntax.SourceLocation);
 		var symbol = new FunctionSymbol("constant$", syntax, Visibility.Module, null, [], FunctionKind.Free);
@@ -23,10 +20,11 @@ internal sealed class RunnableSteps(ConstantEvaluator evaluator, TypePool typePo
 		var body = new ResolvedExpressionStatementNode(new ResolvedReturnExpressionNode(node, node.Syntax),
 			new ExpressionStatementNode(node.Syntax));
 		
-		return FunctionCopier.CopyToInterpret(Lower(new(info, body, syntax)), info, scope, typePool);
+		return FunctionCopier.CopyToInterpret(Lower(new(info, body, syntax), evaluator, typePool), info, scope,
+			typePool);
 	}
 	
-	private LoweredFunction Lower(ResolvedFunctionNode node)
+	public static LoweredFunction Lower(ResolvedFunctionNode node, ConstantEvaluator evaluator, TypePool typePool)
 	{
 		var function = Lowerer.LowerToInterpret(node, evaluator, typePool);
 		function.Normalize();

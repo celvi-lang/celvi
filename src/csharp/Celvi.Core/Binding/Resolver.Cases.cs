@@ -223,7 +223,7 @@ public sealed partial class Resolver
 	{
 		LocalVariableSymbol { IsAlias: true, Type: PointerType pointer } => pointer.BaseType,
 		LocalVariableSymbol local => local.Type,
-		GlobalSymbol global => _signatures.GetGlobalType(global),
+		GlobalSymbol global => _typePool.GetGlobalType(global),
 		ParameterSymbol { Mode: ParameterMode.Mut } parameter when
 			_signatures.GetVariableType(parameter) is PointerType pointer => pointer.BaseType,
 		VariableSymbol variable => _signatures.GetVariableType(variable),

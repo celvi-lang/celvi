@@ -10,19 +10,13 @@ namespace Celvi.Core.Binding;
 public sealed partial class TypePool
 {
 	public ConversionTable ConversionTable { get; }
-	public OperatorRegistry OperatorRegistry { get; }
-	public SizeTable SizeTable { get; }
-	public Action<TypeSymbol>? TypeCompleter { get; set; }
-	public Action<TraitSymbol>? TraitCompleter { get; set; }
-	public Func<TypeParameterSymbol, TypeSymbol?>? DefaultResolver { get; set; }
-	public Func<BigInteger, IntegerStorageType, bool>? IntegerFits { get; set; }
+	public OperatorRegistry OperatorRegistry { get; } = new();
 	
 	public List<(TypeSymbol Type, SourceLocation Location, FunctionSymbol? Owner, ErrorContainment.Owner ErrorOwner)>
 		SizeChecks { get; } = [];
 	
 	public Dictionary<FunctionSymbol, List<(TypeSymbol Type, SourceLocation Location)>> GenericSizeChecks { get; } = [];
 	
-	private readonly Dictionary<TypeSymbol, OrderedDictionary<string, MemberSymbol>> _members = [];
 	private readonly Dictionary<(TypeSymbol, BigInteger), ArrayType> _arrayTypes = [];
 	private readonly Dictionary<(TypeSymbol, TypeParameterSymbol), ArrayType> _parametricArrayTypes = [];
 	private readonly Dictionary<BigInteger, ValueArgumentType> _valueArguments = [];
@@ -37,46 +31,19 @@ public sealed partial class TypePool
 	private readonly Dictionary<(FunctionType Shared, FunctionInfo Lambda), FunctionType> _lambdaTypes = [];
 	private readonly Dictionary<FunctionType, DynType> _functionDynTypes = [];
 	private readonly Dictionary<TypeParameterSymbol, ImmutableArray<FunctionType>> _functionBounds = [];
-	private readonly Dictionary<TypedMemberSymbol, TypeSymbol> _memberTypes = [];
-	private readonly HashSet<RecordSymbol> _fieldsInProgress = [];
 	private readonly Dictionary<TypeParameterSymbol, TypeParameterSymbol> _packInstances = [];
-	private readonly Dictionary<TypeSymbol, TypeFacts> _facts = [];
-	private readonly Dictionary<TypeSymbol, List<FunctionInfo>> _constructors = [];
-	private readonly List<(ImplSymbol Impl, FunctionInfo Info)> _blockConstructors = [];
-	private readonly Dictionary<TypeSymbol, List<FunctionInfo>> _explicitConversions = [];
-	private readonly Dictionary<TraitSymbol, List<FunctionInfo>> _traitConstructors = [];
-	private readonly Dictionary<TypeSymbol, FunctionInfo> _destructors = [];
-	private readonly Dictionary<FunctionSymbol, FunctionInfo> _nativeFunctions = [];
-	private readonly Dictionary<EnumSymbol, IntegerType> _tagTypes = [];
-	private readonly Dictionary<EnumCaseSymbol, BigInteger> _caseValues = [];
-	private readonly Dictionary<EnumSymbol, TypeSymbol> _matchedTypes = [];
-	private readonly Dictionary<EnumCaseSymbol, ImmutableArray<BigInteger>> _matchValues = [];
 	private readonly Dictionary<NamedTypeSymbol, List<NamedTypeSymbol>> _instances = [];
-	private readonly HashSet<NamedTypeSymbol> _completedInstances = [];
 	private readonly Dictionary<FunctionSymbol, List<FunctionInfo>> _functionInstances = [];
 	private readonly Dictionary<FunctionSymbol, FunctionInfo> _genericFunctions = [];
-	private readonly Dictionary<GlobalSymbol, GlobalInfo> _genericGlobals = [];
-	private readonly Dictionary<GlobalSymbol, GlobalInfo> _globalInstances = [];
 	private readonly List<Conformance> _allConformances = [];
 	private readonly List<Conformance> _conformances = [];
 	private readonly Dictionary<TypeSymbol, List<Conformance>> _conformancesByTarget = [];
 	private readonly List<Conformance> _arrayConformances = [];
 	private readonly List<Conformance> _pointerConformances = [];
 	private readonly List<Conformance> _blanketConformances = [];
-	public Func<TypeConstantUse, InstanceValue>? TypeConstantValue { get; set; }
-	public Func<GlobalSymbol, TypeSymbol>? GlobalTypeOf { get; set; }
 	
 	private readonly Dictionary<TypeConstantUse, TypeParameterSymbol> _constantProjections = [];
 	
-	private readonly HashSet<TypeParameterSymbol> _blanketBoundsInProgress = [];
-	private readonly HashSet<(TypeSymbol Type, TraitSymbol Trait)> _blanketLookupsInProgress = [];
-	private readonly HashSet<(Conformance Template, TypeSymbol Type)> _instancesInProgress = [];
-	
-	private readonly Dictionary<(Conformance Template, TypeSymbol Type), IReadOnlyList<Conformance>>
-		_conformanceInstances = [];
-	
-	private readonly Dictionary<TypeSymbol, IReadOnlyList<Conformance>> _conformanceCache = [];
-	private readonly Dictionary<TypeSymbol, IReadOnlyList<ImplSymbol>> _memberBlockCache = [];
 	private readonly Dictionary<TypeParameterSymbol, ImmutableArray<TraitType>> _bounds = [];
 	private readonly Dictionary<TypeParameterSymbol, ImmutableArray<TypeParameterSymbol>> _parameterBounds = [];
 	private readonly Dictionary<TypeParameterSymbol, ImmutableArray<FunctionInfo>> _constructorBounds = [];
@@ -84,37 +51,11 @@ public sealed partial class TypePool
 	private readonly List<(ImplSymbol Impl, TypeSymbol Target)> _allMemberBlocks = [];
 	private readonly List<(ImplSymbol Impl, TypeSymbol Target)> _memberBlocks = [];
 	
-	public TypePool(ConversionTable conversionTable, OperatorRegistry operatorRegistry, SizeTable sizeTable)
-	{
-		ConversionTable = conversionTable;
-		OperatorRegistry = operatorRegistry;
-		SizeTable = sizeTable;
-		SizeTable.Completer = type =>
-		{
-			Complete(type);
-			AskExpanding(type);
-		};
-		
-		ConversionTable.Completer = CompleteGenericInstance;
-		ConversionTable.RemoveNarrowing = RemoveNarrowing;
-		
-		CreateNativeMembers();
-	}
-	
-	public void AddConstructor(TypeSymbol type, FunctionInfo info) => _constructors.GetOrAdd(type).Add(info);
-	
-	public void AddBlockConstructor(ImplSymbol impl, FunctionInfo info) => _blockConstructors.Add((impl, info));
-	
-	public void AddExplicitConversion(TypeSymbol type, FunctionInfo info) =>
-		_explicitConversions.GetOrAdd(type).Add(info);
-	
-	public void AddTraitConstructor(TraitSymbol trait, FunctionInfo info) =>
-		_traitConstructors.GetOrAdd(trait).Add(info);
-	
 	public void CreateNativeMembers()
 	{
-		RegisterEnum(NativeSymbols.VisibilityType, NativeSymbols.UInt8,
-			[..NativeSymbols.VisibilityType.Cases.Select(static enumCase => new BigInteger(enumCase.Index))]);
+		_fields.Keep(NativeSymbols.VisibilityType, []);
+		_tagTypes.Keep(NativeSymbols.VisibilityType, NativeSymbols.UInt8);
+		AddEnumOperations(NativeSymbols.VisibilityType);
 		
 		foreach (var ptr in new[] { NativeSymbols.VoidPtr, NativeSymbols.ReadOnlyVoidPtr })
 		{
@@ -186,7 +127,9 @@ public sealed partial class TypePool
 		var signature = new FunctionSignature([GetPointerType(NativeSymbols.Str), ptrType, lengthType],
 			NativeSymbols.Void, false, [ParameterMode.Mut, ParameterMode.Value, ParameterMode.Value]);
 		
-		AddConstructor(NativeSymbols.Str, new FunctionInfo("str.new", constructor, signature, null, null, null));
+		var info = new FunctionInfo("str.new", constructor, signature, null, null, null);
+		_nativeConstructors[NativeSymbols.Str] = info;
+		KeepSignature(info);
 	}
 	
 	public void CreateArrayMembers(ArrayType type)

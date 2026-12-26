@@ -1,0 +1,36 @@
+Error at layout_cycles_through_members.ce:3:1
+2 │ 
+3 │ measure: const fun -> usize
+    ╘═════╛ 'measure' depends on its own body
+
+Error at layout_cycles_through_members.ce:10:1
+ 9 │ 
+10 │ Message: rec
+     ╘═════╛ 'Message' depends on its own layout
+
+Error at layout_cycles_through_members.ce:16:1
+15 │ 
+16 │ count: const fun -> usize
+     ╘═══╛ 'count' depends on its own body
+
+Error at layout_cycles_through_members.ce:23:1
+22 │ 
+23 │ List[T]: rec
+     ╘══╛ 'List' depends on its own layout
+
+Error at layout_cycles_through_members.ce:29:1
+28 │ 
+29 │ choose: const fun -> usize
+     ╘════╛ 'choose' depends on its own body
+
+Error at layout_cycles_through_members.ce:39:1
+38 │ 
+39 │ Choice: enum
+     ╘════╛ 'Choice' depends on its own layout
+
+Error at layout_cycles_through_members.ce:51:1
+50 │ 
+51 │ Copied[T]: rec
+     ╘════╛ 'Copied' depends on its own layout
+
+[compilation failed]

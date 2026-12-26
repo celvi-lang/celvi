@@ -23,7 +23,7 @@ public sealed partial class CodeGenerator
 		
 		var slot = SpillValue(builder, v.Type, EmitZeroed(builder, v.Type, v.Case.Name), v.Case.Name);
 		builder.BuildStore(tag, builder.BuildStructGEP2(enumType, slot, 0, "tag.addr"));
-		var payloadType = GetPayloadType(v.Case);
+		var payloadType = GetPayloadType((EnumSymbol)v.Type, v.Case);
 		var payload = builder.BuildStructGEP2(enumType, slot, 1, "payload");
 		for (var i = 0; i < v.Payload.Length; i++)
 			StoreValue(builder, v.Payload[i].Type, EmitValue(v.Payload[i], builder),
@@ -194,11 +194,11 @@ public sealed partial class CodeGenerator
 	{
 		var enumType = MapTypeSymbol(v.Target.Type);
 		var address = EmitSpilledAddress(v.Target, "scrutinee", builder);
-		if (v.Target.Type is EnumSymbol { IsMatch: true })
+		if (v.Target.Type is not EnumSymbol { IsMatch: false } owner)
 			return address;
 		
 		var name = v.Case.Fields[v.Index].Name;
 		var payload = builder.BuildStructGEP2(enumType, address, 1, "payload");
-		return builder.BuildStructGEP2(GetPayloadType(v.Case), payload, (uint)v.Index, name + ".addr");
+		return builder.BuildStructGEP2(GetPayloadType(owner, v.Case), payload, (uint)v.Index, name + ".addr");
 	}
 }

@@ -51,6 +51,7 @@ public sealed class Compilation
 		{
 			IsComplete = true,
 			Diagnostics = compilation.MergeDiagnostics(flow),
+			LayoutCycles = compilation._phases.Signatures.LayoutCycles,
 			Files = files,
 			Models = compilation.CreateModels(),
 			LoweredModules = modules,
@@ -107,7 +108,7 @@ public sealed class Compilation
 		var (files, panicAdapters) = resolver.AddPanicAdapters([.._input.Files.Select(file => resolved[file])]);
 		resolver.Diagnostics.AddRange(resolver.FindUnreportedHeaders(_templates.Diagnostics));
 		resolver.ReportInfiniteInstantiations();
-		_input.TypePool.CheckCopyAttributes();
+		_input.TypePool.CheckInstances();
 		resolver.Diagnostics.AddRange(_input.TypePool.TakeInstanceErrors());
 		resolver.ReportAtomicInstances();
 		resolver.ReportTypeConstantInstances();
@@ -161,8 +162,8 @@ public sealed class Compilation
 		var signatures = _phases.Signatures;
 		var typePool = _input.TypePool;
 		return new(path, file, _names.GetValueOrDefault(path, []), signatures.FindFunctionInfo,
-			signatures.GetGlobalInfo, signatures.DescribeTypeConstant, typePool.GetCaseValue, signatures.FindImports,
-			signatures.Evaluator.FoldFunction, _phases.Resolver.FindSignatureExpressions(path),
+			signatures.FindGlobalInfo, signatures.DescribeTypeConstant, typePool.GetCaseValue, signatures.FindImports,
+			typePool.FoldFunction, _phases.Resolver.FindSignatureExpressions(path),
 			property => typePool.TryGetTypeOfMember(property, out var type) ? type : null);
 	}
 	

@@ -1,0 +1,6 @@
+mod test.first
+
+Token: pub rec
+{
+	x: i32
+}
