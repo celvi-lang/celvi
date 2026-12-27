@@ -1,0 +1,55 @@
+== arguments
+[plain]
+[]
+[two words]
+[tab	here]
+["quoted"]
+[back\slash]
+[ends with \]
+[a\"b c\\]
+[%PATH%]
+[naïve 🦄]
+[*.ce]
+[&echo]
+[$HOME]
+[2 as text]
+[a/path]
+exit code 0
+== capture
+0 70890 70890
+== pipes
+got one
+got two
+end
+exit code 0
+== discard
+end
+exit code 0
+== variables
+CELVI_TEST_A=[a = b]
+CELVI_TEST_B=[]
+CELVI_TEST_C=[ünï 🦄]
+CELVI_TEST_D is not set
+still here: true
+not set here: true
+== directory
+in the directory: true
+== time limits
+still running: true
+killed: true
+in time: true, still: true
+exit code 0
+waits for input: true
+end
+ends without it: true
+exit code 0
+== ended programs
+write: closed pipe
+closed: 0
+== errors
+missing name: not found
+missing path: not found
+missing directory: not found
+bad variable: invalid input
+zero character: invalid input
+[exit code 0]

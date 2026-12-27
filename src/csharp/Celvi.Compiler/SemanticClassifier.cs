@@ -167,10 +167,15 @@ public static class SemanticClassifier
 		return new ClassifiedToken(reference.Location, kind, modifiers, false);
 	}
 	
-	private static bool IsKeywordOperator(Symbol symbol) => symbol is FunctionSymbol
+	private static bool IsKeywordOperator(Symbol symbol)
 	{
-		Syntax: FunctionNode { Identifier.Type: TokenType.KeywordPanic or TokenType.KeywordIn or TokenType.KeywordFor }
-	};
+		var function = symbol is MethodSymbol method ? method.Function : symbol as FunctionSymbol;
+		
+		return function?.Syntax is FunctionNode
+		{
+			Identifier.Type: TokenType.KeywordPanic or TokenType.KeywordIn or TokenType.KeywordFor
+		};
+	}
 	
 	private static bool NamesProjectEntry(SymbolReference reference, string text) =>
 		CelviProject.IsProjectFile(reference.Location.Source.FilePath) && reference.Symbol switch

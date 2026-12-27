@@ -1,0 +1,143 @@
+﻿mod std.process
+
+use when linux
+
+use std.Result
+use std.fs.[NativeFile, canonical, errorFrom]
+use std.io.IoError
+use std.path.[Path, PathBuffer]
+
+pvt ext
+{
+	posix_spawnp: fun(id: ptr[i32], program: imm[u8], actions: ptr[FileActions], attributes: ptr,
+		arguments: imm[ptr[u8]], environment: imm[ptr[u8]]) -> i32
+	
+	posix_spawn_file_actions_init: fun(actions: ptr[FileActions]) -> i32
+	posix_spawn_file_actions_destroy: fun(actions: ptr[FileActions]) -> i32
+	posix_spawn_file_actions_adddup2: fun(actions: ptr[FileActions], source: i32, target: i32) -> i32
+	posix_spawn_file_actions_addopen: fun(actions: ptr[FileActions], target: i32, path: cstr, flags: i32,
+		mode: u32) -> i32
+	
+	posix_spawn_file_actions_addchdir_np: fun(actions: ptr[FileActions], directory: imm[u8]) -> i32
+	pipe2: fun(ends: ptr[i32], flags: i32) -> i32
+}
+
+// What the program does to its files before it starts, as large as posix_spawn_file_actions_t
+FileActions: pvt rec { data: array[u64, 10] }
+
+// This program's end of a stream, and the other end until the program has it
+Connection: pvt own rec
+{
+	pipe: Pipe
+	other: Pipe
+}
+
+PipeEnds: pvt rec
+{
+	reading: NativeFile
+	writing: NativeFile
+}
+
+standardInput: pvt const i32 = 0
+standardOutput: pvt const i32 = 1
+standardError: pvt const i32 = 2
+readWrite: pvt const i32 = 0x2
+closeOnExec: pvt const i32 = 0x80000
+
+startProgram: mod fun(command: imm[Command], modes: StreamModes) -> Result[Process, IoError]
+{
+	val file = programFile(command)?
+	val program = zeroTerminated(file)?
+	val directory = zeroTerminated(command.directory)?
+	val arguments = argumentList(command)?
+	val environment = environmentList(@command.variables)?
+	
+	var actions: FileActions
+	check(posix_spawn_file_actions_init(@actions))?
+	defer posix_spawn_file_actions_destroy(@actions)
+	
+	val input = connectInput(@actions, modes.input)?
+	val output = connectOutput(@actions, modes.output, standardOutput)?
+	val errors = connectOutput(@actions, modes.errors, standardError)?
+	if !Path(command.directory).isEmpty
+		check(posix_spawn_file_actions_addchdir_np(@actions, @directory[0]))?
+	
+	var id: i32
+	val code = posix_spawnp(@id, @program[0], @actions, null, @arguments.pointers[0], @environment.pointers[0])
+	check(code)?
+	
+	val native = NativeProcess(u32(id))
+	ret ok(Process(native, own input.pipe, own output.pipe, own errors.pipe))
+}
+
+check: pvt fun(code: i32) -> Result[IoError]
+{
+	if code != 0
+		ret err(errorFrom(u32(code)))
+	
+	ret ok
+}
+
+programFile: pvt fun(command: imm[Command]) -> Result[PathBuffer, IoError]
+{
+	val program = Path(command.program)
+	val directory = Path(command.directory)
+	if program.isAbsolute || !hasDirectory(program) || directory.isEmpty
+		ret ok(PathBuffer(program))
+	
+	// Linux changes the directory before it looks for the program
+	val current = canonical(".")?
+	ret ok(Path(current).join(program))
+}
+
+argumentList: pvt fun(command: imm[Command]) -> Result[CStrings, IoError]
+{
+	var list = CStrings()
+	list.add(command.program)?
+	for @argument in command.arguments
+		list.add(*argument)?
+	
+	list.pointers.add(null)
+	ret ok(list)
+}
+
+connectInput: pvt fun(actions: ptr[FileActions], mode: StreamMode) -> Result[Connection, IoError]
+{
+	if !(mode is pipe)
+		ret connectDirectly(actions, mode, standardInput)
+	
+	val ends = createPipe()?
+	val reading = Pipe(ends.reading)
+	val writing = Pipe(ends.writing)
+	check(posix_spawn_file_actions_adddup2(actions, ends.reading.descriptor, standardInput))?
+	ret ok(Connection(writing, reading))
+}
+
+connectOutput: pvt fun(actions: ptr[FileActions], mode: StreamMode, stream: i32) -> Result[Connection, IoError]
+{
+	if !(mode is pipe)
+		ret connectDirectly(actions, mode, stream)
+	
+	val ends = createPipe()?
+	val reading = Pipe(ends.reading)
+	val writing = Pipe(ends.writing)
+	check(posix_spawn_file_actions_adddup2(actions, ends.writing.descriptor, stream))?
+	ret ok(Connection(reading, writing))
+}
+
+connectDirectly: pvt fun(actions: ptr[FileActions], mode: StreamMode, stream: i32) -> Result[Connection, IoError]
+{
+	if mode is discard
+		check(posix_spawn_file_actions_addopen(actions, stream, "/dev/null", readWrite, 0))?
+	
+	ret ok(Connection(Pipe(none), Pipe(none)))
+}
+
+createPipe: pvt fun -> Result[PipeEnds, IoError]
+{
+	var ends: array[i32, 2]
+	if pipe2(@ends[0], closeOnExec) != 0
+		ret err(errorFrom(lastError()))
+	
+	ret ok(PipeEnds(NativeFile(ends[0]), NativeFile(ends[1])))
+}

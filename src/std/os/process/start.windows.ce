@@ -1,0 +1,204 @@
+﻿mod std.process
+
+use when windows
+
+use std.Result
+use std.fs.[FileAccess, FileMode, NativeFile, errorFrom]
+use std.io.IoError
+use std.path.Path
+
+pvt ext
+{
+	// https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-createprocessw
+	CreateProcessW: fun(program: ptr[u16], commandLine: ptr[u16], processSecurity: ptr, threadSecurity: ptr,
+		inheritsHandles: i32, flags: u32, environment: ptr[u16], directory: ptr[u16], startup: ptr[StartupInfo],
+		information: ptr[ProcessInformation]) -> i32
+	
+	InitializeProcThreadAttributeList: fun(list: ptr[u64], count: u32, flags: u32, size: ptr[usize]) -> i32
+	UpdateProcThreadAttribute: fun(list: ptr[u64], flags: u32, attribute: usize, value: ptr, size: usize,
+		previous: ptr, returnedSize: ptr) -> i32
+	
+	DeleteProcThreadAttributeList: fun(list: ptr[u64])
+	CreatePipe: fun(reading: ptr[ptr], writing: ptr[ptr], security: ptr, size: u32) -> i32
+	DuplicateHandle: fun(sourceProcess: ptr, source: ptr, targetProcess: ptr, target: ptr[ptr], access: u32,
+		isInheritable: i32, options: u32) -> i32
+	
+	GetCurrentProcess: fun -> ptr
+	GetStdHandle: fun(stream: u32) -> ptr
+	CloseHandle: fun(handle: ptr) -> i32
+	GetLastError: fun -> u32
+}
+
+StartupInfo: pvt rec
+{
+	size: u32
+	reserved: ptr
+	desktop: ptr
+	title: ptr
+	window: array[u32, 7]
+	flags: u32
+	showWindow: u32
+	reservedData: ptr
+	input: ptr
+	output: ptr
+	errors: ptr
+	attributes: ptr[u64]
+	
+	new: op = default
+}
+
+ProcessInformation: pvt rec
+{
+	process: ptr
+	thread: ptr
+	processId: u32
+	threadId: u32
+}
+
+// One stream of the program, and this program's end of it
+Connection: pvt own rec
+{
+	handle: ChildHandle
+	pipe: Pipe
+}
+
+// A handle that a started program can receive
+ChildHandle: pvt own rec
+{
+	value: ptr
+	
+	drop: op
+	{
+		CloseHandle(self.value)
+	}
+}
+
+PipeEnds: pvt rec
+{
+	reading: NativeFile
+	writing: NativeFile
+}
+
+standardInput: pvt const u32 = 0xFFFFFFF6
+standardOutput: pvt const u32 = 0xFFFFFFF5
+standardError: pvt const u32 = 0xFFFFFFF4
+sameAccess: pvt const u32 = 0x2
+unicodeEnvironment: pvt const u32 = 0x400
+extendedStartup: pvt const u32 = 0x80000
+usesStandardHandles: pvt const u32 = 0x100
+handleListAttribute: pvt const usize = 0x20002
+attributeWords: pvt const usize = 16
+
+startProgram: mod fun(command: imm[Command], modes: StreamModes) -> Result[Process, IoError]
+{
+	val file = findProgram(command.program)?
+	var program = wideText(file)?
+	var commandLine = commandLineOf(command)?
+	var environment = environmentBlock(@command.variables)?
+	var directory = wideText(command.directory)?
+	
+	val input = connectInput(modes.input)?
+	val output = connectOutput(modes.output, standardOutput)?
+	val errors = connectOutput(modes.errors, standardError)?
+	var handles = [input.handle.value, output.handle.value, errors.handle.value]
+	
+	// Keeps these handles from programs started at the same time
+	var attributes: array[u64, attributeWords]
+	var size = sizeOf(attributes)
+	if InitializeProcThreadAttributeList(@attributes, 1, 0, @size) == 0
+		ret err(errorFrom(GetLastError()))
+	
+	defer DeleteProcThreadAttributeList(@attributes)
+	if UpdateProcThreadAttribute(@attributes, 0, handleListAttribute, @handles, sizeOf(handles), null, null) == 0
+		ret err(errorFrom(GetLastError()))
+	
+	var startup = StartupInfo()
+	startup.size = u32(sizeOf(startup))
+	startup.flags = usesStandardHandles
+	startup.input = handles[0]
+	startup.output = handles[1]
+	startup.errors = handles[2]
+	startup.attributes = @attributes
+	
+	var startDirectory: ptr[u16] = null
+	if !Path(command.directory).isEmpty
+		startDirectory = @directory[0]
+	
+	var information: ProcessInformation
+	val started = CreateProcessW(@program[0], @commandLine[0], null, null, 1, unicodeEnvironment | extendedStartup,
+		@environment[0], startDirectory, @startup, @information)
+	
+	if started == 0
+		ret err(errorFrom(GetLastError()))
+	
+	CloseHandle(information.thread)
+	val native = NativeProcess(information.process, information.processId)
+	ret ok(Process(native, own input.pipe, own output.pipe, own errors.pipe))
+}
+
+connectInput: pvt fun(mode: StreamMode) -> Result[Connection, IoError]
+{
+	if !(mode is pipe)
+		ret connectDirectly(mode, standardInput)
+	
+	val ends = createPipe()?
+	val writing = Pipe(ends.writing)
+	val handle = moveToChild(ends.reading)?
+	ret ok(Connection(handle, writing))
+}
+
+connectOutput: pvt fun(mode: StreamMode, stream: u32) -> Result[Connection, IoError]
+{
+	if !(mode is pipe)
+		ret connectDirectly(mode, stream)
+	
+	val ends = createPipe()?
+	val reading = Pipe(ends.reading)
+	val handle = moveToChild(ends.writing)?
+	ret ok(Connection(handle, reading))
+}
+
+connectDirectly: pvt fun(mode: StreamMode, stream: u32) -> Result[Connection, IoError]
+{
+	val source = GetStdHandle(stream)
+	val isMissing = source == null || source == ptr(usize.maxValue)
+	if mode is discard || isMissing
+		ret connectToNothing()
+	
+	val handle = copyForChild(source)?
+	ret ok(Connection(handle, Pipe(none)))
+}
+
+connectToNothing: pvt fun -> Result[Connection, IoError]
+{
+	val nothing = NativeFile.open("NUL", FileMode.open, FileAccess.readWrite)?
+	val handle = moveToChild(nothing)?
+	ret ok(Connection(handle, Pipe(none)))
+}
+
+createPipe: pvt fun -> Result[PipeEnds, IoError]
+{
+	var reading: ptr
+	var writing: ptr
+	if CreatePipe(@reading, @writing, null, 0) == 0
+		ret err(errorFrom(GetLastError()))
+	
+	ret ok(PipeEnds(NativeFile(reading), NativeFile(writing)))
+}
+
+moveToChild: pvt fun(file: NativeFile) -> Result[ChildHandle, IoError]
+{
+	val handle = copyForChild(file.handle)
+	file.close()
+	ret handle
+}
+
+copyForChild: pvt fun(source: ptr) -> Result[ChildHandle, IoError]
+{
+	val process = GetCurrentProcess()
+	var target: ptr
+	if DuplicateHandle(process, source, process, @target, 0, 1, sameAccess) == 0
+		ret err(errorFrom(GetLastError()))
+	
+	ret ok(ChildHandle(target))
+}

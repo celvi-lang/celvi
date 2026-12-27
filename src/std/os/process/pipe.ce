@@ -1,0 +1,53 @@
+﻿mod std.process
+
+use std.[Option, Result, Span, View]
+use std.fmt.TextWrite
+use std.fs.NativeFile
+use std.io.[IoError, Read, Write]
+
+notOpen: pvt const str = "the pipe is not open"
+
+/// This program's end of a connection to a started program. Closes on drop.
+Pipe: pub own rec impl Read + TextWrite + Write
+{
+	native: pvt Option[NativeFile]
+	
+	new: mod op(native: Option[NativeFile])
+	{
+		self.native = native
+	}
+	
+	drop: op => self.close()
+	
+	/// Closes the pipe. A program that reads from it finds the end of its input.
+	close: fun(mut self)
+	{
+		if self.native is some(val native)
+			native.close()
+		
+		self.native = none
+	}
+	
+	/// @use [Read.read]
+	/// @ret The number of bytes read, or 0 if the program closed its end.
+	/// @panic If this end is closed, or the stream is not set to @[StreamMode.pipe].
+	read: fun(mut self, destination: Span[u8]) -> Result[usize, IoError]
+	{
+		val file = self.native.expect(notOpen)
+		ret file.read(destination)
+	}
+	
+	/// Writes all of @[text] in UTF-8.
+	/// @ret Fails with @[ErrorKind.closedPipe] if the program closed its end.
+	/// @panic If this end is closed, or the stream is not set to @[StreamMode.pipe].
+	write: fun(mut self, text: str) -> Result[IoError] => self.writeAll(View[u8](text.data, text.byteLength))
+	
+	/// @use [Write.write]
+	/// @ret The number of bytes written. Fails with @[ErrorKind.closedPipe] if the program closed its end.
+	/// @panic If this end is closed, or the stream is not set to @[StreamMode.pipe].
+	write: fun(mut self, data: View[u8]) -> Result[usize, IoError]
+	{
+		val file = self.native.expect(notOpen)
+		ret writeToPipe(file, data)
+	}
+}

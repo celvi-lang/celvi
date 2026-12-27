@@ -29,6 +29,8 @@ ErrorKind: pub enum
 	notADirectory
 	/// A chain of symbolic links that loops or is too long to follow.
 	linkLoop
+	/// A pipe that nothing reads from anymore.
+	closedPipe
 }
 
 /// An error from an input or output operation.

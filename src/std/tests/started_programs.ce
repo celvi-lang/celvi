@@ -1,0 +1,186 @@
+﻿mod test
+
+use std.[Result, View]
+use std.containers.List
+use std.fs.[canonical, executablePath]
+use std.io.[ErrorKind, IoError, printLine, readLine, readToEnd, stderr]
+use std.path.[Path, PathBuffer]
+use std.process.[Command, environmentVariable]
+use std.text.[Text, Utf8]
+use std.time.[Duration, sleep]
+
+main: fun(args: View[str])
+{
+	if args.length > 1
+	{
+		play(args)
+		ret
+	}
+
+	if check() is err(val error)
+		printLine("failed with {error.code}")
+}
+
+// What the program does when the test starts it again
+play: fun(args: View[str]) => match args[1]
+{
+	"echo" =>
+	{
+		for i in 2..args.length
+			printLine("[{args[i]}]")
+	}
+	"talk" =>
+	{
+		for i in 0..3000
+		{
+			printLine("line {i} of the output")
+			stderr.printLine("line {i} of the errors")
+		}
+	}
+	"upper" =>
+	{
+		while readLine().unwrap() is some(val line)
+			printLine("got {line}")
+		printLine("end")
+	}
+	"where" => printLine("in the directory: {canonical(".").unwrap() == canonical(args[2]).unwrap()}")
+	"variables" =>
+	{
+		for i in 2..args.length
+		{
+			if environmentVariable(args[i]) is some(val value)
+				printLine("{args[i]}=[{value}]")
+			else
+				printLine("{args[i]} is not set")
+		}
+	}
+	"sleep" => sleep(Duration.fromSeconds(20))
+	"panic" => panic "on purpose"
+	else => printLine("unknown role")
+}
+
+again: fun(role: str) -> Command
+{
+	var command = Command(executablePath().unwrap())
+	command.add(role)
+	ret command
+}
+
+check: fun -> Result[IoError]
+{
+	printLine("== arguments")
+	var echo = again("echo")
+	for argument in ["plain", "", "two words", "tab\there", "\"quoted\"", "back\\slash", "ends with \\", "a\\\"b c\\\\", "%PATH%", "naïve 🦄", "*.ce", "&echo", "$HOME"]
+		echo.add(argument)
+	echo.add("{1 + 1} as text")
+	echo.add(Path("a/path"))
+	printLine("exit code {echo.run()?}")
+
+	printLine("== capture")
+	val talked = again("talk").capture()?
+	printLine("{talked.exitCode} {talked.output.length} {talked.errors.length}")
+	
+	printLine("== pipes")
+	var upper = again("upper")
+	upper.input = pipe
+	upper.output = pipe
+	var process = upper.start()?
+	process.input.write("one\ntwo\n")?
+	process.input.close()
+	var heard = List[u8]()
+	readToEnd(@process.output, @heard)?
+	printLine("{Text[Utf8](View[u8](heard))}exit code {process.wait()?}")
+
+	printLine("== discard")
+	upper.input = discard
+	upper.output = inherit
+	printLine("exit code {upper.run()?}")
+
+	printLine("== variables")
+	var variables = again("variables")
+	for name in ["CELVI_TEST_A", "CELVI_TEST_B", "CELVI_TEST_C", "CELVI_TEST_D"]
+		variables.add(name)
+	variables.setVariable("CELVI_TEST_A", "first")
+	variables.setVariable("CELVI_TEST_A", "a = b")
+	variables.setVariable("CELVI_TEST_B", "")
+	variables.setVariable("CELVI_TEST_C", "ünï 🦄")
+	variables.setVariable("CELVI_TEST_D", "gone")
+	variables.removeVariable("CELVI_TEST_D")
+	variables.run()?
+	printLine("still here: {environmentVariable("PATH") is some(val path) && path.length > 0}")
+	printLine("not set here: {environmentVariable("CELVI_TEST_A") is none}")
+
+	printLine("== directory")
+	val file = executablePath()?
+	val parent = Path(file).parent.unwrap()
+	var where = again("where")
+	where.add(parent)
+	where.directory = PathBuffer(parent)
+	where.run()?
+
+	printLine("== time limits")
+	var sleeper = again("sleep").start()?
+	printLine("still running: {!sleeper.endsWithin(Duration.fromMilliseconds(100))?}")
+	sleeper.kill()?
+	printLine("killed: {sleeper.wait()? != 0}")
+	val quick = again("echo").start()?
+	printLine("in time: {quick.endsWithin(Duration.fromSeconds(10))?}, still: {quick.endsWithin(Duration())?}")
+	printLine("exit code {quick.wait()?}")
+
+	var asking = again("upper")
+	asking.input = pipe
+	var asked = asking.start()?
+	printLine("waits for input: {!asked.endsWithin(Duration.fromMilliseconds(200))?}")
+	asked.input.close()
+	printLine("ends without it: {asked.endsWithin(Duration.fromSeconds(10))?}")
+	printLine("exit code {asked.wait()?}")
+
+	printLine("== ended programs")
+	var ended = again("echo")
+	ended.input = pipe
+	var gone = ended.start()?
+	sleep(Duration.fromMilliseconds(300))
+	show("write", gone.input.write("too late"))
+	gone.kill()?
+	printLine("closed: {gone.wait()?}")
+
+	printLine("== errors")
+	show("missing name", Command("celvi-no-such-program").run())
+	show("missing path", Command("./celvi-no-such-program").run())
+	var lost = again("echo")
+	lost.directory = PathBuffer("no/such/folder")
+	show("missing directory", lost.run())
+	var wrong = again("echo")
+	wrong.setVariable("A=B", "c")
+	show("bad variable", wrong.run())
+	var cut = again("echo")
+	cut.add("zero\0inside")
+	show("zero character", cut.run())
+	ret ok
+}
+
+show: fun(what: str, result: Result[i32, IoError])
+{
+	match result
+	{
+		ok(val exitCode) => printLine("{what}: {exitCode}")
+		err(val error) => printLine("{what}: {nameOfKind(error.kind)}")
+	}
+}
+
+show: fun(what: str, result: Result[IoError])
+{
+	if result is err(val error)
+		printLine("{what}: {nameOfKind(error.kind)}")
+	else
+		printLine("{what}: ok")
+}
+
+nameOfKind: fun(kind: ErrorKind) -> str => match kind
+{
+	notFound => "not found"
+	invalidInput => "invalid input"
+	closedPipe => "closed pipe"
+	permissionDenied => "permission denied"
+	else => "other"
+}

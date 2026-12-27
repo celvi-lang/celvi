@@ -1,0 +1,104 @@
+﻿mod std.process
+
+use when linux
+
+use std.Result
+use std.fs.[NativeFile, errorFrom]
+use std.io.IoError
+use std.time.[Duration, Instant]
+
+pvt ext
+{
+	waitpid: fun(id: i32, status: ptr[i32], options: i32) -> i32
+	sendSignal: ext("kill") fun(id: i32, signal: i32) -> i32
+	syscall: fun(number: isize, ...) -> isize
+	poll: fun(requests: ptr[PollRequest], count: usize, milliseconds: i32) -> i32
+	errorLocation: ext("__errno_location") fun -> ptr[i32]
+}
+
+PollRequest: pvt rec
+{
+	file: i32
+	events: i16
+	happened: i16
+}
+
+openProcess: pvt const isize = 434
+pollInput: pvt const i16 = 0x1
+killSignal: pvt const i32 = 9
+interrupted: mod const u32 = 4
+
+lastError: mod fun -> u32 => u32(*errorLocation())
+
+NativeProcess: mod rec
+{
+	id: u32
+	
+	wait: fun(self) -> Result[i32, IoError]
+	{
+		var status: i32
+		while waitpid(i32(self.id), @status, 0) < 0
+		{
+			if lastError() != interrupted
+				ret err(errorFrom(lastError()))
+		}
+		
+		ret ok(exitCodeOf(status))
+	}
+	
+	endsWithin: fun(self, limit: Duration) -> Result[bool, IoError]
+	{
+		val descriptor = syscall(openProcess, i32(self.id), 0u32)
+		if descriptor < 0
+			ret err(errorFrom(lastError()))
+		
+		val process = NativeFile(i32(descriptor))
+		val result = isReadableWithin(process.descriptor, limit)
+		process.close()
+		ret result
+	}
+	
+	kill: fun(self) -> Result[IoError]
+	{
+		if sendSignal(i32(self.id), killSignal) != 0
+			ret err(errorFrom(lastError()))
+		
+		ret ok
+	}
+	
+	release: fun(self)
+	{
+	}
+}
+
+// The low 7 bits hold the signal that ended the program, or 0 if it exited
+exitCodeOf: pvt fun(status: i32) -> i32
+{
+	val signal = status & 0x7F
+	if signal != 0
+		ret 128 + signal
+	
+	ret (status >> 8) & 0xFF
+}
+
+isReadableWithin: pvt fun(file: i32, limit: Duration) -> Result[bool, IoError]
+{
+	var request = PollRequest(file, pollInput, 0)
+	val start = Instant.now()
+	var remaining = limit
+	loop
+	{
+		val count = poll(@request, 1, millisecondsIn(remaining))
+		if count >= 0
+			ret ok(count > 0)
+		
+		if lastError() != interrupted
+			ret err(errorFrom(lastError()))
+		
+		val passed = start.elapsed()
+		if passed >= limit
+			ret ok(false)
+		
+		remaining = limit - passed
+	}
+}

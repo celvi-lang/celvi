@@ -1,0 +1,79 @@
+﻿mod std.process
+
+use when windows
+
+use std.[Result, View]
+use std.containers.List
+use std.io.IoError
+use std.path.Path
+
+tab: pvt const u16 = 0x9
+space: pvt const u16 = 0x20
+quote: pvt const u16 = 0x22
+backslash: pvt const u16 = 0x5C
+
+commandLineOf: mod fun(command: imm[Command]) -> Result[List[u16], IoError]
+{
+	var line = quoted(command.program)?
+	for @argument in command.arguments
+	{
+		val text = quoted(*argument)?
+		line.add(space)
+		line.addAll(text)
+	}
+	
+	line.add(0)
+	ret ok(line)
+}
+
+// Quotes an argument the way programs split their command line:
+// https://learn.microsoft.com/en-us/cpp/c-language/parsing-c-command-line-arguments
+quoted: pvt fun(argument: Path) -> Result[List[u16], IoError]
+{
+	val units = wideText(argument)?
+	val text = View[u16](units).slice(0, units.count - 1)
+	val needsQuotes = text.isEmpty || hasSpace(text)
+	
+	var result = List[u16]()
+	if needsQuotes
+		result.add(quote)
+	
+	var backslashes: usize = 0
+	for unit in text
+	{
+		// Backslashes only count as escapes before a quote
+		if unit == quote
+		{
+			for _ in 0..=backslashes
+				result.add(backslash)
+		}
+		
+		if unit == backslash
+			backslashes += 1
+		else
+			backslashes = 0
+		
+		result.add(unit)
+	}
+	
+	if needsQuotes
+	{
+		for _ in 0..backslashes
+			result.add(backslash)
+		
+		result.add(quote)
+	}
+	
+	ret ok(result)
+}
+
+hasSpace: pvt fun(text: View[u16]) -> bool
+{
+	for unit in text
+	{
+		if unit == space || unit == tab
+			ret true
+	}
+	
+	ret false
+}

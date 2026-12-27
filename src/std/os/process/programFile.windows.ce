@@ -1,0 +1,69 @@
+﻿mod std.process
+
+use when windows
+
+use std.[Result, View]
+use std.containers.List
+use std.fs.metadata
+use std.io.IoError
+use std.path.[Path, PathBuffer]
+
+fileNotFound: pvt const u32 = 2
+
+findProgram: mod fun(program: Path) -> Result[PathBuffer, IoError]
+{
+	val file = withExtension(program)
+	if hasDirectory(program)
+		ret ok(file)
+	
+	val directories = programDirectories()
+	for @directory in directories
+	{
+		val candidate = Path(*directory).join(file)
+		if isFile(candidate)
+			ret ok(candidate)
+	}
+	
+	ret err(IoError(notFound, fileNotFound))
+}
+
+// Keeps out `.bat` files, whose arguments can run commands
+withExtension: pvt fun(program: Path) -> PathBuffer
+{
+	if program.extension is some(val extension) && equalsIgnoringCase(extension, "exe")
+		ret PathBuffer(program)
+	
+	var bytes = List[u8]()
+	bytes.addAll(program.bytes)
+	bytes.addAll(str(".exe"))
+	
+	val file = Path(View[u8](bytes))
+	ret PathBuffer(file)
+}
+
+// Splits `PATH`, leaving out empty entries, which stand for the current directory
+programDirectories: pvt fun -> List[PathBuffer]
+{
+	var directories = List[PathBuffer]()
+	if environmentValue("PATH") is some(val variable)
+	{
+		val bytes = Path(variable).bytes
+		var start: usize = 0
+		for end in 0..=bytes.length
+		{
+			if end < bytes.length && bytes[end] != ';'u8
+				cont
+			
+			val directory = Path(bytes.slice(start, end))
+			if !directory.isEmpty
+				directories.add(PathBuffer(directory))
+			
+			start = end + 1
+		}
+	}
+	
+	ret directories
+}
+
+// Following links fails for programs from the Microsoft Store
+isFile: pvt fun(path: Path) -> bool => metadata(path, false) is ok(val found) && !(found.kind is directory)

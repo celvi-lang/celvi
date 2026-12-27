@@ -6,6 +6,7 @@ use std.[Option, Result, Span, View]
 use std.io.[IoError, SeekFrom]
 use std.mem.[Alloc, BitSet, Heap, Layout]
 use std.path.[Path, PathBuffer]
+use std.process.environmentValue
 
 pvt ext
 {
@@ -35,7 +36,6 @@ pvt ext
 	CreateSymbolicLinkW: fun(link: ptr[u16], target: ptr[u16], flags: u32) -> u8
 	CreateHardLinkW: fun(link: ptr[u16], existing: ptr[u16], security: ptr) -> i32
 	GetTempPath2W: fun(length: u32, buffer: ptr[u16]) -> u32
-	GetEnvironmentVariableW: fun(name: ptr[u16], buffer: ptr[u16], size: u32) -> u32
 	GetModuleFileNameW: fun(module: ptr, path: ptr[u16], size: u32) -> u32
 }
 
@@ -164,6 +164,7 @@ negativeSeek: pvt const u32 = 131
 directoryNotEmptyError: pvt const u32 = 145
 badPathName: pvt const u32 = 161
 fileNameTooLong: pvt const u32 = 206
+invalidDirectory: pvt const u32 = 267
 privilegeNotHeld: pvt const u32 = 1314
 cantResolveFilename: pvt const u32 = 1921
 notAReparsePoint: pvt const u32 = 4390
@@ -217,9 +218,9 @@ tagOffset: pvt const usize = 64
 nameOffset: pvt const usize = 68
 separator: mod const u8 = 0x5C
 
-errorFrom: pvt fun(code: u32) -> IoError => match code
+errorFrom: fun(code: u32) -> IoError => match code
 {
-	fileNotFound, pathNotFound => IoError(notFound, code)
+	fileNotFound, pathNotFound, invalidDirectory => IoError(notFound, code)
 	accessDenied, writeProtect, privilegeNotHeld => IoError(permissionDenied, code)
 	fileExists, alreadyExistsError => IoError(alreadyExists, code)
 	diskFull, handleDiskFull => IoError(storageFull, code)
@@ -359,7 +360,7 @@ decodeAt: pvt fun(bytes: View[u8], index: usize) -> Decoded
 	ret Decoded(code, length)
 }
 
-wideLength: pvt fun(bytes: View[u8]) -> Option[usize]
+wideLength: fun(bytes: View[u8]) -> Option[usize]
 {
 	var length: usize = 0
 	var index: usize = 0
@@ -378,7 +379,7 @@ wideLength: pvt fun(bytes: View[u8]) -> Option[usize]
 	ret length
 }
 
-bytesToWide: pvt fun(bytes: View[u8], wide: ptr[u16])
+bytesToWide: fun(bytes: View[u8], wide: ptr[u16])
 {
 	var index: usize = 0
 	var written: usize = 0
@@ -512,13 +513,9 @@ tempDirectoryPath: mod fun -> Result[PathBuffer, IoError] =>
 
 homeDirectoryPath: mod fun -> Result[PathBuffer, IoError]
 {
-	// TODO: read USERPROFILE through std.process once it has environment variables
-	val variable: Path = "USERPROFILE"
-	val profile = withWidePath(variable, fun(name) =>
-		queryWide(fun(units, capacity) => GetEnvironmentVariableW(name, units, capacity)))
-	
-	if profile is ok(_)
-		ret profile
+	val profile = environmentValue("USERPROFILE").valueOr(PathBuffer())
+	if !Path(profile).isEmpty
+		ret ok(profile)
 	
 	ret queryWide(fun(units, capacity)
 	{
@@ -581,7 +578,7 @@ queryWide[F: fun[ptr[u16], u32 -> u32]]: pvt fun(query: F) -> Result[PathBuffer,
 	ret ok(path)
 }
 
-pathFromWide: pvt fun(units: View[u16], alloc: Alloc) -> PathBuffer
+pathFromWide: fun(units: View[u16], alloc: Alloc) -> PathBuffer
 {
 	var heap = Heap()
 	val layout = Layout.arrayOf[u8](units.length * 3)
@@ -1400,7 +1397,7 @@ createLinkWide: pvt fun(destination: ptr[u16], link: ptr[u16], directory: bool) 
 	ret ok
 }
 
-NativeFile: mod rec
+NativeFile: rec
 {
 	handle: ptr
 	

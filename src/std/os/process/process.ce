@@ -1,0 +1,77 @@
+﻿mod std.process
+
+use std.Result
+use std.io.IoError
+use std.time.Duration
+
+/// A program started by @[Command.start]. Closes its pipes and waits for the program to end on drop.
+Process: pub own rec
+{
+	/// Writes to the program's standard input. Only open if @[Command.input] is @[StreamMode.pipe].
+	input: Pipe
+	/// Reads the program's standard output. Only open if @[Command.output] is @[StreamMode.pipe].
+	output: Pipe
+	/// Reads the program's standard error. Only open if @[Command.errors] is @[StreamMode.pipe].
+	errors: Pipe
+	native: pvt NativeProcess
+	
+	/// The number that identifies the program in the system.
+	id: get(self) -> u32 => self.native.id
+	
+	new: mod op(native: NativeProcess, input: Pipe, output: Pipe, errors: Pipe)
+	{
+		self.input = input
+		self.output = output
+		self.errors = errors
+		self.native = native
+	}
+	
+	drop: op
+	{
+		self.input.close()
+		self.output.close()
+		self.errors.close()
+		self.native.wait()
+		self.native.release()
+	}
+	
+	/// Closes @[input] and waits for the program to end.
+	///
+	/// Read all of @[output] and @[errors] first, since a program can get stuck when nothing reads what it writes.
+	/// @ret The exit code of the program. On Linux, a program ended by a signal gives 128 plus the signal's number.
+	wait: fun(own self) -> Result[i32, IoError]
+	{
+		self.input.close()
+		val native = own self.native
+		val exitCode = native.wait()
+		native.release()
+		ret exitCode
+	}
+	
+	/// Waits up to @[limit] for the program to end. Leaves @[input] open.
+	/// @ret Whether the program has ended.
+	endsWithin: fun(self, limit: Duration) -> Result[bool, IoError] => self.native.endsWithin(limit)
+	
+	/// Ends the program at once, but not the programs it started. If it has already ended, has no effect.
+	kill: fun(mut self) -> Result[IoError] => self.native.kill()
+	
+	/// Closes the pipes and lets the program run without waiting for it.
+	detach: fun(own self)
+	{
+		val native = own self.native
+		native.release()
+	}
+}
+
+// Rounds up, and stops at about 24 days
+millisecondsIn: mod fun(length: Duration) -> i32
+{
+	var count = length.nanoseconds / 1_000_000
+	if length.nanoseconds % 1_000_000 != 0
+		count += 1
+	
+	if count > u64(i32.maxValue)
+		ret i32.maxValue
+	
+	ret i32(count)
+}

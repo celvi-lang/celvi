@@ -1,0 +1,58 @@
+﻿mod std.process
+
+use when linux
+
+use std.[Result, View]
+use std.fs.NativeFile
+use std.io.IoError
+
+pvt ext
+{
+	pthread_sigmask: fun(change: i32, signals: ptr[SignalSet], previous: ptr[SignalSet]) -> i32
+	sigtimedwait: fun(signals: ptr[SignalSet], information: ptr, limit: ptr[TimeSpec]) -> i32
+}
+
+SignalSet: pvt rec
+{
+	bits: array[u64, 16]
+	
+	new: op = default
+}
+
+TimeSpec: pvt rec
+{
+	seconds: i64
+	nanoseconds: i64
+}
+
+blockSignals: pvt const i32 = 0
+restoreSignals: pvt const i32 = 2
+// The bit of SIGPIPE, which is signal 13
+brokenPipeSignal: pvt const u64 = 0x1000
+brokenPipe: pvt const u32 = 32
+
+// Holds back the signal that ends this program when nothing reads the pipe
+writeToPipe: mod fun(file: NativeFile, data: View[u8]) -> Result[usize, IoError]
+{
+	var signals = SignalSet()
+	signals.bits[0] = brokenPipeSignal
+	var previous: SignalSet
+	pthread_sigmask(blockSignals, @signals, @previous)
+	defer pthread_sigmask(restoreSignals, @previous, null)
+	
+	val result = file.write(data)
+	if result is err(val error) && error.code == brokenPipe
+	{
+		discardSignal(@signals)
+		ret err(IoError(closedPipe, brokenPipe))
+	}
+	
+	ret result
+}
+
+discardSignal: pvt fun(signals: ptr[SignalSet])
+{
+	var noTime = TimeSpec(0, 0)
+	while sigtimedwait(signals, null, @noTime) < 0 && lastError() == interrupted
+		cont
+}

@@ -1,0 +1,46 @@
+﻿mod std.process
+
+use when windows
+
+use std.Result
+use std.containers.List
+use std.fs.[bytesToWide, wideLength]
+use std.io.IoError
+use std.path.Path
+
+pvt ext
+{
+	CompareStringOrdinal: fun(left: imm[u16], leftLength: i32, right: imm[u16], rightLength: i32,
+		ignoresCase: i32) -> i32
+}
+
+compareEqual: mod const i32 = 2
+invalidName: pvt const u32 = 123
+
+// Converts to UTF-16 with a final zero
+wideText: mod fun(text: Path) -> Result[List[u16], IoError]
+{
+	if wideLength(text.bytes) is some(val length)
+	{
+		var units = List[u16]()
+		for _ in 0..=length
+			units.add(0)
+		
+		bytesToWide(text.bytes, @units[0])
+		ret ok(units)
+	}
+	
+	ret err(IoError(invalidInput, invalidName))
+}
+
+// Gives 1, 2, or 3 if the left text comes before, equals, or comes after the right one
+compareIgnoringCase: mod fun(left: imm[List[u16]], right: imm[List[u16]]) -> i32 =>
+	CompareStringOrdinal(@left[0], -1, @right[0], -1, 1)
+
+equalsIgnoringCase: mod fun(left: Path, right: Path) -> bool
+{
+	if wideText(left) is ok(val leftText) && wideText(right) is ok(val rightText)
+		ret compareIgnoringCase(@leftText, @rightText) == compareEqual
+	
+	ret false
+}

@@ -4,7 +4,8 @@ use std.Result
 use std.cmp.Eq
 use std.io.IoError
 use std.mem.Bitcast
-use std.text.[CString, Encoding, String, Text, untilZero]
+use std.path.[Path, PathBuffer]
+use std.text.[CString, Encoding, String, Text, Utf8, untilZero]
 
 i8: impl Display
 {
@@ -129,6 +130,16 @@ String[E: Encoding[T: copy + Eq + default]]: impl Display
 CString[E: Encoding[T: copy + Eq + default]]: impl Display
 {
 	display: fun(self, out: ptr[Formatter]) -> Result[IoError] => writeText[E](out, self)
+}
+
+Path: impl Display
+{
+	display: fun(self, out: ptr[Formatter]) -> Result[IoError] => writeText(out, Text[Utf8](self.bytes))
+}
+
+PathBuffer: impl Display
+{
+	display: fun(self, out: ptr[Formatter]) -> Result[IoError] => writeText(out, Text[Utf8](Path(self).bytes))
 }
 
 writeSigned: pvt fun(out: ptr[Formatter], value: i128) -> Result[IoError] => match value < 0

@@ -1,0 +1,19 @@
+﻿mod std.process
+
+use when windows
+
+use std.[Result, View]
+use std.fs.NativeFile
+use std.io.IoError
+
+brokenPipe: pvt const u32 = 109
+closingPipe: pvt const u32 = 232
+
+writeToPipe: mod fun(file: NativeFile, data: View[u8]) -> Result[usize, IoError]
+{
+	val result = file.write(data)
+	if result is err(val error) && (error.code == brokenPipe || error.code == closingPipe)
+		ret err(IoError(closedPipe, error.code))
+	
+	ret result
+}

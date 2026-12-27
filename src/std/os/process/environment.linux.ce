@@ -1,0 +1,49 @@
+﻿mod std.process
+
+use when linux
+
+use std.[Result, View]
+use std.containers.List
+use std.io.IoError
+use std.path.Path
+use std.text.untilZero
+
+pvt ext
+{
+	inheritedEntries: ext("environ") var ptr[ptr[u8]]
+}
+
+inheritedVariables: mod fun -> List[Variable]
+{
+	var variables = List[Variable]()
+	var next = inheritedEntries
+	while next != null && *next != null
+	{
+		val entry = Path(untilZero(*next))
+		if variableFrom(entry) is some(val variable)
+			variables.add(variable)
+		
+		next += 1
+	}
+	
+	ret variables
+}
+
+isSameName: mod fun(left: Path, right: Path) -> bool => left == right
+
+// Each variable as `name=value`, and a null at the end
+environmentList: mod fun(variables: imm[List[Variable]]) -> Result[CStrings, IoError]
+{
+	var list = CStrings()
+	for @variable in *variables
+	{
+		var entry = List[u8]()
+		entry.addAll(Path(variable.name).bytes)
+		entry.add('='u8)
+		entry.addAll(Path(variable.value).bytes)
+		list.add(Path(View[u8](entry)))?
+	}
+	
+	list.pointers.add(null)
+	ret ok(list)
+}

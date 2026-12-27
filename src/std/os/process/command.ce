@@ -1,0 +1,173 @@
+﻿mod std.process
+
+use std.[Result, View]
+use std.containers.List
+use std.fmt.[Display, format]
+use std.io.[IoError, readToEnd]
+use std.path.[Path, PathBuffer]
+use std.text.[String, Text, Utf8]
+use std.thread.spawn
+
+/// What the input, output, or errors of a started program are connected to.
+StreamMode: pub enum
+{
+	/// The same place as this program's.
+	inherit
+	/// Nothing. Input ends at once, and output is lost.
+	discard
+	/// A @[Pipe] of the @[Process].
+	pipe
+}
+
+StreamModes: mod rec
+{
+	input: StreamMode
+	output: StreamMode
+	errors: StreamMode
+}
+
+/// What a program wrote and how it ended.
+Capture: pub own rec
+{
+	/// The exit code of the program.
+	exitCode: i32
+	/// The text the program wrote to its standard output. Each malformed sequence becomes U+FFFD.
+	output: String
+	/// The text the program wrote to its standard error. Each malformed sequence becomes U+FFFD.
+	errors: String
+}
+
+/// A program to start, with its arguments and settings. Can be started more than once.
+Command: pub own rec
+{
+	/// What the program's standard input is connected to.
+	input: StreamMode
+	/// What the program's standard output is connected to.
+	output: StreamMode
+	/// What the program's standard error is connected to.
+	errors: StreamMode
+	/// The directory the program starts in, or an empty path for the current directory.
+	directory: PathBuffer
+	program: mod PathBuffer
+	arguments: mod List[PathBuffer]
+	variables: mod List[Variable]
+	
+	/// Creates a command that starts @[program] without arguments and with a copy of this program's environment variables.
+	/// @program The path of the program, or its name to look it up in the `PATH` environment variable. On Windows, only `.exe` files can be started, and `.exe` can be left out.
+	new: op(program: Path)
+	{
+		self.input = inherit
+		self.output = inherit
+		self.errors = inherit
+		self.directory = PathBuffer()
+		self.program = PathBuffer(program)
+		self.arguments = List[PathBuffer]()
+		self.variables = inheritedVariables()
+	}
+	
+	/// Adds one argument, which reaches the program unchanged.
+	add: fun(mut self, argument: str) => self.add(Path(argument))
+	
+	/// @use [add(mut self, str)]
+	add: fun(mut self, argument: Path) => self.arguments.add(PathBuffer(argument))
+	
+	/// Formats @[argument] and adds it as one argument.
+	add: fun(mut self, argument: fstr[Display])
+	{
+		val text = format(argument)
+		self.add(str(text))
+	}
+	
+	/// Sets the environment variable @[name] to @[value] for the program.
+	setVariable: fun(mut self, name: str, value: str)
+	{
+		self.removeVariable(name)
+		val variable = Variable(PathBuffer(name), PathBuffer(value))
+		self.variables.add(variable)
+	}
+	
+	/// Removes the environment variable @[name] for the program.
+	removeVariable: fun(mut self, name: str)
+	{
+		var others = List[Variable]()
+		for variable in own self.variables
+		{
+			if !isSameName(variable.name, name)
+				others.add(variable)
+		}
+		
+		self.variables = others
+	}
+	
+	/// Starts the program without waiting for it.
+	/// @ret The running program. Fails with:
+	/// - @[ErrorKind.notFound] if the program or @[directory] does not exist
+	/// - @[ErrorKind.permissionDenied] if the program cannot be run
+	/// - @[ErrorKind.invalidInput] if a variable name is empty or has a `=`, or any text has a zero character
+	start: fun(self) -> Result[Process, IoError] =>
+		self.startWith(StreamModes(self.input, self.output, self.errors))
+	
+	/// Starts the program and waits for it to end.
+	///
+	/// Treats @[StreamMode.pipe] as @[StreamMode.discard].
+	/// @use [start]
+	/// @ret The exit code of the program, as in @[Process.wait].
+	run: fun(self) -> Result[i32, IoError]
+	{
+		val modes = StreamModes(withoutPipe(self.input), withoutPipe(self.output), withoutPipe(self.errors))
+		val process = self.startWith(modes)?
+		ret process.wait()
+	}
+	
+	/// Starts the program, waits for it to end, and keeps everything it writes.
+	///
+	/// Ignores @[output] and @[errors]. Treats @[StreamMode.pipe] as @[StreamMode.discard] for @[input].
+	/// @use [start]
+	/// @ret What the program wrote and its exit code.
+	capture: fun(self) -> Result[Capture, IoError]
+	{
+		val modes = StreamModes(withoutPipe(self.input), pipe, pipe)
+		var process = self.startWith(modes)?
+		
+		// The program can get stuck if only one pipe is read at a time
+		val errorPipe = @process.errors
+		val errorReader = spawn(fun -> Result[List[u8], IoError] => readRest(errorPipe))
+		val output = readRest(@process.output)
+		process.output.close()
+		val errors = errorReader.join()
+		val exitCode = process.wait()?
+		
+		val outputText = textOf(output?)
+		val errorText = textOf(errors?)
+		ret ok(Capture(exitCode, outputText, errorText))
+	}
+	
+	startWith: pvt fun(self, modes: StreamModes) -> Result[Process, IoError]
+	{
+		for @variable in self.variables
+		{
+			if !isVariableName(variable.name)
+				ret err(IoError(invalidInput, 0))
+		}
+		
+		ret startProgram(@self, modes)
+	}
+}
+
+withoutPipe: pvt fun(mode: StreamMode) -> StreamMode => match mode
+{
+	pipe => discard
+	else => mode
+}
+
+readRest: pvt fun(pipe: ptr[Pipe]) -> Result[List[u8], IoError]
+{
+	var bytes = List[u8]()
+	readToEnd(pipe, @bytes)?
+	ret ok(bytes)
+}
+
+// Whether a program is given by its path instead of its name
+hasDirectory: mod fun(program: Path) -> bool => program.parent is some(val parent) && !parent.isEmpty
+
+textOf: mod fun(bytes: View[u8]) -> String => String.from(Text[Utf8](bytes))

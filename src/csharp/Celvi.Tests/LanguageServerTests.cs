@@ -3590,6 +3590,48 @@ public sealed partial class LanguageServerTests : IAsyncDisposable
 	}
 	
 	[Fact]
+	public async Task ClassifiesLoopOperatorsOfTraits()
+	{
+		var tokens = await ClassifyAsync("""
+		                                 mod test
+		                                 
+		                                 Steps: trait
+		                                 {
+		                                 	for: op(mut self) -> bool
+		                                 	*: op(self) -> imm[i32]
+		                                 }
+		                                 
+		                                 Source[S: Steps]: trait
+		                                 {
+		                                 	in: op(self) -> S
+		                                 }
+		                                 
+		                                 show[S: Steps, T: Source[S]]: fun(source: T)
+		                                 {
+		                                 	for item in source
+		                                 		take(item)
+		                                 	for item in [1, 2]
+		                                 		take(item)
+		                                 }
+		                                 
+		                                 take: fun(_: i32)
+		                                 {
+		                                 }
+		                                 
+		                                 main: fun -> i32 => 0
+		                                 
+		                                 """);
+		
+		Assert.Contains("4:1:3 method declaration", tokens);
+		Assert.Contains("5:1:1 method declaration", tokens);
+		Assert.Contains("10:1:2 method declaration", tokens);
+		Assert.Contains("15:1:3 method", tokens);
+		Assert.Contains("15:10:2 method", tokens);
+		Assert.DoesNotContain(tokens, static token => token.StartsWith("17:1:3"));
+		Assert.Equal(0, await ShutDownAsync());
+	}
+	
+	[Fact]
 	public async Task ClassifiesLoopOperatorsAndRejectedArguments()
 	{
 		var tokens = await ClassifyAsync("""

@@ -1,0 +1,64 @@
+﻿mod std.process
+
+use std.Option
+use std.path.[Path, PathBuffer]
+use std.text.String
+
+/// Reads an environment variable of this program.
+/// @name The name of the variable. On Windows, its case does not matter.
+/// @ret The value, or @[Option.none] if the variable is not set. Each malformed sequence becomes U+FFFD.
+environmentVariable: pub fun(name: str) -> Option[String]
+{
+	if environmentValue(name) is some(val value)
+		ret textOf(Path(value).bytes)
+	
+	ret none
+}
+
+// A path, since names and values don't have to be valid text
+Variable: mod own rec
+{
+	name: PathBuffer
+	value: PathBuffer
+}
+
+environmentValue: fun(name: Path) -> Option[PathBuffer]
+{
+	val variables = inheritedVariables()
+	for @variable in variables
+	{
+		if isSameName(variable.name, name)
+			ret PathBuffer(variable.value)
+	}
+	
+	ret none
+}
+
+// Splits an entry such as `PATH=/bin`
+variableFrom: mod fun(entry: Path) -> Option[Variable]
+{
+	val bytes = entry.bytes
+	if findEquals(entry) is some(val index)
+	{
+		val name = Path(bytes.slice(0, index))
+		val value = Path(bytes.slice(index + 1, bytes.length))
+		ret Variable(PathBuffer(name), PathBuffer(value))
+	}
+	
+	ret none
+}
+
+isVariableName: mod fun(name: Path) -> bool => !name.isEmpty && findEquals(name) is none
+
+findEquals: pvt fun(text: Path) -> Option[usize]
+{
+	// Windows has variables of its own whose names start with an equals sign
+	val bytes = text.bytes
+	for i in 1..bytes.length
+	{
+		if bytes[i] == '='u8
+			ret i
+	}
+	
+	ret none
+}

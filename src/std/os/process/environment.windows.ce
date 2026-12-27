@@ -1,0 +1,84 @@
+﻿mod std.process
+
+use when windows
+
+use std.[Result, View]
+use std.containers.List
+use std.fs.pathFromWide
+use std.io.IoError
+use std.mem.Alloc
+use std.path.Path
+use std.text.untilZero
+
+pvt ext
+{
+	GetEnvironmentStringsW: fun -> ptr[u16]
+	FreeEnvironmentStringsW: fun(strings: ptr[u16]) -> i32
+}
+
+equals: pvt const u16 = 0x3D
+
+WideVariable: pvt own rec
+{
+	name: List[u16]
+	value: List[u16]
+}
+
+inheritedVariables: mod fun -> List[Variable]
+{
+	val block = GetEnvironmentStringsW()
+	var variables = List[Variable]()
+	var next = block
+	while *next != 0
+	{
+		val units = untilZero(next)
+		val entry = pathFromWide(units, Alloc())
+		if variableFrom(entry) is some(val variable)
+			variables.add(variable)
+		
+		next += units.length + 1
+	}
+	
+	FreeEnvironmentStringsW(block)
+	ret variables
+}
+
+isSameName: mod fun(left: Path, right: Path) -> bool => equalsIgnoringCase(left, right)
+
+// Each variable as `name=value` with a final zero, and another zero at the end
+environmentBlock: mod fun(variables: imm[List[Variable]]) -> Result[List[u16], IoError]
+{
+	val sorted = sortedVariables(variables)?
+	var block = List[u16]()
+	for @variable in sorted
+	{
+		val name = View[u16](variable.name)
+		block.addAll(name.slice(0, name.length - 1))
+		block.add(equals)
+		block.addAll(variable.value)
+	}
+	
+	// An empty block needs both zeros
+	block.add(0)
+	block.add(0)
+	ret ok(block)
+}
+
+// Windows requires the variables to be sorted by name
+sortedVariables: pvt fun(variables: imm[List[Variable]]) -> Result[List[WideVariable], IoError]
+{
+	var sorted = List[WideVariable]()
+	for @variable in *variables
+	{
+		val name = wideText(variable.name)?
+		val value = wideText(variable.value)?
+		
+		var index = sorted.count
+		while index > 0 && compareIgnoringCase(@name, @sorted[index - 1].name) < compareEqual
+			index -= 1
+		
+		sorted.insert(WideVariable(name, value), index)
+	}
+	
+	ret ok(sorted)
+}

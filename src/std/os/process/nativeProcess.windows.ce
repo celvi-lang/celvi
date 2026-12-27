@@ -1,0 +1,63 @@
+﻿mod std.process
+
+use when windows
+
+use std.Result
+use std.fs.errorFrom
+use std.io.IoError
+use std.time.Duration
+
+pvt ext
+{
+	WaitForSingleObject: fun(handle: ptr, milliseconds: u32) -> u32
+	GetExitCodeProcess: fun(process: ptr, exitCode: ptr[u32]) -> i32
+	TerminateProcess: fun(process: ptr, exitCode: u32) -> i32
+	CloseHandle: fun(handle: ptr) -> i32
+	GetLastError: fun -> u32
+}
+
+forever: pvt const u32 = 0xFFFFFFFF
+waitEnded: pvt const u32 = 0
+waitTimedOut: pvt const u32 = 0x102
+killedExitCode: pvt const u32 = 1
+
+NativeProcess: mod rec
+{
+	handle: ptr
+	id: u32
+	
+	wait: fun(self) -> Result[i32, IoError]
+	{
+		var exitCode: u32
+		if WaitForSingleObject(self.handle, forever) != waitEnded || GetExitCodeProcess(self.handle, @exitCode) == 0
+			ret err(errorFrom(GetLastError()))
+		
+		ret ok(*ptr[i32](@exitCode))
+	}
+	
+	endsWithin: fun(self, limit: Duration) -> Result[bool, IoError] =>
+		match WaitForSingleObject(self.handle, u32(millisecondsIn(limit)))
+		{
+			waitEnded => ok(true)
+			waitTimedOut => ok(false)
+			else => err(errorFrom(GetLastError()))
+		}
+	
+	kill: fun(self) -> Result[IoError]
+	{
+		if TerminateProcess(self.handle, killedExitCode) != 0
+			ret ok
+		
+		// Fails for a program that has already ended
+		val code = GetLastError()
+		if WaitForSingleObject(self.handle, 0) == waitEnded
+			ret ok
+		
+		ret err(errorFrom(code))
+	}
+	
+	release: fun(self)
+	{
+		CloseHandle(self.handle)
+	}
+}

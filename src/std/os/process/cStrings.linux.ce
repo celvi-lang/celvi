@@ -1,0 +1,47 @@
+﻿mod std.process
+
+use when linux
+
+use std.Result
+use std.containers.List
+use std.io.IoError
+use std.path.Path
+
+invalidArgument: pvt const u32 = 22
+
+// Texts in the form that C functions take a list of them
+CStrings: mod own rec
+{
+	pointers: List[ptr[u8]]
+	texts: pvt List[List[u8]]
+	
+	new: op
+	{
+		self.pointers = List[ptr[u8]]()
+		self.texts = List[List[u8]]()
+	}
+	
+	add: fun(mut self, text: Path) -> Result[IoError]
+	{
+		var bytes = zeroTerminated(text)?
+		val start = ptr[u8](@bytes[0])
+		self.pointers.add(start)
+		self.texts.add(bytes)
+		ret ok
+	}
+}
+
+zeroTerminated: mod fun(text: Path) -> Result[List[u8], IoError]
+{
+	var bytes = List[u8]()
+	for byte in text.bytes
+	{
+		if byte == 0
+			ret err(IoError(invalidInput, invalidArgument))
+		
+		bytes.add(byte)
+	}
+	
+	bytes.add(0)
+	ret ok(bytes)
+}

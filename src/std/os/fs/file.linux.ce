@@ -6,6 +6,7 @@ use std.[Result, Span, View]
 use std.io.[IoError, SeekFrom]
 use std.mem.[Alloc, Heap, Layout]
 use std.path.[Path, PathBuffer]
+use std.process.environmentValue
 
 Status: pvt rec
 {
@@ -69,7 +70,6 @@ pvt ext
 	readSymbolicLink: ext("readlink") fun(path: ptr[u8], buffer: ptr[u8], size: usize) -> isize
 	makeLink: ext("symlink") fun(target: ptr[u8], link: ptr[u8]) -> i32
 	resolvePath: ext("realpath") fun(path: ptr[u8], resolved: ptr[u8]) -> ptr[u8]
-	environmentValue: ext("getenv") fun(name: cstr) -> ptr[u8]
 	userId: ext("getuid") fun -> u32
 	userEntry: ext("getpwuid_r") fun(user: u32, entry: ptr[PasswordEntry], buffer: ptr[u8], size: usize,
 		result: ptr[ptr[PasswordEntry]]) -> i32
@@ -142,7 +142,7 @@ separator: mod const u8 = 0x2F
 
 lastError: pvt fun -> u32 => u32(*errorLocation())
 
-errorFrom: pvt fun(code: u32) -> IoError => match code
+errorFrom: fun(code: u32) -> IoError => match code
 {
 	noEntry, notDirectory => IoError(notFound, code)
 	accessDenied, notPermitted, readOnlyFileSystem => IoError(permissionDenied, code)
@@ -221,10 +221,9 @@ copyPath: pvt fun(path: Path, bytes: ptr[u8])
 
 tempDirectoryPath: mod fun -> Result[PathBuffer, IoError]
 {
-	// TODO: read TMPDIR through std.process once it has environment variables
-	val value = environmentValue("TMPDIR")
-	if value != null && value[0] != 0
-		ret ok(PathBuffer(Path(View[u8](value, stringLength(value)))))
+	val chosen = environmentValue("TMPDIR").valueOr(PathBuffer())
+	if !Path(chosen).isEmpty
+		ret ok(chosen)
 	
 	val fallback: Path = "/tmp"
 	ret ok(PathBuffer(fallback))
@@ -232,10 +231,9 @@ tempDirectoryPath: mod fun -> Result[PathBuffer, IoError]
 
 homeDirectoryPath: mod fun -> Result[PathBuffer, IoError]
 {
-	// TODO: read HOME through std.process once it has environment variables
-	val value = environmentValue("HOME")
-	if value != null && value[0] != 0
-		ret ok(PathBuffer(Path(View[u8](value, stringLength(value)))))
+	val chosen = environmentValue("HOME").valueOr(PathBuffer())
+	if !Path(chosen).isEmpty
+		ret ok(chosen)
 	
 	var heap = Heap()
 	var capacity: usize = 1024
@@ -943,7 +941,7 @@ createLinkBytes: pvt fun(destination: ptr[u8], link: ptr[u8]) -> Result[IoError]
 	ret ok
 }
 
-NativeFile: mod rec
+NativeFile: rec
 {
 	descriptor: i32
 	

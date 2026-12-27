@@ -1,0 +1,16 @@
+﻿mod test
+
+use std.View
+use std.io.printLine
+use std.path.[Path, PathBuffer]
+
+main: fun
+{
+	val path: Path = "some/file.txt"
+	val buffer = path.join("ünï 🦄")
+	printLine("{path} [{path:>16}] {Path(buffer).name.unwrap()}")
+
+	val malformed = [104u8, 0xFF, 105]
+	val odd = PathBuffer(Path(View[u8](malformed)))
+	printLine("{odd}")
+}

@@ -1,0 +1,131 @@
+﻿mod test
+
+use std.[Result, View]
+use std.containers.List
+use std.fmt.format
+use std.fs.executablePath
+use std.io.[IoError, printLine]
+use std.path.PathBuffer
+use std.process.[Command, Process]
+use std.thread.spawn
+use std.time.[Duration, Instant, sleep]
+
+when windows
+{
+	pvt ext
+	{
+		GetProcessHandleCount: fun(process: ptr, count: ptr[u32]) -> i32
+		GetCurrentProcess: fun -> ptr
+	}
+
+	countOpen: fun -> i32
+	{
+		var count: u32
+		GetProcessHandleCount(GetCurrentProcess(), @count)
+		ret i32(count)
+	}
+}
+else
+{
+	pvt ext
+	{
+		dup: fun(file: i32) -> i32
+		close: fun(file: i32) -> i32
+	}
+
+	countOpen: fun -> i32
+	{
+		val next = dup(2)
+		close(next)
+		ret next
+	}
+}
+
+main: fun(args: View[str])
+{
+	if args.length > 1
+		play(args)
+	else if check() is err(val error)
+		printLine("failed with {error.code}")
+}
+
+// What the program does when the test starts it again
+play: fun(args: View[str]) => match args[1]
+{
+	"echo" => printLine("{args[2]}")
+	"sleep" => sleep(Duration.fromSeconds(20))
+	"nap" => sleep(Duration.fromMilliseconds(700))
+	else => printLine("unknown role")
+}
+
+again: fun(role: str) -> Command
+{
+	var command = Command(executablePath().unwrap())
+	command.add(role)
+	ret command
+}
+
+captureMany: fun(worker: i32) -> i32
+{
+	var count = 0
+	for i in 0..10
+	{
+		var echo = again("echo")
+		echo.add("{worker} {i}")
+		val expected = format("{worker} {i}\n")
+		if echo.capture() is ok(val result) && result.output == expected
+			count += 1
+	}
+
+	ret count
+}
+
+check: fun -> Result[IoError]
+{
+	// A pipe that reached one of the sleeping programs would never end
+	val start = Instant.now()
+	val workers = [spawn(fun -> i32 => captureMany(1)), spawn(fun -> i32 => captureMany(2)),
+		spawn(fun -> i32 => captureMany(3)), spawn(fun -> i32 => captureMany(4))]
+
+	var sleepers = List[Process]()
+	for _ in 0..5
+	{
+		var sleeper = again("sleep")
+		sleeper.output = pipe
+		sleepers.add(sleeper.start()?)
+	}
+
+	var total = 0
+	for worker in workers
+		total += worker.join()
+
+	printLine("captured {total} in time: {start.elapsed() < Duration.fromSeconds(15)}")
+	for @sleeper in sleepers
+		sleeper.kill()?
+
+	sleepers.truncate(0)
+
+	val before = countOpen()
+	for _ in 0..10
+	{
+		var echo = again("echo")
+		echo.add("text")
+		echo.capture()?
+		Command("celvi-no-such-program").capture()
+		echo.directory = PathBuffer("no/such/directory")
+		echo.capture()
+	}
+
+	printLine("left open: {countOpen() - before}")
+
+	val dropped = Instant.now()
+	{
+		val nap = again("nap").start()?
+	}
+
+	printLine("dropping waits: {dropped.elapsed() > Duration.fromMilliseconds(500)}")
+	val detached = Instant.now()
+	again("nap").start()?.detach()
+	printLine("detaching waits: {detached.elapsed() > Duration.fromMilliseconds(500)}")
+	ret ok
+}
