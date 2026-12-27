@@ -15,7 +15,7 @@ environmentVariable: pub fun(name: str) -> Option[String]
 	ret none
 }
 
-// A path, since names and values don't have to be valid text
+// Not always valid text
 Variable: mod own rec
 {
 	name: PathBuffer
@@ -52,7 +52,7 @@ isVariableName: mod fun(name: Path) -> bool => !name.isEmpty && findEquals(name)
 
 findEquals: pvt fun(text: Path) -> Option[usize]
 {
-	// Windows has variables of its own whose names start with an equals sign
+	// Windows has names that start with an equals sign
 	val bytes = text.bytes
 	for i in 1..bytes.length
 	{

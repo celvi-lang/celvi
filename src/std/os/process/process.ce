@@ -48,7 +48,7 @@ Process: pub own rec
 		ret exitCode
 	}
 	
-	/// Waits up to @[limit] for the program to end. Leaves @[input] open.
+	/// Waits up to @[limit] for the program to end.
 	/// @ret Whether the program has ended.
 	endsWithin: fun(self, limit: Duration) -> Result[bool, IoError] => self.native.endsWithin(limit)
 	

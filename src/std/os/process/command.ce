@@ -37,7 +37,7 @@ Capture: pub own rec
 	errors: String
 }
 
-/// A program to start, with its arguments and settings. Can be started more than once.
+/// A program to start, with its arguments and settings.
 Command: pub own rec
 {
 	/// What the program's standard input is connected to.
@@ -52,7 +52,7 @@ Command: pub own rec
 	arguments: mod List[PathBuffer]
 	variables: mod List[Variable]
 	
-	/// Creates a command that starts @[program] without arguments and with a copy of this program's environment variables.
+	/// Creates a command that starts @[program] without arguments.
 	/// @program The path of the program, or its name to look it up in the `PATH` environment variable. On Windows, only `.exe` files can be started, and `.exe` can be left out.
 	new: op(program: Path)
 	{
@@ -65,13 +65,13 @@ Command: pub own rec
 		self.variables = inheritedVariables()
 	}
 	
-	/// Adds one argument, which reaches the program unchanged.
+	/// Adds an argument.
 	add: fun(mut self, argument: str) => self.add(Path(argument))
 	
 	/// @use [add(mut self, str)]
 	add: fun(mut self, argument: Path) => self.arguments.add(PathBuffer(argument))
 	
-	/// Formats @[argument] and adds it as one argument.
+	/// Formats @[argument] and adds it.
 	add: fun(mut self, argument: fstr[Display])
 	{
 		val text = format(argument)
@@ -167,7 +167,6 @@ readRest: pvt fun(pipe: ptr[Pipe]) -> Result[List[u8], IoError]
 	ret ok(bytes)
 }
 
-// Whether a program is given by its path instead of its name
 hasDirectory: mod fun(program: Path) -> bool => program.parent is some(val parent) && !parent.isEmpty
 
 textOf: mod fun(bytes: View[u8]) -> String => String.from(Text[Utf8](bytes))

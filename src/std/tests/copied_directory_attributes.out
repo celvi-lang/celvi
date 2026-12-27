@@ -1,0 +1,6 @@
+copied: outer false, inner true
+merged: inner false
+read-only: true
+contents: 4
+removed: true
+[exit code 0]

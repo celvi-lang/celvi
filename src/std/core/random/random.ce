@@ -1,6 +1,7 @@
 ﻿mod std.random
 
 use std.Span
+use std.math.lerp
 use std.mem.swap
 
 /// A source of random numbers. Every other method defaults to using @[nextU64].
@@ -75,11 +76,7 @@ Random: pub trait
 		if min > max
 			panic "min is greater than max"
 		
-		val value = min + (max - min) * self.nextF64()
-		if value > max
-			ret max
-		
-		ret value
+		ret lerp(min, max, self.nextF64())
 	}
 	
 	/// @use [between(mut self, f64, f64)]
@@ -88,11 +85,7 @@ Random: pub trait
 		if min > max
 			panic "min is greater than max"
 		
-		val value = min + (max - min) * self.nextF32()
-		if value > max
-			ret max
-		
-		ret value
+		ret lerp(min, max, self.nextF32())
 	}
 	
 	/// Puts @[items] in a random order, with every order equally likely.

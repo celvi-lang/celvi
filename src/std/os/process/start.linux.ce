@@ -22,7 +22,7 @@ pvt ext
 	pipe2: fun(ends: ptr[i32], flags: i32) -> i32
 }
 
-// What the program does to its files before it starts, as large as posix_spawn_file_actions_t
+// As large as posix_spawn_file_actions_t
 FileActions: pvt rec { data: array[u64, 10] }
 
 // This program's end of a stream, and the other end until the program has it

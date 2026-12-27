@@ -1,0 +1,56 @@
+﻿mod test
+
+use std.containers.[HashMap, HashSet]
+use std.io.printLine
+use std.num.SignedNumber
+use std.random.SplitMix64
+
+describe[T: SignedNumber]: fun(value: T)
+{
+	printLine("{T.isPositive(value)} {T.isNegative(value)}")
+}
+
+main: fun
+{
+	val negativeZero = 0.0 * -1.0
+	var missing = 0
+	for i in 0..64
+	{
+		var map = HashMap[f64, i32]()
+		var set = HashSet[f32]()
+		for j in 1..=i
+		{
+			map.add(f64(j), 0)
+			set.add(f32(j))
+		}
+
+		map.add(0.0, 1)
+		set.add(0.0)
+		if !map.contains(negativeZero) || !set.contains(-0.0f32)
+			missing += 1
+	}
+
+	printLine("zeros not found: {missing}")
+
+	describe(0i32)
+	describe(0.0f64)
+	describe(negativeZero)
+	describe(f32.nan)
+	describe(-2.5f32)
+	describe(f64.posInf)
+
+	var random = SplitMix64(1)
+	var largest = 0
+	var outside = 0
+	for _ in 0..200
+	{
+		val wide = random.between(-f64.maxValue, f64.maxValue)
+		val narrow = random.between(-0.5f32, 2.0f32)
+		if wide == f64.maxValue
+			largest += 1
+		if !(-0.5 <= narrow <= 2.0) || !f64.isFinite(wide)
+			outside += 1
+	}
+
+	printLine("largest: {largest}, outside: {outside}")
+}

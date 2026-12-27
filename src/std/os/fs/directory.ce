@@ -340,7 +340,7 @@ LinkCopy: pub enum
 	skip
 }
 
-/// Copies the directory at @[from] and everything in it to @[to]. Stops at the first error and leaves what was copied.
+/// Copies the directory at @[from] and everything in it to @[to], along with their attributes. Stops at the first error and leaves what was copied.
 /// @replace Whether @[to] can already exist. Files already there are replaced and directories are merged.
 /// @links What to do with symbolic links inside @[from].
 /// @ret Fails with:
@@ -410,7 +410,7 @@ copyTree: pvt fun(from: Path, to: Path, replace: bool, links: LinkCopy, chain: p
 	if !(source.kind is directory)
 		ret err(IoError(notADirectory, 0))
 	
-	val created = createDirectory(to)
+	val created = createDirectoryLike(to, source.attributes)
 	if created is err(_) && !(replace && isDirectoryAt(to))
 		ret created
 	
@@ -419,7 +419,10 @@ copyTree: pvt fun(from: Path, to: Path, replace: bool, links: LinkCopy, chain: p
 	chain.add(target)
 	val result = copyContents(from, to, replace, links, chain)
 	chain.truncate(chain.count - 2)
-	ret result
+	if result is err(_) || created is err(_)
+		ret result
+	
+	ret setAttributes(to, source.attributes)
 }
 
 copyContents: pvt fun(from: Path, to: Path, replace: bool, links: LinkCopy, chain: ptr[List[Metadata]]) -> Result[IoError]

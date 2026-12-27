@@ -1,0 +1,49 @@
+﻿mod test
+
+use std.View
+use std.containers.List
+use std.io.printLine
+use std.path.[Path, PathBuffer]
+use std.text.StringBuffer
+
+main: fun
+{
+	var list = List[u64]()
+	for i in 0..1000
+		list.add(u64(i))
+
+	list.addAll(list)
+	list.addAll(View[u64](list).slice(10, 1500))
+	var wrong = 0
+	for value, i in list
+	{
+		val expected = match i { < 2000 => i % 1000, else => (i - 1990) % 1000 }
+		if value != u64(expected)
+			wrong += 1
+	}
+
+	printLine("list of {list.count}, {wrong} wrong")
+
+	var text = StringBuffer()
+	text.add("abc")
+	for _ in 0..12
+		text.write(str(View[u8](text).data, text.length))
+
+	val bytes: View[u8] = text
+	wrong = 0
+	for byte, i in bytes
+		if byte != "abc"[i % 3]
+			wrong += 1
+
+	printLine("text of {text.length}, {wrong} wrong")
+
+	var path = PathBuffer("folder/a longer name")
+	for _ in 0..3
+		path.add(Path(path).name.unwrap())
+
+	var names = 0
+	for part in Path(path).components
+		names += 1
+
+	printLine("path of {names} names, ending in {Path(path).name.unwrap()}")
+}

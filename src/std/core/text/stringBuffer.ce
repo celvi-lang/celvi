@@ -4,7 +4,7 @@ use std.[Result, Span, View]
 use std.cmp.Eq
 use std.fmt.[Display, TextWrite, writeTemplate]
 use std.io.IoError
-use std.mem.[Alloc, Layout]
+use std.mem.[Alloc, Layout, copy]
 
 /// A growable string for building text. Owns and releases its memory on drop.
 /// @E The encoding of the text.
@@ -59,10 +59,7 @@ StringBuffer[E: Encoding[T: copy + Eq + default] = Utf8]: pub own rec
 		if needed <= self.capacity
 			ret
 		
-		var newCapacity = self.capacity * 2
-		if newCapacity < needed
-			newCapacity = needed
-		
+		val newCapacity = self.capacityFor(needed)
 		val newLayout = Layout.arrayOf[T](newCapacity)
 		val memory = match self.data == null
 		{
@@ -75,6 +72,15 @@ StringBuffer[E: Encoding[T: copy + Eq + default] = Utf8]: pub own rec
 		
 		self.data = ptr[T](memory)
 		self.capacity = newCapacity
+	}
+	
+	capacityFor: pvt fun(self, needed: usize) -> usize
+	{
+		val doubled = self.capacity * 2
+		if doubled < needed
+			ret needed
+		
+		ret doubled
 	}
 	
 	/// Removes all text. Keeps the memory.
@@ -172,10 +178,21 @@ StringBuffer[E: Encoding[T: copy + Eq + default]]: impl TextWrite
 	/// @ret Never fails.
 	write: fun(mut self, text: str) -> Result[IoError]
 	{
-		val needed = measure[Utf8, E](text)
-		self.reserve(needed)
-		transcode[Utf8, E](text, Span[T](self.data + self.length, needed))
-		self.length += needed
+		val added = measure[Utf8, E](text)
+		val needed = self.length + added
+		if needed > self.capacity
+		{
+			// The text can be in the old memory
+			var larger = StringBuffer[E].withCapacity(self.capacityFor(needed), self.alloc)
+			copy(larger.data, self.data, self.length)
+			larger.length = self.length
+			larger.write(text)
+			self = larger
+			ret ok
+		}
+		
+		transcode[Utf8, E](text, Span[T](self.data + self.length, added))
+		self.length = needed
 		ret ok
 	}
 	

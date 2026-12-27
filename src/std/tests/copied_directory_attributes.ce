@@ -1,0 +1,88 @@
+﻿mod test
+
+use std.Result
+use std.fmt.format
+use std.fs.[Attributes, copyDirectory, createDirectories, metadata, removeDirectory, setAttributes, tempDirectory, writeText]
+use std.io.[IoError, printLine]
+use std.path.Path
+use std.random.SysRng
+
+// Changes something that a new directory doesn't have
+mark: fun(attributes: Attributes) -> Attributes
+{
+	var changed = attributes
+	when windows
+	{
+		changed.hidden = true
+	}
+	else
+	{
+		changed.groupRead = false
+		changed.groupExecute = false
+		changed.othersRead = false
+		changed.othersExecute = false
+	}
+
+	ret changed
+}
+
+isMarked: fun(path: Path) -> bool
+{
+	val attributes = metadata(path).unwrap().attributes
+	when windows
+	{
+		ret attributes.hidden
+	}
+	else
+	{
+		ret !attributes.groupRead && !attributes.groupExecute && !attributes.othersRead && !attributes.othersExecute
+	}
+}
+
+run: fun(root: Path) -> Result[IoError]
+{
+	val source = root.join("source")
+	val inner = root.join("source/inner")
+	createDirectories(inner)?
+	writeText(root.join("source/inner/file.txt"), str("text"))?
+	setAttributes(inner, mark(metadata(inner)?.attributes))?
+
+	copyDirectory(source, root.join("copy"))?
+	printLine("copied: outer {isMarked(root.join("copy"))}, inner {isMarked(root.join("copy/inner"))}")
+
+	createDirectories(root.join("merged/inner"))?
+	copyDirectory(source, root.join("merged"), true)?
+	printLine("merged: inner {isMarked(root.join("merged/inner"))}")
+
+	var readOnly = metadata(inner)?.attributes
+	readOnly.readOnly = true
+	setAttributes(inner, readOnly)?
+	copyDirectory(source, root.join("read-only"))?
+	printLine("read-only: {metadata(root.join("read-only/inner"))?.attributes.readOnly}")
+	printLine("contents: {metadata(root.join("read-only/inner/file.txt"))?.size}")
+	ret ok
+}
+
+main: fun
+{
+	var random = SysRng()
+	val temp = tempDirectory().unwrap()
+	val name = format("celvi-attributes-{random.nextU64()}")
+	val root = Path(temp).join(str(name))
+	if run(root) is err(val error)
+		printLine("failed with {error.code}")
+
+	when linux
+	{
+		// A directory that can't be written to can't be emptied either
+		for name in ["source/inner", "read-only/inner"]
+		{
+			val path = Path(root).join(name)
+			var attributes = metadata(path).unwrap().attributes
+			attributes.ownerWrite = true
+			setAttributes(path, attributes)
+		}
+	}
+
+	printLine("removed: {removeDirectory(root, true) is ok}")
+}

@@ -257,10 +257,8 @@ f32: impl const Float
 	isZero: const fun(x: f32) -> bool => (x.bits & 0x7FFFFFFF) == 0
 	isSubnormal: const fun(x: f32) -> bool => x.exponentBits == 0 && x.fractionBits != 0
 	isNormal: const fun(x: f32) -> bool => x.exponentBits != 0 && x.exponentBits != 0xFF
-	/// Checks whether the sign bit of @[x] is clear, which includes +0 and some NaNs.
-	isPositive: const fun(x: f32) -> bool => x.sign == 0
-	/// Checks whether the sign bit of @[x] is set, which includes -0 and some NaNs.
-	isNegative: const fun(x: f32) -> bool => x.sign != 0
+	isPositive: const fun(x: f32) -> bool => x > zero
+	isNegative: const fun(x: f32) -> bool => x < zero
 	
 	trunc: const fun(x: f32) -> f32
 	{
@@ -533,10 +531,8 @@ f64: impl const Float
 	isZero: const fun(x: f64) -> bool => (x.bits & 0x7FFFFFFFFFFFFFFF) == 0
 	isSubnormal: const fun(x: f64) -> bool => x.exponentBits == 0 && x.fractionBits != 0
 	isNormal: const fun(x: f64) -> bool => x.exponentBits != 0 && x.exponentBits != 0x7FF
-	/// @use [f32.isPositive]
-	isPositive: const fun(x: f64) -> bool => x.sign == 0
-	/// @use [f32.isNegative]
-	isNegative: const fun(x: f64) -> bool => x.sign != 0
+	isPositive: const fun(x: f64) -> bool => x > zero
+	isNegative: const fun(x: f64) -> bool => x < zero
 	
 	trunc: const fun(x: f64) -> f64
 	{

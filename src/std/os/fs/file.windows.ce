@@ -835,6 +835,8 @@ createPath: mod fun(path: Path) -> Result[IoError]
 	ret withWidePath(path, fun(wide) => createWide(wide))
 }
 
+createDirectoryLike: mod fun(path: Path, _: Attributes) -> Result[IoError] => createPath(path)
+
 createWide: pvt fun(wide: ptr[u16]) -> Result[IoError]
 {
 	if CreateDirectoryW(wide, null) == 0

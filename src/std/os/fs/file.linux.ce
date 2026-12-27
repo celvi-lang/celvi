@@ -6,7 +6,7 @@ use std.[Result, Span, View]
 use std.io.[IoError, SeekFrom]
 use std.mem.[Alloc, Heap, Layout]
 use std.path.[Path, PathBuffer]
-use std.process.environmentValue
+use std.process.[environmentValue, zeroTerminated]
 
 Status: pvt rec
 {
@@ -83,6 +83,8 @@ createFlag: pvt const i32 = 0x40
 exclusiveFlag: pvt const i32 = 0x80
 truncateFlag: pvt const i32 = 0x200
 appendFlag: pvt const i32 = 0x400
+noPermissions: pvt const i32 = 0
+ownerFilePermissions: pvt const i32 = 0x180
 createPermissions: pvt const i32 = 0x1B6
 closeOnExec: pvt const i32 = 0x80000
 directoryFlag: pvt const i32 = 0x10000
@@ -131,6 +133,7 @@ setGroupIdBit: pvt const u32 = 0x400
 stickyBit: pvt const u32 = 0x200
 permissionBits: pvt const u32 = 0xFFF
 folderPermissions: pvt const u32 = 0x1FF
+ownerPermissions: pvt const u32 = 0x1C0
 largestTransfer: pvt const usize = 0x7FFFF000
 stackPathLength: pvt const usize = 512
 linkBufferSize: pvt const usize = 4096
@@ -369,12 +372,18 @@ removeBytes: pvt fun(bytes: ptr[u8]) -> Result[IoError]
 createPath: mod fun(path: Path) -> Result[IoError]
 {
 	checkPath(path)?
-	ret withBytePath(path, fun(bytes) => createBytes(bytes))
+	ret withBytePath(path, fun(bytes) => createBytes(bytes, folderPermissions))
 }
 
-createBytes: pvt fun(bytes: ptr[u8]) -> Result[IoError]
+createDirectoryLike: mod fun(path: Path, source: Attributes) -> Result[IoError]
 {
-	if makeFolder(bytes, folderPermissions) != 0
+	var bytes = zeroTerminated(path)?
+	ret createBytes(@bytes[0], source.bits | ownerPermissions)
+}
+
+createBytes: pvt fun(bytes: ptr[u8], permissions: u32) -> Result[IoError]
+{
+	if makeFolder(bytes, permissions) != 0
 		ret err(errorFrom(lastError()))
 	
 	ret ok
@@ -408,7 +417,7 @@ copyPath: mod fun(from: Path, to: Path, replace: bool) -> Result[IoError]
 
 copyBytes: pvt fun(source: ptr[u8], target: ptr[u8], replace: bool) -> Result[IoError]
 {
-	val input = NativeFile.openBytes(source, readOnly | closeOnExec)?
+	val input = NativeFile.openBytes(source, readOnly | closeOnExec, noPermissions)?
 	val result = copyFrom(input, target, replace)
 	input.close()
 	ret result
@@ -420,7 +429,7 @@ copyFrom: pvt fun(input: NativeFile, target: ptr[u8], replace: bool) -> Result[I
 	if !replace
 		flags |= exclusiveFlag
 	
-	val output = NativeFile.openBytes(target, flags)?
+	val output = NativeFile.openBytes(target, flags, ownerFilePermissions)?
 	val result = copyInto(input, output)
 	output.close()
 	ret result
@@ -949,12 +958,12 @@ NativeFile: rec
 	{
 		checkPath(path)?
 		val flags = flagsOf(mode, access)
-		ret withBytePath(path, fun(bytes) => openBytes(bytes, flags))
+		ret withBytePath(path, fun(bytes) => openBytes(bytes, flags, createPermissions))
 	}
 	
-	openBytes: fun(bytes: ptr[u8], flags: i32) -> Result[NativeFile, IoError]
+	openBytes: fun(bytes: ptr[u8], flags: i32, permissions: i32) -> Result[NativeFile, IoError]
 	{
-		var descriptor = openFile(bytes, flags, createPermissions)
+		var descriptor = openFile(bytes, flags, permissions)
 		var code: u32 = 0
 		while descriptor < 0
 		{
@@ -962,7 +971,7 @@ NativeFile: rec
 			if code != interrupted
 				break
 			
-			descriptor = openFile(bytes, flags, createPermissions)
+			descriptor = openFile(bytes, flags, permissions)
 		}
 		
 		if descriptor < 0
