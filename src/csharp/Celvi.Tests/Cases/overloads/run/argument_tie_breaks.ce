@@ -1,0 +1,98 @@
+mod test
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Shade: enum { red, blue }
+Light: enum { red, green }
+
+Opt[T]: enum
+{
+	none
+	some(value: T)
+}
+
+Got[T]: enum
+{
+	some(value: T)
+	lost
+}
+
+Pair[T]: rec
+{
+	first: T
+	second: T
+}
+
+cases: fun(shade: Shade, number: i32) -> i32 => 1
+cases: fun(light: Light, number: i64) -> i32 => 2
+
+rows: fun(shades: array[Shade, 1], number: i32) -> i32 => 1
+rows: fun(lights: array[Light, 1], number: i64) -> i32 => 2
+
+calls: fun(change: fun[i32 -> i32], number: i32) -> i32 => 1
+calls: fun(change: fun[i64 -> i64], number: i64) -> i32 => 2
+
+wraps: fun(shade: Opt[Shade], number: i32) -> i32 => 1
+wraps: fun(light: Opt[Light], number: i64) -> i32 => 2
+
+options: fun(value: Opt[u8]) -> i32 => 8
+options: fun(value: Opt[i64]) -> i32 => 64
+options: fun(value: Opt[Shade]) -> i32 => 1
+
+lists[const n: usize]: fun(numbers: array[i64, n]) -> i32 => 1
+lists: fun(text: str) -> i32 => 2
+
+generic: fun(value: Opt[i64]) -> i32 => 1
+generic[T]: fun(value: Opt[T]) -> i32 => 2
+
+either: fun(value: Got[u8]) -> i32 => 1
+either[T]: fun(value: Opt[T]) -> i32 => 2
+
+joined[T]: fun(first: Got[T], second: array[T, 2]) -> i32 => i32(sizeOf(T))
+joined: fun(first: str, second: str) -> i32 => 0
+
+changed[T]: fun(change: fun[T -> T], value: Pair[T]) -> i32 => i32(sizeOf(T))
+changed: fun(change: str, value: str) -> i32 => 0
+
+alone[T]: fun(change: fun[T -> T], value: Pair[T]) -> i32 => i32(sizeOf(T))
+
+filled: fun(values: array[Opt[i32], 2]) -> i32 => 1
+filled: fun(text: str) -> i32 => 2
+
+id[T]: fun(value: T) -> T => value
+
+Made: rec
+{
+	kind: i32
+
+	new: op(shade: Shade, number: i32)
+	{
+		self.kind = 1
+	}
+
+	new: op(light: Light, number: i64)
+	{
+		self.kind = 2
+	}
+}
+
+main: fun -> i32
+{
+	val small: i16 = 1
+	val wide: i64 = 1
+	printf("%d %d %d %d\n", cases(red, 5), cases(red, 5000000000), cases(red, small), cases(red, wide))
+	printf("%d %d %d\n", cases(blue, 5), cases(green, 5), cases(green, small))
+	printf("%d %d\n", rows([red], 5), rows([red], wide))
+	printf("%d %d\n", calls(fun(x) => x, 5), calls(fun(x) => x, wide))
+	printf("%d %d\n", wraps(some(red), 5), wraps(some(red), wide))
+	printf("%d %d %d\n", options(some(1)), options(some(300)), options(some(red)))
+	printf("%d %d\n", lists([1, 2]), lists("a"))
+	printf("%d %d %d\n", generic(some(1)), generic(some(small)), generic(some(wide)))
+	printf("%d %d %d\n", either(some(1)), either(some(small)), either(lost))
+	printf("%d %d\n", joined(some(small), [1, 2]), joined(some(small), [wide, 2]))
+	printf("%d %d\n", changed(fun(x) => x, Pair(wide, 1)), alone(fun(x) => x, Pair(wide, 1)))
+	printf("%d %d\n", changed(fun(x) => x, id(Pair(1, 2))), alone(fun(x) => x, id(Pair(1, 2))))
+	printf("%d\n", filled([none, some(1)]))
+	printf("%d %d\n", Made(red, 5).kind, Made(red, wide).kind)
+	ret 0
+}

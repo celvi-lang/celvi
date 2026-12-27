@@ -37,7 +37,7 @@ public sealed partial class Resolver
 			return null;
 		
 		var args = new[] { left, right };
-		var resolutionSet = ResolveCallable(candidates, args, MaterializationMode.Overload);
+		var resolutionSet = ResolveCallable(candidates, args);
 		if (resolutionSet.Count != 1)
 		{
 			Diagnostics.Add(DiagnosticReporter.ReportBinaryOpMismatch(_operatorRegistry, left, node.Op, right,

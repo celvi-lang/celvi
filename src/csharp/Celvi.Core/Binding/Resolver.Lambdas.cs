@@ -149,7 +149,7 @@ public sealed partial class Resolver
 			return false;
 		
 		if (CurrentTargetType is { } target &&
-		    ResolveCallable([callable], args, MaterializationMode.Overload).HasResult)
+		    ResolveCallable([callable], args).HasResult)
 		{
 			Diagnostics.Add(new(DiagnosticSeverity.Error, node.SourceLocation,
 				HoldsDistinctClosures([callable.ReturnType, target])

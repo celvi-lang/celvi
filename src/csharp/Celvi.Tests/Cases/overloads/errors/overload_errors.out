@@ -1,0 +1,102 @@
+Hint at overload_errors.ce:7:12
+6 │ id[T]: fun(value: T) -> T => value
+7 │ made[T: new()]: fun() -> T => T()
+               ╘╛ Redundant '()'
+
+Hint at overload_errors.ce:7:20
+6 │ id[T]: fun(value: T) -> T => value
+7 │ made[T: new()]: fun() -> T => T()
+                       ╘╛ Redundant '()'
+
+Error at overload_errors.ce:45:10
+44 │ val number: i32 = 1
+45 │ val a = cases(red, 1)
+             ╘═══╛ Call to 'cases' is ambiguous
+                 | Candidate on line 9
+                 | Candidate on line 10
+
+Error at overload_errors.ce:46:10
+45 │ val a = cases(red, 1)
+46 │ val b = cases(green, "a")
+             ╘═══╛ No overload of 'cases' accepts these arguments
+
+Error at overload_errors.ce:47:10
+46 │ val b = cases(green, "a")
+47 │ val c = rows([red])
+             ╘══╛ Call to 'rows' is ambiguous
+                | Candidate on line 12
+                | Candidate on line 13
+
+Error at overload_errors.ce:47:16
+46 │ val b = cases(green, "a")
+47 │ val c = rows([red])
+                   ╘═╛ Cannot infer the type of 'red'
+
+Error at overload_errors.ce:48:10
+47 │ val c = rows([red])
+48 │ val d = calls(fun(x) => x)
+             ╘═══╛ Call to 'calls' is ambiguous
+                 | Candidate on line 15
+                 | Candidate on line 16
+
+Error at overload_errors.ce:49:10
+48 │ val d = calls(fun(x) => x)
+49 │ val e = calls(fun(x) => "a")
+             ╘═══╛ No overload of 'calls' accepts these arguments
+
+Error at overload_errors.ce:50:26
+49 │ val e = calls(fun(x) => "a")
+50 │ val f = calls(fun(x) => missing)
+                             ╘═════╛ Symbol 'missing' not found in this scope
+
+Error at overload_errors.ce:51:26
+50 │ val f = calls(fun(x) => missing)
+51 │ val g = sizes(fun(x) => missing)
+                             ╘═════╛ Symbol 'missing' not found in this scope
+
+Error at overload_errors.ce:52:26
+51 │ val g = sizes(fun(x) => missing)
+52 │ val h = sizes(fun(x) => "a")
+                             ╘═╛ Cannot convert type 'string literal' to 'i32'
+
+Error at overload_errors.ce:53:10
+52 │ val h = sizes(fun(x) => "a")
+53 │ val i = sizes(fun(x, y, z) => x)
+             ╘═══╛ No overload of 'sizes' accepts these arguments
+
+Error at overload_errors.ce:54:10
+53 │ val i = sizes(fun(x, y, z) => x)
+54 │ val j = same(id(1), "a")
+             ╘══╛ No overload of 'same' accepts these arguments
+
+Error at overload_errors.ce:55:10
+54 │ val j = same(id(1), "a")
+55 │ val k = same(id("a"), id("b"), 3)
+             ╘══╛ No overload of 'same' accepts these arguments
+
+Error at overload_errors.ce:56:16
+55 │ val k = same(id("a"), id("b"), 3)
+56 │ val l = makes(made())
+                   ╘══╛ Cannot infer 'T' for 'made'
+
+Error at overload_errors.ce:57:10
+56 │ val l = makes(made())
+57 │ val m = makes(@number)
+             ╘═══╛ No overload of 'makes' accepts these arguments
+
+Error at overload_errors.ce:58:10
+57 │ val m = makes(@number)
+58 │ val n = makes(id(true))
+             ╘═══╛ No overload of 'makes' accepts these arguments
+
+Error at overload_errors.ce:59:10
+58 │ val n = makes(id(true))
+59 │ val o = Made(red)
+             ╘═══════╛ Conversion to 'Made' is ambiguous
+
+Error at overload_errors.ce:60:10
+59 │ val o = Made(red)
+60 │ val p = Made(id(1))
+             ╘═════════╛ No constructor for 'Made' accepts argument of type 'i32'
+
+[compilation failed]

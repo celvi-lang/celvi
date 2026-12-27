@@ -36,6 +36,9 @@ twice: fun(value: i64) -> i64 => value + 2
 run: fun(f: fun[i32 -> i32], value: i32) -> i32 => f(value) + 1
 run: fun(f: fun[i64 -> i64], value: i64) -> i64 => f(value) + 2
 
+either[T]: fun(f: fun[i32 -> T], value: T) -> T => f(1)
+either: fun(f: fun[i32 -> str], value: i32) -> i32 => 0
+
 main: fun -> i32
 {
 	val fields = Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Code]]]]]]]]]]]]]]]]]]]]]]]](Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Code]]]]]]]]]]]]]]]]]]]]]]](Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Code]]]]]]]]]]]]]]]]]]]]]](Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Code]]]]]]]]]]]]]]]]]]]]](Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Code]]]]]]]]]]]]]]]]]]]](Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Code]]]]]]]]]]]]]]]]]]](Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Code]]]]]]]]]]]]]]]]]](Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Code]]]]]]]]]]]]]]]]](Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Code]]]]]]]]]]]]]]]](Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Code]]]]]]]]]]]]]]](Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Code]]]]]]]]]]]]]](Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Code]]]]]]]]]]]]](Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Code]]]]]]]]]]]](Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Code]]]]]]]]]]](Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Code]]]]]]]]]](Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Code]]]]]]]]](Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Code]]]]]]]](Pair[Pair[Pair[Pair[Pair[Pair[Pair[Code]]]]]]](Pair[Pair[Pair[Pair[Pair[Pair[Code]]]]]](Pair[Pair[Pair[Pair[Pair[Code]]]]](Pair[Pair[Pair[Pair[Code]]]](Pair[Pair[Pair[Code]]](Pair[Pair[Code]](Pair[Code](Code(1)))))))))))))))))))))))))
@@ -45,9 +48,11 @@ main: fun -> i32
 	val wide: i64 = twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(1))))))))))))))))))))))))))))))
 	val chained = Link(1).next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next()
 	val lambdas: i32 = run(fun(n9) => run(fun(n8) => run(fun(n7) => run(fun(n6) => run(fun(n5) => run(fun(n4) => run(fun(n3) => run(fun(n2) => run(fun(n1) => run(fun(n0) => n0, 1), 1), 1), 1), 1), 1), 1), 1), 1), 1)
+	val mismatches = either(fun(x) => either(fun(x) => either(fun(x) => either(fun(x) => either(fun(x) => either(fun(x) => either(fun(x) => either(fun(x) => either(fun(x) => either(fun(x) => either(fun(x) => either(fun(x) => either(fun(x) => either(fun(x) => either(fun(x) => either(fun(x) => either(fun(x) => either(fun(x) => either(fun(x) => either(fun(x) => either(fun(x) => either(fun(x) => either(fun(x) => either(fun(x) => either(fun(x) => either(fun(x) => either(fun(x) => either(fun(x) => either(fun(x) => either(fun(x) => 1, 1), 1), 1), 1), 1), 1), 1), 1), 1), 1), 1), 1), 1), 1), 1), 1), 1), 1), 1), 1), 1), 1), 1), 1), 1), 1), 1), 1), 1), 1)
 	val rows = [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[7]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]
 	val cell = rows[0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0]
 	printf("%d %d\n", fields.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value, statics.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value)
 	printf("%d %d %lld %d %d %d\n", links.value, overloads, wide, chained.value, lambdas, cell)
+	printf("%d\n", mismatches)
 	ret 0
 }

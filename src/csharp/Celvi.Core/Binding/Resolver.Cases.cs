@@ -50,8 +50,7 @@ public sealed partial class Resolver
 	{
 		var named = FindNamedCase(definition, member.Text);
 		var shape = CreateShape(named is null ? [] : _typePool.GetPayloadTypes(definition, named), definition);
-		var args = ResolveArguments(call?.Arguments ?? [], [shape], out _, values => AcceptsInferred(shape, values),
-			(_, values) => AcceptsInferred(shape, values));
+		var args = Choose(call?.Arguments ?? [], [shape], (_, values) => RateInferred(shape, values)).Arguments;
 		
 		if (FindCase(definition, member) is not { } enumCase || AnyInvalid(args))
 			return new ResolvedInvalidExpressionNode(node, CurrentTargetType);

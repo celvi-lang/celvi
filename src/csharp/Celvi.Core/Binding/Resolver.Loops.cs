@@ -110,8 +110,8 @@ public sealed partial class Resolver
 		if (bounds.All(static bound => bound.Type == NativeSymbols.Char))
 			return NativeSymbols.Char;
 		
-		var sums = Ask(() => ResolveCallable(_operatorRegistry.GetBinaryCandidates(TokenType.OpPlus), [..bounds],
-			MaterializationMode.Overload)).Value;
+		var sums = Ask(() => ResolveCallable(_operatorRegistry.GetBinaryCandidates(TokenType.OpPlus), [..bounds]))
+			.Value;
 		
 		return sums is { HasResult: true, IsAmbiguous: false } &&
 		       sums[0].Callable.ParameterTypes is [var left, var right] && left == right

@@ -1,0 +1,62 @@
+mod test
+
+Shade: enum { red, blue }
+Light: enum { red, green }
+
+id[T]: fun(value: T) -> T => value
+made[T: new()]: fun() -> T => T()
+
+cases: fun(shade: Shade, number: i32) -> i32 => 1
+cases: fun(light: Light, number: i32) -> i32 => 2
+
+rows: fun(shades: array[Shade, 1]) -> i32 => 1
+rows: fun(lights: array[Light, 1]) -> i32 => 2
+
+calls: fun(change: fun[i32 -> i32]) -> i32 => 1
+calls: fun(change: fun[i64 -> i64]) -> i32 => 2
+
+sizes: fun(change: fun[i32 -> i32]) -> i32 => 1
+sizes: fun(change: fun[i32, i32 -> i32]) -> i32 => 2
+
+same[T]: fun(first: T, second: T) -> i32 => 1
+same: fun(first: str, second: i32) -> i32 => 2
+
+makes: fun(value: i32) -> i32 => 1
+makes: fun(value: str) -> i32 => 2
+
+Made: rec
+{
+	kind: i32
+
+	new: op(shade: Shade)
+	{
+		self.kind = 1
+	}
+
+	new: op(light: Light)
+	{
+		self.kind = 2
+	}
+}
+
+main: fun -> i32
+{
+	val number: i32 = 1
+	val a = cases(red, 1)
+	val b = cases(green, "a")
+	val c = rows([red])
+	val d = calls(fun(x) => x)
+	val e = calls(fun(x) => "a")
+	val f = calls(fun(x) => missing)
+	val g = sizes(fun(x) => missing)
+	val h = sizes(fun(x) => "a")
+	val i = sizes(fun(x, y, z) => x)
+	val j = same(id(1), "a")
+	val k = same(id("a"), id("b"), 3)
+	val l = makes(made())
+	val m = makes(@number)
+	val n = makes(id(true))
+	val o = Made(red)
+	val p = Made(id(1))
+	ret 0
+}

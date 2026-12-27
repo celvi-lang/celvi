@@ -25,8 +25,9 @@ public sealed partial class Resolver
 			return rejected;
 		
 		candidates = Shape(candidates, node.Arguments);
-		var args = ResolveArguments(Unspread(node.Arguments),
-			[..candidates.Select(static candidate => CreateShape(candidate, []))], out _);
+		var (args, resolutionSet) = Choose(Unspread(node.Arguments),
+			[..candidates.Select(static candidate => CreateShape(candidate, []))],
+			(index, values) => Rate(candidates[index], values));
 		
 		if (IsInvalid(target) || AnyInvalid(args) || TypePool.ContainsInvalid(callee.Type))
 			return new ResolvedInvalidExpressionNode(node, CurrentTargetType);
@@ -34,8 +35,6 @@ public sealed partial class Resolver
 		if (target.Type is not FunctionType functionType)
 			return Error(node, $"Cannot call a value of type '{DescribeWrittenType(callee)}'", CurrentTargetType,
 				node.Target);
-		
-		var resolutionSet = ResolveCallable(candidates, args, MaterializationMode.Overload);
 		
 		if (!resolutionSet.HasResult && candidates is [var only] &&
 		    ReportSingleMismatch(node, node.Target is VarExpressionNode or AccessExpressionNode

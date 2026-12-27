@@ -98,7 +98,7 @@ public sealed partial class Resolver
 			.OfType<ICallable>()
 			.ToArray();
 		
-		var resolutions = ResolveCallable(candidates, args, MaterializationMode.Overload);
+		var resolutions = ResolveCallable(candidates, args);
 		isAmbiguous = resolutions.IsAmbiguous;
 		if (!resolutions.HasResult || isAmbiguous)
 			return null;

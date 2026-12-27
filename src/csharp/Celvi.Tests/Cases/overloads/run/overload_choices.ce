@@ -1,0 +1,83 @@
+mod test
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Shade: enum { red, blue }
+
+Opt[T]: enum
+{
+	none
+	some(value: T)
+}
+
+Pair[T]: rec
+{
+	first: T
+	second: T
+}
+
+Meters: rec
+{
+	value: i64
+
+	as: op(value: i32) -> Meters => Meters(i64(value))
+}
+
+id[T]: fun(value: T) -> T => value
+opt[T]: fun(value: T) -> Opt[T] => Opt[T].some(value)
+
+plain: fun(value: i32) -> i32 => 32
+plain: fun(value: i64) -> i32 => 64
+plain: fun(value: f32) -> i32 => 320
+plain[T]: fun(value: imm[T]) -> i32 => 1
+plain[T]: fun(value: Opt[T]) -> i32 => 2
+
+narrow: fun(value: u8) -> i32 => 8
+narrow: fun(value: i64) -> i32 => 64
+narrow: fun(value: str) -> i32 => 3
+
+options: fun(value: Opt[u8]) -> i32 => 8
+options: fun(value: Opt[i64]) -> i32 => 64
+options: fun(value: Opt[Shade]) -> i32 => 4
+
+pairs: fun(value: Pair[u8]) -> i32 => 8
+pairs: fun(value: Pair[f64]) -> i32 => 640
+
+arrays: fun(value: array[u8, 2]) -> i32 => 8
+arrays: fun(value: array[i64, 2]) -> i32 => 64
+arrays: fun(value: array[Shade, 2]) -> i32 => 4
+
+calls: fun(change: fun[i32 -> i32]) -> i32 => 32
+calls: fun(change: fun[i32 -> str]) -> i32 => 3
+calls: fun(change: fun[i32, i32 -> i32]) -> i32 => 5
+
+results: fun(change: fun[i32 -> u8]) -> i32 => 8
+results: fun(change: fun[i32 -> i64]) -> i32 => 64
+
+mixed[T]: fun(first: T, second: T) -> i32 => 6
+mixed: fun(first: Meters, second: str) -> i32 => 7
+
+spreads[T]: fun(value: T, change: fun[T -> T]) -> usize => sizeOf(T)
+spreads[T]: fun(value: T, change: fun[T, T -> T]) -> usize => sizeOf(T) + 100
+
+main: fun -> i32
+{
+	val number: i32 = 1
+	val wide: i64 = 1
+	val open = 1
+	val flag = number == 1
+	printf("%d %d %d %d\n", plain(1), plain(5000000000), plain(wide), plain(1.5))
+	printf("%d %d %d\n", plain(@number), plain(opt(1)), plain(match flag { true => id(1), else => 2 }))
+	printf("%d %d %d\n", narrow(1), narrow(300), narrow(id("a")))
+	printf("%d %d %d %d\n", narrow(id(1)), narrow(open), narrow(id(5000000000)), narrow(number))
+	printf("%d %d\n", options(some(1)), options(opt(300)))
+	printf("%d %d %d\n", options(opt(wide)), options(Opt.some(1)), options(some(wide)))
+	printf("%d %d\n", pairs(Pair(1, 2)), pairs(Pair(1.5, 2.0)))
+	printf("%d %d %d %d\n", arrays([1, 2]), arrays([300, 2]), arrays([red, blue]), arrays([id(300), 2]))
+	printf("%d %d %d\n", calls(fun(x) => x), calls(fun(x) => "a"), calls(fun(x, y) => x + y))
+	printf("%d %d\n", calls(fun(x) => plain(x)), calls(fun(x) => id(1)))
+	printf("%d %d\n", results(fun(x) => 1), results(fun(x) => 300))
+	printf("%d %d\n", mixed(1, id(5000000000)), mixed(number, "a"))
+	printf("%d %d\n", i32(spreads(1, fun(x) => x)), i32(spreads(wide, fun(x, y) => x + y)))
+	ret 0
+}

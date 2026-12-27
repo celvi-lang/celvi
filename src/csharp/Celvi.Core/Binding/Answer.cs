@@ -27,6 +27,8 @@ public sealed record SizeCheck
 
 public sealed class Findings
 {
+	public static Findings None { get; } = new();
+	
 	private readonly List<object> _items = [];
 	private readonly List<(DiagnosticList List, DiagnosticTarget Outer)> _listened = [];
 	

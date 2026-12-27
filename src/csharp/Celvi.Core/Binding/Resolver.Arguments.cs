@@ -9,92 +9,16 @@ namespace Celvi.Core.Binding;
 
 public sealed partial class Resolver
 {
-	private IResolvedExpressionNode[] ResolveArguments(ImmutableArray<IExpressionNode> nodes,
-		IReadOnlyList<CallShape> shapes, out bool isAmbiguous,
-		Func<IResolvedExpressionNode[], bool>? succeeds = null,
-		Func<int, IResolvedExpressionNode[], bool>? accepts = null, IResolvedExpressionNode? first = null)
-	{
-		var values = ResolveArgumentValues(nodes, shapes, out isAmbiguous, succeeds, accepts, first);
-		if (_callArguments.Count > 0)
-			_callArguments[^1] = values;
-		
-		return values;
-	}
-	
-	private IResolvedExpressionNode[] ResolveArgumentValues(ImmutableArray<IExpressionNode> nodes,
-		IReadOnlyList<CallShape> shapes, out bool isAmbiguous, Func<IResolvedExpressionNode[], bool>? succeeds,
-		Func<int, IResolvedExpressionNode[], bool>? accepts, IResolvedExpressionNode? first)
-	{
-		isAmbiguous = false;
-		var values = new IResolvedExpressionNode?[nodes.Length];
-		var deferred = new List<int>();
-		for (var i = 0; i < nodes.Length; i++)
-		{
-			if (i == 0 && first is not null)
-				values[i] = first;
-			else if (IsDeferred(nodes[i]))
-				deferred.Add(i);
-			else
-				values[i] = VisitArgument(nodes[i], ParameterTypesAt(shapes, i));
-		}
-		
-		if (deferred.Count == 0)
-			return values!;
-		
-		if (succeeds is null || accepts is null ||
-		    shapes.Count < 2 && shapes.All(static shape => shape.Open.IsEmpty))
-			return VisitAll();
-		
-		var tried = Ask(VisitAll);
-		var resolved = tried.Value;
-		if (AnyInvalid(resolved) || Ask(() => succeeds(resolved)).Value &&
-		    (shapes.Count < 2 || !deferred.Any(i => resolved[i] is ResolvedCaseNameExpressionNode)))
-			return Use(tried);
-		
-		var retries = FindRetries(nodes, shapes, resolved, deferred, accepts, true);
-		if (retries.Count == 0)
-			retries = FindRetries(nodes, shapes, resolved, deferred, accepts, false);
-		
-		var cheapest = retries.Select(static retry => retry.Cost).DefaultIfEmpty().Min();
-		var best = retries.Where(retry => retry.Cost == cheapest).ToList();
-		if (best is not [var (shape, hints, _)])
-		{
-			isAmbiguous = best.Select(static retry => retry.Shape).Distinct().Count() > 1;
-			return Use(tried);
-		}
-		
-		foreach (var i in deferred)
-		{
-			resolved[i] = FindLambda(nodes[i]) is { } lambda
-				? VisitLambdaArgument(lambda, i, [shapes[shape]], resolved)
-				: VisitDeferred(nodes[i], i, [shapes[shape]], [hints[i]]);
-			
-			if (resolved[i] is ResolvedCaseNameExpressionNode && (hints[i] ?? ExpectedAt(shapes[shape], resolved, i)) is
-			    EnumSymbol target)
-				resolved[i] = MaterializeExpression(resolved[i], target);
-		}
-		
-		return resolved;
-		
-		IResolvedExpressionNode[] VisitAll()
-		{
-			foreach (var i in deferred)
-				values[i] = FindLambda(nodes[i]) is { } lambda
-					? VisitLambdaArgument(lambda, i, shapes, values)
-					: VisitDeferred(nodes[i], i, shapes,
-					[
-						..shapes.Select(shape =>
-							ExpectedAt(shape, values, i) ?? ExpectArrayLiteral(shape, values, i, nodes[i]) ??
-							ExpectMatchedFunction(shape, values, i, nodes[i]))
-					]);
-			
-			return [..values.Select(static value => value!)];
-		}
-	}
-	
 	private IResolvedExpressionNode VisitDeferred(IExpressionNode node, int index, IReadOnlyList<CallShape> shapes,
-		IReadOnlyList<TypeSymbol?> expected)
+		IReadOnlyList<IResolvedExpressionNode?> values, IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol>? chosen)
 	{
+		TypeSymbol?[] expected =
+		[
+			..shapes.Select(shape => ExpectedAt(shape, values, index, chosen) ??
+			                         ExpectArrayLiteral(shape, values, index, node) ??
+			                         ExpectMatchedFunction(shape, values, index, node))
+		];
+		
 		if (FindOpenCaseEnum(node, index, shapes, expected) is { } definition)
 		{
 			var call = (CallExpressionNode)node;
@@ -106,10 +30,7 @@ public sealed partial class Resolver
 			.Select((shape, i) => expected[i] ?? (index < shape.Parameters.Count ? shape.Parameters[index] : null))
 			.OfType<TypeSymbol>();
 		
-		var hint = expected.All(static type => type is not null) && expected.Distinct().Count() == 1
-			? expected[0]
-			: null;
-		
+		var hint = expected.ToOrderedSet() is [var shared] ? shared : null;
 		return VisitArgument(node, types, new(hint, true));
 	}
 	
@@ -166,131 +87,6 @@ public sealed partial class Resolver
 		_ => FindOpenLocal(node)?.Lambda is { } held ? held with { Node = node } : null
 	};
 	
-	private List<(int Shape, TypeSymbol?[] Hints, int Cost)> FindRetries(ImmutableArray<IExpressionNode> nodes,
-		IReadOnlyList<CallShape> shapes, IResolvedExpressionNode[] values, List<int> deferred,
-		Func<int, IResolvedExpressionNode[], bool> accepts, bool checksBodies)
-	{
-		var settled = values.Select((value, i) => deferred.Contains(i) ? null : value).ToArray();
-		var retries = new List<(int Shape, TypeSymbol?[] Hints, int Cost)>();
-		for (var index = 0; index < shapes.Count; index++)
-		{
-			foreach (var hints in FindHintOptions(nodes, shapes[index], values, settled, deferred))
-			{
-				if (!retries.Any(retry => retry.Hints.SequenceEqual(hints)) && Fit(index, hints) is { } cost)
-					retries.Add((index, hints, cost));
-			}
-		}
-		
-		return retries;
-		
-		int? Fit(int index, TypeSymbol?[] hints) => Ask(() =>
-		{
-			var trial = values.ToArray();
-			var isInvalid = Ask(() =>
-			{
-				foreach (var i in deferred)
-					trial[i] = FindLambda(nodes[i]) is { } lambda
-						? VisitLambdaArgument(lambda, i, [shapes[index]], trial, true, checksBodies)
-						: VisitDeferred(nodes[i], i, [shapes[index]], [hints[i]]);
-				
-				return AnyInvalid(trial);
-			});
-			
-			return isInvalid.Value || isInvalid.HasErrors || !accepts(index, trial)
-				? (int?)null
-				: deferred
-					.Select(i => FindLambda(nodes[i]) is { } lambda
-						? FindLambdaDistance(lambda, trial, shapes[index], i) ?? 0
-						: FindCaseDistance(nodes[i], values[i], trial[i], shapes[index], i) ??
-						  LiteralDistance(values[i].Type, trial[i].Type))
-					.Aggregate(0, AddCosts);
-		}).Value;
-	}
-	
-	private int? FindCaseDistance(IExpressionNode node, IResolvedExpressionNode value, IResolvedExpressionNode trial,
-		CallShape shape, int index)
-	{
-		if (value is not ResolvedCaseNameExpressionNode)
-			return null;
-		
-		var chosen = trial.Type is EnumSymbol ? trial.Type
-			: index < shape.Parameters.Count && IsKnown(shape.Parameters[index], shape.Open) ? shape.Parameters[index]
-			: null;
-		
-		if (chosen is not EnumSymbol enumType)
-			return null;
-		
-		if (enumType is not { IsGenericInstance: true, OriginalDefinition: EnumSymbol definition } ||
-		    node is not CallExpressionNode { Target: VarExpressionNode callee } call)
-			return 0;
-		
-		var natural = VisitInferredEnumCase(callee.Identifier, definition.Name, callee.Identifier.SourceLocation,
-			definition, call, node);
-		
-		return IsInvalid(natural) ? null : LiteralDistance(natural.Type, enumType);
-	}
-	
-	private int? FindLambdaDistance(LambdaArgument lambda, IResolvedExpressionNode[] trial, CallShape shape,
-		int index)
-	{
-		if (lambda.Syntax is not { ExpressionBody: not null, ReturnType: null } ||
-		    ExpectLambda(shape, trial, index, ResolveAnnotations(lambda)) is not { } target)
-			return null;
-		
-		var natural = Ask(() => ResolveIn(lambda.Context, () =>
-			ResolveLambda(lambda.Syntax, target, false, true, shape.Open)).Type);
-		
-		return !natural.HasErrors && natural.Value is FunctionGroupType { Functions: [var function] }
-			? LiteralDistance(function.Signature.ReturnType, target.ReturnType)
-			: null;
-	}
-	
-	private static int LiteralDistance(TypeSymbol natural, TypeSymbol chosen) => (natural, chosen) switch
-	{
-		_ when natural == chosen => 0,
-		(NamedTypeSymbol n, NamedTypeSymbol c) when n.Definition == c.Definition =>
-			n.TypeArguments.Zip(c.TypeArguments, LiteralDistance).Aggregate(0, AddCosts),
-		(ArrayType n, ArrayType c) when n.Length == c.Length && n.LengthParameter == c.LengthParameter =>
-			LiteralDistance(n.ElementType, c.ElementType),
-		_ => FindLiteralType(natural)?.MaterializationCost(chosen, MaterializationMode.Overload) ?? int.MaxValue
-	};
-	
-	private static UntypedType? FindLiteralType(TypeSymbol type) => type switch
-	{
-		IntegerType => UntypedIntegerType.Instance,
-		FloatType => UntypedFloatType.Instance,
-		StringType => UntypedStringType.Instance,
-		PointerType => UntypedNullType.Instance,
-		_ => null
-	};
-	
-	private static int AddCosts(int first, int second) =>
-		first == int.MaxValue || second == int.MaxValue ? int.MaxValue : first + second;
-	
-	private IEnumerable<TypeSymbol?[]> FindHintOptions(ImmutableArray<IExpressionNode> nodes, CallShape shape,
-		IResolvedExpressionNode[] values, IResolvedExpressionNode?[] settled, List<int> deferred)
-	{
-		List<IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol>?> choices = [null];
-		var result = _inference.Infer(shape.Open, CreateInferenceInputs(shape, values), shape.ReturnType, ExpectedType,
-			shape.Outer);
-		
-		if (result.Conflicted is { } parameter)
-			choices.AddRange(result.Candidates.Select(candidate =>
-				new Dictionary<TypeParameterSymbol, TypeSymbol> { [parameter] = candidate }));
-		
-		foreach (var choice in choices)
-		{
-			var hints = new TypeSymbol?[values.Length];
-			foreach (var i in deferred)
-				hints[i] = ExpectedAt(shape, settled, i, choice) ?? (FindLambda(nodes[i]) is { } lambda
-					? ExpectLambda(shape, settled, i, ResolveAnnotations(lambda))
-					: null);
-			
-			if (deferred.Any(i => hints[i] is not null))
-				yield return hints;
-		}
-	}
-	
 	private TypeSymbol? ExpectedAt(CallShape shape, IReadOnlyList<IResolvedExpressionNode?> values, int index,
 		IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol>? chosen = null)
 	{
@@ -323,15 +119,14 @@ public sealed partial class Resolver
 		.ToDictionary(static entry => entry.Parameter, static entry => entry.Type!);
 	
 	private IResolvedExpressionNode VisitLambdaArgument(LambdaArgument lambda, int index,
-		IReadOnlyList<CallShape> shapes, IReadOnlyList<IResolvedExpressionNode?> values, bool isTrial = false,
-		bool checksBody = false)
+		IReadOnlyList<CallShape> shapes, IReadOnlyList<IResolvedExpressionNode?> values)
 	{
 		var node = lambda.Syntax;
 		var settled = values.Select((value, i) => i == index ? null : value).ToList();
 		var annotations = ResolveAnnotations(lambda);
 		if (annotations.Types.Any(static type => type is InvalidType) || annotations.ReturnType is InvalidType)
 		{
-			if (!isTrial && lambda.Node == node)
+			if (lambda.Node == node)
 				ReportAnnotations(node);
 			
 			return new ResolvedInvalidExpressionNode(node);
@@ -356,8 +151,8 @@ public sealed partial class Resolver
 			: ResolveFor(target?.Type, target?.Open ?? []);
 		
 		IResolvedExpressionNode ResolveFor(TypeSymbol? type, ImmutableArray<TypeParameterSymbol> open) =>
-			lambda.Node == node || isTrial && !checksBody
-				? ResolveIn(lambda.Context, () => ResolveLambda(node, type, !isTrial || checksBody, open: open))
+			lambda.Node == node
+				? ResolveIn(lambda.Context, () => ResolveLambda(node, type, open: open))
 				: VisitArgument(lambda.Node, ParameterTypesAt(shapes, index), new(type, true)
 				{
 					Open = type is null || IsKnown(type, open) ? [] : open
@@ -536,23 +331,18 @@ public sealed partial class Resolver
 	private static CallShape CreateShape(ImmutableArray<TypeSymbol> parameters, NamedTypeSymbol definition) =>
 		new(parameters, definition.TypeParameters, definition, [..parameters.Select(static _ => ParameterMode.Value)]);
 	
-	private bool AcceptsInferred(CallShape shape, IResolvedExpressionNode[] args)
+	private CallableResolution? RateInferred(CallShape shape, IResolvedExpressionNode[] args)
 	{
-		if (args.Length != shape.Parameters.Count)
-			return false;
-		
 		var result = _inference.Infer(shape.Open, CreateInferenceInputs(shape, args), shape.ReturnType, ExpectedType,
 			shape.Outer);
 		
 		if (!result.Succeeded ||
 		    ReportConstraintViolation(shape.Open, result.Arguments, _ => SourceLocation.None) is not null)
-			return false;
+			return null;
 		
 		var map = TypePool.CreateMap(shape.Open, result.Arguments);
-		return args
-			.Select((arg, i) => MatchArg(arg, _typePool.Substitute(shape.Parameters[i], map), shape.Modes[i],
-				MaterializationMode.Overload).Cost)
-			.All(static cost => cost != int.MaxValue);
+		return Rate(new FieldsCallable([..shape.Parameters.Select(type => _typePool.Substitute(type, map))],
+			shape.ReturnType!), args);
 	}
 	
 	private IResolvedExpressionNode VisitExpected(IExpressionNode node, Expectation expectation) =>

@@ -403,21 +403,17 @@ public sealed partial class Resolver
 		];
 	}
 	
-	private ResolutionSet ResolveConstruction(ICallable[] candidates, IResolvedExpressionNode[] args,
-		TypeSymbol? target)
+	private ResolutionSet AddConversions(ResolutionSet constructors, ConversionCallable[] conversions,
+		IResolvedExpressionNode[] args, TypeSymbol? target)
 	{
-		var construction = candidates
-			.Where(static candidate => candidate is not ConversionCallable { Info.Symbol.Kind: FunctionKind.Free })
-			.ToArray();
+		var declared = Add(conversions.Where(static conversion => conversion.Info.Symbol.Kind != FunctionKind.Free));
+		return declared.IsAmbiguous || declared.HasResult && declared[0].Callable is not ConversionCallable
+			? declared
+			: Add(conversions);
 		
-		if (construction.Length < candidates.Length)
-		{
-			var constructed = ResolveCallable(construction, args, MaterializationMode.Overload, target);
-			if (constructed.IsAmbiguous || constructed.HasResult && constructed[0].Callable is not ConversionCallable)
-				return constructed;
-		}
-		
-		return ResolveCallable(candidates, args, MaterializationMode.Overload, target);
+		ResolutionSet Add(IEnumerable<ConversionCallable> added) => added.ToArray() is [_, ..] rated
+			? Rank([..constructors.All, ..rated.Select(conversion => Rate(conversion, args, target))])
+			: constructors;
 	}
 	
 	private ConversionCallable[] FindConversionCallables(IReadOnlyList<IResolvedExpressionNode> args,

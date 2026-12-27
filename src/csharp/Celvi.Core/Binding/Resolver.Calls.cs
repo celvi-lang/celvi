@@ -189,60 +189,19 @@ public sealed partial class Resolver
 			return rejected;
 		
 		var shaped = Shape(candidates, node.Arguments);
-		var args = ResolveArguments(Unspread(node.Arguments),
-			[..shaped.Select(candidate => GetCallShape(candidate, typeArguments))], out var isAmbiguous,
-			Succeeds, Accepts);
+		var (args, resolutionSet) = Choose(Unspread(node.Arguments),
+			[..shaped.Select(candidate => GetCallShape(candidate, typeArguments))],
+			(index, values) => RateCall(shaped[index], functionName, values, typeArguments, location));
 		
 		if (AnyInvalid(args))
 			return new ResolvedInvalidExpressionNode(node, CurrentTargetType);
 		
 		var isEndless = args.Any(static arg => arg.Type is NeverType);
-		if (isAmbiguous && !isEndless)
-			return ReportAmbiguousCall(node, functionName, shaped, receiver, typeArguments);
-		
-		var failures = new List<Diagnostic>();
-		var specialized = SpecializeAll(args, failures);
-		var needsTarget = specialized.Length == 0 && failures.Count > 0 && failures.All(_inferenceFailures.Contains);
-		if (specialized.Length == 0 && shaped.Length == 1 && failures is [var failure])
-		{
-			Diagnostics.Add(AddAddresses(args, shaped, Succeeds) is { } fix ? failure with { Fixes = [fix] } : failure);
-			return new ResolvedInvalidExpressionNode(node, CurrentTargetType) { NeedsTargetType = needsTarget };
-		}
-		
-		var resolutionSet = ResolveCallable(specialized, args, MaterializationMode.Overload, CurrentTargetType);
-		
 		if (resolutionSet.IsAmbiguous && (!isEndless || !AgreesBeforeNever(resolutionSet, args)))
 			return ReportAmbiguousCall(node, functionName, shaped, receiver, typeArguments, resolutionSet);
 		
-		if (!resolutionSet.HasResult && hidden is [_, ..] &&
-		    ResolveCallable(SpecializeHidden(hidden, args), args, MaterializationMode.Overload, CurrentTargetType)
-			    .HasResult)
-			return Error(node, CurrentResolutionContext.ReportHidden(functionName, location) ??
-			                   DiagnosticReporter.ReportHidden(location, functionName,
-				                   hidden.OfType<FunctionCallable>()
-					                   .Max(static h => ModuleIndex.GetVisibility(h.Info.Symbol)),
-				                   false), CurrentTargetType);
-		
-		if (!resolutionSet.HasResult &&
-		    candidates.Any(static candidate => candidate.ParameterTypes.Any(static type => type is InvalidType)))
-			return new ResolvedInvalidExpressionNode(node, CurrentTargetType);
-		
-		if (!resolutionSet.HasResult && candidates is [var only])
-			return ReportSingleMismatch(node, functionName, only, specialized is [var single] ? single : null, args,
-				location)
-				? new ResolvedInvalidExpressionNode(node, CurrentTargetType)
-				: Error(node, $"'{functionName}' doesn't accept these arguments", CurrentTargetType, node.Target);
-		
 		if (!resolutionSet.HasResult)
-		{
-			var error = Error(node, new Diagnostic(DiagnosticSeverity.Error, node.Target.SourceLocation,
-				$"No overload of '{functionName}' accepts these arguments")
-			{
-				Fixes = AddAddresses(args, shaped, Succeeds) is { } fix ? [fix] : []
-			}, CurrentTargetType);
-			
-			return needsTarget ? new ResolvedInvalidExpressionNode(node, error.Type) { NeedsTargetType = true } : error;
-		}
+			return RejectArguments(node, functionName, candidates, shaped, args, typeArguments, hidden ?? [], location);
 		
 		var resolution = resolutionSet[0];
 		if (resolution.Callable is OperationImpl or StoreCallable)
@@ -272,31 +231,61 @@ public sealed partial class Resolver
 		
 		var result = new ResolvedFunctionCallExpressionNode(info, resolvedArgs, node);
 		return isErased ? new ResolvedErasedCallExpressionNode(result) : ApplyResultResolution(result, resolution);
-		
-		ICallable[] SpecializeHidden(ICallable[] callables, IResolvedExpressionNode[] values) =>
-		[
-			..Shape(callables, node.Arguments)
-				.Select(candidate => Specialize(candidate, functionName, values, typeArguments, location, []))
-				.OfType<ICallable>()
-		];
-		
-		ICallable[] SpecializeAll(IResolvedExpressionNode[] values, List<Diagnostic> failed) =>
-		[
-			..shaped
-				.Select(candidate => Specialize(candidate, functionName, values, typeArguments, location, failed))
-				.OfType<ICallable>()
-		];
-		
-		bool Succeeds(IResolvedExpressionNode[] values) => ResolveCallable(SpecializeAll(values, []), values,
-			MaterializationMode.Overload, CurrentTargetType).HasResult;
-		
-		bool Accepts(int index, IResolvedExpressionNode[] values) =>
-			Specialize(shaped[index], functionName, values, typeArguments, location, []) is { } callable &&
-			ResolveCallable([callable], values, MaterializationMode.Overload, CurrentTargetType).HasResult;
 	}
 	
-	private static IEnumerable<ICallable> GetCallables(ResolutionSet? tied) =>
-		tied is not { } set ? [] : Enumerable.Range(0, set.Count).Select(i => set[i].Callable);
+	private CallableResolution? RateCall(ICallable candidate, string name, IResolvedExpressionNode[] args,
+		TypeArgumentList? typeArguments, SourceLocation location) =>
+		Specialize(candidate, name, args, typeArguments, location, []) is { } callable
+			? Rate(callable, args, CurrentTargetType)
+			: null;
+	
+	private IResolvedExpressionNode RejectArguments(CallExpressionNode node, string name, ICallable[] candidates,
+		ICallable[] shaped, IResolvedExpressionNode[] args, TypeArgumentList? typeArguments, ICallable[] hidden,
+		SourceLocation location)
+	{
+		var failures = new List<Diagnostic>();
+		var specialized = shaped
+			.Select(candidate => Specialize(candidate, name, args, typeArguments, location, failures))
+			.OfType<ICallable>()
+			.ToArray();
+		
+		var needsTarget = specialized.Length == 0 && failures.Count > 0 && failures.All(_inferenceFailures.Contains);
+		if (specialized.Length == 0 && shaped.Length == 1 && failures is [var failure])
+		{
+			Diagnostics.Add(AddAddresses(args, shaped, Accepts) is { } added
+				? failure with { Fixes = [added] }
+				: failure);
+			
+			return new ResolvedInvalidExpressionNode(node, CurrentTargetType) { NeedsTargetType = needsTarget };
+		}
+		
+		if (Shape(hidden, node.Arguments).Any(candidate =>
+			    RateCall(candidate, name, args, typeArguments, location) is not null))
+			return Error(node, CurrentResolutionContext.ReportHidden(name, location) ??
+			                   DiagnosticReporter.ReportHidden(location, name,
+				                   hidden.OfType<FunctionCallable>()
+					                   .Max(static h => ModuleIndex.GetVisibility(h.Info.Symbol)),
+				                   false), CurrentTargetType);
+		
+		if (candidates.Any(static candidate => candidate.ParameterTypes.Any(static type => type is InvalidType)))
+			return new ResolvedInvalidExpressionNode(node, CurrentTargetType);
+		
+		if (candidates is [var only])
+			return ReportSingleMismatch(node, name, only, specialized is [var single] ? single : null, args, location)
+				? new ResolvedInvalidExpressionNode(node, CurrentTargetType)
+				: Error(node, $"'{name}' doesn't accept these arguments", CurrentTargetType, node.Target);
+		
+		var error = Error(node, new Diagnostic(DiagnosticSeverity.Error, node.Target.SourceLocation,
+			$"No overload of '{name}' accepts these arguments")
+		{
+			Fixes = AddAddresses(args, shaped, Accepts) is { } fix ? [fix] : []
+		}, CurrentTargetType);
+		
+		return needsTarget ? new ResolvedInvalidExpressionNode(node, error.Type) { NeedsTargetType = true } : error;
+		
+		bool Accepts(IResolvedExpressionNode[] values) =>
+			shaped.Any(candidate => RateCall(candidate, name, values, typeArguments, location) is not null);
+	}
 	
 	private static IEnumerable<string> DescribeCandidates(SourceLocation location,
 		IEnumerable<ICallable> candidates) => candidates
@@ -318,10 +307,10 @@ public sealed partial class Resolver
 	
 	private ResolvedInvalidExpressionNode ReportAmbiguousCall(CallExpressionNode node, string functionName,
 		ICallable[] shaped, IResolvedExpressionNode? receiver, TypeArgumentList? typeArguments,
-		ResolutionSet? tied = null)
+		ResolutionSet tied)
 	{
 		if (!node.Arguments.Any(IsDeferred))
-			return ReportAmbiguity(node, functionName, GetCallables(tied));
+			return ReportAmbiguity(node, functionName, tied.All.Select(static option => option.Callable));
 		
 		var succeeded = new List<ICallable>();
 		var failures = new List<List<Diagnostic>>();
@@ -335,7 +324,8 @@ public sealed partial class Resolver
 		}
 		
 		if (succeeded.Count > 0)
-			return ReportAmbiguity(node, functionName, succeeded.Count > 1 ? succeeded : GetCallables(tied));
+			return ReportAmbiguity(node, functionName,
+				succeeded.Count > 1 ? succeeded : tied.All.Select(static option => option.Callable));
 		
 		var shared = failures[0]
 			.FirstOfEach(static diagnostic => (diagnostic.SourceLocation, diagnostic.Message))

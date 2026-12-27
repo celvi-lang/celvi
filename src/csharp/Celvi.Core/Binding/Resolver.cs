@@ -395,7 +395,7 @@ public sealed partial class Resolver : IStatementNodeVisitor<IResolvedStatementN
 		Ambiguous
 	}
 	
-	private readonly record struct CallableResolution
+	private sealed record CallableResolution
 	(
 		ICallable Callable,
 		CallableCost Cost,
@@ -447,24 +447,16 @@ public sealed partial class Resolver : IStatementNodeVisitor<IResolvedStatementN
 		}
 	}
 	
-	private readonly struct ResolutionSet
+	private readonly struct ResolutionSet(IEnumerable<CallableResolution> resolutions)
 	{
 		public static ResolutionSet None => default;
-		public static ResolutionSet Single(CallableResolution resolution) => new(resolution);
-		public static ResolutionSet Ambiguous(params IEnumerable<CallableResolution> resolutions) => new(resolutions);
-		
-		public int Count { get; }
+		public int Count => _resolutions.IsDefault ? 0 : _resolutions.Length;
 		public bool IsAmbiguous => Count > 1;
 		public bool HasResult => Count > 0;
-		public CallableResolution this[int index] => _resolutions.IsDefaultOrEmpty ? default : _resolutions[index];
+		public CallableResolution this[int index] => _resolutions[index];
+		public IEnumerable<CallableResolution> All => _resolutions.IsDefault ? [] : _resolutions;
 		
-		private readonly ImmutableArray<CallableResolution> _resolutions;
-		
-		private ResolutionSet(params IEnumerable<CallableResolution> resolutions)
-		{
-			_resolutions = resolutions.ToImmutableArray();
-			Count = _resolutions.Length;
-		}
+		private readonly ImmutableArray<CallableResolution> _resolutions = [..resolutions];
 	}
 	
 	private sealed record CallShape

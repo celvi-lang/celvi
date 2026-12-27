@@ -72,7 +72,7 @@ public sealed partial class Resolver
 				
 				var candidates = _operatorRegistry.GetUnaryCandidates(op.Type);
 				var operandArray = new[] { operand };
-				var resolutionSet = ResolveCallable(candidates, operandArray, MaterializationMode.Overload);
+				var resolutionSet = ResolveCallable(candidates, operandArray);
 				
 				if (resolutionSet.IsAmbiguous)
 					return Error(node, $"Operation '{op.Text}' on '{operand.Type.Name}' is ambiguous",
@@ -462,7 +462,7 @@ public sealed partial class Resolver
 				node);
 		
 		var args = new[] { left, right };
-		var resolutionSet = ResolveCallable(candidates, args, MaterializationMode.Overload);
+		var resolutionSet = ResolveCallable(candidates, args);
 		if (resolutionSet.IsAmbiguous)
 			return Error(node,
 				$"Operation '{op.Text}' between '{left.Type.Name}' and '{right.Type.Name}' is ambiguous",
@@ -541,7 +541,7 @@ public sealed partial class Resolver
 				.OfType<ICallable>()
 		];
 		
-		var resolutionSet = ResolveCallable(candidates, args, MaterializationMode.Overload);
+		var resolutionSet = ResolveCallable(candidates, args);
 		if (resolutionSet.IsAmbiguous)
 			return Error(node, $"Operation '{name}' between '{left.Type.Name}' and '{right.Type.Name}' is ambiguous",
 				CurrentTargetType);
@@ -604,7 +604,7 @@ public sealed partial class Resolver
 				.OfType<ICallable>()
 		];
 		
-		var resolutionSet = ResolveCallable(candidates, [right], MaterializationMode.Overload);
+		var resolutionSet = ResolveCallable(candidates, [right]);
 		if (resolutionSet.IsAmbiguous)
 			return Error(node, $"Operation '{name}' between '{left.Type.Name}' and '{right.Type.Name}' is ambiguous",
 				CurrentTargetType);
@@ -683,7 +683,7 @@ public sealed partial class Resolver
 					declared.Select(static entry => entry.Method.Function)), CurrentTargetType);
 			
 			var resolutionSet = visible.Length > 0
-				? ResolveCallable(visible, args, MaterializationMode.Overload)
+				? ResolveCallable(visible, args)
 				: default;
 			
 			if (visible.Length == 0 || !resolutionSet.HasResult && !resolutionSet.IsAmbiguous)
@@ -726,8 +726,7 @@ public sealed partial class Resolver
 	}
 	
 	private ResolutionSet ResolveBuiltInLink(Token op, IResolvedExpressionNode[] args) =>
-		ResolveCallable(_operatorRegistry.GetBinaryCandidates(op.Type), args, MaterializationMode.Overload,
-			NativeSymbols.Bool);
+		ResolveCallable(_operatorRegistry.GetBinaryCandidates(op.Type), args, NativeSymbols.Bool);
 	
 	private IResolvedExpressionNode MaterializeChainOperand(IResolvedExpressionNode operand, TypeSymbol target)
 	{

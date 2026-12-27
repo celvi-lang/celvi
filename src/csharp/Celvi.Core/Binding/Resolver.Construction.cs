@@ -104,8 +104,7 @@ public sealed partial class Resolver
 				CreateShape(new ConversionCallable(info, record), GetOpenTypeParameters(info)))
 		];
 		
-		var isAmbiguous = false;
-		var tried = Ask(() => ResolveArguments(Unspread(node.Arguments), shapes, out isAmbiguous, Succeeds, null,
+		var tried = Ask(() => VisitArguments(Unspread(node.Arguments), shapes,
 			argument is ArrayExpressionNode ? VisitHinted(argument, record) : null));
 		
 		var args = tried.Value;
@@ -114,19 +113,13 @@ public sealed partial class Resolver
 			return null;
 		
 		Use(tried);
-		if (isAmbiguous)
-			return Error(node, $"Conversion to '{record.Name}' is ambiguous", record, node);
-		
-		var resolutionSet = ResolveConstruction([..memberwise, ..conversions], args, record);
+		var resolutionSet = AddConversions(ResolveCallable(memberwise, args, record), conversions, args, record);
 		if (resolutionSet.IsAmbiguous)
 			return Error(node, $"Conversion to '{record.Name}' is ambiguous", record, node);
 		
 		return resolutionSet is { HasResult: true } && resolutionSet[0].Callable is ConversionCallable conversion
 			? CallConversion(conversion.Info, ApplyArgumentResolution(args, resolutionSet[0])[0], node)
 			: VisitRecordConstruction(node, record, args);
-		
-		bool Succeeds(IResolvedExpressionNode[] values) =>
-			ResolveConstruction([..memberwise, ..FindConversionCallables(values, record)], values, record).HasResult;
 	}
 	
 	private IResolvedExpressionNode VisitRecordConstruction(CallExpressionNode node, RecordSymbol record,
@@ -218,15 +211,17 @@ public sealed partial class Resolver
 			? [..callables.Select(static callable => CreateShape(callable, GetOwnerParameters(callable.ReturnType)))]
 			: [CreateShape([..fields.Select(GetMemberType)], definition)];
 		
-		var args = ResolveArguments(Unspread(node.Arguments), shapes, out var isAmbiguous, Succeeds, Accepts);
+		var (args, set) = Choose(Unspread(node.Arguments), shapes, (index, values) => constructors.Count == 0
+			? RateInferred(shapes[index], values)
+			: InstantiateConstructor(definition, callables[index], values, name, location, []) is { } callable
+				? Rate(callable, values)
+				: null);
+		
 		if (AnyInvalid(args))
 			return new ResolvedInvalidExpressionNode(node, CurrentTargetType);
 		
-		if (isAmbiguous)
-			return Error(node, $"Conversion to '{definition.Name}' is ambiguous", CurrentTargetType, node);
-		
 		if (constructors.Count > 0)
-			return ResolveInferredConstructor(node, definition, name, args, constructors, accessible, callables);
+			return ResolveInferredConstructor(node, definition, name, args, set, constructors, accessible, callables);
 		
 		if (args.Length != fields.Length && args.Length > 0)
 			return VisitRecordConstruction(node, definition, args);
@@ -242,26 +237,11 @@ public sealed partial class Resolver
 			return new ResolvedInvalidExpressionNode(node, CurrentTargetType);
 		
 		return VisitRecordConstruction(node, instance, args);
-		
-		bool Succeeds(IResolvedExpressionNode[] values) => constructors.Count > 0
-			? ResolveCallable(InstantiateConstructors(values), values, MaterializationMode.Overload).HasResult
-			: AcceptsInferred(shapes[0], values);
-		
-		bool Accepts(int index, IResolvedExpressionNode[] values) => constructors.Count > 0
-			? InstantiateConstructor(definition, callables[index], values, name, location, []) is { } callable &&
-			  ResolveCallable([callable], values, MaterializationMode.Overload).HasResult
-			: AcceptsInferred(shapes[0], values);
-		
-		ICallable[] InstantiateConstructors(IResolvedExpressionNode[] values) =>
-		[
-			..callables
-				.Select(callable => InstantiateConstructor(definition, callable, values, name, location, []))
-				.OfType<ICallable>()
-		];
 	}
 	
 	private IResolvedExpressionNode ResolveInferredConstructor(CallExpressionNode node, RecordSymbol definition,
-		string name, IResolvedExpressionNode[] args, IReadOnlyList<(FunctionInfo Info, TypeSymbol Owner)> constructors,
+		string name, IResolvedExpressionNode[] args, ResolutionSet set,
+		IReadOnlyList<(FunctionInfo Info, TypeSymbol Owner)> constructors,
 		(FunctionInfo Info, TypeSymbol Owner)[] accessible, ReceiverCallable[] callables)
 	{
 		if (accessible.Length == 0)
@@ -283,7 +263,7 @@ public sealed partial class Resolver
 			return new ResolvedInvalidExpressionNode(node, CurrentTargetType);
 		}
 		
-		return ResolveConstructorCall(node, definition, args, candidates, null);
+		return ResolveConstructorCall(node, definition, args, candidates, set, null);
 	}
 	
 	private ReceiverCallable? InstantiateConstructor(RecordSymbol definition, ReceiverCallable callable,
@@ -364,9 +344,8 @@ public sealed partial class Resolver
 			firstArg = VisitHinted(literal, targetType);
 		
 		var shapes = ctorCandidates.Select(static candidate => CreateShape(candidate, [])).ToArray();
-		var args = ResolveArguments(Unspread(node.Arguments), shapes, out var isAmbiguous,
-			values => Accepts(ctorCandidates, values), (index, values) => Accepts([ctorCandidates[index]], values),
-			firstArg);
+		var (args, set) = Choose(Unspread(node.Arguments), shapes,
+			(index, values) => Rate(ctorCandidates[index], values, targetType), firstArg);
 		
 		if (AnyInvalid(args))
 			return new ResolvedInvalidExpressionNode(node, targetType);
@@ -375,29 +354,22 @@ public sealed partial class Resolver
 			return Error(node, ReportHiddenMember(node.SourceLocation, "new",
 				constructors.Select(static info => info.Symbol)), targetType);
 		
-		if (isAmbiguous)
-			return Error(node, $"Conversion to '{targetType.Name}' is ambiguous", targetType, node);
-		
 		if (targetType is PointerType { BaseType: DynType } && args is [var pointer] &&
 		    ConvertToDyn(pointer, targetType) is { } converted)
 			return converted;
 		
-		return ResolveConstructorCall(node, targetType, args, ctorCandidates, targetType);
-		
-		bool Accepts(ICallable[] candidates, IResolvedExpressionNode[] values) =>
-			ResolveCallable(candidates, values, MaterializationMode.Overload, targetType).HasResult;
+		return ResolveConstructorCall(node, targetType, args, ctorCandidates, set, targetType);
 	}
 	
-	private IResolvedExpressionNode[] LendForWritableView(IResolvedExpressionNode[] args, ICallable[] ctorCandidates,
-		TypeSymbol targetType, TypeSymbol? target)
+	private IResolvedExpressionNode[] LendForWritableView(IResolvedExpressionNode[] args, TypeSymbol targetType,
+		TypeSymbol? target)
 	{
 		if (args is not [var only] || only is ResolvedMutArgumentExpressionNode || IsInvalid(only))
 			return args;
 		
 		var place = AsPlace(only);
 		if (!IsAddressable(place) || !IsWritablePlace(place) || !FindWritableViews(place.Type, targetType).Any() ||
-		    ResolveCallable([..ctorCandidates, ..FindConversionCallables(args, targetType)], args,
-			    MaterializationMode.Overload, target).HasResult)
+		    ResolveCallable(FindConversionCallables(args, targetType), args, target).HasResult)
 			return args;
 		
 		return
@@ -408,11 +380,13 @@ public sealed partial class Resolver
 	}
 	
 	private IResolvedExpressionNode ResolveConstructorCall(CallExpressionNode node, TypeSymbol targetType,
-		IResolvedExpressionNode[] args, ICallable[] ctorCandidates, TypeSymbol? target)
+		IResolvedExpressionNode[] args, ICallable[] constructors, ResolutionSet set, TypeSymbol? target)
 	{
-		args = LendForWritableView(args, ctorCandidates, targetType, target);
-		ICallable[] candidates = [..ctorCandidates, ..FindConversionCallables(args, targetType)];
-		var resolutionSet = ResolveConstruction(candidates, args, target);
+		if (!set.HasResult)
+			args = LendForWritableView(args, targetType, target);
+		
+		var conversions = FindConversionCallables(args, targetType);
+		var resolutionSet = AddConversions(set, conversions, args, target);
 		var recovery = target ?? CurrentTargetType;
 		
 		if (resolutionSet.IsAmbiguous)
@@ -424,15 +398,15 @@ public sealed partial class Resolver
 				.ToList();
 			
 			if (hidden.Count > 0 && ResolveCallable([..hidden.Select(info => new ReceiverCallable(info, targetType))],
-				    args,
-				    MaterializationMode.Overload, target).HasResult)
+				    args, target).HasResult)
 				return Error(node, ReportHiddenMember(node.SourceLocation, "new",
 					hidden.Select(static info => info.Symbol)), recovery);
 			
 			if (FindUnmetConstructor(targetType, args, target) is { } violation)
 				return Error(node, violation, recovery, node.Target.SourceLocation);
 			
-			if (candidates.Any(static candidate => candidate.ParameterTypes.Any(static type => type is InvalidType)))
+			if (constructors.Concat(conversions).Any(static candidate =>
+				    candidate.ParameterTypes.Any(static type => type is InvalidType)))
 				return new ResolvedInvalidExpressionNode(node, recovery);
 			
 			if (targetType is EnumSymbol { IsMatch: true } matchEnum && args is [var only] &&
@@ -473,8 +447,7 @@ public sealed partial class Resolver
 	
 	private DiagnosticText? FindUnmetConstructor(TypeSymbol type, IResolvedExpressionNode[] args, TypeSymbol? target) =>
 		_typePool.FindUnmetConstructors(type)
-			.Where(unmet => ResolveCallable([new ReceiverCallable(unmet.Constructor, type)], args,
-				MaterializationMode.Overload, target).HasResult)
+			.Where(unmet => Rate(new ReceiverCallable(unmet.Constructor, type), args, target) is not null)
 			.Select(static unmet => unmet.Violation)
 			.FirstOrDefault();
 }
