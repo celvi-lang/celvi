@@ -1,5 +1,4 @@
-﻿using Celvi.Core.Binding.Conversions;
-using Celvi.Core.Binding.Nodes;
+﻿using Celvi.Core.Binding.Nodes;
 using Celvi.Core.Symbols;
 using Celvi.Core.Syntax.Nodes;
 using Celvi.Core.Text;
@@ -9,110 +8,6 @@ namespace Celvi.Core.Binding;
 
 public sealed partial class Resolver
 {
-	private IResolvedExpressionNode VisitIndirectCall(CallExpressionNode node, IResolvedExpressionNode target)
-	{
-		if (survey is { } activeSurvey && target.Type is FunctionGroupType group &&
-		    !activeSurvey.GetTracked(target).IsEmpty)
-			return CallOpenFunction(node, target, group);
-		
-		if (target.Type is UntypedType)
-			target = MaterializeAsDefault(target);
-		
-		var callee = AsPlace(target);
-		target = ResolveCallTarget(callee);
-		ICallable[] candidates = target.Type is FunctionType type ? [new FunctionTypeCallable(type)] : [];
-		if (RejectSpread(node, candidates) is { } rejected)
-			return rejected;
-		
-		candidates = Shape(candidates, node.Arguments);
-		var (args, resolutionSet) = Choose(Unspread(node.Arguments),
-			[..candidates.Select(static candidate => CreateShape(candidate, []))],
-			(index, values) => Rate(candidates[index], values));
-		
-		if (IsInvalid(target) || AnyInvalid(args) || TypePool.ContainsInvalid(callee.Type))
-			return new ResolvedInvalidExpressionNode(node, CurrentTargetType);
-		
-		if (target.Type is not FunctionType functionType)
-			return Error(node, $"Cannot call a value of type '{DescribeWrittenType(callee)}'", CurrentTargetType,
-				node.Target);
-		
-		if (!resolutionSet.HasResult && candidates is [var only] &&
-		    ReportSingleMismatch(node, node.Target is VarExpressionNode or AccessExpressionNode
-			    ? GetName(node.Target)
-			    : callee.Type.Name, only, only, args, node.Target.SourceLocation))
-			return new ResolvedInvalidExpressionNode(node, CurrentTargetType);
-		
-		if (!resolutionSet.HasResult)
-			return Error(node, $"'{callee.Type.Name}' doesn't accept these arguments", CurrentTargetType,
-				node.Target);
-		
-		var resolvedArgs = ApplyArgumentResolution(args, resolutionSet[0]);
-		if (GetForm(resolutionSet[0].Callable) is { } form)
-			CompleteArguments(resolvedArgs, functionType.ParameterTypes, [], form, node);
-		
-		return new ResolvedIndirectCallExpressionNode(target, resolvedArgs, functionType, node);
-	}
-	
-	private IResolvedExpressionNode CallOpenFunction(CallExpressionNode node, IResolvedExpressionNode callee,
-		FunctionGroupType group)
-	{
-		var call = ResolveCall(node, group.FunctionName,
-			[..group.Functions.Select(static function => new FunctionCallable(function))], null);
-		
-		if (call is ResolvedFunctionCallExpressionNode { Function: var function })
-			RecordMaterialization(callee, GetNaturalType(function));
-		
-		return call;
-	}
-	
-	private IResolvedExpressionNode ResolveCallTarget(IResolvedExpressionNode callee, bool dereferences = true)
-	{
-		if (callee.Type is FunctionType)
-			return callee;
-		
-		if (_typePool.GetCallableSignatures(callee.Type) is [var signature])
-			return new ResolvedConversionExpressionNode(callee, new CallableConversion(callee.Type, signature),
-				callee.Syntax);
-		
-		return dereferences && DereferencesForCall(callee.Type)
-			? ResolveCallTarget(ResolveDereference(TokenType.OpStar, callee, callee.Syntax), false)
-			: callee;
-	}
-	
-	private bool DereferencesForCall(TypeSymbol type) =>
-		TypePool.IsFatPointer(type) || FindDereference(type, ParameterMode.Value) is not null;
-	
-	public IResolvedExpressionNode Visit(IndexerExpressionNode node)
-	{
-		if (node == placeTarget || node == storeTarget ||
-		    FindOpenLocal(node.Target) is not { Value: { } array } || !TypePool.ContainsInvalid(array.Type) ||
-		    FindOpenLocal(node) is not { } element)
-			return ResolveInstantiation(node) ?? ResolveExplicitFunctionValue(node) ?? RejectTypeValue(node) ??
-				ResolveIndexing(node, VisitIndexed(node));
-		
-		VisitNode(node.Arguments[0], NativeSymbols.UIntSize);
-		return Substitute(element);
-	}
-	
-	private IResolvedExpressionNode VisitIndexed(IndexerExpressionNode node)
-	{
-		if (node != placeTarget)
-			return VisitNode(node.Target);
-		
-		placeTarget = node.Target;
-		var target = VisitNode(node.Target);
-		placeTarget = node;
-		return target;
-	}
-	
-	private IResolvedExpressionNode? RejectTypeValue(IndexerExpressionNode node) =>
-		node.Target is VarExpressionNode or AccessExpressionNode &&
-		CurrentResolutionContext.TryResolveExpressionAsType(node) is { } type
-			? type is InvalidType
-				? new ResolvedInvalidExpressionNode(node, CurrentTargetType)
-				: Error(node, "Cannot use types as values", CurrentTargetType)
-			: null;
-	
 	private IResolvedExpressionNode? ResolveExplicitFunctionValue(IndexerExpressionNode node)
 	{
 		var context = CurrentResolutionContext;
@@ -163,134 +58,23 @@ public sealed partial class Resolver
 			var arguments = SubstituteOwnerArguments(info, completed);
 			
 			if (ReportConstraintViolation(open, arguments, typeArguments.Locate, info) is { } violation)
-				return Error(node, violation, CurrentTargetType);
+				return Error(node, violation);
 			
 			infos.Add(InstantiateDeclared(info, arguments));
 		}
 		
 		if (infos.Count > 0)
-			return new ResolvedFunctionGroupExpressionNode(new FunctionGroupType(name, infos,
-				infos is [var only] ? GetNaturalType(only).Name : name), node);
+			return CreateFunctionGroup(node, name, [..infos]);
 		
 		var location = node.SourceLocation;
 		return Error(node, methods is [var single]
 			? ResolutionContext.ReportGenericArgumentCount(location, name, single.Function.DeclaredTypeParameters)
-			: ReportOverloadArgumentCount(location, name, typeArguments.Types.Length), CurrentTargetType);
+			: ReportOverloadArgumentCount(location, name, typeArguments.Types.Length));
 	}
 	
 	private static Diagnostic ReportOverloadArgumentCount(SourceLocation location, string name, int count) =>
 		new(DiagnosticSeverity.Error, location,
 			$"No overload of '{name}' takes {ResolutionContext.DescribeGenericArguments(count)}");
-	
-	private ResolvedInvalidExpressionNode RejectNamedValue(IExpressionNode node, Symbol symbol, string message)
-	{
-		if (FindCallName(node) is { } name)
-			Record(name, symbol);
-		
-		return Error(node, message, CurrentTargetType);
-	}
-	
-	public IResolvedExpressionNode Visit(VarExpressionNode node)
-	{
-		ProbeName(node.Identifier);
-		if (node.Identifier.IsDiscard)
-			return Error(node, "Cannot use '_' as a value", CurrentTargetType);
-		
-		if (ResolveTargetCase(node.Identifier, node) is { } targetCase)
-			return targetCase;
-		
-		if (_splicedArguments.TryGetValue(node, out var spliced))
-			return ResolveSymbolValue(node, spliced);
-		
-		if (_packValues.TryGetValue(node, out var packValue))
-			return packValue;
-		
-		var resolutionContext = CurrentResolutionContext;
-		var varName = node.Identifier.Text;
-		var symbol = resolutionContext.Resolve(varName);
-		if (symbol is null && ResolveSpliceGroup(node.Identifier) is { } group)
-			return group;
-		
-		return symbol is null
-			? Error(node, ReportUndefinedSymbol(node, node.Identifier), CurrentTargetType)
-			: ResolveSymbolValue(node, symbol);
-	}
-	
-	private IResolvedExpressionNode ResolveSymbolValue(IExpressionNode node, Symbol symbol)
-	{
-		if (symbol is LocalVariableSymbol used)
-			MarkUsed(used);
-		else
-			MarkUsed(symbol);
-		
-		switch (symbol)
-		{
-			case LocalVariableSymbol { IsAlias: true, Type: PointerType } binding:
-				return ResolveDereference(TokenType.OpStar,
-					new ResolvedVarExpressionNode(binding, CurrentResolutionContext.Narrow(binding.Type), node), node);
-			
-			case LocalVariableSymbol v when survey?.Find(v) is { } open && node != storeTarget && node != placeTarget:
-				return Substitute(open);
-			
-			case LocalVariableSymbol v:
-				return new ResolvedVarExpressionNode(v, CurrentResolutionContext.Narrow(v.Type), node);
-			
-			case GlobalSymbol { Trait: { } trait } constant:
-				return ResolveTypeConstant(node,
-					new(trait.Self, _typePool.GetTraitType(trait, [..trait.TypeParameters]), constant));
-			
-			case GlobalSymbol { Impl: { } impl } constant when CurrentResolutionContext.ContainingType is { } target &&
-			                                                   FindRequirement(impl, target, constant.Name) is { } use:
-				return ResolveTypeConstant(node, use);
-			
-			case GlobalSymbol { Impl: { } impl } constant
-				when (impl.IsExtension || Templates.IsForm(constant.Syntax)) &&
-				     CurrentResolutionContext.ContainingType is { } target:
-				return ResolveTypeConstant(node, new(target, null, constant));
-			
-			case GlobalSymbol g:
-				return new ResolvedGlobalExpressionNode(g, _typePool.GetGlobalType(g), node);
-			
-			case PropertySymbol property:
-				return ResolvePropertyUse(node, node.SourceLocation, property, property.ContainingType!, null);
-			
-			case ParameterSymbol { Mode: ParameterMode.Mut } parameter:
-				var pointer = new ResolvedVarExpressionNode(parameter,
-					CurrentResolutionContext.Narrow(_signatures.GetVariableType(parameter)), node);
-				
-				return pointer.Type is PointerType ? ResolveDereference(TokenType.OpStar, pointer, node) : pointer;
-			
-			case VariableSymbol v:
-				return new ResolvedVarExpressionNode(v, CurrentResolutionContext.Narrow(_signatures.GetVariableType(v)),
-					node);
-			
-			case AmbiguousSymbol when TypeOverloads.FindFamily(symbol) is [var member, ..]:
-				return RejectNamedValue(node, member, member is TraitSymbol
-					? "Cannot use traits as values"
-					: "Cannot use types as values");
-			
-			case FunctionSymbol or AmbiguousSymbol:
-				return ResolveFunctionValue(node, symbol);
-			
-			case ModulePathSymbol:
-				return RejectNamedValue(node, symbol, "Cannot use modules as values");
-			
-			case TypeParameterSymbol { IsValue: true } parameter:
-				return new ResolvedValueParameterExpressionNode(parameter, node);
-			
-			case TraitSymbol or TypeParameterSymbol { IsTrait: true }:
-				return RejectNamedValue(node, symbol, "Cannot use traits as values");
-			
-			case CapturedSymbol captured when node is VarExpressionNode variable:
-				return ResolveCapture(variable, captured);
-			
-			case TypeSymbol:
-				return RejectNamedValue(node, symbol, "Cannot use types as values");
-			
-			default:
-				return Error(node, $"Symbol '{GetName(node)}' is not a variable", CurrentTargetType);
-		}
-	}
 	
 	private FunctionSymbol[] GetFunctions(Symbol? symbol)
 	{
@@ -329,27 +113,18 @@ public sealed partial class Resolver
 	private static MethodSymbol[] AsMethods(FunctionSymbol[] functions) =>
 		[..functions.Select(static function => new MethodSymbol(function.Name, function))];
 	
-	private static string GetName(IExpressionNode node) => node switch
-	{
-		VarExpressionNode v => v.Identifier.Text,
-		AccessExpressionNode a => $"{GetName(a.Target)}.{a.Member.Text}",
-		_ => node.SourceLocation.GetText().ToString()
-	};
-	
 	private IResolvedExpressionNode ResolveFunctionValue(IExpressionNode node, Symbol symbol) =>
 		GetFunctions(symbol) is { Length: > 0 } functions
-			? CreateFunctionGroup(node, [..functions.Select(GetFunctionInfo)])
-			: Error(node, $"Reference to '{GetName(node)}' is ambiguous", CurrentTargetType);
+			? CreateFunctionGroup(node, GetName(node), [..functions.Select(GetFunctionInfo)])
+			: Error(node, $"Reference to '{GetName(node)}' is ambiguous");
 	
 	private ResolvedFunctionGroupExpressionNode ResolveFunctionValue(IExpressionNode node, MethodSymbol[] methods,
-		TypeSymbol owner) => CreateFunctionGroup(node, [..methods.Select(method => GetFunctionInfo(method, owner))]);
+		TypeSymbol owner) =>
+		CreateFunctionGroup(node, GetName(node), [..methods.Select(method => GetFunctionInfo(method, owner))]);
 	
-	private ResolvedFunctionGroupExpressionNode CreateFunctionGroup(IExpressionNode node, FunctionInfo[] infos)
-	{
-		var name = GetName(node);
-		var typeName = infos is [var single] ? GetNaturalType(single).Name : name;
-		return new ResolvedFunctionGroupExpressionNode(new FunctionGroupType(name, infos, typeName), node);
-	}
+	private ResolvedFunctionGroupExpressionNode CreateFunctionGroup(IExpressionNode node, string name,
+		FunctionInfo[] infos) => new(
+		new FunctionGroupType(name, infos, infos is [var single] ? GetNaturalType(single).Name : name), node);
 	
 	private FunctionType GetArgumentFunctionType(FunctionInfo function) =>
 		!function.Symbol.IsExternal && GetFunctionInfo(function.Symbol).MangledName is { } name
@@ -368,9 +143,14 @@ public sealed partial class Resolver
 		if (target is not FunctionType type || FindFunction(node.Group, type) is not { } function)
 			return node;
 		
+		return ReferToFunction(node, function, type);
+	}
+	
+	private IResolvedExpressionNode ReferToFunction(ResolvedFunctionGroupExpressionNode node, FunctionInfo function,
+		FunctionType type)
+	{
 		if (function.Symbol.Syntax is FunctionNode { When: not null })
-			return Retain(node, Error(node.Syntax, "Cannot use 'when' functions as values",
-				NativeSymbols.Invalid));
+			return Retain(node, Error(node.Syntax, "Cannot use 'when' functions as values", NativeSymbols.Invalid));
 		
 		TrackFunctionUse(function, node.Syntax);
 		return new ResolvedFunctionReferenceExpressionNode(function, type, node.Syntax);
@@ -387,12 +167,7 @@ public sealed partial class Resolver
 			return Retain(node, Error(node.Syntax, ReportInferenceFailure(new() { Missing = open }, group.FunctionName,
 				node.Syntax.SourceLocation), NativeSymbols.Invalid));
 		
-		if (function.Symbol.Syntax is FunctionNode { When: not null })
-			return Retain(node, Error(node.Syntax, "Cannot use 'when' functions as values",
-				NativeSymbols.Invalid));
-		
-		TrackFunctionUse(function, node.Syntax);
-		return new ResolvedFunctionReferenceExpressionNode(function, GetArgumentFunctionType(function), node.Syntax);
+		return ReferToFunction(node, function, GetArgumentFunctionType(function));
 	}
 	
 	private FunctionInfo? FindFunction(FunctionGroupType group, FunctionType type)

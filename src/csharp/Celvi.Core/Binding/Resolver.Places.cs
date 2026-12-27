@@ -9,6 +9,115 @@ namespace Celvi.Core.Binding;
 
 public sealed partial class Resolver
 {
+	private static IResolvedExpressionNode AsPlace(IResolvedExpressionNode node) =>
+		node is ResolvedFunctionCallExpressionNode { PlaceOperator: not null, Type: PointerType }
+			? ReadThrough(node)
+			: node;
+	
+	private static ResolvedUnaryOpExpressionNode ReadThrough(IResolvedExpressionNode pointer) =>
+		new(pointer, new NativeImpl(TokenType.OpStar, ((PointerType)pointer.Type).BaseType), pointer.Syntax);
+	
+	private IResolvedExpressionNode ResolveDereference(TokenType opType, IResolvedExpressionNode operand,
+		IExpressionNode node) => operand.Type switch
+	{
+		PointerType { BaseType: { } baseType } => baseType == NativeSymbols.Void
+			? Error(node, "Cannot dereference untyped pointers")
+			: ReadPointee(operand, new ResolvedUnaryOpExpressionNode(operand, new NativeImpl(opType, baseType), node)),
+		var type when (FindDereference(type, ParameterMode.Value) ?? FindDereference(type, ParameterMode.Mut)) is
+			{ } dereference => IsAmbiguousOperator(type, dereference)
+				? Error(node, DescribeAmbiguousOperator("*", type))
+				: AsPlace(CallOperator(operand, dereference, node, PlaceOperator.Dereference)),
+		var type when GetOperators(type, TokenType.OpStar).Where(static method => method.HasReceiver).ToList() is
+			{ Count: > 0 } hidden => Error(node, ReportHiddenMember(node.SourceLocation, "*", hidden)),
+		_ => Error(node, $"Cannot dereference type '{operand.Type.Name}'")
+	};
+	
+	private bool IsWritablePlace(IResolvedExpressionNode place) => place switch
+	{
+		ResolvedVarExpressionNode { Symbol: var variable } => IsWritable(variable),
+		ResolvedGlobalExpressionNode { Symbol: var global } => global.IsMutable &&
+		                                                       (global.ContainingType is not { } owner ||
+		                                                        CanAccess(owner, global.WriteVisibility)),
+		ResolvedAccessExpressionNode { Member: LoopFieldSymbol { IsWritable: false } } => false,
+		ResolvedAccessExpressionNode { Member: FieldSymbol field, Target: var target } =>
+			CanAccess(target.Type is PointerType pointer ? pointer.BaseType : target.Type, field.WriteVisibility) &&
+			(target.Type is PointerType through ? !through.IsReadOnly : IsWritablePlace(target)),
+		ResolvedIndexerExpressionNode { Target: { Type: ArrayType } target } => IsWritablePlace(target),
+		ResolvedIndexerExpressionNode { Target.Type: PointerType pointer } => !pointer.IsReadOnly,
+		ResolvedIndexerExpressionNode { Target.Type: StringType } => false,
+		ResolvedUnaryOpExpressionNode
+		{
+			Operation.Op: TokenType.OpStar,
+			Operand: ResolvedFunctionCallExpressionNode { Type: PointerType { IsReadOnly: false } }
+		} => true,
+		ResolvedUnaryOpExpressionNode
+			{
+				Operation.Op: TokenType.OpStar, Operand: ResolvedFunctionCallExpressionNode call
+			}
+			when FindReader(call) is { } reader => CanWriteThrough(call, reader),
+		ResolvedFunctionCallExpressionNode call when FindReader(call) is { } reader =>
+			CanWriteThrough(call, reader),
+		ResolvedUnaryOpExpressionNode
+		{
+			Operation.Op: TokenType.OpStar,
+			Operand: ResolvedVarExpressionNode { Symbol: LocalVariableSymbol { IsAlias: true } binding }
+		} => binding.IsMutBinding,
+		ResolvedAssignmentExpressionNode assignment => IsWritablePlace(assignment.Left),
+		ResolvedTemporaryExpressionNode => false,
+		ResolvedUnaryOpExpressionNode { Operation.Op: TokenType.OpStar, Operand.Type: var pointer } =>
+			pointer is PointerType { IsReadOnly: false },
+		_ => true
+	};
+	
+	private bool IsAddressable(IResolvedExpressionNode place) => place switch
+	{
+		ResolvedVarExpressionNode or ResolvedGlobalExpressionNode or ResolvedTemporaryExpressionNode
+			or ResolvedHeldExpressionNode => true,
+		ResolvedAccessExpressionNode { Member: FieldSymbol } e => e.Target.Type is PointerType ||
+		                                                          IsAddressable(e.Target),
+		ResolvedIndexerExpressionNode { Target.Type: StringType or PointerType } => true,
+		ResolvedIndexerExpressionNode e => IsAddressable(e.Target),
+		ResolvedUnaryOpExpressionNode
+		{
+			Operation.Op: TokenType.OpStar,
+			Operand: ResolvedConversionExpressionNode
+			{
+				Source: ResolvedImplicitAddressExpressionNode { Place: var erased }
+			}
+		} => IsAddressable(erased),
+		ResolvedUnaryOpExpressionNode { Operation.Op: TokenType.OpStar } => true,
+		ResolvedFunctionCallExpressionNode call when FindReader(call) is { } reader =>
+			FindPlaceOperator(call.Arguments[0].Type, reader.GetOperator(), ParameterMode.Mut) is not null &&
+			IsAddressableReceiver(call),
+		ResolvedAssignmentExpressionNode e => IsAddressable(e.Left),
+		ResolvedConversionExpressionNode { Source.Type: FunctionType { Shared: { } shared } } e when
+			e.Type == shared => IsAddressable(e.Source),
+		_ => false
+	};
+	
+	private bool IsAddressableReceiver(ResolvedFunctionCallExpressionNode call) => call.Arguments switch
+	{
+		[ResolvedMutArgumentExpressionNode argument, ..] => IsAddressable(argument.Place),
+		[{ Type: PointerType }, ..] => true,
+		[var receiver, ..] => IsAddressable(receiver),
+		_ => false
+	};
+	
+	private bool CanWriteThrough(ResolvedFunctionCallExpressionNode call, PlaceOperator reader) =>
+		FindPlaceOperator(call.Arguments[0].Type, reader.GetOperator(), ParameterMode.Mut) is not null &&
+		IsWritablePlace(call.Arguments[0]);
+	
+	private static bool IsPlaceSyntax(IExpressionNode node) =>
+		node is VarExpressionNode or AccessExpressionNode or IndexerExpressionNode
+			or UnaryOpExpressionNode { Op.Type: TokenType.OpStar };
+	
+	private static TypeSymbol? GetMutTarget(TypeSymbol? parameterType, ParameterMode mode) =>
+		mode == ParameterMode.Mut && parameterType is PointerType { BaseType: var declared } ? declared : null;
+	
+	private bool IsMutPlaceOf(IResolvedExpressionNode place, TypeSymbol declared) =>
+		place.Type == declared || AsPlace(place).Type == declared ||
+		declared is DynType dyn && CanErase(AsPlace(place).Type, dyn);
+	
 	private TypeSymbol? GetDereferenceTarget(TypeSymbol type) => FindDereferences(type)
 		.Select(dereference => GetFunctionInfo(dereference, type).Signature.ReturnType)
 		.Select(static result => result is PointerType pointer ? pointer.BaseType : result)
@@ -124,132 +233,4 @@ public sealed partial class Resolver
 		
 		return place;
 	}
-	
-	private IResolvedExpressionNode ResolveIndexing(IndexerExpressionNode node, IResolvedExpressionNode target)
-	{
-		if (target is ResolvedTypeOfExpressionNode { Type: MetadataListType list })
-			return ResolveIndexedItem(node, target, list);
-		
-		target = AsPlace(target);
-		if (!IsInvalid(target) && target.Type is UntypedType)
-			target = MaterializeAsDefault(target);
-		
-		if (IsInvalid(target))
-			return RejectIndexing(node, target, new ResolvedInvalidExpressionNode(node, CurrentTargetType));
-		
-		return target.Type switch
-		{
-			ArrayType { ElementType: var elementType } => ResolveBuiltInIndexing(node, target, elementType),
-			StringType => ResolveBuiltInIndexing(node, target, NativeSymbols.UInt8),
-			PointerType { BaseType: var baseType } pointer when baseType != NativeSymbols.Void &&
-			                                                    baseType is not DynType =>
-				ResolvePointerIndexing(node, target, pointer),
-			var type when GetOperators(type, TokenType.OpOpenBracket)
-				.Where(static method => method.HasReceiver)
-				.ToList() is { Count: > 0 } declared => ResolveDeclaredIndexing(node, target, declared),
-			_ => RejectIndexing(node, target,
-				Error(node, $"Cannot index into type '{target.Type.Name}'", CurrentTargetType, target.Syntax))
-		};
-	}
-	
-	private ResolvedInvalidExpressionNode RejectIndexing(IndexerExpressionNode node, IResolvedExpressionNode target,
-		ResolvedInvalidExpressionNode error)
-	{
-		var parts = new List<IResolvedExpressionNode> { target };
-		foreach (var argument in node.Arguments)
-		{
-			if (argument is not TypeExpressionNode && CurrentResolutionContext.FindNamed(argument) is not TypeSymbol)
-				parts.Add(VisitNode(argument));
-		}
-		
-		return error.With([..parts]);
-	}
-	
-	private IResolvedExpressionNode ResolveBuiltInIndexing(IndexerExpressionNode node, IResolvedExpressionNode target,
-		TypeSymbol elementType)
-	{
-		if (node.Arguments.Length != 1)
-			return RejectIndexing(node, target, Error(node, DescribeIndexCount(target.Type, 1), elementType));
-		
-		var index = VisitNode(node.Arguments[0], NativeSymbols.UIntSize);
-		var place = new ResolvedIndexerExpressionNode(elementType, target, index, node);
-		if (FindElement(target) is not { } element)
-			return place;
-		
-		if (target is ResolvedArrayExpressionNode)
-			return Substitute(element);
-		
-		survey!.Bind(place, element);
-		return place;
-	}
-	
-	private IResolvedExpressionNode ResolvePointerIndexing(IndexerExpressionNode node, IResolvedExpressionNode target,
-		PointerType pointer)
-	{
-		if (node.Arguments.Length != 1)
-			return RejectIndexing(node, target, Error(node, DescribeIndexCount(pointer, 1), pointer.BaseType));
-		
-		var index = VisitNode(node.Arguments[0], null);
-		var offsetType = index.Type is IntegerType { IsSigned: false } ? NativeSymbols.UIntSize : NativeSymbols.IntSize;
-		index = CoerceToType(index, offsetType);
-		if (IsInvalid(index))
-			return new ResolvedInvalidExpressionNode(node, CurrentTargetType);
-		
-		var offset = new PointerOffsetImpl(TokenType.OpPlus, pointer, offsetType);
-		var address = new ResolvedBinaryOpExpressionNode(target, index, offset, node);
-		return ReadPointee(target,
-			new ResolvedUnaryOpExpressionNode(address, new NativeImpl(TokenType.OpStar, pointer.BaseType), node));
-	}
-	
-	private IResolvedExpressionNode ResolveDeclaredIndexing(IndexerExpressionNode node, IResolvedExpressionNode target,
-		List<MethodSymbol> declared)
-	{
-		var type = target.Type;
-		if ((FindIndexer(type, ParameterMode.Value) ?? FindIndexer(type, ParameterMode.Mut)) is not { } indexer)
-			return RejectIndexing(node, target, Error(node, ReportHiddenMember(node.SourceLocation, "[]",
-				declared.Select(static method => method.Function)), CurrentTargetType));
-		
-		if (IsAmbiguousOperator(type, indexer))
-			return RejectIndexing(node, target, Error(node, DescribeAmbiguousOperator("[]", type), CurrentTargetType));
-		
-		var info = GetFunctionInfo(indexer, type);
-		var parameterTypes = info.Signature.ParameterTypes;
-		if (node.Arguments.Length != parameterTypes.Length - 1)
-			return RejectIndexing(node, target, Error(node, DescribeIndexCount(type, parameterTypes.Length - 1),
-				CurrentTargetType));
-		
-		if (!GetOpenTypeParameters(info).IsEmpty)
-		{
-			var tried = Ask(() => node.Arguments.Select(argument => VisitNode(argument, null)).ToArray());
-			if (AnyInvalid(tried.Value))
-			{
-				Use(tried);
-				return new ResolvedInvalidExpressionNode(node, CurrentTargetType);
-			}
-			
-			var failures = new List<Diagnostic>();
-			if (Specialize(new ReceiverCallable(info, info.Signature.ReturnType), "[]", tried.Value, null,
-				    node.SourceLocation, failures) is not ReceiverCallable specialized)
-			{
-				Diagnostics.AddRange(failures);
-				return new ResolvedInvalidExpressionNode(node, CurrentTargetType);
-			}
-			
-			info = specialized.Info;
-			parameterTypes = info.Signature.ParameterTypes;
-		}
-		
-		var indices = node.Arguments.Select((argument, i) => VisitNode(argument, parameterTypes[i + 1])).ToList();
-		if (AnyInvalid([..indices]))
-			return new ResolvedInvalidExpressionNode(node, CurrentTargetType);
-		
-		TrackFunctionUse(info, node);
-		return AsPlace(new ResolvedFunctionCallExpressionNode(info,
-				[CreateReceiver(target, info, PlaceOperator.Indexer), ..indices], node)
-			{ PlaceOperator = PlaceOperator.Indexer });
-	}
-	
-	private static string DescribeIndexCount(TypeSymbol type, int count) => count == 1
-		? $"Indexing '{type.Name}' takes one argument"
-		: $"Indexing '{type.Name}' takes {count} arguments";
 }

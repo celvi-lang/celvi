@@ -141,19 +141,8 @@ public sealed partial class Resolver
 				Narrowed: (TypeParameterSymbol)test.Tested!))
 			.ToList();
 		
-		var previousInstantiations = instantiations
-			.Select(found => (found.StandIn, _instantiationNarrowings.GetValueOrDefault(found.StandIn)))
-			.ToList();
-		
-		foreach (var (standIn, narrowed) in instantiations)
-			_instantiationNarrowings[standIn] = narrowed;
-		
-		var previous = narrowings.Select(narrowing => (narrowing.Loop, _narrowings.GetValueOrDefault(narrowing.Loop)))
-			.ToList();
-		
-		foreach (var (loop, narrowed) in narrowings)
-			_narrowings[loop] = narrowed;
-		
+		var restoreInstantiations = Override(_instantiationNarrowings, instantiations);
+		var restoreNarrowings = Override(_narrowings, narrowings);
 		var writable = FindMetadataTests(tests, MetadataKind.FieldIsWritable)
 			.Concat(FindPairLoops(tests).Where(static loop => loop.Pairing!.IsWritable))
 			.Where(_writableLoops.Add)
@@ -226,22 +215,13 @@ public sealed partial class Resolver
 			_resolutionContexts.Push(context with
 			{
 				TypeNarrowings = map,
-				ScopedTypes = [..context.ScopedTypes.IsDefault ? [] : context.ScopedTypes, ..declared],
-				ValueArguments =
-				[
-					..context.ValueArguments.IsDefault ? [] : context.ValueArguments,
-					..values.Select(static loop => loop.ItemType)
-				],
-				KnownResults = [..context.KnownResults.IsDefault ? [] : context.KnownResults, ..results],
-				KnownLengths = [..context.KnownLengths.IsDefault ? [] : context.KnownLengths, ..lengths],
-				KnownFits = [..context.KnownFits.IsDefault ? [] : context.KnownFits, ..fits],
-				KnownConformances =
-				[
-					..context.KnownConformances.IsDefault ? [] : context.KnownConformances, ..conformances
-				],
-				UntestedArguments = context.UntestedArguments.IsDefault
-					? context.UntestedArguments
-					: [..context.UntestedArguments.Where(argument => !typed.Contains(argument))]
+				ScopedTypes = Append(context.ScopedTypes, declared),
+				ValueArguments = Append(context.ValueArguments, values.Select(static loop => loop.ItemType)),
+				KnownResults = Append(context.KnownResults, results),
+				KnownLengths = Append(context.KnownLengths, lengths),
+				KnownFits = Append(context.KnownFits, fits),
+				KnownConformances = Append(context.KnownConformances, conformances),
+				UntestedArguments = [..Append(context.UntestedArguments).Where(argument => !typed.Contains(argument))]
 			});
 		}
 		
@@ -255,22 +235,8 @@ public sealed partial class Resolver
 			if (scoped)
 				_resolutionContexts.Pop();
 			
-			foreach (var (loop, narrowed) in Enumerable.Reverse(previous))
-			{
-				if (narrowed is null)
-					_narrowings.Remove(loop);
-				else
-					_narrowings[loop] = narrowed;
-			}
-			
-			foreach (var (standIn, narrowed) in Enumerable.Reverse(previousInstantiations))
-			{
-				if (narrowed is null)
-					_instantiationNarrowings.Remove(standIn);
-				else
-					_instantiationNarrowings[standIn] = narrowed;
-			}
-			
+			restoreNarrowings();
+			restoreInstantiations();
 			_writableLoops.ExceptWith(writable);
 			_readOnlyMethodLoops.ExceptWith(readOnly);
 			_defaultLoops.ExceptWith(defaulted);
@@ -288,58 +254,25 @@ public sealed partial class Resolver
 		}
 	}
 	
-	private static bool Exits(IResolvedStatementNode statement) => statement switch
+	private static Action Override<TKey, T>(Dictionary<TKey, T> known, IEnumerable<(TKey Key, T Value)> changes)
+		where TKey : notnull where T : class
 	{
-		ResolvedBlockStatementNode { Statements: [.., var last] } => Exits(last),
-		ResolvedExpressionStatementNode { Expression: var expression } =>
-			expression is ResolvedReturnExpressionNode or ResolvedBreakExpressionNode
-				or ResolvedContinueExpressionNode ||
-			expression.Type is NeverType,
-		ResolvedIfStatementNode { Else: { } otherwise } node => Exits(node.Then) && Exits(otherwise),
-		_ => false
-	};
-	
-	private List<IResolvedStatementNode> VisitStatements(BlockStatementNode block, int start)
-	{
-		var statements = new List<IResolvedStatementNode>();
-		for (var i = start; i < block.StatementNodes.Length; i++)
+		var previous = new Stack<(TKey, T?)>();
+		foreach (var (key, value) in changes)
 		{
-			var statement = VisitNode(block.StatementNodes[i]);
-			if (block.StatementNodes[i] is IfStatementNode && statement is not ResolvedIfStatementNode &&
-			    Exits(statement))
-			{
-				statements.Add(statement);
-				return statements;
-			}
-			
-			if (i + 1 < block.StatementNodes.Length &&
-			    statement is ResolvedIfStatementNode { Else: null } exiting && Exits(exiting.Then) &&
-			    (FindHeldTests(exiting.Condition, false).Any(Narrows) ||
-			     FindLengthFacts(exiting.Condition, false).Any() ||
-			     FindKnownTests(exiting.Condition, false)
-				     .Any(known => IsReadOnlyTest(known) || IsTypeArgumentTest(known))))
-			{
-				var rest = WithNarrowings(exiting.Condition, false, () =>
-				{
-					_resolutionContexts.Push(CurrentResolutionContext with
-					{
-						LocalScope = CurrentScope.With(GetBindings(exiting.Condition, false))
-					});
-					
-					var remaining = VisitStatements(block, i + 1);
-					_resolutionContexts.Pop();
-					return remaining;
-				});
-				
-				statements.Add(new ResolvedIfStatementNode(exiting.Condition, exiting.Then,
-					new ResolvedBlockStatementNode(rest, block), exiting.Syntax));
-				
-				return statements;
-			}
-			
-			statements.Add(statement);
+			previous.Push((key, known.GetValueOrDefault(key)));
+			known[key] = value;
 		}
 		
-		return statements;
+		return () =>
+		{
+			foreach (var (key, value) in previous)
+			{
+				if (value is null)
+					known.Remove(key);
+				else
+					known[key] = value;
+			}
+		};
 	}
 }

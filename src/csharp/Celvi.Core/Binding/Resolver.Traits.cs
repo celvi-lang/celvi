@@ -1,123 +1,35 @@
-﻿using System.Collections.Immutable;
-using Celvi.Core.Binding.Conversions;
-using Celvi.Core.Binding.Nodes;
+﻿using Celvi.Core.Binding.Nodes;
 using Celvi.Core.Symbols;
 using Celvi.Core.Syntax.Nodes;
-using Celvi.Core.Text;
 
 namespace Celvi.Core.Binding;
 
 public sealed partial class Resolver
 {
-	private bool CanErase(TypeSymbol type, DynType dyn) => type switch
+	private (TraitType? Trait, IExpressionNode Argument)? FindTraitView(IExpressionNode node)
 	{
-		DynType { Instance: { } from } => dyn.Instance is { } to &&
-		                                  _typePool.FindDynPath(from, to) is { IsEmpty: false },
-		DynType or InvalidType => false,
-		_ => _typePool.Conforms(type, dyn) ||
-		     dyn.Parameter is { } trait && CurrentResolutionContext.KnowsConformance(type, trait)
-	};
-	
-	private bool CanConvertToDyn(TypeSymbol source, TypeSymbol target) => target switch
-	{
-		DynType dyn => source == dyn || CanErase(source, dyn),
-		PointerType { BaseType: DynType dyn } pointer => source is PointerType { BaseType: var baseType } origin &&
-		                                                 (pointer.IsReadOnly || !origin.IsReadOnly) &&
-		                                                 (baseType == dyn || CanErase(baseType, dyn)),
-		_ => false
-	};
-	
-	private IResolvedExpressionNode ConvertToDyn(IResolvedExpressionNode source, TypeSymbol target) => target switch
-	{
-		_ when source.Type == target => source,
-		DynType dyn => ReadThrough(Erase(TakeImplicitAddress(source), _typePool.GetPointerType(dyn, true))),
-		_ => Erase(source, target)
-	};
-	
-	private IResolvedExpressionNode TakeErasedAddress(IResolvedExpressionNode value) =>
-		value is ResolvedUnaryOpExpressionNode
+		if (node is not CallExpressionNode { Arguments: [var argument] } call)
+			return null;
+		
+		var context = CurrentResolutionContext;
+		var symbol = (call.Target is IndexerExpressionNode indexer ? indexer.Target : call.Target) switch
 		{
-			Operation.Op: TokenType.OpStar, Operand: ResolvedConversionExpressionNode erased
-		}
-			? erased
-			: TakeImplicitAddress(value);
-	
-	private IResolvedExpressionNode Erase(IResolvedExpressionNode pointer, TypeSymbol target)
-	{
-		var objectType = ((PointerType)pointer.Type).BaseType;
-		var dyn = (DynType)((PointerType)target).BaseType;
-		if (objectType is DynType)
-			return new ResolvedConversionExpressionNode(pointer, new DynUpcastConversion(pointer.Type, target),
-				pointer.Syntax);
+			VarExpressionNode name => context.Resolve(name.Identifier.Text),
+			AccessExpressionNode access when context.ResolveModule(access.Target) is { } module =>
+				context.ResolveMember(module, access.Member.Text),
+			_ => null
+		};
 		
-		ImmutableArray<FunctionInfo> members = dyn.Instance is { } trait
-			? [..GetDynMembers(trait).Select(member => GetFunctionInfo(member.Symbol, objectType, trait.Arguments))]
-			: [];
-		
-		return new ResolvedConversionExpressionNode(pointer,
-			new DynConversion(pointer.Type, target, objectType, members), pointer.Syntax);
+		return symbol is TraitSymbol ? (context.ResolveTraitArgument(call.Target) as TraitType, argument) : null;
 	}
 	
-	private ImmutableArray<FunctionInfo> GetDynMembers(TraitType trait)
+	private (TypeSymbol Self, IResolvedExpressionNode? Receiver) ResolveTraitSubject(IExpressionNode argument)
 	{
-		RegisterDynMembers(trait.Trait);
-		return _typePool.GetDynMembers(trait);
-	}
-	
-	private void RegisterDynMembers(TraitSymbol trait) => _typePool.RegisterDynMembers(trait, () =>
-	[
-		..trait.Functions
-			.Select(static method => method.Function)
-			.Concat(trait.Properties.SelectMany(TypePool.GetAccessorFunctions))
-			.Select(GetFunctionInfo)
-	]);
-	
-	private bool IsDynMember(FunctionSymbol function) =>
-		function.Trait is not null && _typePool.IsDynCallable(GetFunctionInfo(function));
-	
-	private IEnumerable<TraitType> GetDynTraits(DynType dyn) =>
-		dyn.Instance is { } trait ? _typePool.GetDynTraits(trait) : [];
-	
-	private IResolvedExpressionNode VisitDynCall(CallExpressionNode node, AccessExpressionNode access,
-		IResolvedExpressionNode target, DynType dyn, IndexerExpressionNode? indexer, TraitType? picked = null)
-	{
-		var name = access.Member.Text;
-		var member = access.Member.SourceLocation;
-		if (picked is null && GetPropertyMember(dyn, name) is not null)
-			return VisitIndirectCall(node, Index(indexer, ResolveAccess(access, target)));
+		if (CurrentResolutionContext.TryResolveExpressionAsType(argument) is { } type)
+			return (RequireTypeArguments(type, argument), null);
 		
-		IEnumerable<TraitType> traits = picked is null ? GetDynTraits(dyn) : [picked];
-		var functions = (picked is null
-			? traits.SelectMany(trait => GetInstanceMethods(trait, name))
-			: GetPickedMethods(picked, dyn, name)).ToArray();
-		
-		if (functions.Length == 0)
-			return Error(node, $"Type '{dyn.PointerName}' has no member '{name}'", CurrentTargetType, member);
-		
-		var accessible = functions.Where(method => CanAccess(dyn, method.Function)).ToArray();
-		if (accessible.Length == 0)
-			return Error(node, ReportHiddenMember(member, name, functions.Select(static method => method.Function)),
-				CurrentTargetType);
-		
-		var callable = accessible.Where(method => IsDynMember(method.Function)).ToArray();
-		if (callable.Length == 0)
-			return Error(node, accessible.Any(static method => method.HasReceiver)
-				? $"Cannot call '{name}' through '{dyn.PointerName}'"
-				: "Cannot use static functions through values", CurrentTargetType, member);
-		
-		ICallable[] candidates =
-		[
-			..callable
-				.Select(method => GetFunctionInfo(method, dyn))
-				.Select(static info => new ReceiverCallable(info, info.Signature.ReturnType))
-		];
-		
-		if (indexer is null)
-			return ResolveCall(node, name, candidates, target);
-		
-		return ResolveTypeArguments(indexer, candidates) is { } typeArguments
-			? ResolveCall(node, name, candidates, target, typeArguments)
-			: RejectCall(node, candidates);
+		var receiver = AsPlace(VisitNode(argument, null));
+		return (receiver.Type, receiver);
 	}
 	
 	private IResolvedExpressionNode VisitTraitCall(CallExpressionNode node, AccessExpressionNode access,
@@ -128,16 +40,7 @@ public sealed partial class Resolver
 		
 		var name = access.Member.Text;
 		var member = access.Member.SourceLocation;
-		IResolvedExpressionNode? receiver = null;
-		TypeSymbol self;
-		if (CurrentResolutionContext.TryResolveExpressionAsType(argument) is { } type)
-			self = RequireTypeArguments(type, argument);
-		else
-		{
-			receiver = AsPlace(VisitNode(argument, null));
-			self = receiver.Type;
-		}
-		
+		var (self, receiver) = ResolveTraitSubject(argument);
 		if (self is InvalidType)
 			return new ResolvedInvalidExpressionNode(node, CurrentTargetType);
 		
@@ -146,7 +49,7 @@ public sealed partial class Resolver
 			return VisitDynCall(node, access, receiver, dyn, indexer, trait);
 		
 		if (!_typePool.Conforms(self, trait))
-			return Error(node, $"'{self.Name}' doesn't implement '{trait.Name}'", CurrentTargetType, argument);
+			return Error(node, $"'{self.Name}' doesn't implement '{trait.Name}'", argument);
 		
 		if (trait.Trait.GetProperty(name) is not null)
 			return VisitIndirectCall(node, Index(indexer, VisitTraitMember(access, trait, argument)));
@@ -154,29 +57,13 @@ public sealed partial class Resolver
 		var functions = GetPickedMethods(trait, self, name).ToArray();
 		var matching = functions.Where(method => method.HasReceiver == receiver is not null).ToArray();
 		if (matching.Length == 0)
-			return Error(node, DescribeMissingTraitMember(trait, name, functions, receiver is not null),
-				CurrentTargetType, member);
+			return Error(node, DescribeMissingTraitMember(trait, name, functions, receiver is not null), member);
 		
 		var accessible = matching.Where(method => CanAccess(self, method.Function)).ToArray();
 		if (accessible.Length == 0)
-			return Error(node, ReportHiddenMember(member, name,
-				matching.Select(static method => method.Function)), CurrentTargetType);
+			return Error(node, ReportHiddenMember(member, name, matching));
 		
-		ICallable[] candidates =
-		[
-			..accessible
-				.Select(method => GetFunctionInfo(method, self))
-				.Select(info => receiver is null
-					? (ICallable)new FunctionCallable(info)
-					: new ReceiverCallable(info, info.Signature.ReturnType))
-		];
-		
-		if (indexer is null)
-			return ResolveCall(node, name, candidates, receiver);
-		
-		return ResolveTypeArguments(indexer, candidates) is { } typeArguments
-			? ResolveCall(node, name, candidates, receiver, typeArguments)
-			: RejectCall(node, candidates);
+		return ResolveMethodCall(node, name, accessible, self, receiver, indexer);
 	}
 	
 	private IResolvedExpressionNode VisitTraitMember(AccessExpressionNode node, TraitType? trait,
@@ -187,21 +74,12 @@ public sealed partial class Resolver
 		
 		var name = node.Member.Text;
 		var member = node.Member.SourceLocation;
-		IResolvedExpressionNode? receiver = null;
-		TypeSymbol self;
-		if (CurrentResolutionContext.TryResolveExpressionAsType(argument) is { } type)
-			self = RequireTypeArguments(type, argument);
-		else
-		{
-			receiver = AsPlace(VisitNode(argument, null));
-			self = receiver.Type;
-		}
-		
+		var (self, receiver) = ResolveTraitSubject(argument);
 		if (self is InvalidType)
 			return new ResolvedInvalidExpressionNode(node, CurrentTargetType);
 		
 		if (!_typePool.Conforms(self, trait))
-			return Error(node, $"'{self.Name}' doesn't implement '{trait.Name}'", CurrentTargetType, argument);
+			return Error(node, $"'{self.Name}' doesn't implement '{trait.Name}'", argument);
 		
 		if (GetInstanceProperty(trait, name) is { } property)
 			return ResolvePropertyUse(node, member, property, self, receiver);
@@ -210,16 +88,20 @@ public sealed partial class Resolver
 		if (receiver is not null)
 			return Error(node, functions.Any(static method => method.HasReceiver)
 				? "Cannot use methods as values"
-				: DescribeMissingTraitMember(trait, name, functions, true), CurrentTargetType, member);
+				: DescribeMissingTraitMember(trait, name, functions, true), member);
 		
 		var statics = functions.Where(static method => !method.HasReceiver).ToArray();
 		if (statics.Length == 0)
-			return Error(node, DescribeMissingTraitMember(trait, name, functions, false), CurrentTargetType, member);
+			return Error(node, DescribeMissingTraitMember(trait, name, functions, false), member);
 		
 		var accessible = FindAccessible(self, statics);
 		return accessible.Length > 0
 			? ResolveFunctionValue(node, accessible, self)
-			: Error(node, ReportHiddenMember(member, name, statics.Select(static method => method.Function)),
-				CurrentTargetType);
+			: Error(node, ReportHiddenMember(member, name, statics));
 	}
+	
+	private static string DescribeMissingTraitMember(TraitType trait, string name, MethodSymbol[] functions,
+		bool throughValue) => functions.Length == 0 ? $"Trait '{trait.Name}' has no member '{name}'"
+		: throughValue ? "Cannot use static functions through values"
+		: "Cannot use methods through types";
 }

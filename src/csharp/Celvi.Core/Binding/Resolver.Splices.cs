@@ -35,12 +35,17 @@ public sealed partial class Resolver
 		_ => null
 	};
 	
+	private (Token Name, SpliceGroup Group, ImmutableArray<ParameterSymbol> Parameters)? FindSplice(
+		IExpressionNode argument) =>
+		argument is SpreadExpressionNode { Value: VarExpressionNode { Identifier: var name } } &&
+		CurrentResolutionContext.Resolve(name.Text) is null && FindSpliceGroup(name) is var (group, parameters)
+			? (name, group, parameters)
+			: null;
+	
 	private (Token Name, SpliceGroup Group, MetadataListType List)? FindPack(IExpressionNode argument) =>
-		argument is SpreadExpressionNode { Value: VarExpressionNode variable } &&
-		CurrentResolutionContext.Resolve(variable.Identifier.Text) is null &&
-		FindSpliceGroup(variable.Identifier) is ({ IsPack: true } group, _) &&
-		ResolveSpliceGroup(variable.Identifier) is ResolvedTypeOfExpressionNode { Type: MetadataListType list }
-			? (variable.Identifier, group, list)
+		FindSplice(argument) is (var name, { IsPack: true } group, _) &&
+		ResolveSpliceGroup(name) is ResolvedTypeOfExpressionNode { Type: MetadataListType list }
+			? (name, group, list)
 			: null;
 	
 	private IResolvedExpressionNode? ResolvePackCall(CallExpressionNode node)
@@ -72,7 +77,7 @@ public sealed partial class Resolver
 			};
 		
 		return Error(node, $"Cannot pass '{name.Text}' to '{node.Target.SourceLocation.GetText()}' outside a test " +
-		                   $"of '{name.Text}.fit({node.Target.SourceLocation.GetText()})'", CurrentTargetType);
+		                   $"of '{name.Text}.fit({node.Target.SourceLocation.GetText()})'");
 	}
 	
 	private FunctionType? FindPackShape(MetadataLoop loop) =>
@@ -105,12 +110,15 @@ public sealed partial class Resolver
 			}
 		}
 		
-		return new(node.Target, arguments, node.SourceLocation)
-		{
-			OpenParen = node.OpenParen,
-			CloseParen = node.CloseParen
-		};
+		return CopyCall(node, node.Target, arguments);
 	}
+	
+	private static CallExpressionNode CopyCall(CallExpressionNode node, IExpressionNode target,
+		IEnumerable<IExpressionNode> arguments) => new(target, arguments, node.SourceLocation)
+	{
+		OpenParen = node.OpenParen,
+		CloseParen = node.CloseParen
+	};
 	
 	private bool IsSameCallee(IExpressionNode first, IExpressionNode second) =>
 		FindCallees(first) is { Count: > 0 } firsts && FindCallees(second) is { } seconds && firsts.SetEquals(seconds);
@@ -156,13 +164,7 @@ public sealed partial class Resolver
 				Loop = list.FunctionLoop
 			};
 		
-		var call = new CallExpressionNode(callee, [new SpreadExpressionNode(variable, node.SourceLocation)],
-			node.SourceLocation)
-		{
-			OpenParen = node.OpenParen,
-			CloseParen = node.CloseParen
-		};
-		
+		var call = CopyCall(node, callee, [new SpreadExpressionNode(variable, node.SourceLocation)]);
 		var fit = Ask(() => Visit(call));
 		UseNames(fit);
 		return new ResolvedLiteralExpressionNode(NativeSymbols.Bool, !fit.HasErrors, node);
@@ -231,17 +233,13 @@ public sealed partial class Resolver
 	
 	private CallExpressionNode? ExpandSplicedArguments(CallExpressionNode node)
 	{
-		if (!node.Arguments.Any(argument => argument is SpreadExpressionNode { Value: VarExpressionNode variable } &&
-		                                    CurrentResolutionContext.Resolve(variable.Identifier.Text) is null &&
-		                                    FindSpliceGroup(variable.Identifier) is not null))
+		if (!node.Arguments.Any(argument => FindSplice(argument) is not null))
 			return null;
 		
 		var arguments = new List<IExpressionNode>();
 		foreach (var argument in node.Arguments)
 		{
-			if (argument is not SpreadExpressionNode { Value: VarExpressionNode variable } spread ||
-			    CurrentResolutionContext.Resolve(variable.Identifier.Text) is not null ||
-			    FindSpliceGroup(variable.Identifier) is not var (_, parameters))
+			if (FindSplice(argument) is not var (_, _, parameters))
 			{
 				arguments.Add(argument);
 				continue;
@@ -249,16 +247,13 @@ public sealed partial class Resolver
 			
 			foreach (var parameter in parameters)
 			{
-				var expanded = new VarExpressionNode(new(TokenType.Identifier, spread.SourceLocation, parameter.Name));
+				var name = new Token(TokenType.Identifier, argument.SourceLocation, parameter.Name);
+				var expanded = new VarExpressionNode(name);
 				_splicedArguments[expanded] = parameter;
 				arguments.Add(expanded);
 			}
 		}
 		
-		return new(node.Target, arguments, node.SourceLocation)
-		{
-			OpenParen = node.OpenParen,
-			CloseParen = node.CloseParen
-		};
+		return CopyCall(node, node.Target, arguments);
 	}
 }

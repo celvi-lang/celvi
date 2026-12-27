@@ -8,6 +8,44 @@ namespace Celvi.Core.Binding;
 
 public sealed partial class Resolver
 {
+	private sealed record CallableResolution
+	(
+		ICallable Callable,
+		CallableCost Cost,
+		Fit[] Arguments
+	);
+	
+	private const int VoidResultRank = 2;
+	
+	private readonly record struct CallableCost
+	(
+		int ResultRank,
+		int DiscardCount,
+		int ConversionCost,
+		int Distance,
+		int MaterializationCost,
+		int ResultCost,
+		int GenericRank
+	) : IComparable<CallableCost>
+	{
+		private (bool, int, int, int, int, int, int, int) Order => (ResultRank == VoidResultRank, DiscardCount,
+			ConversionCost, MaterializationCost, Distance, ResultRank, ResultCost, GenericRank);
+		
+		public int CompareTo(CallableCost other) => Order.CompareTo(other.Order);
+	}
+	
+	private readonly struct ResolutionSet(IEnumerable<CallableResolution> resolutions)
+	{
+		public static ResolutionSet None => default;
+		public int Count => _resolutions.IsDefault ? 0 : _resolutions.Length;
+		public bool IsAmbiguous => Count > 1;
+		public bool HasResult => Count > 0;
+		public CallableResolution this[int index] => _resolutions[index];
+		public IEnumerable<CallableResolution> All => _resolutions.IsDefault ? [] : _resolutions;
+		
+		private readonly ImmutableArray<CallableResolution> _resolutions = [..resolutions];
+	}
+	
 	private delegate CallableResolution? CandidateTest(int candidate, IResolvedExpressionNode[] arguments);
 	
 	private readonly record struct Choice(IResolvedExpressionNode[] Arguments, ResolutionSet Set);

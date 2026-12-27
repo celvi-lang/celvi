@@ -1,5 +1,6 @@
-﻿using System.Collections.Immutable;
+using System.Collections.Immutable;
 using Celvi.Core.Binding.Nodes;
+using Celvi.Core.Collections;
 using Celvi.Core.Symbols;
 using Celvi.Core.Syntax.Nodes;
 using Celvi.Core.Text;
@@ -9,6 +10,18 @@ namespace Celvi.Core.Binding;
 
 public sealed partial class Resolver
 {
+	private readonly HashSet<IExpressionNode> _resolvingFallbacks = [];
+	
+	private enum CaseChoice
+	{
+		Case,
+		Symbol,
+		Ambiguous
+	}
+	
+	private readonly Dictionary<ResolvedCaseNameExpressionNode, Answer<IResolvedExpressionNode>>
+		_caseNameFallbacks = [];
+	
 	private EnumSymbol? ResolveEnumType(IExpressionNode node) =>
 		CurrentResolutionContext.TryResolveExpressionAsType(node) as EnumSymbol;
 	
@@ -57,7 +70,7 @@ public sealed partial class Resolver
 		
 		var payloadTypes = _typePool.GetPayloadTypes(definition, enumCase);
 		if (args.Length != payloadTypes.Length || call is not null && payloadTypes.IsEmpty)
-			return Error(node, ReportPayloadCount(node.SourceLocation, definition, enumCase), CurrentTargetType);
+			return Error(node, ReportPayloadCount(node.SourceLocation, definition, enumCase));
 		
 		var inputs = args.Select((arg, i) => CreateInferenceInput(payloadTypes[i], ParameterMode.Value, arg));
 		var result = _inference.Infer(definition.TypeParameters, inputs.OfType<InferenceInput>(), definition,
@@ -230,4 +243,37 @@ public sealed partial class Resolver
 			GetFunctionInfo(getter, property.ContainingType!, property.TraitArguments).Signature.ReturnType,
 		_ => null
 	};
+	
+	private EnumSymbol? FindOpenCaseEnum(IExpressionNode node, int index, IReadOnlyList<CallShape> shapes,
+		IReadOnlyList<TypeSymbol?> expected)
+	{
+		if (node is not CallExpressionNode { Target: VarExpressionNode callee } ||
+		    CurrentResolutionContext.Resolve(callee.Identifier.Text) is not null)
+			return null;
+		
+		var definitions = shapes
+			.Select((shape, i) => expected[i] is null && index < shape.Parameters.Count &&
+			                      shape.Parameters[index] is EnumSymbol { IsGenericInstance: true } enumType &&
+			                      HasCase(enumType, callee.Identifier.Text) &&
+			                      TypePool.FindTypeParameters(enumType).Any(shape.Open.Contains)
+				? (EnumSymbol)enumType.OriginalDefinition
+				: null)
+			.ToOrderedSet();
+		
+		return definitions is [{ } definition] ? definition : null;
+	}
+	
+	private IResolvedExpressionNode? ReportMisspelledCase(IExpressionNode node, IEnumerable<TypeSymbol> expected)
+	{
+		if (node is not VarExpressionNode { Identifier.Text: var name } ||
+		    CurrentResolutionContext.Resolve(name) is not null)
+			return null;
+		
+		var cases = expected.OfType<EnumSymbol>().SelectMany(static type => type.Cases).Select(static c => c.Name)
+			.ToList();
+		
+		return DiagnosticReporter.FindSuggestion(name, cases) is null
+			? null
+			: Error(node, DiagnosticReporter.ReportUndefinedSymbol(node, name, [cases]), null);
+	}
 }

@@ -1,16 +1,20 @@
 ﻿using System.Collections.Immutable;
 using System.Numerics;
 using Celvi.Core.Binding.Nodes;
+using Celvi.Core.Binding.Operations;
 using Celvi.Core.Collections;
 using Celvi.Core.Symbols;
 using Celvi.Core.Syntax.Nodes;
 using Celvi.Core.Text;
-using Celvi.Diagnostics;
 
 namespace Celvi.Core.Binding;
 
 public sealed partial class Resolver
 {
+	private LocalSurvey? survey;
+	private LocalSurvey? settledSurvey;
+	private IReadOnlyDictionary<ISyntaxNode, Expectation>? settledTypes;
+	
 	private T InferLocals<T>(Func<T> resolve)
 	{
 		if (survey is not null || settledTypes is not null)
@@ -31,8 +35,8 @@ public sealed partial class Resolver
 			AcceptsType);
 		
 		foreach (var (local, types) in settlement.Conflicts)
-			Diagnostics.Add(new(DiagnosticSeverity.Error, local.Identifier.SourceLocation,
-				$"Cannot infer the type of '{local.Identifier.Text}' from {JoinNames(types)}"));
+			Diagnostics.Error(local.Identifier.SourceLocation,
+				$"Cannot infer the type of '{local.Identifier.Text}' from {JoinNames(types)}");
 		
 		settledTypes = settlement.Types.ToDictionary();
 		settledSurvey = activeSurvey;
@@ -438,4 +442,97 @@ public sealed partial class Resolver
 		
 		return new ResolvedInvalidExpressionNode(node, CurrentTargetType);
 	}
+	
+	private Fit? FindOpenConversion(OpenAddress address, TypeSymbol target)
+	{
+		var (open, isReadOnly) = address;
+		if (target is PointerType pointer)
+			return isReadOnly && !pointer.IsReadOnly
+				? Fit.None
+				: new(Route.Direct, MatchOpenAddress(open, pointer.BaseType));
+		
+		return FindAddressedArray(open, target) is { } array
+			? new(Route.Direct, MatchOpenPlace(open, array) is var cost and < int.MaxValue
+				? cost + UserConversionCost
+				: int.MaxValue)
+			: null;
+	}
+	
+	private OpenAddress? FindOpenAddress(IResolvedExpressionNode arg) => arg switch
+	{
+		ResolvedUnaryOpExpressionNode { Operation.Op: TokenType.OpAt, Type: PointerType pointer } address =>
+			FindOpenPlace(address.Operand) is { } open ? new(open, pointer.IsReadOnly) : null,
+		ResolvedVarExpressionNode { Symbol: LocalVariableSymbol { Captured: null } local } =>
+			survey?.FindAddress(local),
+		ResolvedUnaryOpExpressionNode
+		{
+			Operation.Op: TokenType.OpStar,
+			Operand: ResolvedVarExpressionNode { Symbol: LocalVariableSymbol { Captured: not null } captured }
+		} => survey?.FindAddress(GetCapturedLocal(captured)),
+		ResolvedBinaryOpExpressionNode { Operation: PointerOffsetImpl } offset => FindOpenAddress(offset.Left),
+		_ => null
+	};
+	
+	private static LocalVariableSymbol GetCapturedLocal(LocalVariableSymbol local)
+	{
+		while (local.Captured is LocalVariableSymbol captured)
+			local = captured;
+		
+		return local;
+	}
+	
+	private void RecordAddressUse(IResolvedExpressionNode address, TypeSymbol target)
+	{
+		if (FindOpenAddress(address) is not var (open, _))
+			return;
+		
+		if (target is PointerType { BaseType: var pointee })
+		{
+			if (pointee != NativeSymbols.Void &&
+			    (open.Value is null || open.Lambda is not null || HaveSameShape(open.Value.Type, pointee)))
+				RecordPlaceUse(open, FindOpenConformer(open, pointee) ?? pointee);
+		}
+		else if (FindAddressedArray(open, target) is { } array)
+			RecordPlaceUse(open, array);
+	}
+	
+	private ArrayType? FindAddressedArray(OpenLocal open, TypeSymbol target)
+	{
+		if (open.Value is not { Type: ArrayType { LengthParameter: null } value })
+			return null;
+		
+		var arrays = GetInwardConversions(target)
+			.Where(static info => info.Signature.GetMode(0) == ParameterMode.Value)
+			.Where(static info => info.Signature.ParameterTypes[0] is PointerType { IsReadOnly: true })
+			.Select(static info => ((PointerType)info.Signature.ParameterTypes[0]).BaseType)
+			.OfType<ArrayType>()
+			.Where(source => source.LengthParameter is not null || source.Length == value.Length)
+			.Select(source => _typePool.GetArrayType(source.ElementType, value.Length))
+			.ToOrderedSet();
+		
+		return arrays is [var only] ? only : null;
+	}
+	
+	private int MatchOpenAddress(OpenLocal open, TypeSymbol pointee) =>
+		FindOpenConformer(open, pointee) is { } conformer && MatchOpenPlace(open, conformer) is var cost &&
+		cost < int.MaxValue
+			? cost + 1
+			: MatchOpenPlace(open, pointee);
+	
+	private TypeSymbol? FindOpenConformer(OpenLocal open, TypeSymbol pointee) =>
+		pointee is DynType dyn && open.Value is ResolvedLiteralExpressionNode { Type: UntypedType } literal
+			? FindLiteralConformer(literal, dyn)
+			: null;
+	
+	private int MatchOpenPlace(OpenLocal open, TypeSymbol target) => open.Value switch
+	{
+		null => 0,
+		_ when open.Lambda is not null => CanResolveAs(open, target) ? 0 : int.MaxValue,
+		{ Type: ArrayType type } when type == target => 0,
+		{ Type: ArrayType } when target is ArrayType => CanResolveAs(open, target) ? 1 : int.MaxValue,
+		var value when !CouldBecome(value, target) => int.MaxValue,
+		ResolvedCaseNameExpressionNode or { Type: FunctionGroupType } => 0,
+		{ Type: UntypedType untyped } => untyped.MaterializationCost(target, MaterializationMode.Overload),
+		_ => 0
+	};
 }

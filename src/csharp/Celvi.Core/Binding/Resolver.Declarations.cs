@@ -1,8 +1,7 @@
-﻿using Celvi.Core.Binding.Nodes;
+﻿using System.Collections.Immutable;
+using Celvi.Core.Binding.Nodes;
 using Celvi.Core.Symbols;
 using Celvi.Core.Syntax.Nodes;
-using Celvi.Core.Text;
-using Celvi.Diagnostics;
 
 namespace Celvi.Core.Binding;
 
@@ -70,60 +69,11 @@ public sealed partial class Resolver
 			else if (_typePool.IsTooLarge(type, _pointerBitSize))
 			{
 				using var frame = Own(errorOwner);
-				Diagnostics.Add(new(DiagnosticSeverity.Error, location, $"'{type.Name}' is too large"));
+				Diagnostics.Error(location, $"'{type.Name}' is too large");
 			}
 		}
 		
 		_typePool.SizeChecks.Clear();
-	}
-	
-	public IResolvedDeclarationNode Visit(ConstructorNode node) => ResolveFunction(node, node.Body);
-	
-	public IResolvedDeclarationNode Visit(DestructorNode node) => ResolveFunction(node, node.Body);
-	
-	public IResolvedDeclarationNode Visit(FunctionNode node) => ResolveFunction(node, node.Body);
-	
-	private IEnumerable<IResolvedDeclarationNode> VisitFunctionMember(FunctionNode node)
-	{
-		if (node.Identifier.Type != TokenType.OpQuestion)
-			return [VisitNode(node)];
-		
-		var function = (FunctionSymbol)_symbolTable.DeclarationSymbols[node];
-		return ResolveQuestionDeclaration(function) is { } declaration ? [declaration] : [];
-	}
-	
-	private ResolvedFunctionNode ResolveFunction(IDeclarationNode node, IStatementNode? body)
-	{
-		var function = (FunctionSymbol)_symbolTable.DeclarationSymbols[node];
-		return _typePool.GetConstantBody(function)?.Node ?? ResolveFunction(function, node, body);
-	}
-	
-	private ResolvedFunctionNode ResolveFunction(FunctionSymbol function, IDeclarationNode node, IStatementNode? body)
-	{
-		var info = _typePool.GetSignature(function);
-		var resolutionContext = CurrentResolutionContext with
-		{
-			ContainingFunction = info,
-			LocalScope = info.Scope,
-			TypeParameters = function.DeclaredTypeParameters
-		};
-		
-		_resolutionContexts.Push(resolutionContext);
-		Containment?.Enter(node);
-		if (node is FunctionNode { Identifier.Type: TokenType.KeywordPanic } panic)
-			ReportPanicDeclaration(panic, info);
-		
-		var resolvedBody = body is null ? null : InferLocals(() => VisitNode(body));
-		Containment?.Exit();
-		_resolutionContexts.Pop();
-		return new ResolvedFunctionNode(info, resolvedBody, node);
-	}
-	
-	public IResolvedDeclarationNode Visit(ExternalFunctionNode node)
-	{
-		var function = (FunctionSymbol)_symbolTable.DeclarationSymbols[node];
-		var info = _typePool.GetSignature(function);
-		return new ResolvedExternalFunctionNode(info, node);
 	}
 	
 	public IResolvedDeclarationNode Visit(GlobalNode node)
@@ -131,8 +81,7 @@ public sealed partial class Resolver
 		var global = (GlobalSymbol)_symbolTable.DeclarationSymbols[node];
 		var info = _typePool.GetGlobal(global);
 		if (!global.IsImport && _typePool.ExceedsStaticStorage(info.Type, _pointerBitSize))
-			Diagnostics.Add(new(DiagnosticSeverity.Error, node.Identifier.SourceLocation,
-				$"Module variable '{global.Name}' is too large"));
+			Diagnostics.Error(node.Identifier.SourceLocation, $"Module variable '{global.Name}' is too large");
 		
 		return new ResolvedGlobalNode(info, node);
 	}
@@ -162,6 +111,17 @@ public sealed partial class Resolver
 		return InCopy(WithTemplate(CurrentResolutionContext, member), () => visit(member).ToList());
 	}
 	
+	private List<IResolvedDeclarationNode> VisitMembers(IDeclarationNode owner, ResolutionContext context,
+		ImmutableArray<IDeclarationNode> templates, IEnumerable<IDeclarationNode> members,
+		Func<IDeclarationNode, IEnumerable<IResolvedDeclarationNode>> visit)
+	{
+		_resolutionContexts.Push(context);
+		ResolveTemplateHeaders(templates);
+		var resolved = GetChecked(owner, members).SelectMany(member => InTemplate(member, visit)).ToList();
+		_resolutionContexts.Pop();
+		return resolved;
+	}
+	
 	private IEnumerable<IResolvedDeclarationNode> VisitMember(IDeclarationNode member) => member switch
 	{
 		PropertyNode property => property.Accessors.Select(accessor => VisitNode(accessor)),
@@ -172,29 +132,19 @@ public sealed partial class Resolver
 	public IResolvedDeclarationNode Visit(RecordNode node)
 	{
 		var record = (RecordSymbol)_symbolTable.DeclarationSymbols[node];
-		var members = new List<IResolvedDeclarationNode>();
+		var members = VisitMembers(node, CurrentResolutionContext with { ContainingType = record },
+			node.WrittenMembers, node.Members.Concat(node.Forms.Where(static form => form is not FieldNode)),
+			VisitMember);
 		
-		_resolutionContexts.Push(CurrentResolutionContext with { ContainingType = record });
-		ResolveTemplateHeaders(node.WrittenMembers);
-		var checkedMembers = node.Members.Concat(node.Forms.Where(static form => form is not FieldNode));
-		foreach (var member in GetChecked(node, checkedMembers))
-			members.AddRange(InTemplate(member, VisitMember));
-		
-		_resolutionContexts.Pop();
 		return new ResolvedRecordNode(record, members, node);
 	}
 	
 	public IResolvedDeclarationNode Visit(EnumNode node)
 	{
 		var enumType = (EnumSymbol)_symbolTable.DeclarationSymbols[node];
-		var members = new List<IResolvedDeclarationNode>();
+		var members = VisitMembers(node, CurrentResolutionContext with { ContainingType = enumType },
+			node.WrittenMembers, node.Members, VisitMember);
 		
-		_resolutionContexts.Push(CurrentResolutionContext with { ContainingType = enumType });
-		ResolveTemplateHeaders(node.WrittenMembers);
-		foreach (var member in GetChecked(node, node.Members))
-			members.AddRange(InTemplate(member, VisitMember));
-		
-		_resolutionContexts.Pop();
 		return new ResolvedEnumNode(enumType, members, node);
 	}
 	
@@ -202,13 +152,10 @@ public sealed partial class Resolver
 	{
 		var trait = (TraitSymbol)_symbolTable.DeclarationSymbols[node];
 		RegisterDynMembers(trait);
-		_resolutionContexts.Push(CurrentResolutionContext with { ContainingType = trait.Self, Trait = trait });
-		ResolveTemplateHeaders([..node.WrittenMembers, ..node.RequirementTemplates]);
-		var members = GetChecked(node, node.Members.Concat(node.Forms))
-			.SelectMany(member => InTemplate(member, VisitTraitMember))
-			.ToList();
+		var members = VisitMembers(node,
+			CurrentResolutionContext with { ContainingType = trait.Self, Trait = trait },
+			[..node.WrittenMembers, ..node.RequirementTemplates], node.Members.Concat(node.Forms), VisitTraitMember);
 		
-		_resolutionContexts.Pop();
 		return new ResolvedTraitNode(trait, members, node);
 	}
 	
@@ -216,13 +163,9 @@ public sealed partial class Resolver
 	{
 		var impl = (ImplSymbol)_symbolTable.DeclarationSymbols[node];
 		var target = _signatures.GetImplTarget(impl);
-		_resolutionContexts.Push(WithImplBlock(CurrentResolutionContext, impl, target));
-		ResolveTemplateHeaders(node.WrittenMembers);
-		var members = GetChecked(node, node.Members.Concat(node.Forms))
-			.SelectMany(member => InTemplate(member, VisitImplMember))
-			.ToList();
+		var members = VisitMembers(node, WithImplBlock(CurrentResolutionContext, impl, target), node.WrittenMembers,
+			node.Members.Concat(node.Forms), VisitImplMember);
 		
-		_resolutionContexts.Pop();
 		return new ResolvedImplNode(impl, target, members, node);
 	}
 	

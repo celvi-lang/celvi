@@ -1,4 +1,4 @@
-﻿using Celvi.Core.Binding.Nodes;
+using Celvi.Core.Binding.Nodes;
 using Celvi.Core.Symbols;
 using Celvi.Core.Syntax.Nodes;
 using Celvi.Core.Text;
@@ -25,11 +25,11 @@ public sealed partial class Resolver
 		operand = AsPlace(operand);
 		var declared = GetOperators(operand.Type, node.Op.Type).Where(static method => method.HasReceiver).ToList();
 		if (declared.Count == 0)
-			return Error(node, $"Cannot use '?' on '{operand.Type.Name}'", CurrentTargetType);
+			return Error(node, $"Cannot use '?' on '{operand.Type.Name}'");
 		
 		if (declared.FirstOrDefault(method => CanAccess(operand.Type, method.Function)) is not { } method)
 			return Error(node, ReportHiddenMember(node.Op.SourceLocation, node.Op.Text,
-				declared.Select(static method => method.Function)), CurrentTargetType);
+				declared.Select(static method => method.Function)));
 		
 		var info = GetFunctionInfo(method, operand.Type);
 		var function = info.Symbol;
@@ -41,10 +41,10 @@ public sealed partial class Resolver
 		var context = CurrentResolutionContext;
 		var caller = context.InlineReturn is { } outer ? outer.Caller : context.ContainingFunction;
 		if (caller is null && context.InlineReturn is null)
-			return Error(node, "Cannot use '?' outside functions", CurrentTargetType);
+			return Error(node, "Cannot use '?' outside functions");
 		
 		if (!_inlinedQuestions.Add(function))
-			return Error(node, $"Cannot use '?' on '{operand.Type.Name}' in its own '?' operator", CurrentTargetType);
+			return Error(node, $"Cannot use '?' on '{operand.Type.Name}' in its own '?' operator");
 		
 		var self = new LocalVariableSymbol(new(TokenType.KeywordSelf, node.Op.SourceLocation, "self"), operand.Type,
 			false) { IsSynthesized = true };

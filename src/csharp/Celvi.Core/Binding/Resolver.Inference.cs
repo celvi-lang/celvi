@@ -10,13 +10,36 @@ namespace Celvi.Core.Binding;
 
 public sealed partial class Resolver
 {
-	private TypeArgumentList? ResolveTypeArguments(IndexerExpressionNode node, IEnumerable<ICallable> candidates) =>
-		ResolveTypeArguments(node, candidates.Select(static candidate => candidate switch
+	private readonly HashSet<Diagnostic> _inferenceFailures = new(ReferenceEqualityComparer.Instance);
+	
+	private readonly record struct TypeArgumentList
+	(
+		ImmutableArray<TypeSymbol> Types,
+		ImmutableArray<SourceLocation> Locations,
+		SourceLocation Location
+	)
+	{
+		public SourceLocation Locate(int index) => index < Locations.Length ? Locations[index] : Location;
+	}
+	
+	private TypeSymbol RequireTypeArguments(TypeSymbol type, IExpressionNode node)
+	{
+		if (type is not NamedTypeSymbol { IsGenericDefinition: true } generic || node is IndexerExpressionNode)
+			return type;
+		
+		if (_typePool.CompleteArguments(generic.TypeParameters, []) is { } arguments)
 		{
-			FunctionCallable callable => callable.Info,
-			ReceiverCallable callable => callable.Info,
-			_ => (FunctionInfo?)null
-		}).OfType<FunctionInfo>());
+			var instance = _typePool.Instantiate(generic, arguments);
+			TrackTypeInstance(CurrentResolutionContext, instance, node.SourceLocation);
+			return instance;
+		}
+		
+		Diagnostics.Add(ResolutionContext.ReportGenericArgumentCount(node.SourceLocation, generic));
+		return NativeSymbols.Invalid;
+	}
+	
+	private TypeArgumentList? ResolveTypeArguments(IndexerExpressionNode node, IEnumerable<ICallable> candidates) =>
+		ResolveTypeArguments(node, candidates.Select(GetInfo).OfType<FunctionInfo>());
 	
 	private TypeArgumentList? ResolveTypeArguments(IndexerExpressionNode node, IEnumerable<FunctionInfo> functions)
 	{
@@ -57,20 +80,8 @@ public sealed partial class Resolver
 		TypeArgumentList? typeArguments, SourceLocation location, List<Diagnostic> failures,
 		List<Diagnostic>? violations = null)
 	{
-		FunctionInfo info;
-		switch (candidate)
-		{
-			case FunctionCallable callable:
-				info = callable.Info;
-				break;
-			
-			case ReceiverCallable callable:
-				info = callable.Info;
-				break;
-			
-			default:
-				return candidate;
-		}
+		if (candidate is not FunctionCallable { Info: var info } callable)
+			return candidate;
 		
 		var open = GetOpenTypeParameters(info);
 		if (open.IsEmpty && typeArguments is null)
@@ -124,21 +135,12 @@ public sealed partial class Resolver
 		
 		var instantiated = InstantiateDeclared(info, arguments);
 		var map = TypePool.CreateMap(open, arguments);
-		var standInCount = _typePool.CountStandIns(candidate.ParameterTypes, map);
-		var discardCount = _typePool.CountDiscards(candidate.ParameterTypes, map);
-		ICallable specialized = candidate is FunctionCallable
-			? new FunctionCallable(instantiated, Repack(candidate, instantiated))
-			{
-				IsGeneric = true,
-				StandInCount = standInCount,
-				DiscardCount = discardCount
-			}
-			: new ReceiverCallable(instantiated, instantiated.Signature.ReturnType, Repack(candidate, instantiated))
-			{
-				IsGeneric = true,
-				StandInCount = standInCount,
-				DiscardCount = discardCount
-			};
+		var specialized = new FunctionCallable(instantiated, callable.HasReceiver, Repack(candidate, instantiated))
+		{
+			IsGeneric = true,
+			StandInCount = _typePool.CountStandIns(candidate.ParameterTypes, map),
+			DiscardCount = _typePool.CountDiscards(candidate.ParameterTypes, map)
+		};
 		
 		RecordGenericUses(args, specialized);
 		return specialized;
@@ -214,15 +216,6 @@ public sealed partial class Resolver
 		(literal.Type as UntypedType ?? literal.UntypedSource) is { } untyped &&
 		untyped.MaterializationCost(type, MaterializationMode.Overload) < int.MaxValue &&
 		(type is not IntegerType integer || literal.IntegerValue is not { } value || _arithmetic.Fits(value, integer));
-	
-	private void RecordGenericUses(IReadOnlyList<IResolvedExpressionNode> args, ICallable instantiated)
-	{
-		if (survey is null)
-			return;
-		
-		for (var i = 0; i < args.Count && i < instantiated.ParameterTypes.Length; i++)
-			RecordMaterialization(args[i], instantiated.ParameterTypes[i]);
-	}
 	
 	private void MarkDefaultedArguments(ImmutableArray<TypeParameterSymbol> open, ICallable candidate,
 		IReadOnlyList<IResolvedExpressionNode> args)
@@ -488,28 +481,8 @@ public sealed partial class Resolver
 		return diagnostic;
 	}
 	
-	private static string JoinTypeNames(IEnumerable<IResolvedExpressionNode> values) =>
-		string.Join(", ", values.Select(static v => $"'{v.Type.Name}'").ToOrderedSet());
-	
-	private static bool HoldsDistinctClosures(IEnumerable<TypeSymbol> types)
-	{
-		var distinct = types.ToOrderedSet();
-		return distinct.Count > 1 && distinct.Any(ContainsClosure) &&
-		       distinct.Select(static type => type.Name).Distinct().Count() < distinct.Count;
-	}
-	
-	private static bool ContainsClosure(TypeSymbol type) => type switch
-	{
-		ClosureType => true,
-		PointerType pointer => ContainsClosure(pointer.BaseType),
-		ArrayType array => ContainsClosure(array.ElementType),
-		_ => type.TypeArguments.Any(ContainsClosure)
-	};
-	
 	private static string JoinNames(IEnumerable<TypeSymbol> types) =>
 		DiagnosticReporter.JoinNames([..types.Select(static type => type.Name)]);
-	
-	private static readonly string[] _literalKeywords = ["true", "false", "null"];
 	
 	private static bool IsWrittenNumber(IExpressionNode syntax) =>
 		(syntax is UnaryOpExpressionNode { Op.Type: TokenType.OpMinus } negated ? negated.Operand : syntax)

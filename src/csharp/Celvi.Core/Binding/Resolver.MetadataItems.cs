@@ -61,7 +61,7 @@ public sealed partial class Resolver
 	{
 		var text = target.Syntax.SourceLocation.GetText().ToString();
 		if (node.Arguments is not [var argument])
-			return Error(node, $"'{text}' takes one index", CurrentTargetType);
+			return Error(node, $"'{text}' takes one index");
 		
 		var index = VisitNode(argument, null);
 		if (IsInvalid(index))
@@ -73,9 +73,8 @@ public sealed partial class Resolver
 			var k = (int)value;
 			if (!KnowsLength(list, k + 1) && FindListLength(target, list) is var length && !(length > k))
 				return Error(node, length is not null
-						? $"'{text}' has no item {k}"
-						: $"Cannot use '{node.SourceLocation.GetText()}' outside a test of '{text}.length'",
-					CurrentTargetType);
+					? $"'{text}' has no item {k}"
+					: $"Cannot use '{node.SourceLocation.GetText()}' outside a test of '{text}.length'");
 			
 			position = k;
 		}
@@ -83,13 +82,12 @@ public sealed partial class Resolver
 		{
 			if (loop.List != list && !KnowsLength(list, loop) &&
 			    !(FindListLength(target, list) is { } length && KnowsBelow(loop, length)))
-				return Error(node, $"Cannot use '{node.SourceLocation.GetText()}' outside a test of '{text}.length'",
-					CurrentTargetType);
+				return Error(node, $"Cannot use '{node.SourceLocation.GetText()}' outside a test of '{text}.length'");
 			
 			position = loop;
 		}
 		else
-			return Error(node, "List indexes must be constants", CurrentTargetType, argument);
+			return Error(node, "List indexes must be constants", argument);
 		
 		var owner = CurrentResolutionContext.ContainingFunction?.Symbol;
 		if (!_indexedItems.TryGetValue((owner, list, position), out var indexed))
@@ -169,11 +167,8 @@ public sealed partial class Resolver
 	private bool KnowsLength(MetadataListType list, MetadataLoop position) =>
 		FindKnownLengths().Any(known => known.List == list && known.Position == position);
 	
-	private IEnumerable<LengthFact> FindKnownLengths() =>
-	[
-		..CurrentResolutionContext.KnownLengths.IsDefault ? [] : CurrentResolutionContext.KnownLengths,
-		..CurrentResolutionContext.Template?.Binding?.KnownLengths ?? []
-	];
+	private IEnumerable<LengthFact> FindKnownLengths() => Append(CurrentResolutionContext.KnownLengths,
+		CurrentResolutionContext.Template?.Binding?.KnownLengths ?? []);
 	
 	private static IEnumerable<LengthFact> FindLengthFacts(IResolvedExpressionNode condition, bool holds)
 	{

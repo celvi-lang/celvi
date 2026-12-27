@@ -1,5 +1,6 @@
 ﻿using System.Collections;
 using Celvi.Core;
+using Celvi.Core.Text;
 
 namespace Celvi.Diagnostics;
 
@@ -59,6 +60,9 @@ public sealed class DiagnosticList : IEnumerable<Diagnostic>
 		if (diagnostic.Severity == DiagnosticSeverity.Error)
 			ErrorCount++;
 	}
+	
+	public void Error(SourceLocation location, string message) =>
+		Add(new(DiagnosticSeverity.Error, location, message));
 	
 	public int Mark => target.List?.Count ?? _added.Count;
 	

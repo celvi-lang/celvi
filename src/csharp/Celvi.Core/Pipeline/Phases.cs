@@ -71,16 +71,16 @@ internal sealed class Phases
 		return Resolver.Resolve(copy);
 	}
 	
-	public TypeChecker CheckTypes(IReadOnlyCollection<ResolvedFileNode> files)
+	public Rules CheckRules(IReadOnlyCollection<ResolvedFileNode> files)
 	{
-		var typeChecker = new TypeChecker(Signatures.Evaluator, _input.TypePool, Signatures.Modules, Containment,
+		var rules = new Rules(Signatures.Evaluator, _input.TypePool, Signatures.Modules, Containment,
 			Resolver.UsedLocals);
 		
 		foreach (var file in files)
-			typeChecker.Check(file);
+			rules.Check(file);
 		
-		typeChecker.Complete();
-		return typeChecker;
+		rules.Complete();
+		return rules;
 	}
 	
 	public IReadOnlyCollection<LoweredModule> Lower(IReadOnlyCollection<ResolvedFileNode> files,

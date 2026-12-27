@@ -1,7 +1,8 @@
-﻿using System.Collections.Immutable;
-using Celvi.Core.Binding.Conversions;
+﻿using System.Numerics;
+using Celvi.Core.Binding.Constants;
 using Celvi.Core.Binding.Nodes;
 using Celvi.Core.Binding.Operations;
+using Celvi.Core.Collections;
 using Celvi.Core.Symbols;
 using Celvi.Core.Syntax.Nodes;
 using Celvi.Core.Text;
@@ -11,6 +12,15 @@ namespace Celvi.Core.Binding;
 
 public sealed partial class Resolver
 {
+	// Used to fold unary operations on literals
+	private sealed class UnaryOpJob(TokenType op)
+	{
+		public TokenType Op { get; } = op;
+		public bool Consumed { get; set; }
+	}
+	
+	private readonly Stack<UnaryOpJob> _unaryOpJobs = [];
+	
 	public IResolvedExpressionNode Visit(UnaryOpExpressionNode node)
 	{
 		var op = node.Op;
@@ -67,7 +77,7 @@ public sealed partial class Resolver
 						Hints = [$"'{operand.Type.Name}' can't represent negative values"]
 					};
 					
-					return Error(node, negation, CurrentTargetType);
+					return Error(node, negation);
 				}
 				
 				var candidates = _operatorRegistry.GetUnaryCandidates(op.Type);
@@ -75,12 +85,10 @@ public sealed partial class Resolver
 				var resolutionSet = ResolveCallable(candidates, operandArray);
 				
 				if (resolutionSet.IsAmbiguous)
-					return Error(node, $"Operation '{op.Text}' on '{operand.Type.Name}' is ambiguous",
-						CurrentTargetType);
+					return Error(node, $"Operation '{op.Text}' on '{operand.Type.Name}' is ambiguous");
 				
 				if (!resolutionSet.HasResult)
-					return Error(node, $"Operator '{op.Text}' cannot be applied to '{operand.Type.Name}'",
-						CurrentTargetType);
+					return Error(node, $"Operator '{op.Text}' cannot be applied to '{operand.Type.Name}'");
 				
 				var resolution = resolutionSet[0];
 				var resolvedOperand = ApplyArgumentResolution(operandArray, resolution);
@@ -91,164 +99,6 @@ public sealed partial class Resolver
 			}
 		}
 	}
-	
-	private IResolvedExpressionNode ResolveDereference(TokenType opType, IResolvedExpressionNode operand,
-		IExpressionNode node) => operand.Type switch
-	{
-		PointerType { BaseType: { } baseType } => baseType == NativeSymbols.Void
-			? Error(node, "Cannot dereference untyped pointers", CurrentTargetType)
-			: ReadPointee(operand, new ResolvedUnaryOpExpressionNode(operand, new NativeImpl(opType, baseType), node)),
-		var type when (FindDereference(type, ParameterMode.Value) ?? FindDereference(type, ParameterMode.Mut)) is
-			{ } dereference => IsAmbiguousOperator(type, dereference)
-				? Error(node, DescribeAmbiguousOperator("*", type), CurrentTargetType)
-				: AsPlace(CallOperator(operand, dereference, node, PlaceOperator.Dereference)),
-		var type when GetOperators(type, TokenType.OpStar).Where(static method => method.HasReceiver).ToList() is
-			{ Count: > 0 } hidden => Error(node, ReportHiddenMember(node.SourceLocation, "*",
-			hidden.Select(static method => method.Function)), CurrentTargetType),
-		_ => Error(node, $"Cannot dereference type '{operand.Type.Name}'", CurrentTargetType)
-	};
-	
-	private IResolvedExpressionNode ResolveAddressOf(IResolvedExpressionNode operand, UnaryOpExpressionNode node)
-	{
-		if (HasAddress(operand))
-			return TakeAddress(operand, node);
-		
-		if (!IsTemporary(operand))
-			return Error(node.Operand, $"Cannot take the address of {TypeChecker.DescribeUnstored(operand)}",
-				CurrentTargetType);
-		
-		var open = FindOpenPlace(operand) ??
-		           DeclareIfOpen(node, new(node.Op.Type, node.Operand.SourceLocation), node.Operand, operand);
-		
-		operand = MaterializeAsDefault(operand);
-		if (open is null && IsInvalid(operand))
-			return new ResolvedInvalidExpressionNode(node, CurrentTargetType);
-		
-		var place = HoldValue(operand);
-		if (open is not null)
-			survey!.Bind(place, open);
-		
-		return TakeAddress(place, node);
-	}
-	
-	private bool HasAddress(IResolvedExpressionNode place) =>
-		IsAddressable(place) && !TypeChecker.IsConstantPlace(place);
-	
-	private static bool IsTemporary(IResolvedExpressionNode value) =>
-		value.Type is not (NeverType or DynType) && !ReadsPlace(value);
-	
-	private static bool ReadsPlace(IResolvedExpressionNode value) => value switch
-	{
-		ResolvedPropertyExpressionNode or ResolvedPropertyAssignmentExpressionNode => true,
-		ResolvedFunctionCallExpressionNode call => call.PlaceOperator is not null || TypeChecker.IsGetterCall(call),
-		ResolvedAccessExpressionNode access => access.Member is not FieldSymbol || ReadsPlace(access.Target),
-		ResolvedIndexerExpressionNode indexer => ReadsPlace(indexer.Target),
-		ResolvedAssignmentExpressionNode assignment => ReadsPlace(assignment.Left),
-		_ => false
-	};
-	
-	private static IResolvedExpressionNode HoldValue(IResolvedExpressionNode place) => place switch
-	{
-		ResolvedAccessExpressionNode { Member: FieldSymbol } n =>
-			new ResolvedAccessExpressionNode(HoldValue(n.Target), n.Member, n.Type, n.Syntax),
-		ResolvedIndexerExpressionNode { Target.Type: ArrayType } n =>
-			new ResolvedIndexerExpressionNode(n.Type, HoldValue(n.Target), n.Index, n.Syntax),
-		_ => new ResolvedTemporaryExpressionNode(place, place.Syntax)
-	};
-	
-	private ResolvedUnaryOpExpressionNode TakeAddress(IResolvedExpressionNode place, IExpressionNode syntax)
-	{
-		if (!HasAddress(place))
-			place = HoldValue(MaterializeAsDefault(place));
-		
-		var isWritable = IsWritablePlace(place);
-		if (isWritable)
-			place = MakeWritable(place);
-		
-		var type = _typePool.GetPointerType(place.Type, !isWritable);
-		return new ResolvedUnaryOpExpressionNode(place, new NativeImpl(TokenType.OpAt, type), syntax);
-	}
-	
-	private bool IsWritablePlace(IResolvedExpressionNode place) => place switch
-	{
-		ResolvedVarExpressionNode { Symbol: var variable } => IsWritable(variable),
-		ResolvedGlobalExpressionNode { Symbol: var global } => global.IsMutable &&
-		                                                       (global.ContainingType is not { } owner ||
-		                                                        CanAccess(owner, global.WriteVisibility)),
-		ResolvedAccessExpressionNode { Member: LoopFieldSymbol { IsWritable: false } } => false,
-		ResolvedAccessExpressionNode { Member: FieldSymbol field, Target: var target } =>
-			CanAccess(target.Type is PointerType pointer ? pointer.BaseType : target.Type, field.WriteVisibility) &&
-			(target.Type is PointerType through ? !through.IsReadOnly : IsWritablePlace(target)),
-		ResolvedIndexerExpressionNode { Target: { Type: ArrayType } target } => IsWritablePlace(target),
-		ResolvedIndexerExpressionNode { Target.Type: PointerType pointer } => !pointer.IsReadOnly,
-		ResolvedIndexerExpressionNode { Target.Type: StringType } => false,
-		ResolvedUnaryOpExpressionNode
-		{
-			Operation.Op: TokenType.OpStar,
-			Operand: ResolvedFunctionCallExpressionNode { Type: PointerType { IsReadOnly: false } }
-		} => true,
-		ResolvedUnaryOpExpressionNode
-			{
-				Operation.Op: TokenType.OpStar, Operand: ResolvedFunctionCallExpressionNode call
-			}
-			when FindReader(call) is { } reader => CanWriteThrough(call, reader),
-		ResolvedFunctionCallExpressionNode call when FindReader(call) is { } reader =>
-			CanWriteThrough(call, reader),
-		ResolvedUnaryOpExpressionNode
-		{
-			Operation.Op: TokenType.OpStar,
-			Operand: ResolvedVarExpressionNode { Symbol: LocalVariableSymbol { IsAlias: true } binding }
-		} => binding.IsMutBinding,
-		ResolvedAssignmentExpressionNode assignment => IsWritablePlace(assignment.Left),
-		ResolvedTemporaryExpressionNode => false,
-		ResolvedUnaryOpExpressionNode { Operation.Op: TokenType.OpStar, Operand.Type: var pointer } =>
-			pointer is PointerType { IsReadOnly: false },
-		_ => true
-	};
-	
-	private bool IsAddressable(IResolvedExpressionNode place) => place switch
-	{
-		ResolvedVarExpressionNode or ResolvedGlobalExpressionNode or ResolvedTemporaryExpressionNode
-			or ResolvedHeldExpressionNode => true,
-		ResolvedAccessExpressionNode { Member: FieldSymbol } e => e.Target.Type is PointerType ||
-		                                                          IsAddressable(e.Target),
-		ResolvedIndexerExpressionNode { Target.Type: StringType or PointerType } => true,
-		ResolvedIndexerExpressionNode e => IsAddressable(e.Target),
-		ResolvedUnaryOpExpressionNode
-		{
-			Operation.Op: TokenType.OpStar,
-			Operand: ResolvedConversionExpressionNode
-			{
-				Source: ResolvedImplicitAddressExpressionNode { Place: var erased }
-			}
-		} => IsAddressable(erased),
-		ResolvedUnaryOpExpressionNode { Operation.Op: TokenType.OpStar } => true,
-		ResolvedFunctionCallExpressionNode call when FindReader(call) is { } reader =>
-			FindPlaceOperator(call.Arguments[0].Type, reader.GetOperator(), ParameterMode.Mut) is not null &&
-			IsAddressableReceiver(call),
-		ResolvedAssignmentExpressionNode e => IsAddressable(e.Left),
-		ResolvedConversionExpressionNode { Source.Type: FunctionType { Shared: { } shared } } e when
-			e.Type == shared => IsAddressable(e.Source),
-		_ => false
-	};
-	
-	private bool IsAddressableReceiver(ResolvedFunctionCallExpressionNode call) => call.Arguments switch
-	{
-		[ResolvedMutArgumentExpressionNode argument, ..] => IsAddressable(argument.Place),
-		[{ Type: PointerType }, ..] => true,
-		[var receiver, ..] => IsAddressable(receiver),
-		_ => false
-	};
-	
-	private bool CanWriteThrough(ResolvedFunctionCallExpressionNode call, PlaceOperator reader) =>
-		FindPlaceOperator(call.Arguments[0].Type, reader.GetOperator(), ParameterMode.Mut) is not null &&
-		IsWritablePlace(call.Arguments[0]);
-	
-	private static bool IsAssignment(TokenType op) => op is TokenType.OpEqual or TokenType.OpPlusEqual
-		or TokenType.OpMinusEqual or TokenType.OpStarEqual or TokenType.OpSlashEqual or TokenType.OpPercentEqual
-		or TokenType.OpPlusPercentEqual or TokenType.OpMinusPercentEqual or TokenType.OpStarPercentEqual
-		or TokenType.OpAmpersandEqual or TokenType.OpBarEqual or TokenType.OpHatEqual or TokenType.OpLessLessEqual
-		or TokenType.OpGreaterGreaterEqual or TokenType.OpLessLessLessEqual or TokenType.OpGreaterGreaterGreaterEqual;
 	
 	public IResolvedExpressionNode Visit(BinaryOpExpressionNode node)
 	{
@@ -275,14 +125,14 @@ public sealed partial class Resolver
 			if (left is ResolvedFunctionGroupExpressionNode)
 			{
 				VisitNode(node.Right, null);
-				return Error(node, "Cannot reassign functions", CurrentTargetType, node.Left);
+				return Error(node, "Cannot reassign functions", node.Left);
 			}
 			
 			left = MakeWritable(left);
 			if (left.Type is DynType dyn)
 			{
 				VisitNode(node.Right, null);
-				return Error(node, $"Cannot use '{dyn.Name}' by value", CurrentTargetType, node.Left);
+				return Error(node, $"Cannot use '{dyn.Name}' by value", node.Left);
 			}
 			
 			if (op.Type != TokenType.OpEqual)
@@ -449,7 +299,7 @@ public sealed partial class Resolver
 				var mismatch = DiagnosticReporter.ReportBinaryOpMismatch(_operatorRegistry, left, op, right,
 					node.SourceLocation);
 				
-				return Error(node, mismatch with { Hints = [hint] }, CurrentTargetType);
+				return Error(node, mismatch with { Hints = [hint] });
 			}
 			
 			candidates = [..candidates.Where(candidate => candidate.ParameterTypes.All(type => type == mixedType))];
@@ -465,9 +315,7 @@ public sealed partial class Resolver
 		var args = new[] { left, right };
 		var resolutionSet = ResolveCallable(candidates, args);
 		if (resolutionSet.IsAmbiguous)
-			return Error(node,
-				$"Operation '{op.Text}' between '{left.Type.Name}' and '{right.Type.Name}' is ambiguous",
-				CurrentTargetType);
+			return Error(node, DescribeAmbiguousOperation(op, left, right));
 		
 		if (!resolutionSet.HasResult)
 		{
@@ -490,7 +338,7 @@ public sealed partial class Resolver
 			var diagnostic = DiagnosticReporter.ReportBinaryOpMismatch(_operatorRegistry, left, op, right,
 				node.SourceLocation);
 			
-			return Error(node, diagnostic, CurrentTargetType);
+			return Error(node, diagnostic);
 		}
 		
 		var resolution = resolutionSet[0];
@@ -498,39 +346,40 @@ public sealed partial class Resolver
 		var operation = (OperationImpl)resolution.Callable;
 		
 		if (FindShiftRangeError(op.Type, resolvedArgs[0].Type, resolvedArgs[1]) is { } rangeError)
-			return Error(node, rangeError, CurrentTargetType);
+			return Error(node, rangeError);
 		
 		return new ResolvedBinaryOpExpressionNode(resolvedArgs[0], resolvedArgs[1], operation, node);
 	}
 	
-	private IEnumerable<(TypeSymbol Owner, MethodSymbol Method)> FindOperators(TypeSymbol type, TokenType op) =>
-		GetOperators(type, op)
-			.Where(static method => !method.HasReceiver)
-			.Select(method => (type, method));
+	private List<MethodSymbol> FindOperators(TypeSymbol type, TokenType op) =>
+		[..GetOperators(type, op).Where(static method => !method.HasReceiver)];
 	
 	private IEnumerable<ICallable> FindOperatorCallables(TypeSymbol type, TokenType op) => FindOperators(type, op)
-		.Where(entry => CanAccess(entry.Owner, entry.Method.Function))
-		.Select(entry => new FunctionCallable(GetFunctionInfo(entry.Method, entry.Owner)));
+		.Where(method => CanAccess(type, method.Function))
+		.Select(method => new FunctionCallable(GetFunctionInfo(method, type)));
+	
+	private (List<MethodSymbol> Declared, ICallable[] Accessible) FindOperators(Token op, IResolvedExpressionNode left,
+		IResolvedExpressionNode right)
+	{
+		TypeSymbol[] owners = left.Type == right.Type ? [left.Type] : [left.Type, right.Type];
+		return ([..owners.SelectMany(owner => FindOperators(owner, op.Type))],
+			[..owners.SelectMany(owner => FindOperatorCallables(owner, op.Type))]);
+	}
+	
+	private static string DescribeAmbiguousOperation(Token op, IResolvedExpressionNode left,
+		IResolvedExpressionNode right) =>
+		$"Operation '{op.Text}' between '{left.Type.Name}' and '{right.Type.Name}' is ambiguous";
 	
 	private IResolvedExpressionNode? ResolveDeclaredOperator(IExpressionNode node, Token op,
 		IResolvedExpressionNode left, IResolvedExpressionNode right)
 	{
 		var name = op.Text;
-		var declared = FindOperators(left.Type, op.Type).ToList();
-		if (right.Type != left.Type)
-			declared.AddRange(FindOperators(right.Type, op.Type));
-		
+		var (declared, accessible) = FindOperators(op, left, right);
 		if (declared.Count == 0)
 			return null;
 		
-		var accessible = declared
-			.Where(entry => CanAccess(entry.Owner, entry.Method.Function))
-			.Select(entry => new FunctionCallable(GetFunctionInfo(entry.Method, entry.Owner)))
-			.ToArray();
-		
 		if (accessible.Length == 0)
-			return Error(node, ReportHiddenMember(op.SourceLocation, name,
-				declared.Select(static entry => entry.Method.Function)), CurrentTargetType);
+			return Error(node, ReportHiddenMember(op.SourceLocation, name, declared));
 		
 		var args = new[] { left, right };
 		var violations = new List<Diagnostic>();
@@ -543,11 +392,10 @@ public sealed partial class Resolver
 		
 		var resolutionSet = ResolveCallable(candidates, args);
 		if (resolutionSet.IsAmbiguous)
-			return Error(node, $"Operation '{name}' between '{left.Type.Name}' and '{right.Type.Name}' is ambiguous",
-				CurrentTargetType);
+			return Error(node, DescribeAmbiguousOperation(op, left, right));
 		
 		if (!resolutionSet.HasResult && violations is [var violation])
-			return Error(node, violation, CurrentTargetType);
+			return Error(node, violation);
 		
 		if (!resolutionSet.HasResult)
 			return null;
@@ -566,255 +414,15 @@ public sealed partial class Resolver
 			return null;
 		
 		if (declared.FirstOrDefault(method => CanAccess(operand.Type, method.Function)) is not { } unary)
-			return Error(node, ReportHiddenMember(node.Op.SourceLocation, name,
-				declared.Select(static method => method.Function)), CurrentTargetType);
+			return Error(node, ReportHiddenMember(node.Op.SourceLocation, name, declared));
 		
 		var info = GetFunctionInfo(unary, operand.Type);
 		TrackFunctionUse(info, node);
 		return new ResolvedFunctionCallExpressionNode(info, [CreateReceiver(operand, info)], node);
 	}
 	
-	private IResolvedExpressionNode? ResolveDeclaredCompound(BinaryOpExpressionNode node, IResolvedExpressionNode left)
-	{
-		var name = node.Op.Text;
-		var declared = GetOperators(left.Type, node.Op.Type).Where(static method => method.HasReceiver).ToList();
-		if (declared.Count == 0)
-			return null;
-		
-		ICallable[] candidates =
-		[
-			..declared
-				.Where(method => CanAccess(left.Type, method.Function))
-				.Select(method => GetFunctionInfo(method, left.Type))
-				.Select(static info => new ReceiverCallable(info, info.Signature.ReturnType))
-		];
-		
-		if (candidates.Length == 0)
-			return RejectAssignment(node, ReportHiddenMember(node.Op.SourceLocation, name,
-				declared.Select(static method => method.Function)));
-		
-		var right = VisitArgument(node.Right, ParameterTypesAt(candidates, 0));
-		if (IsInvalid(right))
-			return new ResolvedInvalidExpressionNode(node, CurrentTargetType);
-		
-		candidates =
-		[
-			..candidates
-				.Select(candidate => Specialize(candidate, name, [right], null, node.Op.SourceLocation, []))
-				.OfType<ICallable>()
-		];
-		
-		var resolutionSet = ResolveCallable(candidates, [right]);
-		if (resolutionSet.IsAmbiguous)
-			return Error(node, $"Operation '{name}' between '{left.Type.Name}' and '{right.Type.Name}' is ambiguous",
-				CurrentTargetType);
-		
-		if (!resolutionSet.HasResult)
-			return Error(node,
-				DiagnosticReporter.ReportBinaryOpMismatch(_operatorRegistry, left, node.Op, right, node.SourceLocation),
-				CurrentTargetType);
-		
-		var resolution = resolutionSet[0];
-		var info = ((ReceiverCallable)resolution.Callable).Info;
-		TrackFunctionUse(info, node);
-		var args = ApplyArgumentResolution([right], resolution);
-		args.Insert(0, CreateReceiver(left, info));
-		return new ResolvedFunctionCallExpressionNode(info, args, node);
-	}
-	
-	public IResolvedExpressionNode Visit(ChainedExpressionNode node) => ResolveChainLinks(node, node.Ops,
-		node.OperandLocations, VisitChainOperands(node.Operands, new IResolvedExpressionNode?[node.Operands.Length]));
-	
-	private List<IResolvedExpressionNode> VisitChainOperands(ImmutableArray<IExpressionNode> operands,
-		IResolvedExpressionNode?[] visited)
-	{
-		// We push null to allow sub-expressions to resolve naturally; then, we attempt to implicit cast to actual type
-		for (var i = 0; i < operands.Length; i++)
-			visited[i] ??= IsCaseNameSyntax(operands[i]) ? null : AsPlace(VisitNode(operands[i], null));
-		
-		var peers = visited.OfType<IResolvedExpressionNode>().Select(static operand => operand.Type).ToList();
-		return
-		[
-			..operands.Select((operand, i) =>
-				visited[i] ?? VisitCaseName(operand, peers) ?? AsPlace(VisitNode(operand, null)))
-		];
-	}
-	
-	private IResolvedExpressionNode TypeUndef(IResolvedExpressionNode operand, TypeSymbol peerType) =>
-		operand.Type is UntypedUndefType
-			? MaterializeExpression(operand, peerType is UntypedType ? NativeSymbols.Int32 : peerType)
-			: operand;
-	
 	private IResolvedExpressionNode DefaultLiteral(IResolvedExpressionNode operand) =>
 		operand is ResolvedLiteralExpressionNode { Type: UntypedType } ? MaterializeAsDefault(operand) : operand;
-	
-	private IResolvedExpressionNode ResolveChainLinks(IExpressionNode node, ImmutableArray<Token> ops,
-		ImmutableArray<SourceLocation> operandLocations, List<IResolvedExpressionNode> operands)
-	{
-		if (AnyInvalid([..operands]))
-			return new ResolvedInvalidExpressionNode(node, CurrentTargetType);
-		
-		var comparisons = new List<Comparison>(ops.Length);
-		for (var i = 0; i < ops.Length; i++)
-		{
-			var op = ops[i];
-			var args = new[] { operands[i], operands[i + 1] };
-			var (source, range) = operandLocations[i];
-			var location = new SourceLocation(source, range.Join(operandLocations[i + 1].Range));
-			if (IsMixedSignComparison(op.Type, args[0].Type, args[1].Type))
-			{
-				comparisons.Add(new(new NativeImpl(op.Type, NativeSymbols.Bool, args[0].Type, args[1].Type),
-					[Fit.Same, Fit.Same]));
-				
-				continue;
-			}
-			
-			var declared = FindOperators(args[0].Type, op.Type).ToList();
-			if (args[1].Type != args[0].Type)
-				declared.AddRange(FindOperators(args[1].Type, op.Type));
-			
-			ICallable[] visible =
-			[
-				..declared
-					.Where(entry => CanAccess(entry.Owner, entry.Method.Function))
-					.Select(entry => new FunctionCallable(GetFunctionInfo(entry.Method, entry.Owner)))
-			];
-			
-			if (declared.Count > 0 && visible.Length == 0)
-				return Error(node, ReportHiddenMember(op.SourceLocation, op.Text,
-					declared.Select(static entry => entry.Method.Function)), CurrentTargetType);
-			
-			var resolutionSet = visible.Length > 0
-				? ResolveCallable(visible, args)
-				: default;
-			
-			if (visible.Length == 0 || !resolutionSet.HasResult && !resolutionSet.IsAmbiguous)
-				resolutionSet = ResolveBuiltInLink(op, args);
-			
-			if (resolutionSet.IsAmbiguous)
-				return Error(node,
-					$"Operation '{op.Text}' between '{args[0].Type.Name}' and '{args[1].Type.Name}' is ambiguous",
-					CurrentTargetType, location);
-			
-			if (!resolutionSet.HasResult)
-				return Error(node,
-					DiagnosticReporter.ReportBinaryOpMismatch(_operatorRegistry, args[0], op, args[1], location),
-					CurrentTargetType);
-			
-			var resolution = resolutionSet[0];
-			if (resolution.Callable.ReturnType != NativeSymbols.Bool)
-				return Error(node, $"Cannot chain '{op.Text}' results of type '{resolution.Callable.ReturnType.Name}'",
-					CurrentTargetType, location);
-			
-			var comparison = new Comparison(resolution.Callable, resolution.Arguments);
-			for (var j = 0; j < 2; j++)
-			{
-				if (comparison.Function is not null)
-					RecordAddressUse(args[j], comparison.Callable.ParameterTypes[j]);
-				
-				operands[i + j] = SettleOperand(args[j], comparison, j);
-			}
-			
-			if (FindSharedMove(operands, i, comparison) is { } shared)
-				return Error(node, "Cannot move operands shared by two comparisons", CurrentTargetType,
-					shared.Syntax.SourceLocation);
-			
-			if (comparison.Function is { } used)
-				TrackFunctionUse(used, node);
-			
-			comparisons.Add(comparison);
-		}
-		
-		return LinkComparisons(node, comparisons, operands);
-	}
-	
-	private ResolvedChainedExpressionNode LinkComparisons(IExpressionNode node, List<Comparison> comparisons,
-		List<IResolvedExpressionNode> operands)
-	{
-		ImmutableArray<ResolvedHeldExpressionNode> held =
-		[
-			..operands.Select((operand, i) => new ResolvedHeldExpressionNode(operand)
-			{
-				IsLent = i > 0 && comparisons[i - 1].Lends(1) || i < comparisons.Count && comparisons[i].Lends(0)
-			})
-		];
-		
-		var links = ImmutableArray.CreateBuilder<IResolvedExpressionNode>(comparisons.Count);
-		ResolvedHeldExpressionNode? shared = null;
-		for (var i = 0; i < comparisons.Count; i++)
-		{
-			var comparison = comparisons[i];
-			var left = shared ?? Convert(held[i], comparison.Callable.ParameterTypes[0], comparison.Fits[0]);
-			var right = Convert(held[i + 1], comparison.Callable.ParameterTypes[1], comparison.Fits[1]);
-			shared = i + 1 < comparisons.Count && SharesConversion(comparison, comparisons[i + 1])
-				? new ResolvedHeldExpressionNode(right)
-				: null;
-			
-			links.Add(comparison.Function is { } function
-				? new ResolvedFunctionCallExpressionNode(function, [left, shared ?? right], node)
-				: new ResolvedBinaryOpExpressionNode(left, shared ?? right, (OperationImpl)comparison.Callable, node));
-		}
-		
-		return new ResolvedChainedExpressionNode(NativeSymbols.Bool, held, links.MoveToImmutable(), node);
-	}
-	
-	private bool SharesConversion(Comparison comparison, Comparison next) =>
-		(comparison.Fits[1], next.Fits[0]) is ({ Route: not Route.Direct } fit, var other) &&
-		fit.Route == other.Route && IsSameConversion(fit.Conversion, other.Conversion) &&
-		comparison.Callable.ParameterTypes[1] is var type && type == next.Callable.ParameterTypes[0] &&
-		(_typePool.IsCopy(type) || comparison.PassesByPointer(1) && next.PassesByPointer(0));
-	
-	private ResolutionSet ResolveBuiltInLink(Token op, IResolvedExpressionNode[] args) =>
-		ResolveCallable(_operatorRegistry.GetBinaryCandidates(op.Type), args, NativeSymbols.Bool);
-	
-	private IResolvedExpressionNode SettleOperand(IResolvedExpressionNode operand, Comparison comparison, int index)
-	{
-		if (comparison.Lends(index))
-			return MakeWritable(operand);
-		
-		if (operand.Type is not UntypedType)
-			return operand;
-		
-		var target = comparison.Callable.ParameterTypes[index];
-		var fit = comparison.Fits[index];
-		if (fit.Route == Route.Arms)
-		{
-			comparison.Fits[index] = Fit.Same;
-			return Convert(operand, target, fit);
-		}
-		
-		var settled = MaterializeExpression(operand, fit.Settled ?? target);
-		return settled.Type is UntypedType ? MaterializeAsDefault(settled) : settled;
-	}
-	
-	private IResolvedExpressionNode? FindSharedMove(List<IResolvedExpressionNode> operands, int link,
-		Comparison comparison)
-	{
-		for (var j = 0; j < 2; j++)
-		{
-			var index = link + j;
-			var moves = comparison.Function?.Signature.GetMode(j) == ParameterMode.Value ||
-			            comparison.GetConversionMode(j) == ParameterMode.Value;
-			
-			if (index > 0 && index < operands.Count - 1 && moves && !_typePool.IsCopy(operands[index].Type))
-				return operands[index];
-		}
-		
-		return null;
-	}
-	
-	private sealed record Comparison(ICallable Callable, Fit[] Fits)
-	{
-		public FunctionInfo? Function => (Callable as FunctionCallable)?.Info;
-		
-		public ParameterMode? GetConversionMode(int index) =>
-			(Fits[index].Conversion as FunctionConversion)?.Function.Signature.GetMode(0);
-		
-		public bool Lends(int index) => GetConversionMode(index) == ParameterMode.Mut;
-		
-		public bool PassesByPointer(int index) =>
-			Function is { } function && TypePool.PassesByPointer(function.DeclaredSignature.GetMode(index));
-	}
 	
 	private static TypeSymbol? FindNullableOperand(IResolvedExpressionNode left, IResolvedExpressionNode right) =>
 		(left.Type, right.Type) switch
@@ -823,4 +431,100 @@ public sealed partial class Resolver
 			(UntypedNullType, TypeParameterSymbol { HasNull: true } type) => type,
 			_ => null
 		};
+	
+	private IntegerType? SmallestFittingType(BigInteger value) =>
+		new[] { NativeSymbols.Int32, NativeSymbols.Int64, NativeSymbols.Int128 }
+			.FirstOrDefault(type => _arithmetic.Fits(value, type));
+	
+	private static bool IsMixedSignComparison(TokenType op, TypeSymbol left, TypeSymbol right) =>
+		op is TokenType.OpLess or TokenType.OpLessEqual or TokenType.OpGreater or TokenType.OpGreaterEqual
+			or TokenType.OpEqualEqual or TokenType.OpBangEqual &&
+		left is IntegerType { IsSigned: var leftSigned } && right is IntegerType { IsSigned: var rightSigned } &&
+		leftSigned != rightSigned;
+	
+	private static bool IsShiftOrRotate(TokenType op) => op is TokenType.OpLessLess or TokenType.OpLessLessEqual
+		or TokenType.OpGreaterGreater or TokenType.OpGreaterGreaterEqual or TokenType.OpLessLessLess
+		or TokenType.OpLessLessLessEqual or TokenType.OpGreaterGreaterGreater or TokenType.OpGreaterGreaterGreaterEqual;
+	
+	private Diagnostic? FindShiftRangeError(TokenType op, TypeSymbol valueType, IResolvedExpressionNode amount)
+	{
+		var isShift = op is TokenType.OpLessLess or TokenType.OpLessLessEqual or TokenType.OpGreaterGreater
+			or TokenType.OpGreaterGreaterEqual;
+		
+		if (!isShift || _evaluator.Evaluate(amount) is not IntegerConstant { Value: var value })
+			return null;
+		
+		var bits = CountBits(valueType);
+		if (value >= 0 && value < bits)
+			return null;
+		
+		return new Diagnostic(DiagnosticSeverity.Error, amount.Syntax.SourceLocation,
+			$"Shift amount {value} is out of range for '{valueType.Name}'")
+		{
+			Hints = [$"'{valueType.Name}' has {bits} bits"]
+		};
+	}
+	
+	private (IntegerType Signed, IntegerType Unsigned)? FindLossyMixedSign(TypeSymbol left, TypeSymbol right)
+	{
+		if (left is not IntegerType a || right is not IntegerType b || a.IsSigned == b.IsSigned)
+			return null;
+		
+		var (signedType, unsignedType) = a.IsSigned ? (a, b) : (b, a);
+		return _conversionTable.FindImplicit(unsignedType, signedType) is null ? (signedType, unsignedType) : null;
+	}
+	
+	private IntegerType? FindMixedSignType(IntegerType signedType, IntegerType unsignedType)
+	{
+		if (signedType.Kind == PrimitiveTypeKind.IntSize || unsignedType.Kind == PrimitiveTypeKind.UIntSize)
+			return null;
+		
+		var bits = Math.Max(CountBits(signedType), CountBits(unsignedType) + 1);
+		return NativeSymbols.PureIntegerTypes.FirstOrDefault(type =>
+			type.IsSigned && type.Kind != PrimitiveTypeKind.IntSize && CountBits(type) >= bits);
+	}
+	
+	private IResolvedExpressionNode VisitOperand(IExpressionNode node, IEnumerable<ICallable> candidates, int index,
+		TypeSymbol? peer = null)
+	{
+		List<TypeSymbol> expected = [..ParameterTypesAt(candidates, index), ..peer is null ? [] : new[] { peer }];
+		if (VisitCaseName(node, expected) is { } caseName)
+			return caseName;
+		
+		return FindGenericCaseEnum(node) is { } definition && expected.OfType<EnumSymbol>()
+			.Where(type => type.OriginalDefinition == definition)
+			.ToOrderedSet() is [var target]
+			? VisitNode(node, target)
+			: VisitNode(node, null);
+	}
+	
+	private IResolvedExpressionNode VisitPeerOperand(IExpressionNode node, Func<IResolvedExpressionNode> visit,
+		TypeSymbol peer)
+	{
+		if (node is not CallExpressionNode || peer is UntypedType or InvalidType or NeverType)
+			return visit();
+		
+		var tried = Ask(visit);
+		if (tried.Value is not ResolvedInvalidExpressionNode { NeedsTargetType: true })
+			return Use(tried);
+		
+		var hinted = Ask(() => VisitHinted(node, peer));
+		return Use(IsInvalid(hinted.Value) ? tried : hinted);
+	}
+	
+	private IResolvedExpressionNode ResolveOperationCall(CallExpressionNode node, IResolvedExpressionNode[] args,
+		CallableResolution resolution)
+	{
+		var operands = ApplyArgumentResolution(args, resolution);
+		return resolution.Callable switch
+		{
+			StoreCallable store => new ResolvedAssignmentExpressionNode(store.Place,
+				((ResolvedMutArgumentExpressionNode)operands[0]).Place, store.Op, operands[1], store.Operation, node,
+				false),
+			OperationImpl operation when operands is [var operand] =>
+				new ResolvedUnaryOpExpressionNode(operand, operation, node),
+			var operation => new ResolvedBinaryOpExpressionNode(operands[0], operands[1], (OperationImpl)operation,
+				node)
+		};
+	}
 }

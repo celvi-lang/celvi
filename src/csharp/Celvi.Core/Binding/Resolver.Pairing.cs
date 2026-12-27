@@ -248,8 +248,7 @@ public sealed partial class Resolver
 	{
 		var name = access.Member;
 		if (binding?.Mode is { } mode)
-			Diagnostics.Add(new(DiagnosticSeverity.Error, mode.SourceLocation,
-				$"Cannot use '{mode.Text}' in this pattern"));
+			Diagnostics.Error(mode.SourceLocation, $"Cannot use '{mode.Text}' in this pattern");
 		
 		if (VisitNode(target) is not ResolvedTypeOfExpressionNode { Type: TypeInfoType { Described: var owner } info })
 			return null;
@@ -310,7 +309,7 @@ public sealed partial class Resolver
 	
 	private MetadataLoop? RejectPairing(Token name, string message)
 	{
-		Diagnostics.Add(new(DiagnosticSeverity.Error, name.SourceLocation, message));
+		Diagnostics.Error(name.SourceLocation, message);
 		return null;
 	}
 	

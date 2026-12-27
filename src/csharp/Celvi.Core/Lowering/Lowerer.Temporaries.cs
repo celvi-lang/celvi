@@ -12,7 +12,7 @@ public sealed partial class Lowerer
 		public Value Visit(ResolvedTemporaryExpressionNode node)
 		{
 			var lowered = VisitNode(node.Value);
-			var value = TypeChecker.IsConstantPlace(node.Value) ? lowered : Consume(lowered);
+			var value = Rules.IsConstantPlace(node.Value) ? lowered : Consume(lowered);
 			return HoldTemporary(value, "addressed", node.Syntax.SourceLocation);
 		}
 		

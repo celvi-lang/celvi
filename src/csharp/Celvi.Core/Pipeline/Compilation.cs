@@ -46,7 +46,7 @@ public sealed class Compilation
 			return new(assembly, compilation._phases.Signatures.Modules);
 		
 		ct.ThrowIfCancellationRequested();
-		var functionValues = compilation.CheckTypes(files);
+		var functionValues = compilation.CheckRules(files);
 		var modules = compilation._phases.Lower(files, functionValues);
 		ct.ThrowIfCancellationRequested();
 		var flow = compilation.AnalyzeFlow(modules, ct);
@@ -129,11 +129,11 @@ public sealed class Compilation
 		return (files, panicAdapters);
 	}
 	
-	private IReadOnlySet<FunctionSymbol> CheckTypes(ImmutableArray<ResolvedFileNode> files)
+	private IReadOnlySet<FunctionSymbol> CheckRules(ImmutableArray<ResolvedFileNode> files)
 	{
-		var typeChecker = _phases.CheckTypes(files);
-		_diagnostics.Add(typeChecker.Diagnostics);
-		return typeChecker.FunctionValues;
+		var rules = _phases.CheckRules(files);
+		_diagnostics.Add(rules.Diagnostics);
+		return rules.FunctionValues;
 	}
 	
 	private FlowResult AnalyzeFlow(IReadOnlyCollection<LoweredModule> modules, CancellationToken ct)

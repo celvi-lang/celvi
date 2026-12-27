@@ -14,6 +14,28 @@ public sealed partial class Resolver
 {
 	private const string UnsignedSuffix = "u";
 	
+	public IResolvedExpressionNode Visit(LiteralExpressionNode node)
+	{
+		if (node.Token.Suffix is { } suffix)
+			return ResolveSuffixedLiteral(node, suffix);
+		
+		var valueSpan = node.Token.AsSpan();
+		var (type, value) = node.Token.Type switch
+		{
+			TokenType.IntegerLiteral => ParseInteger(valueSpan),
+			TokenType.FloatLiteral => (NativeSymbols.UntypedFloat, ConsumeNegation(valueSpan).Replace("_", "")),
+			TokenType.KeywordNull => (NativeSymbols.UntypedNull, null),
+			TokenType.KeywordTrue => (NativeSymbols.Bool, true),
+			TokenType.KeywordFalse => (NativeSymbols.Bool, false),
+			TokenType.StringLiteral => (NativeSymbols.UntypedString, valueSpan.ToString()),
+			TokenType.CharLiteral => (NativeSymbols.Char, ParseChar(valueSpan)),
+			_ => (null, null)
+		};
+		
+		// TODO We should emit diagnostics here
+		return new ResolvedLiteralExpressionNode(type ?? NativeSymbols.Invalid, value, node);
+	}
+	
 	private static string DescribeLiteralKind(TokenType type) => type switch
 	{
 		TokenType.FloatLiteral => "float",
@@ -21,47 +43,17 @@ public sealed partial class Resolver
 		_ => "string"
 	};
 	
-	public IResolvedExpressionNode Visit(LiteralExpressionNode node)
-	{
-		if (node.Token.Suffix is { } suffix)
-			return ResolveSuffixedLiteral(node, suffix);
-		
-		var valueSpan = node.Token.AsSpan();
-		
-		TypeSymbol? type = null;
-		object? value = null;
-		
-		var tokenType = node.Token.Type;
-		(type, value) = tokenType switch
-		{
-			TokenType.IntegerLiteral => ParseInteger(valueSpan),
-			TokenType.FloatLiteral => ParseFloat(valueSpan),
-			TokenType.KeywordNull => ParseNull(),
-			TokenType.KeywordTrue => (NativeSymbols.Bool, true),
-			TokenType.KeywordFalse => (NativeSymbols.Bool, false),
-			TokenType.StringLiteral => ParseString(valueSpan),
-			TokenType.CharLiteral => ParseChar(valueSpan),
-			_ => (type, value)
-		};
-		
-		// TODO We should emit diagnostics here
-		type ??= NativeSymbols.Invalid;
-		
-		return new ResolvedLiteralExpressionNode(type, value, node);
-	}
-	
 	private IResolvedExpressionNode ResolveSuffixedLiteral(LiteralExpressionNode node, string suffix)
 	{
 		if (suffix == UnsignedSuffix)
 			return node.Token.Type == TokenType.IntegerLiteral &&
 			       Scanner.TryParseInteger(node.Token.Text, out var value)
 				? new ResolvedLiteralExpressionNode(NativeSymbols.UntypedUnsignedInteger, value, node)
-				: Error(node, $"Cannot use '{suffix}' on {DescribeLiteralKind(node.Token.Type)} literals",
-					CurrentTargetType);
+				: Error(node, $"Cannot use '{suffix}' on {DescribeLiteralKind(node.Token.Type)} literals");
 		
 		var type = NativeSymbols.Resolve(suffix) as PrimitiveType;
 		if (type is not (FloatType or IntegerType))
-			return Error(node, $"Invalid suffix '{suffix}'", CurrentTargetType);
+			return Error(node, $"Invalid suffix '{suffix}'");
 		
 		return (node.Token.Type, type) switch
 		{
@@ -73,9 +65,7 @@ public sealed partial class Resolver
 			{
 				Kind: PrimitiveTypeKind.UInt8 or PrimitiveTypeKind.UInt16 or PrimitiveTypeKind.UInt32
 			} unit) => ResolveCodeUnits(node, unit),
-			(TokenType.FloatLiteral, _) => Error(node, $"Cannot use '{suffix}' on float literals", CurrentTargetType),
-			(TokenType.CharLiteral, _) => Error(node, $"Cannot use '{suffix}' on char literals", CurrentTargetType),
-			_ => Error(node, $"Cannot use '{suffix}' on string literals", CurrentTargetType)
+			_ => Error(node, $"Cannot use '{suffix}' on {DescribeLiteralKind(node.Token.Type)} literals")
 		};
 	}
 	
@@ -84,7 +74,7 @@ public sealed partial class Resolver
 		var text = type.IsSigned ? ConsumeNegation(node.Token.AsSpan()) : node.Token.Text;
 		return Scanner.TryParseInteger(text, out var value) && _arithmetic.Fits(value, type)
 			? new ResolvedLiteralExpressionNode(type, value, node)
-			: Error(node, $"'{text}' doesn't fit in '{type.Name}'", CurrentTargetType);
+			: Error(node, $"'{text}' doesn't fit in '{type.Name}'");
 	}
 	
 	private IResolvedExpressionNode ResolveSuffixedFloat(LiteralExpressionNode node, FloatType type)
@@ -93,15 +83,15 @@ public sealed partial class Resolver
 		var value = ParseFloatValue(text.Replace("_", ""), type);
 		return double.IsFinite(value)
 			? new ResolvedLiteralExpressionNode(type, value, node)
-			: Error(node, $"'{text}' doesn't fit in '{type.Name}'", CurrentTargetType);
+			: Error(node, $"'{text}' doesn't fit in '{type.Name}'");
 	}
 	
 	private IResolvedExpressionNode ResolveSuffixedChar(LiteralExpressionNode node, IntegerType type)
 	{
-		var (_, code) = ParseChar(node.Token.AsSpan());
+		var code = ParseChar(node.Token.AsSpan());
 		return _arithmetic.Fits(code, type)
 			? new ResolvedLiteralExpressionNode(type, new BigInteger(code), node)
-			: Error(node, $"'{node.Token.Text}' doesn't fit in '{type.Name}'", CurrentTargetType);
+			: Error(node, $"'{node.Token.Text}' doesn't fit in '{type.Name}'");
 	}
 	
 	private ResolvedArrayExpressionNode ResolveCodeUnits(LiteralExpressionNode node, IntegerType type)
@@ -120,16 +110,10 @@ public sealed partial class Resolver
 		return new ResolvedArrayExpressionNode(_typePool.GetArrayType(type, values.Length), values, node);
 	}
 	
-	private (TypeSymbol? Type, object? Value) ParseInteger(ReadOnlySpan<char> span)
-	{
-		if (Scanner.TryParseInteger(ConsumeNegation(span), out var untypedValue))
-			return (NativeSymbols.UntypedInteger, BoundInteger(untypedValue));
-		
-		return (null, null);
-	}
-	
-	private (TypeSymbol? Type, object? Value) ParseFloat(ReadOnlySpan<char> span) =>
-		(NativeSymbols.UntypedFloat, ConsumeNegation(span).Replace("_", ""));
+	private (TypeSymbol? Type, object? Value) ParseInteger(ReadOnlySpan<char> span) =>
+		Scanner.TryParseInteger(ConsumeNegation(span), out var value)
+			? (NativeSymbols.UntypedInteger, BoundInteger(value))
+			: (null, null);
 	
 	private string ConsumeNegation(ReadOnlySpan<char> span)
 	{
@@ -140,17 +124,11 @@ public sealed partial class Resolver
 		return $"-{span}";
 	}
 	
-	private (TypeSymbol type, uint value) ParseChar(ReadOnlySpan<char> span)
+	private static uint ParseChar(ReadOnlySpan<char> span)
 	{
 		Rune.DecodeFromUtf16(span, out var rune, out _);
-		return (NativeSymbols.Char, (uint)rune.Value);
+		return (uint)rune.Value;
 	}
-	
-	private (TypeSymbol type, object? value) ParseNull() =>
-		(NativeSymbols.UntypedNull, null);
-	
-	private (TypeSymbol type, string value) ParseString(ReadOnlySpan<char> span) =>
-		(NativeSymbols.UntypedString, new string(span));
 	
 	private IResolvedExpressionNode MaterializeWithPeer(IResolvedExpressionNode operand, TypeSymbol peerType)
 	{
@@ -203,10 +181,10 @@ public sealed partial class Resolver
 				return MaterializeFloat(literal, NativeSymbols.Float64);
 			
 			case UntypedNullType when node is ResolvedLiteralExpressionNode literal:
-				return MaterializeNull(literal, NativeSymbols.VoidPtr);
+				return new ResolvedLiteralExpressionNode(NativeSymbols.VoidPtr, null, literal.Syntax);
 			
 			case UntypedStringType when node is ResolvedLiteralExpressionNode literal:
-				return MaterializeStr(literal);
+				return MaterializeString(literal, NativeSymbols.Str);
 			
 			case UntypedStringType when node is ResolvedMetadataExpressionNode name:
 				return name.WithType(NativeSymbols.Str);
@@ -218,7 +196,8 @@ public sealed partial class Resolver
 				return MaterializeFunctionAsDefault(group);
 			
 			case UntypedUndefType:
-				return Retain(node, Error(node.Syntax, "Cannot use 'undef' outside variable initializers", null));
+				return Retain(node, Error(node.Syntax, "Cannot use 'undef' outside variable initializers",
+					type: null));
 			
 			default:
 				return node;
@@ -311,10 +290,9 @@ public sealed partial class Resolver
 			UntypedIntegerType when target is IntegerType t => MaterializeInteger(literal, t),
 			UntypedIntegerType when target is FloatType t => MaterializeIntegerAsFloat(literal, t),
 			UntypedFloatType when target is FloatType t => MaterializeFloat(literal, t),
-			UntypedNullType when TypePool.HasNull(target) => MaterializeNull(literal, target),
-			UntypedStringType when target is StringType t => t == NativeSymbols.CStr
-				? MaterializeCStr(literal)
-				: MaterializeStr(literal),
+			UntypedNullType when TypePool.HasNull(target) =>
+				new ResolvedLiteralExpressionNode(target, null, literal.Syntax),
+			UntypedStringType when target is StringType t => MaterializeString(literal, t),
 			UntypedStringType when target is FStrType t =>
 				new ResolvedFStrExpressionNode(t, [(string)literal.Value!], [], null, literal.Syntax),
 			_ => literal
@@ -361,16 +339,12 @@ public sealed partial class Resolver
 	
 	private ResolvedLiteralExpressionNode MaterializeInteger(ResolvedLiteralExpressionNode node, IntegerType target)
 	{
-		if (node.Type is not UntypedIntegerType)
-			return node;
-		
 		var source = (UntypedType)node.Type;
 		if (IntegerValueIn(node, target) is { } fitted)
 			return MaterializeLiteral(node.Syntax, target, fitted, source);
 		
 		var value = (BigInteger)node.Value!;
-		var fallback = node.Type is UntypedIntegerType { IsUnsigned: true } ? null : SmallestFittingType(value);
-		return fallback is not null
+		return source is not UntypedIntegerType { IsUnsigned: true } && SmallestFittingType(value) is { } fallback
 			? MaterializeLiteral(node.Syntax, fallback, value, source)
 			: node;
 	}
@@ -418,40 +392,5 @@ public sealed partial class Resolver
 		
 		var significand = magnitude >> (int)BigInteger.TrailingZeroCount(magnitude);
 		return significand.GetBitLength() <= significandBits && magnitude.GetBitLength() <= maxBitLength;
-	}
-	
-	private ResolvedLiteralExpressionNode MaterializeNull(ResolvedLiteralExpressionNode node, TypeSymbol target)
-	{
-		if (node.Type is not UntypedNullType)
-			return node;
-		
-		return new ResolvedLiteralExpressionNode(target, null, node.Syntax);
-	}
-	
-	private ResolvedLiteralExpressionNode MaterializeStr(ResolvedLiteralExpressionNode node)
-	{
-		if (node.Type is not UntypedStringType)
-			return node;
-		
-		var text = (string)node.Value!;
-		var byteCount = Encoding.UTF8.GetByteCount(text);
-		var bytes = new byte[byteCount];
-		Encoding.UTF8.GetBytes(text, bytes);
-		return new ResolvedLiteralExpressionNode(NativeSymbols.Str, new StrValue((ulong)byteCount, bytes), node.Syntax)
-		{
-			Parts = node.Parts
-		};
-	}
-	
-	private ResolvedLiteralExpressionNode MaterializeCStr(ResolvedLiteralExpressionNode node)
-	{
-		if (node.Type is not UntypedStringType)
-			return node;
-		
-		var text = (string)node.Value!;
-		var byteCount = Encoding.UTF8.GetByteCount(text);
-		var bytes = new byte[byteCount + 1];
-		Encoding.UTF8.GetBytes(text, bytes);
-		return new ResolvedLiteralExpressionNode(NativeSymbols.CStr, bytes, node.Syntax) { Parts = node.Parts };
 	}
 }

@@ -10,6 +10,29 @@ namespace Celvi.Core.Binding;
 
 public sealed partial class Resolver
 {
+	private sealed class LambdaFrame(FunctionInfo info, ResolutionContext outer)
+	{
+		public FunctionInfo Info { get; } = info;
+		public ResolutionContext Outer { get; } = outer;
+		public ResolutionContext Context { get; set; }
+		public Dictionary<string, LocalVariableSymbol> Bindings { get; } = [];
+	}
+	
+	private sealed class CapturedSymbol(string name, LambdaFrame frame) : Symbol(name)
+	{
+		public LambdaFrame Frame { get; } = frame;
+		public Symbol? Outer => Frame.Outer.ResolveNear(Name);
+	}
+	
+	private sealed record LambdaAnnotations
+	(
+		ImmutableArray<TypeSymbol?> Types,
+		TypeSymbol? ReturnType
+	);
+	
+	private readonly List<ResolvedFunctionNode> _lambdas = [];
+	private int lambdaCount;
+	
 	public IResolvedExpressionNode Visit(LambdaExpressionNode node) =>
 		ResolveLambda(node, CurrentExpectation.Type, open: CurrentExpectation.Open);
 	
@@ -46,8 +69,8 @@ public sealed partial class Resolver
 				types[i] = NativeSymbols.Invalid;
 			else
 			{
-				Diagnostics.Add(new(DiagnosticSeverity.Error, parameter.Identifier.SourceLocation,
-					$"Cannot infer the type of '{parameter.Identifier.Text}'"));
+				Diagnostics.Error(parameter.Identifier.SourceLocation,
+					$"Cannot infer the type of '{parameter.Identifier.Text}'");
 				
 				types[i] = NativeSymbols.Invalid;
 			}
@@ -71,7 +94,7 @@ public sealed partial class Resolver
 		if (returnType is null)
 		{
 			if (node.ExpressionBody is not { } probe)
-				return Error(node, "Cannot infer the return type", null);
+				return Error(node, "Cannot infer the return type", type: null);
 			
 			var probed = FindFrame(node, outer, types,
 				IsKnown(target!.ReturnType, open) ? target.ReturnType : NativeSymbols.Void, takesVariadic);
@@ -139,8 +162,8 @@ public sealed partial class Resolver
 		var minimum = fixedCount - (GetInfo(original)?.Signature.Defaults.Length ?? 0);
 		if (args.Length < minimum || !hasRest && args.Length > fixedCount)
 		{
-			Diagnostics.Add(new(DiagnosticSeverity.Error, location,
-				$"'{name}' takes {DescribeArgumentCount(minimum, hasRest ? null : fixedCount)}"));
+			Diagnostics.Error(location,
+				$"'{name}' takes {DescribeArgumentCount(minimum, hasRest ? null : fixedCount)}");
 			
 			return true;
 		}
@@ -151,10 +174,10 @@ public sealed partial class Resolver
 		if (CurrentTargetType is { } target &&
 		    ResolveCallable([callable], args).HasResult)
 		{
-			Diagnostics.Add(new(DiagnosticSeverity.Error, node.SourceLocation,
+			Diagnostics.Error(node.SourceLocation,
 				HoldsDistinctClosures([callable.ReturnType, target])
 					? "Cannot convert between different lambdas"
-					: $"Cannot convert type '{callable.ReturnType.Name}' to '{target.Name}'"));
+					: $"Cannot convert type '{callable.ReturnType.Name}' to '{target.Name}'");
 			
 			return true;
 		}
@@ -276,7 +299,7 @@ public sealed partial class Resolver
 		
 		if (GetValueType(captured) is { } capturedType && DependsOnField(capturedType))
 		{
-			Diagnostics.Add(new(DiagnosticSeverity.Error, node.SourceLocation, $"Cannot use '{name}' in lambdas"));
+			Diagnostics.Error(node.SourceLocation, $"Cannot use '{name}' in lambdas");
 			return null;
 		}
 		
@@ -299,5 +322,142 @@ public sealed partial class Resolver
 		LocalVariableSymbol local => local is { IsAlias: false, IsMutable: true },
 		ParameterSymbol parameter => parameter.Mode == ParameterMode.Value,
 		_ => false
+	};
+	
+	private IResolvedExpressionNode VisitLambdaArgument(LambdaArgument lambda, int index,
+		IReadOnlyList<CallShape> shapes, IReadOnlyList<IResolvedExpressionNode?> values)
+	{
+		var node = lambda.Syntax;
+		var settled = values.Select((value, i) => i == index ? null : value).ToList();
+		var annotations = ResolveAnnotations(lambda);
+		if (annotations.Types.Any(static type => type is InvalidType) || annotations.ReturnType is InvalidType)
+		{
+			if (lambda.Node == node)
+				ReportAnnotations(node);
+			
+			return new ResolvedInvalidExpressionNode(node);
+		}
+		
+		var expected = shapes
+			.Select(shape => (Shape: shape, Type: ExpectLambda(shape, settled, index, annotations)))
+			.Where(static entry => entry.Type is not null)
+			.GroupBy(static entry => entry.Type!)
+			.Select(static group => new LambdaTarget(group.Key,
+				[..group.SelectMany(static entry => entry.Shape.Open).ToOrderedSet()]))
+			.ToList();
+		
+		if (expected.Count == 0 && shapes.Any(shape => index < shape.Parameters.Count &&
+		                                               shape.Parameters[index] is InvalidType))
+			return ResolveFor(NativeSymbols.Invalid, []);
+		
+		var fitting = expected.Where(entry => Fits(annotations, entry.Type, entry.Open)).ToList();
+		var target = fitting is [var single] ? single : expected is [var only] ? only : null;
+		return target is null && expected.Count > 1
+			? new ResolvedFunctionGroupExpressionNode(new FunctionGroupType("fun", [], "fun"), node)
+			: ResolveFor(target?.Type, target?.Open ?? []);
+		
+		IResolvedExpressionNode ResolveFor(TypeSymbol? type, ImmutableArray<TypeParameterSymbol> open) =>
+			lambda.Node == node
+				? ResolveIn(lambda.Context, () => ResolveLambda(node, type, open: open))
+				: VisitArgument(lambda.Node, ParameterTypesAt(shapes, index), new(type, true)
+				{
+					Open = type is null || IsKnown(type, open) ? [] : open
+				});
+	}
+	
+	private FunctionType? ExpectLambda(CallShape shape, IReadOnlyList<IResolvedExpressionNode?> values, int index,
+		LambdaAnnotations annotations)
+	{
+		if (index >= shape.Parameters.Count || shape.Modes[index] == ParameterMode.Mut ||
+		    GetExpectedFunction(shape.Parameters[index], shape) is not FunctionType parameter)
+			return null;
+		
+		if (!TypePool.FindTypeParameters(parameter).Any(shape.Open.Contains))
+			return parameter;
+		
+		var inputs = CreateInferenceInputs(shape, values).Concat(CreateAnnotationInputs(parameter, annotations));
+		var known = _inference.InferKnown(shape.Open, inputs, shape.ReturnType, ExpectedType, fixLiterals: true,
+			owner: shape.Outer);
+		
+		return _typePool.Substitute(parameter, CreateKnownMap(shape.Open, known)) as FunctionType;
+	}
+	
+	private TypeSymbol GetExpectedFunction(TypeSymbol parameter, CallShape shape) => parameter switch
+	{
+		TypeParameterSymbol bounded when FindFunctionBound(bounded, shape) is { } bound =>
+			bound,
+		_ => parameter
+	};
+	
+	private FunctionType? FindFunctionBound(TypeParameterSymbol parameter, CallShape shape) =>
+		_typePool.GetFunctionBounds(parameter) is [var bound]
+			? _typePool.Substitute(bound, shape.Outer) as FunctionType
+			: _typePool.GetParameterBounds(parameter)
+				.Select(trait => shape.Outer.GetValueOrDefault(trait))
+				.OfType<FunctionType>()
+				.FirstOrDefault();
+	
+	private LambdaAnnotations ResolveAnnotations(LambdaArgument lambda) =>
+		ResolveIn(lambda.Context, () => ResolveAnnotations(lambda.Syntax));
+	
+	private LambdaAnnotations ResolveAnnotations(LambdaExpressionNode node)
+	{
+		var context = CurrentResolutionContext;
+		return Ask(() => new LambdaAnnotations(
+			[..node.Parameters.Select(parameter => parameter.Type is { } type ? context.ResolveType(type) : null)],
+			node.ReturnType is { } returnType ? context.ResolveReturnType(returnType) : null)).Value;
+	}
+	
+	private void ReportAnnotations(LambdaExpressionNode node)
+	{
+		var context = CurrentResolutionContext;
+		foreach (var parameter in node.Parameters)
+		{
+			if (parameter.Type is { } type)
+				context.ResolveType(type);
+		}
+		
+		if (node.ReturnType is { } returnType)
+			context.ResolveReturnType(returnType);
+	}
+	
+	private IEnumerable<InferenceInput> CreateAnnotationInputs(FunctionType parameter, LambdaAnnotations annotations)
+	{
+		if (parameter.ParameterTypes.Length != annotations.Types.Length)
+			yield break;
+		
+		for (var i = 0; i < annotations.Types.Length; i++)
+		{
+			if (annotations.Types[i] is not { } type || type is InvalidType)
+				continue;
+			
+			yield return new(parameter.ParameterTypes[i], type) { IsExact = true };
+		}
+		
+		if (annotations.ReturnType is { } returnType and not InvalidType)
+			yield return new(parameter.ReturnType, returnType) { IsExact = true };
+	}
+	
+	private sealed record LambdaTarget(FunctionType Type, ImmutableArray<TypeParameterSymbol> Open);
+	
+	private bool Fits(LambdaAnnotations annotations, FunctionType type,
+		IReadOnlyCollection<TypeParameterSymbol> open) =>
+		type.ParameterTypes.Length == annotations.Types.Length &&
+		annotations.Types.Select((annotated, i) =>
+				annotated is null || !IsKnown(type.ParameterTypes[i], open) || annotated == type.ParameterTypes[i])
+			.All(static fits => fits) &&
+		(annotations.ReturnType is null || !IsKnown(type.ReturnType, open) ||
+		 annotations.ReturnType == type.ReturnType);
+	
+	private LambdaArgument? FindLambda(IExpressionNode node) => node switch
+	{
+		LambdaExpressionNode lambda => new(lambda, lambda, CurrentResolutionContext),
+		MatchExpressionNode match => match.Arms
+			.Where(static arm => arm.Value is not null)
+			.Select(arm => InArm(arm, () => FindLambda(arm.Value!)))
+			.FirstOrDefault(static lambda => lambda is not null) is { } held
+			? held with { Node = match }
+			: null,
+		_ => FindOpenLocal(node)?.Lambda is { } held ? held with { Node = node } : null
 	};
 }

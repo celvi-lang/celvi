@@ -1,4 +1,4 @@
-﻿using System.Collections.Immutable;
+using System.Collections.Immutable;
 using Celvi.Core.Binding.Conversions;
 using Celvi.Core.Binding.Nodes;
 using Celvi.Core.Collections;
@@ -197,13 +197,13 @@ public sealed partial class Resolver
 		var accessible = constructors.Where(constructor => CanAccess(definition, constructor.Info.Symbol.Visibility))
 			.ToArray();
 		
-		ReceiverCallable[] unpacked =
-			[..accessible.Select(static constructor => new ReceiverCallable(constructor.Info, constructor.Owner))];
+		FunctionCallable[] unpacked =
+			[..accessible.Select(static constructor => CreateConstructor(constructor.Info, constructor.Owner))];
 		
 		if (RejectSpread(node, unpacked) is { } rejected)
 			return rejected;
 		
-		var callables = Shape(unpacked, node.Arguments).Cast<ReceiverCallable>().ToArray();
+		var callables = Shape(unpacked, node.Arguments).Cast<FunctionCallable>().ToArray();
 		var fields = _typePool.GetMembers(definition).OfType<FieldSymbol>().ToArray();
 		var name = GetName(node.Target);
 		var location = node.Target.SourceLocation;
@@ -242,11 +242,11 @@ public sealed partial class Resolver
 	private IResolvedExpressionNode ResolveInferredConstructor(CallExpressionNode node, RecordSymbol definition,
 		string name, IResolvedExpressionNode[] args, ResolutionSet set,
 		IReadOnlyList<(FunctionInfo Info, TypeSymbol Owner)> constructors,
-		(FunctionInfo Info, TypeSymbol Owner)[] accessible, ReceiverCallable[] callables)
+		(FunctionInfo Info, TypeSymbol Owner)[] accessible, FunctionCallable[] callables)
 	{
 		if (accessible.Length == 0)
 			return Error(node, ReportHiddenMember(node.SourceLocation, "new",
-				constructors.Select(static constructor => constructor.Info.Symbol)), CurrentTargetType);
+				constructors.Select(static constructor => constructor.Info.Symbol)));
 		
 		var failures = new List<Diagnostic>();
 		var location = node.Target.SourceLocation;
@@ -266,7 +266,10 @@ public sealed partial class Resolver
 		return ResolveConstructorCall(node, definition, args, candidates, set, null);
 	}
 	
-	private ReceiverCallable? InstantiateConstructor(RecordSymbol definition, ReceiverCallable callable,
+	private static FunctionCallable CreateConstructor(FunctionInfo info, TypeSymbol owner, CallForm? form = null) =>
+		new(info, true, form) { ReturnType = owner };
+	
+	private FunctionCallable? InstantiateConstructor(RecordSymbol definition, FunctionCallable callable,
 		IReadOnlyList<IResolvedExpressionNode> args, string name, SourceLocation location, List<Diagnostic> failures)
 	{
 		var inputs = args
@@ -296,7 +299,7 @@ public sealed partial class Resolver
 			return null;
 		}
 		
-		return new ReceiverCallable(info, instance, Repack(callable, info));
+		return CreateConstructor(info, instance, Repack(callable, info));
 	}
 	
 	private static ImmutableArray<TypeParameterSymbol> GetOwnerParameters(TypeSymbol owner) =>
@@ -328,11 +331,11 @@ public sealed partial class Resolver
 		IResolvedExpressionNode? firstArg)
 	{
 		var constructors = _typePool.GetConstructors(targetType);
-		ReceiverCallable[] accessible =
+		FunctionCallable[] accessible =
 		[
 			..constructors
 				.Where(info => CanAccess(targetType, info.Symbol))
-				.Select(info => new ReceiverCallable(info, targetType))
+				.Select(info => CreateConstructor(info, targetType))
 		];
 		
 		if (RejectSpread(node, accessible) is { } rejected)
@@ -361,24 +364,6 @@ public sealed partial class Resolver
 		return ResolveConstructorCall(node, targetType, args, ctorCandidates, set, targetType);
 	}
 	
-	private IResolvedExpressionNode[] LendForWritableView(IResolvedExpressionNode[] args, TypeSymbol targetType,
-		TypeSymbol? target)
-	{
-		if (args is not [var only] || only is ResolvedMutArgumentExpressionNode || IsInvalid(only))
-			return args;
-		
-		var place = AsPlace(only);
-		if (!IsAddressable(place) || !IsWritablePlace(place) || !FindWritableViews(place.Type, targetType).Any() ||
-		    ResolveCallable(FindConversionCallables(args, targetType), args, target).HasResult)
-			return args;
-		
-		return
-		[
-			new ResolvedMutArgumentExpressionNode(MakeWritable(place), _typePool.GetPointerType(place.Type),
-				only.Syntax)
-		];
-	}
-	
 	private IResolvedExpressionNode ResolveConstructorCall(CallExpressionNode node, TypeSymbol targetType,
 		IResolvedExpressionNode[] args, ICallable[] constructors, ResolutionSet set, TypeSymbol? target)
 	{
@@ -397,8 +382,7 @@ public sealed partial class Resolver
 			var hidden = _typePool.GetConstructors(targetType).Where(info => !CanAccess(targetType, info.Symbol))
 				.ToList();
 			
-			if (hidden.Count > 0 && ResolveCallable([..hidden.Select(info => new ReceiverCallable(info, targetType))],
-				    args, target).HasResult)
+			if (hidden.Any(info => Rate(CreateConstructor(info, targetType), args, target) is not null))
 				return Error(node, ReportHiddenMember(node.SourceLocation, "new",
 					hidden.Select(static info => info.Symbol)), recovery);
 			
@@ -428,23 +412,20 @@ public sealed partial class Resolver
 		if (resolution.Callable is ConversionCallable conversion)
 			return CallConversion(conversion.Info, ApplyArgumentResolution(args, resolution)[0], node);
 		
-		var callable = (ReceiverCallable)resolution.Callable;
+		var callable = (FunctionCallable)resolution.Callable;
 		var info = callable.Info;
 		
 		var resolvedArgs = ApplyArgumentResolution(args, resolution);
-		if (GetForm(callable) is { } form)
+		if (callable.Form is { } form)
 			CompleteArguments(resolvedArgs, info, form, node);
 		
-		var result = new ResolvedConstructorCallExpressionNode(info, resolvedArgs, callable.ReturnType, node);
-		
 		TrackFunctionUse(info, node.Target);
-		
-		return result;
+		return new ResolvedConstructorCallExpressionNode(info, resolvedArgs, callable.ReturnType, node);
 	}
 	
 	private DiagnosticText? FindUnmetConstructor(TypeSymbol type, IResolvedExpressionNode[] args, TypeSymbol? target) =>
 		_typePool.FindUnmetConstructors(type)
-			.Where(unmet => Rate(new ReceiverCallable(unmet.Constructor, type), args, target) is not null)
+			.Where(unmet => Rate(CreateConstructor(unmet.Constructor, type), args, target) is not null)
 			.Select(static unmet => unmet.Violation)
 			.FirstOrDefault();
 }

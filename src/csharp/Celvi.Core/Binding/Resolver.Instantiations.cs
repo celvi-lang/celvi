@@ -1,14 +1,39 @@
 ﻿using System.Collections.Immutable;
+using Celvi.Core.Binding.Nodes;
 using Celvi.Core.Collections;
 using Celvi.Core.Symbols;
 using Celvi.Core.Syntax.Nodes;
 using Celvi.Core.Text;
-using Celvi.Diagnostics;
 
 namespace Celvi.Core.Binding;
 
 public sealed partial class Resolver
 {
+	private readonly record struct Instantiation
+	(
+		(Symbol Owner, TypeParameterSymbol Parameter) From,
+		(Symbol Owner, TypeParameterSymbol Parameter) To,
+		bool IsExpansive,
+		SourceLocation Location
+	)
+	{
+		public ErrorContainment.Owner ErrorOwner { get; init; }
+	}
+	
+	private sealed record GenericUse
+	(
+		FunctionSymbol? Caller,
+		FunctionSymbol Callee,
+		ImmutableArray<TypeSymbol> TypeArguments,
+		SourceLocation Location
+	)
+	{
+		public ErrorContainment.Owner ErrorOwner { get; init; }
+	}
+	
+	private readonly List<GenericUse> _genericUses = [];
+	private readonly List<Instantiation> _instantiations = [];
+	
 	public HashSet<LocalVariableSymbol> UsedLocals { get; } = [];
 	
 	private void MarkUsed(LocalVariableSymbol local)
@@ -25,20 +50,23 @@ public sealed partial class Resolver
 		if (!_signatures.IsLocal(info.Symbol) || info.File?.Module != CurrentResolutionContext.File.Module)
 			Note(info);
 		
-		if (!info.TypeArguments.IsDefaultOrEmpty)
-			Note(new GenericUse(FindGenericCaller(CurrentResolutionContext), info.Symbol, info.TypeArguments,
-				syntax.SourceLocation) { ErrorOwner = CurrentOwner });
-		
-		if (FindGenericCaller(CurrentResolutionContext) is not { } caller || info.TypeArguments.IsDefaultOrEmpty)
+		if (info.TypeArguments.IsDefaultOrEmpty)
 			return;
 		
-		for (var i = 0; i < info.TypeArguments.Length; i++)
-		{
-			var argument = info.TypeArguments[i];
-			foreach (var parameter in caller.TypeParameters.Where(parameter => Mentions(argument, parameter)))
-				AddInstantiation(new((caller, parameter), (info.Symbol, info.Symbol.TypeParameters[i]),
-					argument != parameter, syntax.SourceLocation));
-		}
+		var caller = FindGenericCaller(CurrentResolutionContext);
+		Note(new GenericUse(caller, info.Symbol, info.TypeArguments, syntax.SourceLocation)
+			{ ErrorOwner = CurrentOwner });
+		
+		for (var i = 0; i < info.TypeArguments.Length && caller is not null; i++)
+			AddInstantiations(caller, caller.TypeParameters, info.TypeArguments[i], info.Symbol,
+				info.Symbol.TypeParameters[i], syntax.SourceLocation);
+	}
+	
+	private void AddInstantiations(Symbol owner, ImmutableArray<TypeParameterSymbol> parameters, TypeSymbol argument,
+		Symbol target, TypeParameterSymbol targetParameter, SourceLocation location)
+	{
+		foreach (var parameter in parameters.Where(parameter => Mentions(argument, parameter)))
+			AddInstantiation(new((owner, parameter), (target, targetParameter), argument != parameter, location));
 	}
 	
 	private static FunctionSymbol? FindGenericCaller(ResolutionContext context)
@@ -69,12 +97,10 @@ public sealed partial class Resolver
 			case NamedTypeSymbol { Definition.IsGenericDefinition: true } named:
 				for (var i = 0; i < named.TypeArguments.Length; i++)
 				{
-					var argument = named.TypeArguments[i];
-					foreach (var parameter in parameters.Where(parameter => Mentions(argument, parameter)))
-						AddInstantiation(new((owner, parameter), (named.Definition, named.Definition.TypeParameters[i]),
-							argument != parameter, location));
+					AddInstantiations(owner, parameters, named.TypeArguments[i], named.Definition,
+						named.Definition.TypeParameters[i], location);
 					
-					RecordInstantiations(owner, parameters, argument, location);
+					RecordInstantiations(owner, parameters, named.TypeArguments[i], location);
 				}
 				
 				break;
@@ -185,8 +211,8 @@ public sealed partial class Resolver
 		foreach (var instantiation in locations)
 		{
 			using var frame = Own(instantiation.ErrorOwner);
-			Diagnostics.Add(new(DiagnosticSeverity.Error, instantiation.Location,
-				$"Instantiating '{DescribeInstantiated(instantiation.To.Owner)}' never ends"));
+			Diagnostics.Error(instantiation.Location,
+				$"Instantiating '{DescribeInstantiated(instantiation.To.Owner)}' never ends");
 		}
 		
 		return;
@@ -220,5 +246,21 @@ public sealed partial class Resolver
 				components[member] = component;
 			} while (member != node);
 		}
+	}
+	
+	private static string DescribeInstantiated(Symbol owner) => owner switch
+	{
+		FunctionSymbol { Property: { ContainingType: { } type } property } => $"{type.Name}.{property.Name}",
+		FunctionSymbol { Property: { } property } => property.Name,
+		_ => owner.Name
+	};
+	
+	private void RecordGenericUses(IReadOnlyList<IResolvedExpressionNode> args, ICallable instantiated)
+	{
+		if (survey is null)
+			return;
+		
+		for (var i = 0; i < args.Count && i < instantiated.ParameterTypes.Length; i++)
+			RecordMaterialization(args[i], instantiated.ParameterTypes[i]);
 	}
 }

@@ -1,8 +1,6 @@
 ﻿using System.Collections.Immutable;
-using Celvi.Core.Binding.Constants;
 using Celvi.Core.Binding.Conversions;
 using Celvi.Core.Binding.Nodes;
-using Celvi.Core.Binding.Operations;
 using Celvi.Core.Collections;
 using Celvi.Core.Symbols;
 using Celvi.Core.Syntax.Nodes;
@@ -13,6 +11,80 @@ namespace Celvi.Core.Binding;
 
 public sealed partial class Resolver
 {
+	private readonly List<IResolvedExpressionNode[]?> _callArguments = [];
+	
+	public IResolvedExpressionNode Visit(CallExpressionNode node)
+	{
+		if ((ResolveFit(node) ?? ResolvePackCall(node)) is { } packed)
+			return packed;
+		
+		if (ExpandSplicedArguments(node) is { } expanded)
+			return Visit(expanded);
+		
+		ProbeCall(node);
+		_callArguments.Add(null);
+		var result = VisitCall(node);
+		var arguments = _callArguments[^1];
+		_callArguments.RemoveAt(_callArguments.Count - 1);
+		if (result is not ResolvedInvalidExpressionNode { Parts.IsEmpty: true } invalid)
+			return result;
+		
+		var parts = ResolveAbandonedParts(node, arguments);
+		return parts.Length > 0 ? invalid.With(parts) : result;
+	}
+	
+	private ImmutableArray<IResolvedExpressionNode> ResolveAbandonedParts(CallExpressionNode node,
+		IResolvedExpressionNode[]? arguments)
+	{
+		var parts = Ask(ImmutableArray<IResolvedExpressionNode> () =>
+		[
+			..node.Target is AccessExpressionNode { Target: var receiver }
+				? [VisitNode(receiver, null)]
+				: (IResolvedExpressionNode[])[],
+			..arguments ?? node.Arguments.Select(argument => VisitNode(argument, NativeSymbols.Invalid))
+		]);
+		
+		UseNames(parts);
+		return [..parts.Value.Where(static part => part is not ResolvedInvalidExpressionNode { Parts.IsEmpty: true })];
+	}
+	
+	private IResolvedExpressionNode VisitCall(CallExpressionNode node)
+	{
+		if (RejectOverloadedType(node) is { } overloaded)
+			return overloaded;
+		
+		if (TryVisitFieldOf(node) is { } fieldOf)
+			return fieldOf;
+		
+		if (TryVisitMethodCall(node) is { } methodCall)
+			return methodCall;
+		
+		if (TryVisitPropertyRead(node) is { } propertyRead)
+			return propertyRead;
+		
+		if (node.Target is IndexerExpressionNode indexer && ResolveInstantiation(indexer) is { } instantiated)
+			return IsInvalid(instantiated) ? instantiated : VisitIndirectCall(node, instantiated);
+		
+		if (node.Target is VarExpressionNode callee && ResolveTargetCase(callee.Identifier, node) is { } targetCase)
+			return targetCase;
+		
+		if (node.Target is AccessExpressionNode access && ResolveEnumType(access.Target) is { } enumType)
+			return DeclaresNonCaseMember(enumType, access.Member.Text)
+				? VisitStaticCall(node, access, ResolveStaticOwner(node, access, enumType))
+				: VisitEnumCase(access, enumType, node);
+		
+		if (CurrentResolutionContext.TryResolveExpressionAsType(node.Target) is not { } targetType)
+			return VisitFunctionCall(node);
+		
+		if (node.Target is not IndexerExpressionNode &&
+		    targetType is RecordSymbol { IsGenericDefinition: true } generic)
+			return VisitInferredConstruction(node, generic);
+		
+		return RequireTypeArguments(targetType, node.Target) is InvalidType
+			? new ResolvedInvalidExpressionNode(node, CurrentTargetType)
+			: VisitTypeCall(node, targetType);
+	}
+	
 	private IResolvedExpressionNode VisitFunctionCall(CallExpressionNode node)
 	{
 		var context = CurrentResolutionContext;
@@ -25,9 +97,7 @@ public sealed partial class Resolver
 				if (symbol is not null)
 					break;
 				
-				return Error(node,
-					ReportUndefinedSymbol(node, varExpr.Identifier, varExpr.Identifier.SourceLocation),
-					CurrentTargetType);
+				return Error(node, ReportUndefinedSymbol(node, varExpr.Identifier, varExpr.Identifier.SourceLocation));
 			
 			case AccessExpressionNode access when context.ResolveModule(access.Target) is { } module:
 				ProbeMember(access, () => GetModuleCandidates(module));
@@ -132,6 +202,21 @@ public sealed partial class Resolver
 		return result;
 	}
 	
+	private IResolvedExpressionNode ResolveMethodCall(CallExpressionNode node, string name,
+		IEnumerable<MethodSymbol> methods, TypeSymbol owner, IResolvedExpressionNode? receiver,
+		IndexerExpressionNode? indexer)
+	{
+		ICallable[] candidates =
+			[..methods.Select(method => new FunctionCallable(GetFunctionInfo(method, owner), receiver is not null))];
+		
+		if (indexer is null)
+			return ResolveCall(node, name, candidates, receiver);
+		
+		return ResolveTypeArguments(indexer, candidates) is { } typeArguments
+			? ResolveCall(node, name, candidates, receiver, typeArguments)
+			: RejectCall(node, candidates);
+	}
+	
 	private ICallable[] ChooseReceivers(ICallable[] candidates, IResolvedExpressionNode receiver)
 	{
 		var rejected = IsAddressable(receiver) && IsWritablePlace(receiver) ? ParameterMode.Imm : ParameterMode.Mut;
@@ -205,15 +290,8 @@ public sealed partial class Resolver
 			return RejectArguments(node, functionName, candidates, shaped, args, typeArguments, hidden ?? [], location);
 		
 		var resolution = resolutionSet[0];
-		if (resolution.Callable is OperationImpl or StoreCallable)
+		if (resolution.Callable is not FunctionCallable { Info: var info } callable)
 			return ResolveOperationCall(node, args, resolution);
-		
-		var info = resolution.Callable switch
-		{
-			FunctionCallable callable => callable.Info,
-			ReceiverCallable callable => callable.Info,
-			_ => throw new InvalidOperationException()
-		};
 		
 		if (info.Symbol.Syntax is NativeFStrPartNode fstrPart && receiver is not null)
 			return new ResolvedFStrPartExpressionNode(info.Signature.ReturnType, receiver, info, fstrPart.Part,
@@ -224,7 +302,7 @@ public sealed partial class Resolver
 			TrackFunctionUse(info, node.Target);
 		
 		var resolvedArgs = ApplyArgumentResolution(args, resolution);
-		if (GetForm(resolution.Callable) is { } form)
+		if (callable.Form is { } form)
 			CompleteArguments(resolvedArgs, info, form, node);
 		
 		if (receiver is not null)
@@ -266,7 +344,7 @@ public sealed partial class Resolver
 			                   DiagnosticReporter.ReportHidden(location, name,
 				                   hidden.OfType<FunctionCallable>()
 					                   .Max(static h => ModuleIndex.GetVisibility(h.Info.Symbol)),
-				                   false), CurrentTargetType);
+				                   false));
 		
 		if (candidates.Any(static candidate => candidate.ParameterTypes.Any(static type => type is InvalidType)))
 			return new ResolvedInvalidExpressionNode(node, CurrentTargetType);
@@ -274,13 +352,13 @@ public sealed partial class Resolver
 		if (candidates is [var only])
 			return ReportSingleMismatch(node, name, only, specialized is [var single] ? single : null, args, location)
 				? new ResolvedInvalidExpressionNode(node, CurrentTargetType)
-				: Error(node, $"'{name}' doesn't accept these arguments", CurrentTargetType, node.Target);
+				: Error(node, $"'{name}' doesn't accept these arguments", node.Target);
 		
 		var error = Error(node, new Diagnostic(DiagnosticSeverity.Error, node.Target.SourceLocation,
 			$"No overload of '{name}' accepts these arguments")
 		{
 			Fixes = AddAddresses(args, shaped, Accepts) is { } fix ? [fix] : []
-		}, CurrentTargetType);
+		});
 		
 		return needsTarget ? new ResolvedInvalidExpressionNode(node, error.Type) { NeedsTargetType = true } : error;
 		
@@ -341,8 +419,7 @@ public sealed partial class Resolver
 			return new ResolvedInvalidExpressionNode(node, CurrentTargetType);
 		}
 		
-		return Error(node, $"No overload of '{functionName}' accepts these arguments", CurrentTargetType,
-			node.Target);
+		return Error(node, $"No overload of '{functionName}' accepts these arguments", node.Target);
 	}
 	
 	private ResolvedInvalidExpressionNode ReportAmbiguity(CallExpressionNode node, string functionName,
@@ -350,300 +427,76 @@ public sealed partial class Resolver
 		node.Target.SourceLocation, $"Call to '{functionName}' is ambiguous")
 	{
 		Hints = [..DescribeCandidates(node.SourceLocation, candidates)]
-	}, CurrentTargetType);
+	});
 	
-	private ResolvedInvalidExpressionNode? RejectSpread(CallExpressionNode node, IReadOnlyList<ICallable> candidates)
+	private IResolvedExpressionNode VisitIndirectCall(CallExpressionNode node, IResolvedExpressionNode target)
 	{
-		var index = FindSpread(node.Arguments);
-		if (index < 0)
-			return null;
+		if (survey is { } activeSurvey && target.Type is FunctionGroupType group &&
+		    !activeSurvey.GetTracked(target).IsEmpty)
+			return CallOpenFunction(node, target, group);
 		
-		var spread = node.Arguments[index];
-		var variadic = candidates.Where(static candidate => candidate.HasVariadicParameter).ToList();
-		if (variadic.Count == 0)
-			return Error(node, candidates.Any(static candidate => candidate.IsVariadic)
-				? "Cannot spread arguments into 'ext' functions"
-				: "Cannot spread arguments into calls without variadic parameters", CurrentTargetType, spread);
+		if (target.Type is UntypedType)
+			target = MaterializeAsDefault(target);
 		
-		if (variadic.Any(candidate => index == candidate.ParameterTypes.Length - 1 &&
-		                              node.Arguments.Length == index + 1))
-			return null;
+		var callee = AsPlace(target);
+		target = ResolveCallTarget(callee);
+		ICallable[] candidates = target.Type is FunctionType type ? [new FunctionTypeCallable(type)] : [];
+		if (RejectSpread(node, candidates) is { } rejected)
+			return rejected;
 		
-		return variadic.Any(candidate => index >= candidate.ParameterTypes.Length - 1)
-			? Error(node, "Cannot combine spread arguments with other variadic arguments", CurrentTargetType, spread)
-			: null;
+		candidates = Shape(candidates, node.Arguments);
+		var (args, resolutionSet) = Choose(Unspread(node.Arguments),
+			[..candidates.Select(static candidate => CreateShape(candidate, []))],
+			(index, values) => Rate(candidates[index], values));
+		
+		if (IsInvalid(target) || AnyInvalid(args) || TypePool.ContainsInvalid(callee.Type))
+			return new ResolvedInvalidExpressionNode(node, CurrentTargetType);
+		
+		if (target.Type is not FunctionType functionType)
+			return Error(node, $"Cannot call a value of type '{DescribeWrittenType(callee)}'", node.Target);
+		
+		if (!resolutionSet.HasResult && candidates is [var only] &&
+		    ReportSingleMismatch(node, node.Target is VarExpressionNode or AccessExpressionNode
+			    ? GetName(node.Target)
+			    : callee.Type.Name, only, only, args, node.Target.SourceLocation))
+			return new ResolvedInvalidExpressionNode(node, CurrentTargetType);
+		
+		if (!resolutionSet.HasResult)
+			return Error(node, $"'{callee.Type.Name}' doesn't accept these arguments", node.Target);
+		
+		var resolvedArgs = ApplyArgumentResolution(args, resolutionSet[0]);
+		if (GetForm(resolutionSet[0].Callable) is { } form)
+			CompleteArguments(resolvedArgs, functionType.ParameterTypes, [], form, node);
+		
+		return new ResolvedIndirectCallExpressionNode(target, resolvedArgs, functionType, node);
 	}
 	
-	private static ImmutableArray<IExpressionNode> Unspread(ImmutableArray<IExpressionNode> arguments) =>
-		[..arguments.Select(static argument => argument is SpreadExpressionNode spread ? spread.Value : argument)];
-	
-	private static int FindSpread(ImmutableArray<IExpressionNode> arguments) => arguments
-		.Select(static (argument, i) => argument is SpreadExpressionNode ? i : -1)
-		.FirstOrDefault(static i => i >= 0, -1);
-	
-	private IResolvedExpressionNode ResolveOperationCall(CallExpressionNode node, IResolvedExpressionNode[] args,
-		CallableResolution resolution)
+	private IResolvedExpressionNode CallOpenFunction(CallExpressionNode node, IResolvedExpressionNode callee,
+		FunctionGroupType group)
 	{
-		var operands = ApplyArgumentResolution(args, resolution);
-		return resolution.Callable switch
-		{
-			StoreCallable store => new ResolvedAssignmentExpressionNode(store.Place,
-				((ResolvedMutArgumentExpressionNode)operands[0]).Place, store.Op, operands[1], store.Operation, node,
-				false),
-			OperationImpl operation when operands is [var operand] =>
-				new ResolvedUnaryOpExpressionNode(operand, operation, node),
-			var operation => new ResolvedBinaryOpExpressionNode(operands[0], operands[1], (OperationImpl)operation,
-				node)
-		};
+		var call = ResolveCall(node, group.FunctionName,
+			[..group.Functions.Select(static function => new FunctionCallable(function))], null);
+		
+		if (call is ResolvedFunctionCallExpressionNode { Function: var function })
+			RecordMaterialization(callee, GetNaturalType(function));
+		
+		return call;
 	}
 	
-	private sealed class StoreCallable(OperationImpl operation, Token op, TypePool typePool) : ICallable
+	private IResolvedExpressionNode ResolveCallTarget(IResolvedExpressionNode callee, bool dereferences = true)
 	{
-		public OperationImpl Operation { get; } = operation;
-		public Token Op { get; } = op;
-		public TypeSymbol Place { get; } = operation.ParameterTypes[0];
+		if (callee.Type is FunctionType)
+			return callee;
 		
-		public ImmutableArray<TypeSymbol> ParameterTypes { get; } =
-			[typePool.GetPointerType(operation.ParameterTypes[0]), ..operation.ParameterTypes.Skip(1)];
+		if (_typePool.GetCallableSignatures(callee.Type) is [var signature])
+			return new ResolvedConversionExpressionNode(callee, new CallableConversion(callee.Type, signature),
+				callee.Syntax);
 		
-		public TypeSymbol ReturnType { get; } = operation.ParameterTypes[0];
-		
-		public ParameterMode GetMode(int index) => index == 0 ? ParameterMode.Mut : ParameterMode.Value;
+		return dereferences && DereferencesForCall(callee.Type)
+			? ResolveCallTarget(ResolveDereference(TokenType.OpStar, callee, callee.Syntax), false)
+			: callee;
 	}
 	
-	private ICallable[] Shape(IEnumerable<ICallable> candidates, ImmutableArray<IExpressionNode> arguments)
-	{
-		var spread = FindSpread(arguments);
-		return [..candidates.Select(candidate => Shape(candidate, arguments.Length, spread)).OfType<ICallable>()];
-	}
-	
-	private ICallable? Shape(ICallable candidate, int count, int spread)
-	{
-		var isVariadic = candidate.HasVariadicParameter;
-		var defaults = GetInfo(candidate)?.Signature.Defaults.Length ?? 0;
-		if (!isVariadic && defaults == 0)
-			return spread < 0 ? candidate : null;
-		
-		var fixedCount = candidate.ParameterTypes.Length - (isVariadic ? 1 : 0);
-		if (spread >= 0)
-			return isVariadic && spread == fixedCount && count == fixedCount + 1 ? candidate : null;
-		
-		var omitted = Math.Max(fixedCount - count, 0);
-		if (omitted > defaults || !isVariadic && omitted == 0)
-			return candidate;
-		
-		TypeSymbol? element = null;
-		if (isVariadic && (element = _typePool.FindVariadicElement(candidate.ParameterTypes[^1])) is null)
-			return null;
-		
-		var form = new CallForm(omitted, element, Math.Max(count - fixedCount, 0));
-		return candidate switch
-		{
-			FunctionCallable callable => new FunctionCallable(callable.Info, form)
-			{
-				IsGeneric = callable.IsGeneric,
-				StandInCount = callable.StandInCount,
-				DiscardCount = callable.DiscardCount
-			},
-			ReceiverCallable callable => new ReceiverCallable(callable.Info, callable.ReturnType, form)
-			{
-				IsGeneric = callable.IsGeneric,
-				StandInCount = callable.StandInCount,
-				DiscardCount = callable.DiscardCount
-			},
-			FunctionTypeCallable callable => new FunctionTypeCallable(callable.Type, form),
-			_ => candidate
-		};
-	}
-	
-	private static FunctionInfo? GetInfo(ICallable callable) => callable switch
-	{
-		FunctionCallable function => function.Info,
-		ReceiverCallable receiver => receiver.Info,
-		_ => null
-	};
-	
-	private static CallForm? GetForm(ICallable callable) => callable switch
-	{
-		FunctionCallable function => function.Form,
-		ReceiverCallable receiver => receiver.Form,
-		FunctionTypeCallable type => type.Form,
-		_ => null
-	};
-	
-	private CallForm? Repack(ICallable candidate, FunctionInfo info) => GetForm(candidate) switch
-	{
-		{ Element: null } form => form,
-		{ } form => _typePool.FindVariadicElement(info.Signature.ParameterTypes[^1]) is { } element
-			? form with { Element = element }
-			: null,
-		null => null
-	};
-	
-	private void CompleteArguments(List<IResolvedExpressionNode> args, FunctionInfo info, CallForm form,
-		CallExpressionNode node)
-	{
-		var omitted = Enumerable.Range(info.Signature.Defaults.Length - form.Omitted, form.Omitted);
-		CompleteArguments(args, info.Signature.ParameterTypes,
-			[..omitted.Select(index => ResolveDefault(info, index, node))], form, node);
-	}
-	
-	private IResolvedExpressionNode ResolveDefault(FunctionInfo info, int index, CallExpressionNode node)
-	{
-		var signature = info.Signature;
-		var position = signature.RequiredCount + index;
-		var type = signature.ParameterTypes[position];
-		var (value, fault) = _typePool.GetDefault(info, index);
-		if (fault is { IsCyclic: true })
-			return new ResolvedInvalidExpressionNode(node, type);
-		
-		if (fault is { } failure)
-			return Error(node, new Diagnostic(DiagnosticSeverity.Error, node.SourceLocation,
-				$"The default value of '{info.Symbol.Parameters[position].Name}' has no constant value")
-			{
-				Hints = [ConstantEvaluator.DescribeFault(failure, node.SourceLocation)]
-			}, type);
-		
-		return value is ParametricConstant
-			? new ResolvedDefaultArgumentExpressionNode(info, index, value.Type, node)
-			: MaterializeConstant(value!, type, node);
-	}
-	
-	private void CompleteArguments(List<IResolvedExpressionNode> args, ImmutableArray<TypeSymbol> parameterTypes,
-		ImmutableArray<IResolvedExpressionNode> defaults, CallForm form, CallExpressionNode node)
-	{
-		var packed = args.GetRange(args.Count - form.Packed, form.Packed);
-		args.RemoveRange(args.Count - form.Packed, form.Packed);
-		args.AddRange(defaults);
-		
-		if (form.Element is { } element)
-			args.Add(CreatePack(parameterTypes[^1], element, packed, packed is [var first, ..] ? first.Syntax : node));
-	}
-	
-	private IResolvedExpressionNode MaterializeConstant(Constant constant, TypeSymbol type, IExpressionNode syntax)
-	{
-		switch (constant)
-		{
-			case IntegerConstant c when type is IntegerStorageType integer:
-				return MaterializeLiteral(syntax, integer, c.Value);
-			
-			case FloatConstant c:
-				return new ResolvedLiteralExpressionNode(type, c.Value, syntax);
-			
-			case BoolConstant c:
-				return new ResolvedLiteralExpressionNode(type, c.Value, syntax);
-			
-			case StringConstant c:
-				return new ResolvedLiteralExpressionNode(type, c.Value, syntax);
-			
-			case NullConstant:
-				return new ResolvedLiteralExpressionNode(type, null, syntax);
-			
-			case RecordConstant c when type is RecordSymbol record:
-				return new ResolvedRecordExpressionNode(record, _typePool.GetMembers(record).OfType<FieldSymbol>()
-						.Zip(c.Fields,
-							(field, value) => (field, MaterializeConstant(value, GetMemberType(field), syntax))),
-					syntax);
-			
-			case ZeroConstant when type is RecordSymbol record:
-				return new ResolvedRecordExpressionNode(record, [], syntax);
-			
-			case ArrayConstant c when type is ArrayType array:
-				return new ResolvedArrayExpressionNode(array,
-					c.Elements.Select(element => MaterializeConstant(element, array.ElementType, syntax)), syntax);
-			
-			case EnumConstant c when type is EnumSymbol enumType:
-			{
-				var enumCase = enumType.Cases[c.Case.Index];
-				var payloadTypes = _typePool.GetPayloadTypes(enumType, enumCase);
-				return new ResolvedEnumCaseExpressionNode(enumType, enumCase,
-					c.Payload.Select((value, i) => MaterializeConstant(value, payloadTypes[i], syntax)), syntax);
-			}
-			
-			case EnumTagConstant c when type is EnumSymbol enumType &&
-			                            _typePool.FindCase(enumType, c.Tag) is { } tagCase:
-				return new ResolvedEnumCaseExpressionNode(enumType, tagCase, [], syntax);
-			
-			case FunctionConstant c:
-			{
-				TrackFunctionUse(c.Function, syntax);
-				var reference = new ResolvedFunctionReferenceExpressionNode(c.Function, GetNaturalType(c.Function),
-					syntax);
-				
-				return reference.Type == type ? reference : CoerceToType(reference, type);
-			}
-			
-			default:
-				return new ResolvedInvalidExpressionNode(syntax, type);
-		}
-	}
-	
-	private IResolvedExpressionNode CreatePack(TypeSymbol type, TypeSymbol element,
-		IReadOnlyList<IResolvedExpressionNode> values, IExpressionNode syntax)
-	{
-		IResolvedExpressionNode[] parts =
-		[
-			new ResolvedPackExpressionNode(_typePool.GetPointerType(element), element, values, syntax),
-			MaterializeLiteral(syntax, NativeSymbols.UIntSize, values.Count)
-		];
-		
-		switch (_typePool.FindRunWitness(type, element))
-		{
-			case FunctionWitness { Info: var constructor }:
-				TrackFunctionUse(constructor, syntax);
-				return new ResolvedConstructorCallExpressionNode(constructor, parts, type, syntax);
-			
-			case MemberwiseWitness when type is RecordSymbol record:
-				return new ResolvedRecordExpressionNode(record,
-					_typePool.GetMembers(record).OfType<FieldSymbol>().Zip(parts), syntax);
-			
-			default:
-				return new ResolvedInvalidExpressionNode(syntax, type);
-		}
-	}
-	
-	private IResolvedExpressionNode CreateReceiver(IResolvedExpressionNode receiver, FunctionInfo method,
-		PlaceOperator? place = null) => method.Signature.GetMode(0) switch
-	{
-		ParameterMode.Mut => new ResolvedMutArgumentExpressionNode(MakeWritable(StoreTemporary(receiver)),
-			_typePool.GetPointerType(receiver.Type), receiver.Syntax)
-		{
-			OnlyMutOperator = place is { } op &&
-			                  FindPlaceOperator(receiver.Type, op.GetOperator(), ParameterMode.Value) is null
-				? op.GetName()
-				: null
-		},
-		ParameterMode.Imm => StoreTemporary(receiver),
-		_ => receiver
-	};
-	
-	private IResolvedExpressionNode StoreTemporary(IResolvedExpressionNode receiver) =>
-		!IsAddressable(receiver) && IsTemporary(receiver)
-			? HoldValue(MaterializeAsDefault(receiver))
-			: receiver;
-	
-	private IResolvedExpressionNode VisitArgument(IExpressionNode node, IEnumerable<TypeSymbol> expected,
-		Expectation expectation = default)
-	{
-		var types = expected.ToList();
-		if (node is VarExpressionNode name)
-			ProbeName(name.Identifier, expectation.Type ?? (types.ToOrderedSet() is [var only] ? only : null),
-				types);
-		
-		return VisitCaseName(node, types) ?? ReportMisspelledCase(node, types) ?? VisitExpected(node, expectation);
-	}
-	
-	private IResolvedExpressionNode? ReportMisspelledCase(IExpressionNode node, IEnumerable<TypeSymbol> expected)
-	{
-		if (node is not VarExpressionNode { Identifier.Text: var name } ||
-		    CurrentResolutionContext.Resolve(name) is not null)
-			return null;
-		
-		var cases = expected.OfType<EnumSymbol>().SelectMany(static type => type.Cases).Select(static c => c.Name)
-			.ToList();
-		
-		return DiagnosticReporter.FindSuggestion(name, cases) is null
-			? null
-			: Error(node, DiagnosticReporter.ReportUndefinedSymbol(node, name, [cases]), null);
-	}
+	private bool DereferencesForCall(TypeSymbol type) =>
+		TypePool.IsFatPointer(type) || FindDereference(type, ParameterMode.Value) is not null;
 }

@@ -3,7 +3,6 @@ using Celvi.Core.Binding.Nodes;
 using Celvi.Core.Symbols;
 using Celvi.Core.Syntax.Nodes;
 using Celvi.Core.Text;
-using Celvi.Diagnostics;
 
 namespace Celvi.Core.Binding;
 
@@ -20,13 +19,12 @@ public sealed partial class Resolver
 		if (node.Qualifier is { } qualifier)
 		{
 			if (context.ResolveModule(qualifier) is not { } module)
-				return Error(qualifier, $"'{qualifier.SourceLocation.GetText()}' is not a module", CurrentTargetType);
+				return Error(qualifier, $"'{qualifier.SourceLocation.GetText()}' is not a module");
 			
 			symbol = context.ResolveMember(module, node.Keyword.Text);
 			if (symbol is null)
 				return Error(node,
-					context.ReportUndefinedMember(node.Keyword.SourceLocation, module, node.Keyword.Text),
-					CurrentTargetType);
+					context.ReportUndefinedMember(node.Keyword.SourceLocation, module, node.Keyword.Text));
 		}
 		else
 			symbol = context.ResolvePanic();
@@ -51,8 +49,7 @@ public sealed partial class Resolver
 		if (GetPanicForm(functions, true) is not [_, ..] messageForms)
 		{
 			VisitNode(written, null);
-			return RecordFailedPanic(node, functions, Error(node, new Diagnostic(DiagnosticSeverity.Error,
-				written.SourceLocation, $"'{PanicName}' doesn't accept a message"), CurrentTargetType));
+			return RecordFailedPanic(node, functions, Error(node, $"'{PanicName}' doesn't accept a message", written));
 		}
 		
 		var message = VisitNode(written, null);
@@ -64,8 +61,7 @@ public sealed partial class Resolver
 		
 		return RecordFailedPanic(node, messageForms, ambiguous
 			? ReportAmbiguousPanic(node)
-			: Error(node, new Diagnostic(DiagnosticSeverity.Error, written.SourceLocation,
-				$"'{PanicName}' doesn't accept '{message.Type.Name}'"), CurrentTargetType));
+			: Error(node, $"'{PanicName}' doesn't accept '{message.Type.Name}'", written));
 	}
 	
 	private ResolvedInvalidExpressionNode RecordFailedPanic(PanicExpressionNode node, FunctionSymbol[] forms,
@@ -77,9 +73,8 @@ public sealed partial class Resolver
 		return result;
 	}
 	
-	private ResolvedInvalidExpressionNode ReportAmbiguousPanic(PanicExpressionNode node) => Error(node,
-		new Diagnostic(DiagnosticSeverity.Error, node.Keyword.SourceLocation, $"'{PanicName}' is ambiguous"),
-		CurrentTargetType);
+	private ResolvedInvalidExpressionNode ReportAmbiguousPanic(PanicExpressionNode node) =>
+		Error(node, $"'{PanicName}' is ambiguous", node.Keyword.SourceLocation);
 	
 	private static ResolvedLiteralExpressionNode CreatePanicLocation(PanicExpressionNode node) =>
 		new(NativeSymbols.UntypedString, node.Keyword.SourceLocation.DescribeStart(), node);
@@ -129,7 +124,7 @@ public sealed partial class Resolver
 		};
 		
 		if (problem is var (location, message))
-			Diagnostics.Add(new(DiagnosticSeverity.Error, location, message));
+			Diagnostics.Error(location, message);
 	}
 	
 	private bool AcceptsStrings(FunctionInfo info) =>
@@ -196,8 +191,7 @@ public sealed partial class Resolver
 			.ToList();
 		
 		foreach (var import in imports)
-			Diagnostics.Add(new(DiagnosticSeverity.Error, import.ModuleName.Parts[^1].SourceLocation,
-				$"'{PanicName}' is ambiguous"));
+			Diagnostics.Error(import.ModuleName.Parts[^1].SourceLocation, $"'{PanicName}' is ambiguous");
 	}
 	
 	public (ImmutableArray<ResolvedFileNode> Files, IReadOnlyDictionary<string, FunctionInfo> Adapters)

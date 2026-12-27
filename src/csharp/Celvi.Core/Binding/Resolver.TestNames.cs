@@ -83,7 +83,7 @@ public sealed partial class Resolver
 		var context = CurrentResolutionContext;
 		_resolutionContexts.Push(context with
 		{
-			ScopedTypes = [..context.ScopedTypes.IsDefault ? [] : context.ScopedTypes, ..names.Named],
+			ScopedTypes = Append(context.ScopedTypes, names.Named),
 			Discards = names.Discarded
 		});
 		

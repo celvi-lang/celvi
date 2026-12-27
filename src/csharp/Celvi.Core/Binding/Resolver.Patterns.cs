@@ -13,90 +13,27 @@ namespace Celvi.Core.Binding;
 
 public sealed partial class Resolver
 {
-	private (IResolvedExpressionNode Value, EnumSymbol? Type) ResolveMatchedValue(IExpressionNode node)
+	private readonly Dictionary<LocalVariableSymbol, Diagnostic> _repeatedBindings = [];
+	
+	private IResolvedExpressionNode ResolveMatchedValue(IExpressionNode node)
 	{
 		if (node is TypeOfExpressionNode)
 			RejectTypeOfTest(node, node);
 		
 		if (ResolveTestedType(node) is { } tested)
-			return (new ResolvedTypeOfExpressionNode(tested, _typePool.GetTypeInfoType(tested), node), null);
+			return new ResolvedTypeOfExpressionNode(tested, _typePool.GetTypeInfoType(tested), node);
 		
 		var value = AsPlace(VisitNode(node, null));
 		if (!IsInvalid(value) && value.Type is UntypedType)
 			value = MaterializeAsDefault(value);
 		
-		if (value.Type is EnumSymbol enumType)
-			return (value, enumType);
-		
 		if (value.Type == NativeSymbols.Void)
-			Diagnostics.Add(new(DiagnosticSeverity.Error, node.SourceLocation, "Cannot match 'void' values"));
+			Diagnostics.Error(node.SourceLocation, "Cannot match 'void' values");
 		
-		return (value, null);
+		return value;
 	}
-	
-	private IResolvedExpressionNode TakeOwnership(IResolvedExpressionNode value, IExpressionNode syntax, bool isMut,
-		IEnumerable<PatternNode?> patterns)
-	{
-		if (isMut)
-			return MakeWritable(value);
-		
-		return !IsDestructurable(value.Type) || !IsOwnedOutright(value) ||
-		       !patterns.Any(pattern => MovesPayload(pattern, value.Type))
-			? value
-			: new ResolvedOwnExpressionNode(value, syntax);
-	}
-	
-	private bool MovesPayload(PatternNode? pattern, TypeSymbol type)
-	{
-		if (pattern is null)
-			return false;
-		
-		if (pattern.Binding is { } binding && MovesValue(binding, type))
-			return true;
-		
-		if (type is not EnumSymbol enumType)
-			return type is not RecordSymbol { HasDestructor: true } && pattern.IsDestructuring &&
-			       pattern.Elements.Any(element => GetFieldName(element) is { } name &&
-			                                       FindMember(type, name.Text) is FieldSymbol field &&
-			                                       MovesSlot(element, GetMemberType(field)));
-		
-		if (pattern.Kind != PatternKind.Case ||
-		    FindNamedCase(enumType, pattern.CaseName.Text) is not { } enumCase)
-			return false;
-		
-		var payloadTypes = _typePool.GetPayloadTypes(enumType, enumCase);
-		for (var i = 0; i < pattern.Elements.Length && i < payloadTypes.Length; i++)
-		{
-			if (MovesSlot(pattern.Elements[i], payloadTypes[i]))
-				return true;
-		}
-		
-		return false;
-	}
-	
-	private bool MovesSlot(PatternNode element, TypeSymbol type) =>
-		element.Kind == PatternKind.Binding ? MovesValue(element, type) : MovesPayload(element, type);
-	
-	private bool MovesValue(PatternNode binding, TypeSymbol type) =>
-		binding.Mode?.Type is TokenType.KeywordVal or TokenType.KeywordVar && !_typePool.IsCopy(type);
-	
-	private static Token? GetFieldName(PatternNode element) =>
-		element.Field ?? (element.Kind == PatternKind.Binding ? element.CaseName : null);
-	
-	private bool OwnsValue(IResolvedExpressionNode value) =>
-		IsDestructurable(value.Type) && !_typePool.IsCopy(value.Type) && !IsStored(value);
 	
 	private static bool IsDestructurable(TypeSymbol type) => type is EnumSymbol or RecordSymbol;
-	
-	private static bool IsStored(IResolvedExpressionNode value) => value switch
-	{
-		ResolvedVarExpressionNode or ResolvedGlobalExpressionNode or ResolvedTemporaryExpressionNode => true,
-		ResolvedAccessExpressionNode { Member: FieldSymbol } e => IsStored(e.Target),
-		ResolvedIndexerExpressionNode e => IsStored(e.Target),
-		ResolvedUnaryOpExpressionNode { Operation.Op: TokenType.OpStar } => true,
-		ResolvedAssignmentExpressionNode e => IsStored(e.Left),
-		_ => false
-	};
 	
 	private ResolvedPattern? ResolvePattern(PatternNode pattern, EnumSymbol enumType, bool isMut, bool ownsValue)
 	{
@@ -105,9 +42,7 @@ public sealed partial class Resolver
 		
 		if (pattern.CaseName.IsDiscard)
 		{
-			Diagnostics.Add(new(DiagnosticSeverity.Error, pattern.CaseName.SourceLocation,
-				"Cannot use '_' as a value"));
-			
+			Diagnostics.Error(pattern.CaseName.SourceLocation, "Cannot use '_' as a value");
 			return null;
 		}
 		
@@ -130,7 +65,7 @@ public sealed partial class Resolver
 			var element = pattern.Elements[i];
 			if (element.Field is { } field)
 			{
-				Diagnostics.Add(new(DiagnosticSeverity.Error, field.SourceLocation, "Cannot name payload values"));
+				Diagnostics.Error(field.SourceLocation, "Cannot name payload values");
 				return null;
 			}
 			
@@ -178,8 +113,7 @@ public sealed partial class Resolver
 			ownsValue || movesFields && MovesValue(trailing, type));
 		
 		if (binding is { IsAlias: false } && _typePool.NeedsDrop(type) && nested.HasBindings)
-			Diagnostics.Add(new(DiagnosticSeverity.Error, binding.Identifier.SourceLocation,
-				$"Cannot move '{binding.Name}' and bind its parts"));
+			Diagnostics.Error(binding.Identifier.SourceLocation, $"Cannot move '{binding.Name}' and bind its parts");
 		
 		return true;
 	}
@@ -238,7 +172,7 @@ public sealed partial class Resolver
 				return ResolveTestPattern(syntax, subjectType);
 			
 			default:
-				Diagnostics.Add(new(DiagnosticSeverity.Error, syntax.SourceLocation, "Expected a value"));
+				Diagnostics.Error(syntax.SourceLocation, "Expected a value");
 				return null;
 		}
 	}
@@ -379,12 +313,16 @@ public sealed partial class Resolver
 		
 		if (symbol != type && symbol != (type as NamedTypeSymbol)?.Definition)
 		{
-			Diagnostics.Add(new(DiagnosticSeverity.Error, typeNode.SourceLocation, $"Expected '{type.Name}'"));
+			Diagnostics.Error(typeNode.SourceLocation, $"Expected '{type.Name}'");
 			return null;
 		}
 		
 		return ResolveFields(syntax, type, isMut, ownsValue);
 	}
+	
+	private static ITypeNode GetWrittenType(PatternNode pattern) => pattern.Type ?? (pattern.TypePath.IsEmpty
+		? new IdentifierTypeNode(pattern.CaseName)
+		: new QualifiedTypeNode(pattern.SourceLocation, [..pattern.TypePath, pattern.CaseName]));
 	
 	private static ITypeNode CreatePatternTypeNode(PatternNode pattern) => pattern.TypePath.IsEmpty
 		? new IdentifierTypeNode(pattern.CaseName)
@@ -395,9 +333,7 @@ public sealed partial class Resolver
 	{
 		if (type is not RecordSymbol)
 		{
-			Diagnostics.Add(new(DiagnosticSeverity.Error, CreatePatternTypeNode(syntax).SourceLocation,
-				$"Cannot destructure '{type.Name}' values"));
-			
+			Diagnostics.Error(CreatePatternTypeNode(syntax).SourceLocation, $"Cannot destructure '{type.Name}' values");
 			return null;
 		}
 		
@@ -434,8 +370,8 @@ public sealed partial class Resolver
 			
 			if (ownsValue && binding is { IsAlias: false } && _typePool.NeedsDrop(fieldType) &&
 			    type is RecordSymbol { HasDestructor: true })
-				Diagnostics.Add(new(DiagnosticSeverity.Error, binding.Identifier.SourceLocation,
-					"Cannot move fields out of values with destructors"));
+				Diagnostics.Error(binding.Identifier.SourceLocation,
+					"Cannot move fields out of values with destructors");
 			
 			fields.Add(field);
 			bindings.Add(binding);
@@ -447,8 +383,7 @@ public sealed partial class Resolver
 		{
 			failed = true;
 			foreach (var name in sameField)
-				Diagnostics.Add(new(DiagnosticSeverity.Error, name.SourceLocation,
-					$"'{name.Text}' is named more than once"));
+				Diagnostics.Error(name.SourceLocation, $"'{name.Text}' is named more than once");
 		}
 		
 		if (failed)
@@ -465,7 +400,7 @@ public sealed partial class Resolver
 	{
 		if (GetFieldName(element) is not { IsDiscard: false } name)
 		{
-			Diagnostics.Add(new(DiagnosticSeverity.Error, element.SourceLocation, "Expected a field name"));
+			Diagnostics.Error(element.SourceLocation, "Expected a field name");
 			return null;
 		}
 		
@@ -486,62 +421,64 @@ public sealed partial class Resolver
 	{
 		if (pattern.HasParentheses && !pattern.IsDestructuring)
 		{
-			Diagnostics.Add(new(DiagnosticSeverity.Error, pattern.SourceLocation, "Expected a type"));
+			Diagnostics.Error(pattern.SourceLocation, "Expected a type");
 			return null;
 		}
 		
 		var context = CurrentResolutionContext;
-		var typeNode = pattern.Type ?? (pattern.TypePath.IsEmpty
-			? new IdentifierTypeNode(pattern.CaseName)
-			: new QualifiedTypeNode(pattern.SourceLocation, [..pattern.TypePath, pattern.CaseName]));
-		
+		var typeNode = GetWrittenType(pattern);
 		var type = context.ResolveType(typeNode);
 		if (IsInvalid(type))
 			return null;
 		
 		if (!_typePool.Conforms(type, dyn))
 		{
-			Diagnostics.Add(new(DiagnosticSeverity.Error, typeNode.SourceLocation,
-				$"'{type.Name}' doesn't implement '{dyn.TraitName}'"));
-			
+			Diagnostics.Error(typeNode.SourceLocation, $"'{type.Name}' doesn't implement '{dyn.TraitName}'");
 			return null;
 		}
 		
-		if (trailing?.Mode is { Type: not TokenType.OpAt } mode)
-			Diagnostics.Add(
-				new(DiagnosticSeverity.Error, mode.SourceLocation, $"Cannot use '{mode.Text}' after a type"));
-		
+		RejectModeAfterType(trailing);
 		if (trailing?.CaseName is { } named)
 			RejectBuiltInName(named);
 		
-		var binding = trailing?.CaseName is { IsDiscard: false } token
-			? trailing.Mode?.Type == TokenType.OpAt
-				? new LocalVariableSymbol(token, _typePool.GetPointerType(type, !isMut), false)
-				{
-					IsPatternBinding = true,
-					IsPointerBinding = true
-				}
-				: new LocalVariableSymbol(token, _typePool.GetPointerType(type), false)
-				{
-					IsPatternBinding = true,
-					IsAlias = true
-				}
-			: null;
-		
 		if (!pattern.IsDestructuring)
-			return new ResolvedPattern(null, []) { TestedType = type, TypeBinding = binding };
+			return new ResolvedPattern(null, [])
+			{
+				TestedType = type,
+				TypeBinding = CreateTypeBinding(trailing, _typePool.GetPointerType(type), isMut)
+			};
 		
 		return ResolveFields(pattern, type, isMut, false) is { } fields
 			? new ResolvedPattern(null, fields.Bindings)
 			{
 				TestedType = type,
-				TypeBinding = binding,
+				TypeBinding = CreateTypeBinding(trailing, _typePool.GetPointerType(type), isMut),
 				Record = type,
 				Fields = fields.Fields,
 				Elements = fields.Elements,
 				Syntax = pattern
 			}
 			: null;
+	}
+	
+	private void RejectModeAfterType(PatternNode? trailing)
+	{
+		if (trailing?.Mode is { Type: not TokenType.OpAt } mode)
+			Diagnostics.Error(mode.SourceLocation, $"Cannot use '{mode.Text}' after a type");
+	}
+	
+	private LocalVariableSymbol? CreateTypeBinding(PatternNode? trailing, PointerType alias, bool isMut)
+	{
+		if (trailing?.CaseName is not { IsDiscard: false } token)
+			return null;
+		
+		var isPointer = trailing.Mode?.Type == TokenType.OpAt;
+		return new(token, isPointer ? _typePool.GetPointerType(alias.BaseType, !isMut) : alias, false)
+		{
+			IsPatternBinding = true,
+			IsPointerBinding = isPointer,
+			IsAlias = !isPointer
+		};
 	}
 	
 	private LocalVariableSymbol? CreateBinding(Token token, Token? mode, TypeSymbol type, bool isMut, bool ownsValue)
@@ -566,7 +503,7 @@ public sealed partial class Resolver
 		}
 		
 		if (!ownsValue && type is not InvalidType && !_typePool.IsCopy(type))
-			Diagnostics.Add(new(DiagnosticSeverity.Error, token.SourceLocation, $"Cannot copy '{type.Name}'"));
+			Diagnostics.Error(token.SourceLocation, $"Cannot copy '{type.Name}'");
 		
 		return new LocalVariableSymbol(token, type, mode?.Type == TokenType.KeywordVar) { IsPatternBinding = true };
 	}
@@ -608,8 +545,7 @@ public sealed partial class Resolver
 				return false;
 			
 			default:
-				Diagnostics.Add(new(DiagnosticSeverity.Error, ResolutionContext.GetSpan(typePath),
-					$"Expected a case of '{enumType.Name}'"));
+				Diagnostics.Error(ResolutionContext.GetSpan(typePath), $"Expected a case of '{enumType.Name}'");
 				
 				return false;
 		}
@@ -628,32 +564,5 @@ public sealed partial class Resolver
 				Diagnostics.Add(error);
 			}
 		}
-	}
-	
-	private void ReportWholeBody(IStatementNode body)
-	{
-		if (body is VarStatementNode declaration)
-			Diagnostics.Add(new(DiagnosticSeverity.Error, declaration.SourceLocation,
-				"Cannot use declarations as whole bodies"));
-		else if (body is DeferStatementNode deferred)
-			Diagnostics.Add(new(DiagnosticSeverity.Error, deferred.SourceLocation,
-				"Cannot use 'defer' as whole bodies"));
-	}
-	
-	private IResolvedStatementNode VisitInScope(IStatementNode node, IEnumerable<LocalVariableSymbol?> bindings)
-	{
-		_resolutionContexts.Push(CurrentResolutionContext with { LocalScope = CurrentScope.With(bindings) });
-		var result = VisitNode(node);
-		_resolutionContexts.Pop();
-		return result;
-	}
-	
-	private IResolvedExpressionNode VisitInScope(IExpressionNode node, IEnumerable<LocalVariableSymbol?> bindings,
-		Expectation expectation = default)
-	{
-		_resolutionContexts.Push(CurrentResolutionContext with { LocalScope = CurrentScope.With(bindings) });
-		var result = VisitExpected(node, expectation);
-		_resolutionContexts.Pop();
-		return result;
 	}
 }

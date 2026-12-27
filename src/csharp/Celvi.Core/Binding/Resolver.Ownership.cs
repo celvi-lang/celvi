@@ -1,10 +1,8 @@
-﻿using Celvi.Core.Binding.Nodes;
-using Celvi.Core.Binding.Constants;
-using Celvi.Core.Binding.Operations;
+﻿using Celvi.Core.Binding.Constants;
+using Celvi.Core.Binding.Nodes;
 using Celvi.Core.Symbols;
 using Celvi.Core.Syntax.Nodes;
 using Celvi.Core.Text;
-using Celvi.Diagnostics;
 
 namespace Celvi.Core.Binding;
 
@@ -20,14 +18,12 @@ public sealed partial class Resolver
 			return value;
 		
 		if (value.Type is DynType dyn)
-			return Error(node, $"Cannot use '{dyn.Name}' by value", CurrentTargetType);
+			return Error(node, $"Cannot use '{dyn.Name}' by value");
 		
 		if (isPlace && value.Type is not UntypedType)
 			return new ResolvedOwnExpressionNode(value, node);
 		
-		Diagnostics.Add(new(DiagnosticSeverity.Error, node.Value.SourceLocation,
-			"Cannot move unstored values"));
-		
+		Diagnostics.Error(node.Value.SourceLocation, "Cannot move unstored values");
 		return value;
 	}
 	
@@ -66,141 +62,65 @@ public sealed partial class Resolver
 			Operand: ResolvedVarExpressionNode { Symbol: ParameterSymbol { IsDestructorSelf: true } }
 		};
 	
-	private static bool IsPlaceSyntax(IExpressionNode node) =>
-		node is VarExpressionNode or AccessExpressionNode or IndexerExpressionNode
-			or UnaryOpExpressionNode { Op.Type: TokenType.OpStar };
-	
-	public IResolvedExpressionNode Visit(AtomicExpressionNode node)
+	private IResolvedExpressionNode TakeOwnership(IResolvedExpressionNode value, IExpressionNode syntax, bool isMut,
+		IEnumerable<PatternNode?> patterns)
 	{
-		if (node.Place is not { } placeSyntax)
-			return node.Ordering == AtomicOrdering.Relaxed
-				? Error(node, "Cannot use 'relaxed' on fences", null, node.OrderingLocation!.Value)
-				: new ResolvedAtomicExpressionNode(AtomicAccess.Fence, node.Ordering, null, null, null, null,
-					NativeSymbols.Void, node);
+		if (isMut)
+			return MakeWritable(value);
 		
-		var outerTarget = placeTarget;
-		placeTarget = placeSyntax;
-		var visited = VisitNode(placeSyntax, null);
-		placeTarget = outerTarget;
-		var place = AsPlace(visited.Type is UntypedType ? MaterializeAsDefault(visited) : visited);
-		if (IsInvalid(place))
-			return RejectAtomic(node, new ResolvedInvalidExpressionNode(node));
+		return !IsDestructurable(value.Type) || !IsOwnedOutright(value) ||
+		       !patterns.Any(pattern => MovesPayload(pattern, value.Type))
+			? value
+			: new ResolvedOwnExpressionNode(value, syntax);
+	}
+	
+	private bool MovesPayload(PatternNode? pattern, TypeSymbol type)
+	{
+		if (pattern is null)
+			return false;
 		
-		var type = place.Type;
-		if (!_typePool.IsAtomic(type))
-			return RejectAtomic(node, Error(node, $"Cannot access '{type.Name}' values atomically", null, placeSyntax));
+		if (pattern.Binding is { } binding && MovesValue(binding, type))
+			return true;
 		
-		var pointer = FindAtomicPointer(place, placeSyntax);
-		if (pointer is ResolvedUnaryOpExpressionNode { Operand: var operand } &&
-		    KeptAddresses.FindRoot(operand) is ResolvedTemporaryExpressionNode { Value: var copied })
-			return RejectAtomic(node, Error(node,
-				$"Cannot access {(TypeChecker.IsConstantPlace(copied) ? "constants" : "unstored values")} atomically",
-				null, placeSyntax));
+		if (type is not EnumSymbol enumType)
+			return type is not RecordSymbol { HasDestructor: true } && pattern.IsDestructuring &&
+			       pattern.Elements.Any(element => GetFieldName(element) is { } name &&
+			                                       FindMember(type, name.Text) is FieldSymbol field &&
+			                                       MovesSlot(element, GetMemberType(field)));
 		
-		var access = node.Op?.Type switch
+		if (pattern.Kind != PatternKind.Case ||
+		    FindNamedCase(enumType, pattern.CaseName.Text) is not { } enumCase)
+			return false;
+		
+		var payloadTypes = _typePool.GetPayloadTypes(enumType, enumCase);
+		for (var i = 0; i < pattern.Elements.Length && i < payloadTypes.Length; i++)
 		{
-			null => AtomicAccess.Load,
-			TokenType.OpEqual => AtomicAccess.Store,
-			TokenType.OpEqualEqual => AtomicAccess.CompareSwap,
-			_ => AtomicAccess.Modify
-		};
-		
-		if (FindOrderingError(access, node.Ordering) is { } orderingError)
-			return RejectAtomic(node, Error(node, orderingError, null, node.OrderingLocation!.Value));
-		
-		switch (access)
-		{
-			case AtomicAccess.Load:
-				return new ResolvedAtomicExpressionNode(access, node.Ordering, pointer, null, null, null, type, node);
-			
-			case AtomicAccess.Store:
-				var stored = VisitNode(node.Value!, type);
-				return new ResolvedAtomicExpressionNode(access, node.Ordering, pointer, null, null, stored, type, node);
-			
-			case AtomicAccess.CompareSwap:
-				var expected = VisitNode(node.Expected!, type);
-				var desired = VisitNode(node.Value!, type);
-				return new ResolvedAtomicExpressionNode(access, node.Ordering, pointer, null, expected, desired,
-					NativeSymbols.Bool, node);
+			if (MovesSlot(pattern.Elements[i], payloadTypes[i]))
+				return true;
 		}
 		
-		var op = node.Op!.Value;
-		if (FindAtomicOperation(op.Type) is not { } operation)
-			return RejectAtomic(node, Error(node, $"Cannot use '{op.Text}' atomically", null, op.SourceLocation));
-		
-		var owner = type is TypeParameterSymbol ? FindGenericCaller(CurrentResolutionContext) : null;
-		var amountType = owner is null ? _typePool.FindAtomicAmountType(operation, type) : type;
-		if (amountType is null)
-			return RejectAtomic(node, Error(node, $"Cannot use '{op.Text}' atomically on '{type.Name}'", null,
-				op.SourceLocation));
-		
-		if (owner is not null)
-			Note(new AtomicRequest(owner,
-				new((TypeParameterSymbol)type, operation, op.Text, op.SourceLocation)));
-		
-		var amount = VisitNode(node.Value!, amountType);
-		return new ResolvedAtomicExpressionNode(access, node.Ordering, pointer, operation, null, amount, type, node);
+		return false;
 	}
 	
-	private IResolvedExpressionNode FindAtomicPointer(IResolvedExpressionNode place, IExpressionNode syntax) =>
-		place is ResolvedUnaryOpExpressionNode { Operation.Op: TokenType.OpStar, Operand: { Type: PointerType } target }
-			? target
-			: TakeAddress(place, syntax);
+	private bool MovesSlot(PatternNode element, TypeSymbol type) =>
+		element.Kind == PatternKind.Binding ? MovesValue(element, type) : MovesPayload(element, type);
 	
-	private ResolvedInvalidExpressionNode RejectAtomic(AtomicExpressionNode node, ResolvedInvalidExpressionNode error)
+	private bool MovesValue(PatternNode binding, TypeSymbol type) =>
+		binding.Mode?.Type is TokenType.KeywordVal or TokenType.KeywordVar && !_typePool.IsCopy(type);
+	
+	private static Token? GetFieldName(PatternNode element) =>
+		element.Field ?? (element.Kind == PatternKind.Binding ? element.CaseName : null);
+	
+	private bool OwnsValue(IResolvedExpressionNode value) =>
+		IsDestructurable(value.Type) && !_typePool.IsCopy(value.Type) && !IsStored(value);
+	
+	private static bool IsStored(IResolvedExpressionNode value) => value switch
 	{
-		if (node.Expected is { } expected)
-			VisitNode(expected, null);
-		
-		if (node.Value is { } value)
-			VisitNode(value, null);
-		
-		return error;
-	}
-	
-	private static string? FindOrderingError(AtomicAccess access, AtomicOrdering ordering) => (access, ordering) switch
-	{
-		(AtomicAccess.Load, AtomicOrdering.Release or AtomicOrdering.AcquireRelease) =>
-			$"Cannot use '{DescribeOrdering(ordering)}' on atomic loads",
-		_ => null
-	};
-	
-	private static string DescribeOrdering(AtomicOrdering ordering) => ordering switch
-	{
-		AtomicOrdering.Relaxed => TokenType.KeywordRelaxed.Representation,
-		AtomicOrdering.Acquire => TokenType.KeywordAcquire.Representation,
-		AtomicOrdering.Release => TokenType.KeywordRelease.Representation,
-		_ => $"{TokenType.KeywordAcquire.Representation} {TokenType.KeywordRelease.Representation}"
-	};
-	
-	private static BinaryOperation? FindAtomicOperation(TokenType op) => op switch
-	{
-		TokenType.OpPlusEqual => BinaryOperation.Addition,
-		TokenType.OpMinusEqual => BinaryOperation.Subtraction,
-		TokenType.OpPlusPercentEqual => BinaryOperation.WrappingAddition,
-		TokenType.OpMinusPercentEqual => BinaryOperation.WrappingSubtraction,
-		TokenType.OpAmpersandEqual => BinaryOperation.BitwiseAnd,
-		TokenType.OpBarEqual => BinaryOperation.BitwiseOr,
-		TokenType.OpHatEqual => BinaryOperation.BitwiseXor,
-		_ => null
-	};
-	
-	public IResolvedExpressionNode Visit(SpreadExpressionNode node) =>
-		Error(node, "Cannot spread arguments into calls without variadic parameters", CurrentTargetType);
-	
-	private static TypeSymbol? GetMutTarget(TypeSymbol? parameterType, ParameterMode mode) =>
-		mode == ParameterMode.Mut && parameterType is PointerType { BaseType: var declared } ? declared : null;
-	
-	private bool IsMutPlaceOf(IResolvedExpressionNode place, TypeSymbol declared) =>
-		place.Type == declared || AsPlace(place).Type == declared ||
-		declared is DynType dyn && CanErase(AsPlace(place).Type, dyn);
-	
-	private static TypeSymbol GetArgumentType(IResolvedExpressionNode arg) =>
-		arg is ResolvedMutArgumentExpressionNode argument ? argument.Place.Type : arg.Type;
-	
-	private static string DescribeWrittenType(IResolvedExpressionNode value) => value switch
-	{
-		ResolvedLiteralExpressionNode { UntypedSource: { } source } => source.Name,
-		_ => DiagnosticReporter.DescribeType(GetArgumentType(value))
+		ResolvedVarExpressionNode or ResolvedGlobalExpressionNode or ResolvedTemporaryExpressionNode => true,
+		ResolvedAccessExpressionNode { Member: FieldSymbol } e => IsStored(e.Target),
+		ResolvedIndexerExpressionNode e => IsStored(e.Target),
+		ResolvedUnaryOpExpressionNode { Operation.Op: TokenType.OpStar } => true,
+		ResolvedAssignmentExpressionNode e => IsStored(e.Left),
+		_ => false
 	};
 }

@@ -1,4 +1,4 @@
-﻿using System.Collections.Immutable;
+using System.Collections.Immutable;
 using System.Numerics;
 using Celvi.Core.Binding.Constants;
 using Celvi.Core.Binding.Nodes;
@@ -12,143 +12,13 @@ namespace Celvi.Core.Binding;
 
 public sealed partial class Resolver
 {
-	public IResolvedExpressionNode Visit(IsExpressionNode node)
-	{
-		if (node.Value is TypeOfExpressionNode)
-			return RejectTypeOfTest(node, node.Value);
-		
-		if (TryResolvePairing(node) is { } pairing)
-			return pairing;
-		
-		if ((ResolveTestedType(node.Value) ?? (node.Pattern.Hash is null ? null : ResolveTestedTrait(node.Value))) is
-		    { } tested)
-			return ResolveAttributeTest(node, null, tested);
-		
-		var (value, _) = ResolveMatchedValue(node.Value);
-		if (node.Pattern.Hash is { } hash && !IsDescription(value.Type))
-			return Error(node, $"'{node.Value.SourceLocation.GetText()}' has no attributes", NativeSymbols.Bool,
-				hash.SourceLocation);
-		
-		if ((TryResolveCaseTest(node, value) ?? TryResolveMetadataTest(node, value)) is { } metadataTest)
-			return metadataTest;
-		
-		value = HoldForBindings(value, [node.Pattern]);
-		var isMut = BindsPointers(node.Pattern) && IsWritableSource(value);
-		value = TakeOwnership(value, node.Value, isMut, [node.Pattern]);
-		var ownsValue = OwnsValue(value);
-		if (ResolveTopPattern(node.Pattern, value.Type, isMut, ownsValue) is { } pattern)
-			return new ResolvedIsExpressionNode(value, pattern, isMut || pattern.HasMutBindings, ownsValue, node);
-		
-		return new ResolvedInvalidExpressionNode(node, NativeSymbols.Bool)
-		{
-			Bindings = [..CreateBindings(node.Pattern, isMut, ownsValue).OfType<LocalVariableSymbol>()]
-		};
-	}
-	
-	private IResolvedExpressionNode HoldForBindings(IResolvedExpressionNode value, IEnumerable<PatternNode> patterns)
-	{
-		if (IsInvalid(value) || !patterns.Any(BindsPointers) || IsAddressable(value))
-			return value;
-		
-		if (IsTemporary(value))
-			return HoldValue(value);
-		
-		Diagnostics.Add(new(DiagnosticSeverity.Error, value.Syntax.SourceLocation,
-			$"Cannot take the address of {TypeChecker.DescribeUnstored(value)}"));
-		
-		return value;
-	}
-	
-	private (List<ResolvedPattern> Patterns, List<LocalVariableSymbol?> Bindings) ResolveArmPatterns(
-		ImmutableArray<PatternNode> syntax, TypeSymbol subjectType, bool isMut, bool ownsValue)
-	{
-		var patterns = new List<ResolvedPattern>();
-		var bindings = new List<LocalVariableSymbol?>();
-		foreach (var pattern in syntax)
-		{
-			if (ResolveTopPattern(pattern, subjectType, isMut, ownsValue) is { } resolved)
-			{
-				patterns.Add(resolved);
-				bindings.AddRange(resolved.AllBindings);
-			}
-			else
-			{
-				bindings.AddRange(CreateBindings(pattern, isMut, ownsValue));
-			}
-		}
-		
-		if (syntax.Length > 1)
-		{
-			foreach (var binding in bindings.OfType<LocalVariableSymbol>())
-				Diagnostics.Add(new(DiagnosticSeverity.Error, binding.Identifier.SourceLocation,
-					"Cannot bind names in arms with several patterns"));
-		}
-		
-		return (patterns, bindings);
-	}
-	
-	private (List<ResolvedPattern> Patterns, List<LocalVariableSymbol?> Bindings, IResolvedExpressionNode? Guard)
-		ResolveArm(IExpressionNode subject, TypeSymbol subjectType, ImmutableArray<PatternNode> syntax,
-			IExpressionNode? guardSyntax, bool isMetadata, bool isMut, bool ownsValue)
-	{
-		if (isMetadata)
-		{
-			var (metadataPatterns, metadataGuard) = ResolveMetadataArm(subject, syntax, guardSyntax);
-			return (metadataPatterns, [], metadataGuard);
-		}
-		
-		foreach (var hash in syntax.Select(static pattern => pattern.Hash).OfType<Token>())
-			Diagnostics.Add(new(DiagnosticSeverity.Error, hash.SourceLocation,
-				$"'{subject.SourceLocation.GetText()}' has no attributes"));
-		
-		var (patterns, bindings) = ResolveArmPatterns([..syntax.Where(static pattern => pattern.Hash is null)],
-			subjectType, isMut, ownsValue);
-		
-		return (patterns, bindings, ResolveGuard(guardSyntax, bindings));
-	}
-	
-	private static bool IsDescription(TypeSymbol type) => type is LoopItemType or TypeInfoType or InvalidType;
-	
-	private IResolvedExpressionNode? ResolveGuard(IExpressionNode? guard, List<LocalVariableSymbol?> bindings)
-	{
-		if (guard is null)
-			return null;
-		
-		foreach (var binding in bindings.OfType<LocalVariableSymbol>())
-		{
-			if (!binding.IsAlias && !_typePool.IsCopy(binding.Type))
-				Diagnostics.Add(new(DiagnosticSeverity.Error, binding.Identifier.SourceLocation,
-					"Cannot move values in arms with 'if'"));
-		}
-		
-		return VisitInScope(guard, bindings, new(NativeSymbols.Bool, false));
-	}
-	
-	private List<LocalVariableSymbol?> GetArmScope(List<LocalVariableSymbol?> bindings, IResolvedExpressionNode? guard)
-	{
-		if (guard is null)
-			return bindings;
-		
-		List<LocalVariableSymbol?> scope = [..bindings, ..GetTrueBindings(guard)];
-		ReportRepeatedBindings(scope.OfType<LocalVariableSymbol>());
-		return scope;
-	}
+	private readonly PatternCoverage _coverage;
 	
 	public IResolvedStatementNode Visit(MatchStatementNode node)
 	{
-		var (value, enumType) = ResolveMatchedValue(node.Value);
-		var isMetadata = IsMetadataSubject(value);
-		var isMut = false;
-		if (isMetadata)
-			value = new ResolvedLiteralExpressionNode(NativeSymbols.Bool, true, node.Value);
-		else
-		{
-			value = HoldForBindings(value, node.Arms.SelectMany(static arm => arm.Patterns));
-			isMut = node.Arms.SelectMany(static arm => arm.Patterns).Any(BindsPointers) && IsWritableSource(value);
-			value = TakeOwnership(value, node.Value, isMut, node.Arms.SelectMany(static arm => arm.Patterns));
-		}
+		var (value, matchedType, isMetadata, isMut, ownsValue) =
+			ResolveSubject(node.Value, [..node.Arms.SelectMany(static arm => arm.Patterns)]);
 		
-		var ownsValue = OwnsValue(value);
 		var arms = new List<ResolvedMatchArm>(node.Arms.Length);
 		var summaries = new List<MatchArmSummary>(node.Arms.Length);
 		foreach (var arm in node.Arms)
@@ -160,7 +30,7 @@ public sealed partial class Resolver
 			arms.Add(new ResolvedMatchArm(patterns, guard,
 				WithNarrowings(guard, true, () => VisitInScope(arm.Body, GetArmScope(bindings, guard)))));
 			
-			summaries.AddRange(SummarizeArm(arm.Patterns, patterns, guard, enumType, arm.SourceLocation));
+			summaries.AddRange(SummarizeArm(arm.Patterns, patterns, guard, matchedType, arm.SourceLocation));
 		}
 		
 		ReportArmConflicts(summaries);
@@ -176,20 +46,9 @@ public sealed partial class Resolver
 		var expectation = CurrentExpectation;
 		var target = CurrentTargetType;
 		var hint = target is null ? ExpectedType : null;
-		var (value, enumType) = ResolveMatchedValue(node.Value);
-		var isMetadata = IsMetadataSubject(value);
-		var isMut = false;
-		var subjectType = value.Type;
-		if (isMetadata)
-			value = new ResolvedLiteralExpressionNode(NativeSymbols.Bool, true, node.Value);
-		else
-		{
-			value = HoldForBindings(value, node.Arms.SelectMany(static arm => arm.Patterns));
-			isMut = node.Arms.SelectMany(static arm => arm.Patterns).Any(BindsPointers) && IsWritableSource(value);
-			value = TakeOwnership(value, node.Value, isMut, node.Arms.SelectMany(static arm => arm.Patterns));
-		}
+		var (value, subjectType, isMetadata, isMut, ownsValue) =
+			ResolveSubject(node.Value, [..node.Arms.SelectMany(static arm => arm.Patterns)]);
 		
-		var ownsValue = OwnsValue(value);
 		var patterns = new List<List<ResolvedPattern>>(node.Arms.Length);
 		var guards = new List<IResolvedExpressionNode?>(node.Arms.Length);
 		var values = new IResolvedExpressionNode?[node.Arms.Length];
@@ -211,7 +70,7 @@ public sealed partial class Resolver
 			else
 				values[i] = WithNarrowings(guard, true, () => VisitInScope(armValue, scope, expectation));
 			
-			summaries.AddRange(SummarizeArm(arm.Patterns, armPatterns, guard, enumType, arm.SourceLocation));
+			summaries.AddRange(SummarizeArm(arm.Patterns, armPatterns, guard, subjectType, arm.SourceLocation));
 		}
 		
 		List<TypeSymbol> peers =
@@ -246,10 +105,10 @@ public sealed partial class Resolver
 		
 		if (type is null)
 		{
-			Diagnostics.Add(new(DiagnosticSeverity.Error, node.Keyword.SourceLocation,
+			Diagnostics.Error(node.Keyword.SourceLocation,
 				HoldsDistinctClosures(arms.Select(static v => v.Type))
 					? "The arms of this match are different lambdas"
-					: $"The arms of this match have incompatible types: {JoinTypeNames(arms)}"));
+					: $"The arms of this match have incompatible types: {JoinTypeNames(arms)}");
 			
 			type = NativeSymbols.Invalid;
 		}
@@ -259,6 +118,115 @@ public sealed partial class Resolver
 		
 		var bindsMut = isMut || patterns.Any(static armPatterns => armPatterns.Any(static p => p.HasMutBindings));
 		return new ResolvedMatchExpressionNode(value, resolved, bindsMut, ownsValue, type, node);
+	}
+	
+	private IResolvedExpressionNode HoldForBindings(IResolvedExpressionNode value, IEnumerable<PatternNode> patterns)
+	{
+		if (IsInvalid(value) || !patterns.Any(BindsPointers) || IsAddressable(value))
+			return value;
+		
+		if (IsTemporary(value))
+			return HoldValue(value);
+		
+		Diagnostics.Error(value.Syntax.SourceLocation, $"Cannot take the address of {Rules.DescribeUnstored(value)}");
+		return value;
+	}
+	
+	private (List<ResolvedPattern> Patterns, List<LocalVariableSymbol?> Bindings) ResolveArmPatterns(
+		ImmutableArray<PatternNode> syntax, TypeSymbol subjectType, bool isMut, bool ownsValue)
+	{
+		var patterns = new List<ResolvedPattern>();
+		var bindings = new List<LocalVariableSymbol?>();
+		foreach (var pattern in syntax)
+		{
+			if (ResolveTopPattern(pattern, subjectType, isMut, ownsValue) is { } resolved)
+			{
+				patterns.Add(resolved);
+				bindings.AddRange(resolved.AllBindings);
+			}
+			else
+			{
+				bindings.AddRange(CreateBindings(pattern, isMut, ownsValue));
+			}
+		}
+		
+		if (syntax.Length > 1)
+		{
+			foreach (var binding in bindings.OfType<LocalVariableSymbol>())
+				Diagnostics.Error(binding.Identifier.SourceLocation, "Cannot bind names in arms with several patterns");
+		}
+		
+		return (patterns, bindings);
+	}
+	
+	private (List<ResolvedPattern> Patterns, List<LocalVariableSymbol?> Bindings, IResolvedExpressionNode? Guard)
+		ResolveArm(IExpressionNode subject, TypeSymbol subjectType, ImmutableArray<PatternNode> syntax,
+			IExpressionNode? guardSyntax, bool isMetadata, bool isMut, bool ownsValue)
+	{
+		if (isMetadata)
+		{
+			var (metadataPatterns, metadataGuard) = ResolveMetadataArm(subject, syntax, guardSyntax);
+			return (metadataPatterns, [], metadataGuard);
+		}
+		
+		foreach (var hash in syntax.Select(static pattern => pattern.Hash).OfType<Token>())
+			Diagnostics.Error(hash.SourceLocation, $"'{subject.SourceLocation.GetText()}' has no attributes");
+		
+		var (patterns, bindings) = ResolveArmPatterns([..syntax.Where(static pattern => pattern.Hash is null)],
+			subjectType, isMut, ownsValue);
+		
+		return (patterns, bindings, ResolveGuard(guardSyntax, bindings));
+	}
+	
+	private static bool IsDescription(TypeSymbol type) => type is LoopItemType or TypeInfoType or InvalidType;
+	
+	private IResolvedExpressionNode? ResolveGuard(IExpressionNode? guard, List<LocalVariableSymbol?> bindings)
+	{
+		if (guard is null)
+			return null;
+		
+		foreach (var binding in bindings.OfType<LocalVariableSymbol>())
+		{
+			if (!binding.IsAlias && !_typePool.IsCopy(binding.Type))
+				Diagnostics.Error(binding.Identifier.SourceLocation, "Cannot move values in arms with 'if'");
+		}
+		
+		return VisitInScope(guard, bindings, new(NativeSymbols.Bool, false));
+	}
+	
+	private List<LocalVariableSymbol?> GetArmScope(List<LocalVariableSymbol?> bindings, IResolvedExpressionNode? guard)
+	{
+		if (guard is null)
+			return bindings;
+		
+		List<LocalVariableSymbol?> scope = [..bindings, ..GetTrueBindings(guard)];
+		ReportRepeatedBindings(scope.OfType<LocalVariableSymbol>());
+		return scope;
+	}
+	
+	private readonly record struct MatchSubject
+	(
+		IResolvedExpressionNode Value,
+		TypeSymbol Type,
+		bool IsMetadata,
+		bool IsMut,
+		bool OwnsValue
+	);
+	
+	private MatchSubject ResolveSubject(IExpressionNode node, ImmutableArray<PatternNode> patterns)
+	{
+		var value = ResolveMatchedValue(node);
+		var type = value.Type;
+		if (IsMetadataSubject(value))
+		{
+			value = new ResolvedLiteralExpressionNode(NativeSymbols.Bool, true, node);
+			return new(value, type, true, false, OwnsValue(value));
+		}
+		
+		value = HoldForBindings(value, patterns);
+		var isMut = patterns.Any(BindsPointers) && IsWritableSource(value);
+		value = TakeOwnership(value, node, isMut, patterns);
+		return new(value, type, false, isMut, OwnsValue(value));
 	}
 	
 	private IResolvedExpressionNode SettleOpenArm(IResolvedExpressionNode arm, TypeSymbol type) =>
@@ -285,7 +253,7 @@ public sealed partial class Resolver
 	}
 	
 	private IEnumerable<MatchArmSummary> SummarizeArm(ImmutableArray<PatternNode> syntax,
-		List<ResolvedPattern> patterns, IResolvedExpressionNode? guard, EnumSymbol? enumType, SourceLocation location)
+		List<ResolvedPattern> patterns, IResolvedExpressionNode? guard, TypeSymbol subjectType, SourceLocation location)
 	{
 		if (syntax.IsEmpty)
 			return [new MatchArmSummary(true, null, null, location)];
@@ -297,7 +265,8 @@ public sealed partial class Resolver
 		{
 			var enumCase = pattern.IsConditional ? null : pattern.Case;
 			return new MatchArmSummary(false, enumCase,
-				enumCase is not null ? _typePool.GetCaseValue(enumType!, enumCase) : null, syntax[i].SourceLocation)
+				enumCase is not null ? _typePool.GetCaseValue((EnumSymbol)subjectType, enumCase) : null,
+				syntax[i].SourceLocation)
 			{
 				Type = pattern.IsConditional ? null : pattern.TestedType,
 				Constant = pattern.Constant switch
@@ -317,55 +286,33 @@ public sealed partial class Resolver
 		if (elseArms.Count > 1)
 		{
 			foreach (var arm in elseArms)
-				Diagnostics.Add(new(DiagnosticSeverity.Error, arm.Location, "A match can have only one 'else' arm"));
+				Diagnostics.Error(arm.Location, "A match can have only one 'else' arm");
 		}
 		else if (elseArms.Count == 1 && !arms[^1].IsElse)
 		{
-			Diagnostics.Add(new(DiagnosticSeverity.Error, elseArms[0].Location, "'else' must be the last arm"));
+			Diagnostics.Error(elseArms[0].Location, "'else' must be the last arm");
 		}
 		
-		var repeatedTypes = arms
-			.Where(static arm => arm.Type is not null)
-			.GroupBy(static arm => arm.Type)
-			.Where(static sameType => sameType.Count() > 1);
+		ReportRepeatedArms(arms, static arm => arm.Type, static arm => arm.Type!.Name, "are the same type");
+		ReportRepeatedArms(arms, static arm => arm.Constant, static arm => arm.Location.GetText().ToString(),
+			"are the same value");
 		
-		foreach (var sameType in repeatedTypes)
+		ReportRepeatedArms(arms, static arm => arm.Value, static arm => arm.Case!.Name, "are the same case");
+	}
+	
+	private void ReportRepeatedArms(IEnumerable<MatchArmSummary> arms, Func<MatchArmSummary, object?> getKey,
+		Func<MatchArmSummary, string> getName, string problem)
+	{
+		foreach (var same in arms.Where(arm => getKey(arm) is not null).GroupBy(getKey)
+			         .Where(static same => same.Count() > 1))
 		{
-			foreach (var arm in sameType)
-				Diagnostics.Add(new(DiagnosticSeverity.Error, arm.Location,
-					$"'{sameType.Key!.Name}' is matched more than once"));
-		}
-		
-		var repeatedValues = arms
-			.Where(static arm => arm.Constant is not null)
-			.GroupBy(static arm => arm.Constant)
-			.Where(static sameValue => sameValue.Count() > 1);
-		
-		foreach (var sameValue in repeatedValues)
-		{
-			List<string> texts = [..sameValue.Select(static arm => arm.Location.GetText().ToString()).ToOrderedSet()];
-			var message = texts is [var text]
-				? $"'{text}' is matched more than once"
-				: $"{DiagnosticReporter.JoinNames(texts)} are the same value";
-			
-			foreach (var arm in sameValue)
-				Diagnostics.Add(new(DiagnosticSeverity.Error, arm.Location, message));
-		}
-		
-		var repeated = arms
-			.Where(static arm => arm.Value is not null)
-			.GroupBy(static arm => arm.Value)
-			.Where(static sameCase => sameCase.Count() > 1);
-		
-		foreach (var sameCase in repeated)
-		{
-			List<string> names = [..sameCase.Select(static arm => arm.Case!.Name).ToOrderedSet()];
+			List<string> names = [..same.Select(getName).ToOrderedSet()];
 			var message = names is [var name]
 				? $"'{name}' is matched more than once"
-				: $"{DiagnosticReporter.JoinNames(names)} are the same case";
+				: $"{DiagnosticReporter.JoinNames(names)} {problem}";
 			
-			foreach (var arm in sameCase)
-				Diagnostics.Add(new(DiagnosticSeverity.Error, arm.Location, message));
+			foreach (var arm in same)
+				Diagnostics.Error(arm.Location, message);
 		}
 	}
 	
@@ -387,8 +334,7 @@ public sealed partial class Resolver
 		if (type is not EnumSymbol { IsExternal: false } enumType)
 		{
 			if (!_coverage.Covers(type, patterns))
-				Diagnostics.Add(new(DiagnosticSeverity.Error, keyword.SourceLocation,
-					$"This match doesn't handle every value of '{type.Name}'"));
+				Diagnostics.Error(keyword.SourceLocation, $"This match doesn't handle every value of '{type.Name}'");
 			
 			return;
 		}

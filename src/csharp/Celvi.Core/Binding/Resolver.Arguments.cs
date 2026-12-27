@@ -1,14 +1,31 @@
 ﻿using System.Collections.Immutable;
 using Celvi.Core.Binding.Nodes;
+using Celvi.Core.Binding.Operations;
 using Celvi.Core.Collections;
 using Celvi.Core.Symbols;
 using Celvi.Core.Syntax.Nodes;
 using Celvi.Core.Text;
+using Celvi.Diagnostics;
 
 namespace Celvi.Core.Binding;
 
 public sealed partial class Resolver
 {
+	private sealed record CallShape
+	(
+		IReadOnlyList<TypeSymbol> Parameters,
+		ImmutableArray<TypeParameterSymbol> Open,
+		TypeSymbol? ReturnType,
+		ImmutableArray<ParameterMode> Modes
+	)
+	{
+		public IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol> Outer { get; init; } =
+			new Dictionary<TypeParameterSymbol, TypeSymbol>();
+		
+		public IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol> Written { get; init; } =
+			new Dictionary<TypeParameterSymbol, TypeSymbol>();
+	}
+	
 	private IResolvedExpressionNode VisitDeferred(IExpressionNode node, int index, IReadOnlyList<CallShape> shapes,
 		IReadOnlyList<IResolvedExpressionNode?> values, IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol>? chosen)
 	{
@@ -34,58 +51,12 @@ public sealed partial class Resolver
 		return VisitArgument(node, types, new(hint, true));
 	}
 	
-	private EnumSymbol? FindOpenCaseEnum(IExpressionNode node, int index, IReadOnlyList<CallShape> shapes,
-		IReadOnlyList<TypeSymbol?> expected)
-	{
-		if (node is not CallExpressionNode { Target: VarExpressionNode callee } ||
-		    CurrentResolutionContext.Resolve(callee.Identifier.Text) is not null)
-			return null;
-		
-		var definitions = shapes
-			.Select((shape, i) => expected[i] is null && index < shape.Parameters.Count &&
-			                      shape.Parameters[index] is EnumSymbol { IsGenericInstance: true } enumType &&
-			                      HasCase(enumType, callee.Identifier.Text) &&
-			                      TypePool.FindTypeParameters(enumType).Any(shape.Open.Contains)
-				? (EnumSymbol)enumType.OriginalDefinition
-				: null)
-			.ToOrderedSet();
-		
-		return definitions is [{ } definition] ? definition : null;
-	}
-	
-	private TypeSymbol? ExpectArrayLiteral(CallShape shape, IReadOnlyList<IResolvedExpressionNode?> values, int index,
-		IExpressionNode node)
-	{
-		if (node is not ArrayExpressionNode literal || index >= shape.Parameters.Count ||
-		    shape.Modes[index] == ParameterMode.Mut)
-			return null;
-		
-		return _typePool.Substitute(shape.Parameters[index], GetKnownArguments(shape, values)) is ArrayType
-		{
-			LengthParameter: { } length, ElementType: var element
-		} && shape.Open.Contains(length) && !TypePool.FindTypeParameters(element).Any(shape.Open.Contains)
-			? _typePool.GetArrayType(element, literal.Values.Length)
-			: null;
-	}
-	
 	private FunctionType? ExpectMatchedFunction(CallShape shape, IReadOnlyList<IResolvedExpressionNode?> values,
 		int index, IExpressionNode node) =>
 		node is MatchExpressionNode && ExpectLambda(shape, values, index, new([], null)) is { } function &&
 		IsKnown(function, shape.Open)
 			? function
 			: null;
-	
-	private LambdaArgument? FindLambda(IExpressionNode node) => node switch
-	{
-		LambdaExpressionNode lambda => new(lambda, lambda, CurrentResolutionContext),
-		MatchExpressionNode match => match.Arms
-			.Where(static arm => arm.Value is not null)
-			.Select(arm => InArm(arm, () => FindLambda(arm.Value!)))
-			.FirstOrDefault(static lambda => lambda is not null) is { } held
-			? held with { Node = match }
-			: null,
-		_ => FindOpenLocal(node)?.Lambda is { } held ? held with { Node = node } : null
-	};
 	
 	private TypeSymbol? ExpectedAt(CallShape shape, IReadOnlyList<IResolvedExpressionNode?> values, int index,
 		IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol>? chosen = null)
@@ -117,131 +88,6 @@ public sealed partial class Resolver
 		.Select((type, i) => (Parameter: type, Type: known[i]))
 		.Where(static entry => entry.Type is not null)
 		.ToDictionary(static entry => entry.Parameter, static entry => entry.Type!);
-	
-	private IResolvedExpressionNode VisitLambdaArgument(LambdaArgument lambda, int index,
-		IReadOnlyList<CallShape> shapes, IReadOnlyList<IResolvedExpressionNode?> values)
-	{
-		var node = lambda.Syntax;
-		var settled = values.Select((value, i) => i == index ? null : value).ToList();
-		var annotations = ResolveAnnotations(lambda);
-		if (annotations.Types.Any(static type => type is InvalidType) || annotations.ReturnType is InvalidType)
-		{
-			if (lambda.Node == node)
-				ReportAnnotations(node);
-			
-			return new ResolvedInvalidExpressionNode(node);
-		}
-		
-		var expected = shapes
-			.Select(shape => (Shape: shape, Type: ExpectLambda(shape, settled, index, annotations)))
-			.Where(static entry => entry.Type is not null)
-			.GroupBy(static entry => entry.Type!)
-			.Select(static group => new LambdaTarget(group.Key,
-				[..group.SelectMany(static entry => entry.Shape.Open).ToOrderedSet()]))
-			.ToList();
-		
-		if (expected.Count == 0 && shapes.Any(shape => index < shape.Parameters.Count &&
-		                                               shape.Parameters[index] is InvalidType))
-			return ResolveFor(NativeSymbols.Invalid, []);
-		
-		var fitting = expected.Where(entry => Fits(annotations, entry.Type, entry.Open)).ToList();
-		var target = fitting is [var single] ? single : expected is [var only] ? only : null;
-		return target is null && expected.Count > 1
-			? new ResolvedFunctionGroupExpressionNode(new FunctionGroupType("fun", [], "fun"), node)
-			: ResolveFor(target?.Type, target?.Open ?? []);
-		
-		IResolvedExpressionNode ResolveFor(TypeSymbol? type, ImmutableArray<TypeParameterSymbol> open) =>
-			lambda.Node == node
-				? ResolveIn(lambda.Context, () => ResolveLambda(node, type, open: open))
-				: VisitArgument(lambda.Node, ParameterTypesAt(shapes, index), new(type, true)
-				{
-					Open = type is null || IsKnown(type, open) ? [] : open
-				});
-	}
-	
-	private FunctionType? ExpectLambda(CallShape shape, IReadOnlyList<IResolvedExpressionNode?> values, int index,
-		LambdaAnnotations annotations)
-	{
-		if (index >= shape.Parameters.Count || shape.Modes[index] == ParameterMode.Mut ||
-		    GetExpectedFunction(shape.Parameters[index], shape) is not FunctionType parameter)
-			return null;
-		
-		if (!TypePool.FindTypeParameters(parameter).Any(shape.Open.Contains))
-			return parameter;
-		
-		var inputs = CreateInferenceInputs(shape, values).Concat(CreateAnnotationInputs(parameter, annotations));
-		var known = _inference.InferKnown(shape.Open, inputs, shape.ReturnType, ExpectedType, fixLiterals: true,
-			owner: shape.Outer);
-		
-		return _typePool.Substitute(parameter, CreateKnownMap(shape.Open, known)) as FunctionType;
-	}
-	
-	private TypeSymbol GetExpectedFunction(TypeSymbol parameter, CallShape shape) => parameter switch
-	{
-		TypeParameterSymbol bounded when FindFunctionBound(bounded, shape) is { } bound =>
-			bound,
-		_ => parameter
-	};
-	
-	private FunctionType? FindFunctionBound(TypeParameterSymbol parameter, CallShape shape) =>
-		_typePool.GetFunctionBounds(parameter) is [var bound]
-			? _typePool.Substitute(bound, shape.Outer) as FunctionType
-			: _typePool.GetParameterBounds(parameter)
-				.Select(trait => shape.Outer.GetValueOrDefault(trait))
-				.OfType<FunctionType>()
-				.FirstOrDefault();
-	
-	private LambdaAnnotations ResolveAnnotations(LambdaArgument lambda) =>
-		ResolveIn(lambda.Context, () => ResolveAnnotations(lambda.Syntax));
-	
-	private LambdaAnnotations ResolveAnnotations(LambdaExpressionNode node)
-	{
-		var context = CurrentResolutionContext;
-		return Ask(() => new LambdaAnnotations(
-			[..node.Parameters.Select(parameter => parameter.Type is { } type ? context.ResolveType(type) : null)],
-			node.ReturnType is { } returnType ? context.ResolveReturnType(returnType) : null)).Value;
-	}
-	
-	private void ReportAnnotations(LambdaExpressionNode node)
-	{
-		var context = CurrentResolutionContext;
-		foreach (var parameter in node.Parameters)
-		{
-			if (parameter.Type is { } type)
-				context.ResolveType(type);
-		}
-		
-		if (node.ReturnType is { } returnType)
-			context.ResolveReturnType(returnType);
-	}
-	
-	private IEnumerable<InferenceInput> CreateAnnotationInputs(FunctionType parameter, LambdaAnnotations annotations)
-	{
-		if (parameter.ParameterTypes.Length != annotations.Types.Length)
-			yield break;
-		
-		for (var i = 0; i < annotations.Types.Length; i++)
-		{
-			if (annotations.Types[i] is not { } type || type is InvalidType)
-				continue;
-			
-			yield return new(parameter.ParameterTypes[i], type) { IsExact = true };
-		}
-		
-		if (annotations.ReturnType is { } returnType and not InvalidType)
-			yield return new(parameter.ReturnType, returnType) { IsExact = true };
-	}
-	
-	private sealed record LambdaTarget(FunctionType Type, ImmutableArray<TypeParameterSymbol> Open);
-	
-	private bool Fits(LambdaAnnotations annotations, FunctionType type,
-		IReadOnlyCollection<TypeParameterSymbol> open) =>
-		type.ParameterTypes.Length == annotations.Types.Length &&
-		annotations.Types.Select((annotated, i) =>
-				annotated is null || !IsKnown(type.ParameterTypes[i], open) || annotated == type.ParameterTypes[i])
-			.All(static fits => fits) &&
-		(annotations.ReturnType is null || !IsKnown(type.ReturnType, open) ||
-		 annotations.ReturnType == type.ReturnType);
 	
 	private List<InferenceInput> CreateInferenceInputs(CallShape shape, IReadOnlyList<IResolvedExpressionNode?> values)
 	{
@@ -276,27 +122,17 @@ public sealed partial class Resolver
 	
 	private CallShape GetCallShape(ICallable candidate, TypeArgumentList? typeArguments)
 	{
-		FunctionInfo? info = candidate switch
-		{
-			FunctionCallable callable => callable.Info,
-			ReceiverCallable callable => callable.Info,
-			_ => null
-		};
-		
-		var open = info is { } declared ? GetOpenTypeParameters(declared) : [];
-		if (info is not { } function || open.IsEmpty || typeArguments is not { } explicitArguments ||
-		    explicitArguments.Types.Length > open.Length ||
-		    explicitArguments.Types.Length < TypePool.CountRequiredArguments(open))
+		var open = GetInfo(candidate) is { } declared ? GetOpenTypeParameters(declared) : [];
+		if (candidate is not FunctionCallable callable || open.IsEmpty || typeArguments is not { Types: var types } ||
+		    types.Length > open.Length || types.Length < TypePool.CountRequiredArguments(open))
 			return CreateShape(candidate, open);
 		
-		if (explicitArguments.Types.Length < open.Length)
-			return CreateWrittenShape(candidate, open, explicitArguments.Types);
+		if (types.Length < open.Length)
+			return CreateWrittenShape(candidate, open, types);
 		
-		var instantiated = InstantiateDeclared(function, explicitArguments.Types);
-		return CreateShape(candidate is FunctionCallable
-			? new FunctionCallable(instantiated, Repack(candidate, instantiated))
-			: new ReceiverCallable(instantiated, instantiated.Signature.ReturnType,
-				Repack(candidate, instantiated)), []);
+		var instantiated = InstantiateDeclared(callable.Info, types);
+		return CreateShape(new FunctionCallable(instantiated, callable.HasReceiver, Repack(candidate, instantiated)),
+			[]);
 	}
 	
 	private static CallShape CreateWrittenShape(ICallable candidate, ImmutableArray<TypeParameterSymbol> open,
@@ -307,12 +143,7 @@ public sealed partial class Resolver
 		candidate.ParameterTypes, open, candidate.ReturnType,
 		[..candidate.ParameterTypes.Select((_, i) => candidate.GetMode(i))])
 	{
-		Outer = candidate switch
-		{
-			FunctionCallable callable => GetOuterArguments(callable.Info),
-			ReceiverCallable callable => GetOuterArguments(callable.Info),
-			_ => []
-		}
+		Outer = GetInfo(candidate) is { } info ? GetOuterArguments(info) : []
 	};
 	
 	private static Dictionary<TypeParameterSymbol, TypeSymbol> GetOuterArguments(FunctionInfo info)
@@ -362,7 +193,7 @@ public sealed partial class Resolver
 			if (result.Type == NativeSymbols.Void)
 				return ReportVoidValue(result, null);
 			
-			return FindUnknownResult(node) is { } unknown ? Retain(result, Error(node, unknown, null)) : result;
+			return FindUnknownResult(node) is { } unknown ? Retain(result, Error(node, unknown, type: null)) : result;
 		}
 		finally
 		{
@@ -370,31 +201,89 @@ public sealed partial class Resolver
 		}
 	}
 	
-	private IResolvedExpressionNode VisitOperand(IExpressionNode node, IEnumerable<ICallable> candidates, int index,
-		TypeSymbol? peer = null)
+	private IResolvedExpressionNode VisitArgument(IExpressionNode node, IEnumerable<TypeSymbol> expected,
+		Expectation expectation = default)
 	{
-		List<TypeSymbol> expected = [..ParameterTypesAt(candidates, index), ..peer is null ? [] : new[] { peer }];
-		if (VisitCaseName(node, expected) is { } caseName)
-			return caseName;
+		var types = expected.ToList();
+		if (node is VarExpressionNode name)
+			ProbeName(name.Identifier, expectation.Type ?? (types.ToOrderedSet() is [var only] ? only : null),
+				types);
 		
-		return FindGenericCaseEnum(node) is { } definition && expected.OfType<EnumSymbol>()
-			.Where(type => type.OriginalDefinition == definition)
-			.ToOrderedSet() is [var target]
-			? VisitNode(node, target)
-			: VisitNode(node, null);
+		return VisitCaseName(node, types) ?? ReportMisspelledCase(node, types) ?? VisitExpected(node, expectation);
 	}
 	
-	private IResolvedExpressionNode VisitPeerOperand(IExpressionNode node, Func<IResolvedExpressionNode> visit,
-		TypeSymbol peer)
+	private IResolvedExpressionNode CreateReceiver(IResolvedExpressionNode receiver, FunctionInfo method,
+		PlaceOperator? place = null) => method.Signature.GetMode(0) switch
 	{
-		if (node is not CallExpressionNode || peer is UntypedType or InvalidType or NeverType)
-			return visit();
+		ParameterMode.Mut => new ResolvedMutArgumentExpressionNode(MakeWritable(StoreTemporary(receiver)),
+			_typePool.GetPointerType(receiver.Type), receiver.Syntax)
+		{
+			OnlyMutOperator = place is { } op &&
+			                  FindPlaceOperator(receiver.Type, op.GetOperator(), ParameterMode.Value) is null
+				? op.GetName()
+				: null
+		},
+		ParameterMode.Imm => StoreTemporary(receiver),
+		_ => receiver
+	};
+	
+	private List<IResolvedExpressionNode> ApplyArgumentResolution(IReadOnlyList<IResolvedExpressionNode> args,
+		CallableResolution resolution)
+	{
+		var result = new List<IResolvedExpressionNode>(args.Count);
+		for (var i = 0; i < args.Count; i++)
+		{
+			if (i >= resolution.Arguments.Length)
+			{
+				result.Add(PromoteVariadicArgument(args[i]));
+				continue;
+			}
+			
+			var target = resolution.Callable.ParameterTypes[i];
+			if (resolution.Callable is not OperationImpl)
+				RecordAddressUse(args[i], target);
+			
+			result.Add(Convert(args[i], target, resolution.Arguments[i]));
+		}
 		
-		var tried = Ask(visit);
-		if (tried.Value is not ResolvedInvalidExpressionNode { NeedsTargetType: true })
-			return Use(tried);
-		
-		var hinted = Ask(() => VisitHinted(node, peer));
-		return Use(IsInvalid(hinted.Value) ? tried : hinted);
+		return result;
 	}
+	
+	private IResolvedExpressionNode ApplyMutArgument(ResolvedMutArgumentExpressionNode argument, TypeSymbol target)
+	{
+		var declared = target is PointerType { BaseType: var baseType } ? baseType : argument.Place.Type;
+		
+		if (FindOpenPlace(argument.Place) is { } open)
+			RecordPlaceUse(open, declared);
+		
+		var place = argument.Place.Type == declared ? argument.Place : AsPlace(argument.Place);
+		if (declared is DynType && place.Type != declared && !IsInvalid(place))
+			return Erase(new ResolvedMutArgumentExpressionNode(place, _typePool.GetPointerType(place.Type),
+				argument.Syntax), target);
+		
+		return place == argument.Place
+			? argument
+			: new ResolvedMutArgumentExpressionNode(place, _typePool.GetPointerType(place.Type), argument.Syntax);
+	}
+	
+	private ResolvedMutArgumentExpressionNode? AsMutArgument(IResolvedExpressionNode arg)
+	{
+		if (arg is ResolvedMutArgumentExpressionNode || IsInvalid(arg))
+			return arg as ResolvedMutArgumentExpressionNode;
+		
+		var place = AsPlace(arg);
+		return IsAddressable(place) && IsWritablePlace(place)
+			? new ResolvedMutArgumentExpressionNode(MakeWritable(place), _typePool.GetPointerType(place.Type),
+				arg.Syntax)
+			: null;
+	}
+	
+	private static TypeSymbol GetArgumentType(IResolvedExpressionNode arg) =>
+		arg is ResolvedMutArgumentExpressionNode argument ? argument.Place.Type : arg.Type;
+	
+	private static string DescribeWrittenType(IResolvedExpressionNode value) => value switch
+	{
+		ResolvedLiteralExpressionNode { UntypedSource: { } source } => source.Name,
+		_ => DiagnosticReporter.DescribeType(GetArgumentType(value))
+	};
 }

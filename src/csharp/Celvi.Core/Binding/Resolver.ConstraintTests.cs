@@ -3,12 +3,13 @@ using Celvi.Core.Collections;
 using Celvi.Core.Symbols;
 using Celvi.Core.Syntax.Nodes;
 using Celvi.Core.Text;
-using Celvi.Diagnostics;
 
 namespace Celvi.Core.Binding;
 
 public sealed partial class Resolver
 {
+	private readonly ConstraintLists _constraintLists;
+	
 	public IResolvedExpressionNode Visit(ConstraintTestExpressionNode node)
 	{
 		if (node.Subject is TypeOfExpressionNode)
@@ -96,7 +97,7 @@ public sealed partial class Resolver
 	{
 		var traitKeywords = node.Keywords.Where(static keyword => keyword.Type == TokenType.KeywordTrait).ToList();
 		foreach (var keyword in traitKeywords)
-			Diagnostics.Add(new(DiagnosticSeverity.Error, keyword.SourceLocation, "Cannot test 'trait'"));
+			Diagnostics.Error(keyword.SourceLocation, "Cannot test 'trait'");
 		
 		if (traitKeywords.Count > 0)
 			return false;
@@ -121,8 +122,7 @@ public sealed partial class Resolver
 		if (functions.Count > 1)
 		{
 			foreach (var functionNode in node.Traits.Where((_, j) => bounds[j] is FunctionType))
-				Diagnostics.Add(new(DiagnosticSeverity.Error, functionNode.SourceLocation,
-					"Cannot require more than one function type"));
+				Diagnostics.Error(functionNode.SourceLocation, "Cannot require more than one function type");
 			
 			return false;
 		}

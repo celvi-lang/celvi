@@ -22,7 +22,7 @@ public sealed partial class Resolver
 		
 		return name is null
 			? null
-			: Error(node, $"'{name.SourceLocation.GetText()}' needs generic arguments", CurrentTargetType, name);
+			: Error(node, $"'{name.SourceLocation.GetText()}' needs generic arguments", name);
 	}
 	
 	private bool IsOverloadedType(IExpressionNode name) => name is VarExpressionNode or AccessExpressionNode &&

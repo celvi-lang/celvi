@@ -4,7 +4,6 @@ using Celvi.Core.Binding.Constants;
 using Celvi.Core.Binding.Conversions;
 using Celvi.Core.Binding.Nodes;
 using Celvi.Core.Binding.Operations;
-using Celvi.Core.Collections;
 using Celvi.Core.Symbols;
 using Celvi.Core.Syntax.Nodes;
 using Celvi.Core.Text;
@@ -16,13 +15,6 @@ public sealed partial class Resolver : IStatementNodeVisitor<IResolvedStatementN
 	IExpressionNodeVisitor<IResolvedExpressionNode>, IDeclarationNodeVisitor<IResolvedDeclarationNode>,
 	IBodies
 {
-	// Used to fold unary operations on literals
-	private sealed class UnaryOpJob(TokenType op)
-	{
-		public TokenType Op { get; } = op;
-		public bool Consumed { get; set; }
-	}
-	
 	public DiagnosticList Diagnostics { get; } = new();
 	
 	public ErrorContainment? Containment
@@ -38,64 +30,28 @@ public sealed partial class Resolver : IStatementNodeVisitor<IResolvedStatementN
 		init => _recordName = value;
 	}
 	
-	private const int UserConversionCost = 100;
-	
-	private static readonly NativeConversion _boolPromotion =
-		new(NativeSymbols.Bool, NativeSymbols.Int32, ConversionKind.Implicit, 0);
-	
-	private readonly Action<Token, Symbol>? _recordName;
 	private readonly SymbolTable _symbolTable;
 	private readonly SignatureCollector _signatures;
-	private readonly ConstantEvaluator _evaluator;
-	private readonly ConstantArithmetic _arithmetic;
-	private readonly PatternCoverage _coverage;
 	private readonly TypePool _typePool;
-	private readonly ConstraintLists _constraintLists;
-	
-	private readonly Dictionary<(FileSymbol File, TypeSymbol Type, MethodQuery Query), List<MethodSymbol>>
-		_methodCache = [];
-	
-	private int methodCacheVersion;
 	private readonly ConversionTable _conversionTable;
 	private readonly OperatorRegistry _operatorRegistry;
-	private readonly uint _pointerBitSize;
-	private readonly OrderedDictionary<FunctionSymbol, FunctionInfo> _importedFunctions = [];
-	private readonly Stack<UnaryOpJob> _unaryOpJobs = [];
-	private readonly Stack<Expectation> _expectations = [];
-	private readonly Stack<ResolutionContext> _resolutionContexts = [];
-	
-	private readonly OrderedDictionary<IExpressionNode, IResolvedExpressionNode> _signatureExpressions =
-		new(ReferenceEqualityComparer.Instance);
-	
-	private readonly List<IResolvedExpressionNode[]?> _callArguments = [];
-	private readonly Dictionary<LocalVariableSymbol, Diagnostic> _repeatedBindings = [];
-	
-	private readonly Dictionary<ResolvedCaseNameExpressionNode, Answer<IResolvedExpressionNode>>
-		_caseNameFallbacks = [];
-	
-	private readonly Dictionary<ResolvedInterpolatedStringExpressionNode, Answer<IResolvedExpressionNode>>
-		_foldedStrings = [];
-	
-	private readonly Dictionary<(ResolvedInterpolatedStringExpressionNode, FStrType), Answer<IResolvedExpressionNode>>
-		_templates = [];
-	
-	private readonly ExtSignatureTypes _extSignatureTypes;
-	private readonly List<IResolvedExpressionNode> _visited = [];
+	private readonly ConstantEvaluator _evaluator;
+	private readonly ConstantArithmetic _arithmetic;
 	private readonly TypeInference _inference;
-	private readonly List<Instantiation> _instantiations = [];
-	private readonly HashSet<Diagnostic> _inferenceFailures = new(ReferenceEqualityComparer.Instance);
-	private readonly List<ResolvedFunctionNode> _lambdas = [];
-	private readonly HashSet<IExpressionNode> _resolvingFallbacks = [];
+	private readonly ExtSignatureTypes _extSignatureTypes;
+	private readonly uint _pointerBitSize;
+	private readonly Action<Token, Symbol>? _recordName;
+	
+	private readonly Stack<ResolutionContext> _resolutionContexts = [];
+	private readonly Stack<Expectation> _expectations = [];
+	private readonly List<IResolvedExpressionNode> _visited = [];
+	private readonly OrderedDictionary<FunctionSymbol, FunctionInfo> _importedFunctions = [];
 	private IExpressionNode? storeTarget;
-	private int lambdaCount;
-	private LocalSurvey? survey;
-	private IReadOnlyDictionary<ISyntaxNode, Expectation>? settledTypes;
-	private LocalSurvey? settledSurvey;
 	private IExpressionNode? placeTarget;
-	private ResolutionContext CurrentResolutionContext => _resolutionContexts.Peek();
-	private Scope CurrentScope => CurrentResolutionContext.LocalScope ?? Scope.Empty;
 	private Diagnostic? nestingError;
 	
+	private ResolutionContext CurrentResolutionContext => _resolutionContexts.Peek();
+	private Scope CurrentScope => CurrentResolutionContext.LocalScope ?? Scope.Empty;
 	private Expectation CurrentExpectation => _expectations.TryPeek(out var top) ? top : new(null, false);
 	private TypeSymbol? CurrentTargetType => CurrentExpectation is { IsHint: false, Type: var type } ? type : null;
 	private TypeSymbol? ExpectedType => CurrentExpectation is { Open.IsEmpty: true, Type: var type } ? type : null;
@@ -117,91 +73,6 @@ public sealed partial class Resolver : IStatementNodeVisitor<IResolvedStatementN
 	}
 	
 	public ResolvedFileNode Resolve(FileNode root) => (ResolvedFileNode)Visit(root);
-	
-	public IEnumerable<IResolvedExpressionNode> FindSignatureExpressions(string path) => _signatureExpressions
-		.Where(pair => pair.Key.SourceLocation.Source.FilePath == path)
-		.Select(static pair => pair.Value);
-	
-	private IResolvedExpressionNode KeepSignatureExpression(IExpressionNode syntax, IResolvedExpressionNode resolved)
-	{
-		if (_recordName is not null)
-			_signatureExpressions[syntax] = resolved;
-		
-		return resolved;
-	}
-	
-	public IResolvedExpressionNode ResolveInitializer(IExpressionNode initializer, TypeSymbol? type,
-		ResolutionContext context) =>
-		KeepSignatureExpression(initializer, InCopy(context, () => InferLocals(() => VisitNode(initializer, type))));
-	
-	public Constant? EvaluateConstant(IExpressionNode expression, ResolutionContext context, TypeSymbol? targetType) =>
-		InCopy(context, () =>
-		{
-			var result = KeepSignatureExpression(expression, VisitNode(expression, targetType));
-			if (targetType is null || _evaluator.FindConstantError(result) is not { } error)
-				return _evaluator.EvaluateRequired(result);
-			
-			Diagnostics.Add(error);
-			return InvalidConstant.Instance;
-		});
-	
-	private T InCopy<T>(ResolutionContext context, Func<T> resolve)
-	{
-		var copy = context.Template?.Binding;
-		_resolutionContexts.Push(context);
-		try
-		{
-			return _evaluator.InCopy(copy, (copy?.Conditions ?? []).Aggregate(resolve,
-				(inner, condition) => () => WithNarrowings(condition.Condition, condition.Holds, inner)));
-		}
-		finally
-		{
-			_resolutionContexts.Pop();
-		}
-	}
-	
-	public ValueParameterUse? FindValueParameterUse(IExpressionNode expression, ResolutionContext context)
-	{
-		var answer = ResolveIn(context, () => Ask(() => VisitNode(expression, null)));
-		UseNames(answer);
-		return FindProjection(answer.Value) is { } projection
-			? new(false, "", projection)
-			: FindValueParameterUse(answer.Value, true);
-	}
-	
-	private TypeParameterSymbol? FindProjection(IResolvedExpressionNode node) => node is ResolvedVarExpressionNode
-	{
-		Symbol: LocalVariableSymbol { ConstantValue: ParametricConstant source }
-	}
-		? FindProjection(source.Value)
-		: _typePool.FindMetadataProjection(node);
-	
-	private ValueParameterUse? FindValueParameterUse(IResolvedExpressionNode node, bool isArithmetic)
-	{
-		var text = node.Syntax.SourceLocation.GetText().ToString();
-		if (_typePool.FindMetadataProjection(node) is { Projection.Subject: var subject })
-			return new(isArithmetic, $"'{text}' depends on '{TypePool.FindTypeParameters(
-				subject is MetadataListType list ? list.Described : subject).First().Name}'");
-		
-		switch (node)
-		{
-			case ResolvedValueParameterExpressionNode:
-				return new(isArithmetic, $"'{text}' is a value parameter");
-			
-			case ResolvedTypeConstantExpressionNode { Owner: TypeParameterSymbol owner }:
-				return new(isArithmetic, $"'{text}' depends on '{owner.Name}'");
-			
-			case ResolvedVarExpressionNode { Symbol: LocalVariableSymbol { ConstantValue: ParametricConstant source } }:
-				return FindValueParameterUse(source.Value, isArithmetic);
-		}
-		
-		var keepsArithmetic = isArithmetic && node is ResolvedBinaryOpExpressionNode or ResolvedUnaryOpExpressionNode
-			or ResolvedChainedExpressionNode or ResolvedHeldExpressionNode or ResolvedConversionExpressionNode;
-		
-		return ConstantEvaluator.GetOperands(node)
-			.Select(operand => FindValueParameterUse(operand, keepsArithmetic))
-			.FirstOrDefault(static use => use is not null);
-	}
 	
 	private IResolvedDeclarationNode VisitNode(IDeclarationNode node)
 	{
@@ -327,11 +198,23 @@ public sealed partial class Resolver : IStatementNodeVisitor<IResolvedStatementN
 		return _typePool.TryGetTypeOfMember(member, out var type) ? type : NativeSymbols.Invalid;
 	}
 	
-	private IEnumerable<string> GetVisibleSymbolNames() =>
-		CurrentResolutionContext.GetAllSymbols().Select(static s => s.Name).ToOrderedSet();
+	private static ImmutableArray<T> Append<T>(ImmutableArray<T> list, params IEnumerable<T> added) =>
+		[..list.IsDefault ? [] : list, ..added];
 	
 	private static ResolvedInvalidExpressionNode Retain(IResolvedExpressionNode discarded,
 		ResolvedInvalidExpressionNode error) => error.With([discarded]);
+	
+	private ResolvedInvalidExpressionNode Error(IExpressionNode node, Diagnostic diagnostic) =>
+		Error(node, diagnostic, CurrentTargetType);
+	
+	private ResolvedInvalidExpressionNode Error(IExpressionNode node, string message, ISyntaxNode? source = null) =>
+		Error(node, message, CurrentTargetType, source);
+	
+	private ResolvedInvalidExpressionNode Error(IExpressionNode node, string message, SourceLocation location) =>
+		Error(node, message, CurrentTargetType, location);
+	
+	private ResolvedInvalidExpressionNode Error(IExpressionNode node, DiagnosticText text, SourceLocation location) =>
+		Error(node, text.At(location));
 	
 	private ResolvedInvalidExpressionNode Error(IExpressionNode node, Diagnostic diagnostic, TypeSymbol? type)
 	{
@@ -345,7 +228,7 @@ public sealed partial class Resolver : IStatementNodeVisitor<IResolvedStatementN
 	private ResolvedInvalidExpressionNode Error(IExpressionNode node, string message, TypeSymbol? type,
 		SourceLocation sourceLocation)
 	{
-		Diagnostics.Add(new(DiagnosticSeverity.Error, sourceLocation, message));
+		Diagnostics.Error(sourceLocation, message);
 		return new(node, type);
 	}
 	
@@ -357,12 +240,6 @@ public sealed partial class Resolver : IStatementNodeVisitor<IResolvedStatementN
 	private static bool IsInvalid(IResolvedExpressionNode expression) => expression.Type is InvalidType;
 	private static bool AnyInvalid(params IResolvedExpressionNode[] expressions) => expressions.Any(IsInvalid);
 	
-	private void RejectBuiltInName(Token name)
-	{
-		if (NativeSymbols.IsBuiltInName(name.Text))
-			Diagnostics.Add(new(DiagnosticSeverity.Error, name.SourceLocation, $"Cannot use '{name.Text}' as a name"));
-	}
-	
 	private FunctionInfo GetFunctionInfo(FunctionSymbol function) => _typePool.GetSignature(function);
 	
 	private FunctionInfo GetFunctionInfo(FunctionSymbol function, TypeSymbol owner,
@@ -371,155 +248,6 @@ public sealed partial class Resolver : IStatementNodeVisitor<IResolvedStatementN
 	
 	private FunctionInfo GetFunctionInfo(MethodSymbol method, TypeSymbol owner) =>
 		GetFunctionInfo(method.Function, owner, method.TraitArguments);
-	
-	private TypeSymbol RequireTypeArguments(TypeSymbol type, IExpressionNode node)
-	{
-		if (type is not NamedTypeSymbol { IsGenericDefinition: true } generic || node is IndexerExpressionNode)
-			return type;
-		
-		if (_typePool.CompleteArguments(generic.TypeParameters, []) is { } arguments)
-		{
-			var instance = _typePool.Instantiate(generic, arguments);
-			TrackTypeInstance(CurrentResolutionContext, instance, node.SourceLocation);
-			return instance;
-		}
-		
-		Diagnostics.Add(ResolutionContext.ReportGenericArgumentCount(node.SourceLocation, generic));
-		return NativeSymbols.Invalid;
-	}
-	
-	private enum CaseChoice
-	{
-		Case,
-		Symbol,
-		Ambiguous
-	}
-	
-	private sealed record CallableResolution
-	(
-		ICallable Callable,
-		CallableCost Cost,
-		Fit[] Arguments
-	);
-	
-	private const int VoidResultRank = 2;
-	
-	private readonly record struct CallableCost
-	(
-		int ResultRank,
-		int DiscardCount,
-		int ConversionCost,
-		int Distance,
-		int MaterializationCost,
-		int ResultCost,
-		int GenericRank
-	) : IComparable<CallableCost>
-	{
-		public int CompareTo(CallableCost other)
-		{
-			var voidComparison = (ResultRank == VoidResultRank).CompareTo(other.ResultRank == VoidResultRank);
-			if (voidComparison != 0)
-				return voidComparison;
-			
-			var discardComparison = DiscardCount.CompareTo(other.DiscardCount);
-			if (discardComparison != 0)
-				return discardComparison;
-			
-			var conversionCostComparison = ConversionCost.CompareTo(other.ConversionCost);
-			if (conversionCostComparison != 0)
-				return conversionCostComparison;
-			
-			var materializationCostComparison = MaterializationCost.CompareTo(other.MaterializationCost);
-			if (materializationCostComparison != 0)
-				return materializationCostComparison;
-			
-			var distanceComparison = Distance.CompareTo(other.Distance);
-			if (distanceComparison != 0)
-				return distanceComparison;
-			
-			var resultRankComparison = ResultRank.CompareTo(other.ResultRank);
-			if (resultRankComparison != 0)
-				return resultRankComparison;
-			
-			var resultCostComparison = ResultCost.CompareTo(other.ResultCost);
-			return resultCostComparison != 0 ? resultCostComparison : GenericRank.CompareTo(other.GenericRank);
-		}
-	}
-	
-	private readonly struct ResolutionSet(IEnumerable<CallableResolution> resolutions)
-	{
-		public static ResolutionSet None => default;
-		public int Count => _resolutions.IsDefault ? 0 : _resolutions.Length;
-		public bool IsAmbiguous => Count > 1;
-		public bool HasResult => Count > 0;
-		public CallableResolution this[int index] => _resolutions[index];
-		public IEnumerable<CallableResolution> All => _resolutions.IsDefault ? [] : _resolutions;
-		
-		private readonly ImmutableArray<CallableResolution> _resolutions = [..resolutions];
-	}
-	
-	private sealed record CallShape
-	(
-		IReadOnlyList<TypeSymbol> Parameters,
-		ImmutableArray<TypeParameterSymbol> Open,
-		TypeSymbol? ReturnType,
-		ImmutableArray<ParameterMode> Modes
-	)
-	{
-		public IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol> Outer { get; init; } =
-			new Dictionary<TypeParameterSymbol, TypeSymbol>();
-		
-		public IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol> Written { get; init; } =
-			new Dictionary<TypeParameterSymbol, TypeSymbol>();
-	}
-	
-	private sealed record LambdaAnnotations
-	(
-		ImmutableArray<TypeSymbol?> Types,
-		TypeSymbol? ReturnType
-	);
-	
-	private sealed class LambdaFrame(FunctionInfo info, ResolutionContext outer)
-	{
-		public FunctionInfo Info { get; } = info;
-		public ResolutionContext Outer { get; } = outer;
-		public ResolutionContext Context { get; set; }
-		public Dictionary<string, LocalVariableSymbol> Bindings { get; } = [];
-	}
-	
-	private sealed class CapturedSymbol(string name, LambdaFrame frame) : Symbol(name)
-	{
-		public LambdaFrame Frame { get; } = frame;
-		public Symbol? Outer => Frame.Outer.ResolveNear(Name);
-	}
-	
-	private readonly record struct TypeArgumentList
-	(
-		ImmutableArray<TypeSymbol> Types,
-		ImmutableArray<SourceLocation> Locations,
-		SourceLocation Location
-	)
-	{
-		public SourceLocation Locate(int index) => index < Locations.Length ? Locations[index] : Location;
-	}
-	
-	private static string DescribeInstantiated(Symbol owner) => owner switch
-	{
-		FunctionSymbol { Property: { ContainingType: { } type } property } => $"{type.Name}.{property.Name}",
-		FunctionSymbol { Property: { } property } => property.Name,
-		_ => owner.Name
-	};
-	
-	private readonly record struct Instantiation
-	(
-		(Symbol Owner, TypeParameterSymbol Parameter) From,
-		(Symbol Owner, TypeParameterSymbol Parameter) To,
-		bool IsExpansive,
-		SourceLocation Location
-	)
-	{
-		public ErrorContainment.Owner ErrorOwner { get; init; }
-	}
 	
 	private ErrorContainment.Owner CurrentOwner => Containment?.Current ?? default;
 	
@@ -535,98 +263,6 @@ public sealed partial class Resolver : IStatementNodeVisitor<IResolvedStatementN
 		return new(Containment);
 	}
 	
-	private readonly record struct CallForm(int Omitted, TypeSymbol? Element, int Packed);
-	
-	private static ImmutableArray<TypeSymbol> Expand(ImmutableArray<TypeSymbol> parameters, CallForm? form)
-	{
-		if (form is not { } shape)
-			return parameters;
-		
-		var fixedCount = parameters.Length - (shape.Element is null ? 0 : 1);
-		return
-		[
-			..parameters[..(fixedCount - shape.Omitted)],
-			..shape.Element is { } element ? Enumerable.Repeat(element, shape.Packed) : []
-		];
-	}
-	
-	private sealed class FunctionCallable(FunctionInfo info, CallForm? form = null) : ICallable
-	{
-		public FunctionInfo Info { get; } = info;
-		public CallForm? Form { get; } = form;
-		public bool IsGeneric { get; init; }
-		public int StandInCount { get; init; }
-		public int DiscardCount { get; init; }
-		public ImmutableArray<TypeSymbol> ParameterTypes { get; } = Expand(info.Signature.ParameterTypes, form);
-		public TypeSymbol ReturnType => Info.Signature.ReturnType;
-		public bool IsVariadic => Info.Signature.IsVariadic;
-		public bool HasVariadicParameter => Info.Signature.HasVariadicParameter;
-		public ParameterMode GetMode(int index) => Info.Signature.GetMode(Unpack(index));
-		public string? GetParameterName(int index) => Info.Symbol.Parameters[Unpack(index)].WrittenName;
-		
-		private int Unpack(int index) =>
-			Form is null ? index : Math.Min(index, Info.Signature.ParameterTypes.Length - 1);
-	}
-	
-	private sealed class FunctionTypeCallable(FunctionType type, CallForm? form = null) : ICallable
-	{
-		public FunctionType Type { get; } = type;
-		public CallForm? Form { get; } = form;
-		public ImmutableArray<TypeSymbol> ParameterTypes { get; } = Expand(type.ParameterTypes, form);
-		public TypeSymbol ReturnType => Type.ReturnType;
-		public bool IsVariadic => Type.IsVariadic;
-		public bool HasVariadicParameter => Type.HasVariadicParameter;
-		
-		public ParameterMode GetMode(int index) => ParameterMode.Value;
-	}
-	
-	private sealed class ConversionCallable(FunctionInfo info, TypeSymbol target) : ICallable
-	{
-		public FunctionInfo Info { get; } = info;
-		public ImmutableArray<TypeSymbol> ParameterTypes => Info.Signature.ParameterTypes;
-		public TypeSymbol ReturnType { get; } = target;
-		public ParameterMode GetMode(int index) => Info.Signature.GetMode(index);
-	}
-	
-	private sealed class FieldsCallable(ImmutableArray<TypeSymbol> fields, TypeSymbol record) : ICallable
-	{
-		public ImmutableArray<TypeSymbol> ParameterTypes { get; } = fields;
-		public TypeSymbol ReturnType { get; } = record;
-		public ParameterMode GetMode(int index) => ParameterMode.Value;
-	}
-	
-	private sealed class ReceiverCallable(FunctionInfo info, TypeSymbol type, CallForm? form = null) : ICallable
-	{
-		public FunctionInfo Info { get; } = info;
-		public CallForm? Form { get; } = form;
-		public bool IsGeneric { get; init; }
-		public int StandInCount { get; init; }
-		public int DiscardCount { get; init; }
-		
-		public ImmutableArray<TypeSymbol> ParameterTypes { get; } =
-			Expand([..info.Signature.ParameterTypes.Skip(1)], form); // Skip implicit self
-		
-		public TypeSymbol ReturnType { get; } = type;
-		public bool HasVariadicParameter => Info.Signature.HasVariadicParameter;
-		public ParameterMode GetMode(int index) => Info.Signature.GetMode(Unpack(index) + 1);
-		
-		public string? GetParameterName(int index) => Info.Symbol.Parameters[Unpack(index) + 1].WrittenName;
-		
-		private int Unpack(int index) =>
-			Form is null ? index : Math.Min(index, Info.Signature.ParameterTypes.Length - 2);
-	}
-}
-
-public interface ICallable
-{
-	ImmutableArray<TypeSymbol> ParameterTypes { get; }
-	TypeSymbol ReturnType { get; }
-	bool IsVariadic => false;
-	bool HasVariadicParameter => false;
-	bool IsGeneric => false;
-	int StandInCount => 0;
-	int DiscardCount => 0;
-	bool Accepts(IReadOnlyList<IResolvedExpressionNode> arguments) => true;
-	ParameterMode GetMode(int index) => ParameterMode.Value;
-	string? GetParameterName(int index) => null;
+	public IResolvedExpressionNode Visit(MissingExpressionNode node) =>
+		new ResolvedInvalidExpressionNode(node, CurrentTargetType);
 }

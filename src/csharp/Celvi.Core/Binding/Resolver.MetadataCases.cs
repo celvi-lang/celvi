@@ -1,9 +1,7 @@
-﻿using Celvi.Core.Binding.Nodes;
-using Celvi.Core.Binding.Operations;
+using Celvi.Core.Binding.Nodes;
 using Celvi.Core.Symbols;
 using Celvi.Core.Syntax.Nodes;
 using Celvi.Core.Text;
-using Celvi.Diagnostics;
 
 namespace Celvi.Core.Binding;
 
@@ -20,19 +18,6 @@ public sealed partial class Resolver
 	private readonly HashSet<MetadataLoop> _defaultLoops = [];
 	private readonly List<int> _openLoops = [];
 	private int loopCount;
-	
-	private T InLoop<T>(Func<T> resolve)
-	{
-		_openLoops.Add(loopCount++);
-		try
-		{
-			return resolve();
-		}
-		finally
-		{
-			_openLoops.RemoveAt(_openLoops.Count - 1);
-		}
-	}
 	
 	private static object? FindNarrowedRoot(IResolvedExpressionNode place) => place switch
 	{
@@ -62,8 +47,8 @@ public sealed partial class Resolver
 		{
 			if (_caseNarrowings.Remove(key, out var narrowing) &&
 			    _openLoops.Skip(narrowing.OpenLoops).Any(narrowing.ReadIn.Contains))
-				Diagnostics.Add(new(DiagnosticSeverity.Error, place.Syntax.SourceLocation,
-					$"Cannot change '{place.Syntax.SourceLocation.GetText()}' in a loop that reads its payload"));
+				Diagnostics.Error(place.Syntax.SourceLocation,
+					$"Cannot change '{place.Syntax.SourceLocation.GetText()}' in a loop that reads its payload");
 		}
 	}
 	
@@ -102,29 +87,23 @@ public sealed partial class Resolver
 		if (IsInLambda(loop, node, local.Name))
 			return new ResolvedInvalidExpressionNode(node, NativeSymbols.Bool);
 		
-		var subject = value;
-		if (subject.Type is PointerType { BaseType: var pointee } && IsDescribedBy(pointee, loop.Described))
-			subject = new ResolvedUnaryOpExpressionNode(subject, new NativeImpl(TokenType.OpStar, pointee), node.Value);
-		
-		return IsDescribedBy(subject.Type, loop.Described)
+		return AsDescribed(loop.Described, value, node.Value) is { } subject
 			? new ResolvedIsExpressionNode(subject, new ResolvedPattern(null, []) { CaseLoop = loop }, false, false,
 				node)
-			: Error(node, $"Cannot convert type '{subject.Type.Name}' to '{loop.Described.Name}'", NativeSymbols.Bool,
-				node.Value);
+			: new ResolvedInvalidExpressionNode(node, NativeSymbols.Bool);
 	}
 	
 	private IResolvedExpressionNode ResolveCaseValue(AccessExpressionNode node, MetadataLoop loop)
 	{
 		if (loop.Described is not (EnumSymbol or TypeParameterSymbol))
-			return Error(node, $"'{loop.Described.Name}' isn't an enum", CurrentTargetType,
-				node.Member.SourceLocation);
+			return Error(node, $"'{loop.Described.Name}' isn't an enum", node.Member.SourceLocation);
 		
 		var hasValue = loop.Described is EnumSymbol { HasPayload: false } or TypeParameterSymbol { IsEnum: true } ||
 		               _defaultLoops.Contains(loop);
 		
 		return hasValue
 			? new ResolvedMetadataExpressionNode(MetadataKind.CaseValue, loop.Described, node) { Loop = loop }
-			: Error(node, $"Cannot use '{node.Member.Text}' outside a test of 'hasDefault'", CurrentTargetType,
-				node.Member.SourceLocation);
+			: Error(node,
+				$"Cannot use '{node.Member.Text}' outside a test of 'hasDefault'", node.Member.SourceLocation);
 	}
 }

@@ -69,13 +69,13 @@ internal sealed class OpenCopyChecker(CompilationInput input, Phases phases, Tem
 	private void CheckBodies(ResolvedFileNode file)
 	{
 		phases.Containment.AddDeclarations([file]);
-		var typeChecker = phases.CheckTypes([file]);
+		var rules = phases.CheckRules([file]);
 		var flow = phases.AnalyzeFlow([
-			..phases.Lower([file], typeChecker.FunctionValues).SelectMany(static module => module.Files)
+			..phases.Lower([file], rules.FunctionValues).SelectMany(static module => module.Files)
 				.SelectMany(static lowered => lowered.Functions)
 		]);
 		
-		Keep([..typeChecker.Diagnostics, ..flow.Diagnostics], flow.Owners);
+		Keep([..rules.Diagnostics, ..flow.Diagnostics], flow.Owners);
 	}
 	
 	private void Keep(IEnumerable<Diagnostic> diagnostics,
