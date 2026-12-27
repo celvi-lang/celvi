@@ -1,5 +1,6 @@
 package com.anixias.celvi.lexer
 
+import com.anixias.celvi.caseFiles
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -25,19 +26,9 @@ class CelviScannerTest {
 		.filter { it.type != CelviToken.WHITESPACE }
 		.map { "${text.substring(it.start, it.end)}:${it.type}" }
 	
-	private val cases = File(System.getProperty("celvi.cases"))
-	
-	private fun sources(folder: String): List<File> {
-		val directory = cases.resolve(folder)
-		assertTrue(directory.isDirectory, "$directory is not a folder")
-		val files = directory.walkTopDown().filter { it.extension == "ce" }.toList()
-		assertTrue(files.isNotEmpty(), "$directory has no .ce files")
-		return files
-	}
-	
 	@Test
 	fun coversEveryCaseWithoutGapsOrRestartDifferences() {
-		for (file in sources("run") + sources("errors")) {
+		for (file in caseFiles("run") + caseFiles("errors")) {
 			val text = file.readText().removePrefix("\uFEFF")
 			val tokens = lex(text)
 			var position = 0
@@ -57,7 +48,7 @@ class CelviScannerTest {
 	
 	@Test
 	fun validProgramsHaveNoBadCharacters() {
-		for (file in sources("run")) {
+		for (file in caseFiles("run")) {
 			val text = file.readText().removePrefix("\uFEFF")
 			val bad = lex(text).filter { it.type == CelviToken.BAD_CHARACTER }
 			assertTrue(bad.isEmpty(), "${file.name}: ${bad.map { text.substring(it.start, it.end) }}")

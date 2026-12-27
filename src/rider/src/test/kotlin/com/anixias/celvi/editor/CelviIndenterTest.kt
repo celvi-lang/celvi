@@ -1,6 +1,6 @@
 package com.anixias.celvi.editor
 
-import java.io.File
+import com.anixias.celvi.caseFiles
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -54,6 +54,33 @@ class CelviIndenterTest {
 	}
 	
 	@Test
+	fun leavesLoopsAfterTheirIf() {
+		val loop = "main: fun\n{\n\tfor a in list\n\t\tif a\n\t\t\tshow(a)\n\t\telse\n\t\t\thide(a)\n"
+		assertEquals("\t", indentAfter(loop))
+	}
+	
+	@Test
+	fun alignsElseWithTheIfThatHasNone() {
+		val ifs = "main: fun\n{\n\tif a\n\t\tif b\n\t\t\tshow(a)\n"
+		assertEquals("\t\t", indentAfter(ifs, "else"))
+		assertEquals("\t", indentAfter("$ifs\t\telse\n\t\t\thide(a)\n", "else"))
+	}
+	
+	@Test
+	fun indentsGeneratedDeclarations() {
+		val loop = "for T in modOf(shapes).types\n\tT: impl Shows\n"
+		assertEquals("\t", indentAfter(loop, "{"))
+		assertEquals("", indentAfter("$loop\t{\n\t}\n"))
+	}
+	
+	@Test
+	fun indentsRequirementLists() {
+		val header = "Sorts: trait req\n"
+		assertEquals("\t", indentAfter(header))
+		assertEquals("", indentAfter("$header\tif a\n\t\tRanks\n", "{"))
+	}
+	
+	@Test
 	fun alignsClosingBrackets() {
 		assertEquals("\t", indentAfter("main: fun\n{\n\tif a\n\t{\n\t\tshow(a)\n", "}"))
 		assertEquals("", indentAfter("main: fun\n{\n\tshow(a)\n", "}"))
@@ -61,10 +88,9 @@ class CelviIndenterTest {
 	
 	@Test
 	fun agreesWithTheTestCases() {
-		val cases = File(System.getProperty("celvi.cases"))
 		val mismatches = mutableListOf<String>()
 		var lines = 0
-		for (file in cases.resolve("run").walkTopDown().filter { it.extension == "ce" }) {
+		for (file in caseFiles("run")) {
 			val text = file.readText().replace("\r\n", "\n")
 			var lineStart = 0
 			for (line in text.split('\n')) {
@@ -74,7 +100,7 @@ class CelviIndenterTest {
 					val expected = line.substring(0, line.length - content.length)
 					val actual = CelviIndenter.indentAt(text, lineStart, "\t")
 					if (actual != null && actual != expected)
-						mismatches += "${file.relativeTo(cases)}:${text.substring(0, lineStart).count { it == '\n' } + 1}: " +
+						mismatches += "$file:${text.substring(0, lineStart).count { it == '\n' } + 1}: " +
 							"expected ${expected.length}, got ${actual.length}: $content"
 				}
 				

@@ -7,7 +7,6 @@ object CelviIndenter {
 	private val headerKeywords = setOf("if", "else", "while", "for", "loop", "do", "defer")
 	private val loopKeywords = setOf("while", "for", "loop", "do")
 	private val bareKeywords = setOf("else", "loop", "do", "defer")
-	private val ifKeywords = setOf("if", "else")
 	private val blockKeywords = setOf("match", "when")
 	private val continuingWords = setOf("is", "in", "as")
 	private val skipped =
@@ -79,7 +78,7 @@ object CelviIndenter {
 		if (last.type == CelviToken.LEFT_BRACE)
 			return scan.indentOf(last.line) + unit
 		
-		if (continues(last) || startsContinuation(text, restStart)) {
+		if (continues(scan, last) || startsContinuation(text, restStart)) {
 			val start = statementStart(scan, last)
 			return scan.indentOf(start.line) + if (opensBlock && last.text == "=>") "" else unit
 		}
@@ -89,22 +88,53 @@ object CelviIndenter {
 		if (start.text in blockKeywords && start.type == CelviToken.CONTROL_KEYWORD)
 			return scan.indentOf(start.line)
 		
-		val continuesIf = startsWord(text, restStart, "else")
-		while (true) {
-			if (continuesIf && keywordOf(scan, start)?.text in ifKeywords)
-				break
-
-			if (start.type == CelviToken.RIGHT_BRACE) {
-				val owner = start.opener?.let(scan::previous)?.takeIf { it.type != CelviToken.LEFT_BRACE } ?: break
-				start = headerStart(scan, owner) ?: statementStart(scan, owner)
-				continue
-			}
-			
-			start = scan.previous(start)?.let { headerStart(scan, it) } ?: break
-		}
+		if (opensBlock && isDeclaration(scan, start))
+			return scan.indentOf(start.line)
+		
+		if (startsWord(text, restStart, "else"))
+			return scan.indentOf((findIf(scan, last) ?: start).line)
+		
+		while (true)
+			start = outerStatement(scan, start) ?: break
 		
 		return scan.indentOf(start.line)
 	}
+	
+	private fun outerStatement(scan: Scan, start: Token): Token? {
+		if (start.type == CelviToken.RIGHT_BRACE) {
+			val owner = start.opener?.let(scan::previous)?.takeIf { it.type != CelviToken.LEFT_BRACE } ?: return null
+			return headerStart(scan, owner) ?: statementStart(scan, owner)
+		}
+		
+		val previous = scan.previous(start) ?: return null
+		if (keywordOf(scan, start)?.text == "else")
+			return findIf(scan, previous)?.let { outerStatement(scan, it) }
+		
+		if (continues(scan, previous))
+			return statementStart(scan, previous)
+		
+		return headerStart(scan, previous)
+	}
+	
+	// Finds the if or else-if that an else after this token belongs to
+	private fun findIf(scan: Scan, last: Token): Token? {
+		var statement = statementStart(scan, last)
+		while (!acceptsElse(scan, statement))
+			statement = outerStatement(scan, statement) ?: return null
+		
+		return statement
+	}
+	
+	private fun acceptsElse(scan: Scan, start: Token): Boolean {
+		val keyword = keywordOf(scan, start) ?: return false
+		if (keyword.text == "else")
+			return scan.tokens.getOrNull(keyword.index + 1)?.text == "if"
+		
+		return keyword.text == "if"
+	}
+	
+	private fun isDeclaration(scan: Scan, start: Token) = scan.tokens.drop(start.index)
+		.any { it.type == CelviToken.COLON && it.enclosing === start.enclosing }
 	
 	private fun scan(text: CharSequence, end: Int): Scan? {
 		val lineStarts = mutableListOf(0)
@@ -158,10 +188,11 @@ object CelviIndenter {
 		return Scan(text, tokens, lineStarts, stack.lastOrNull())
 	}
 	
-	private fun continues(token: Token) = when (token.type) {
+	private fun continues(scan: Scan, token: Token) = when (token.type) {
 		CelviToken.OPERATOR -> token.text != "?" && !token.isAfterDot
 		CelviToken.ARROW, CelviToken.COLON, CelviToken.DOT, CelviToken.COMMA -> true
 		CelviToken.CONTROL_KEYWORD, CelviToken.OPERATOR_KEYWORD -> token.text in continuingWords
+		CelviToken.IDENTIFIER -> token.text == "req" && scan.previous(token)?.text == "trait"
 		else -> false
 	}
 	
@@ -175,7 +206,10 @@ object CelviIndenter {
 			}
 			
 			val previous = scan.previous(first)
-			if (previous != null && previous.line < first.line && (continues(previous) || isLeading(first))) {
+			val isContinuation = previous != null && previous.line < first.line &&
+				(continues(scan, previous) || isLeading(first))
+			
+			if (isContinuation && keywordOf(scan, first) == null) {
 				first = scan.firstOn(previous.line)
 				continue
 			}
@@ -193,7 +227,7 @@ object CelviIndenter {
 		text.startsWith("->", start) || text.getOrNull(start) == '.' && text.getOrNull(start + 1) != '.'
 	
 	private fun headerStart(scan: Scan, token: Token): Token? {
-		if (continues(token) || token.type == CelviToken.RIGHT_BRACE && !closesMatch(scan, token) ||
+		if (continues(scan, token) || token.type == CelviToken.RIGHT_BRACE && !closesMatch(scan, token) ||
 			scan.tokens.getOrNull(token.index + 1)?.line == token.line)
 			return null
 		
