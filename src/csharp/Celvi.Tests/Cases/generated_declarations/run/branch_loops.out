@@ -1,0 +1,13 @@
+Hint at branch_loops.ce:11:1
+10 │ 
+11 │ same: fun(value: i32) -> i32 => value
+     ╘══╛ 'same' is never used
+
+Hint at branch_loops.ce:12:1
+11 │ same: fun(value: i32) -> i32 => value
+12 │ both[T: copy]: fun(a: T, b: i32) -> i32 => b
+     ╘══╛ 'both' is never used
+
+1 2 1
+1 4 6
+[exit code 0]

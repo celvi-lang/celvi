@@ -1,0 +1,56 @@
+mod test
+
+use helpers.double
+use helpers.triple
+
+plain: fun -> i32 => 1
+generic[T: copy]: fun(value: T) -> T => value
+fallback: const i32 = 4
+viaLoop: fun -> i32 => 2
+nowhere: fun -> i32 => 3
+
+Shows: trait
+{
+	show: fun(self) -> i32
+}
+
+Foo: rec
+{
+	x: i32
+	used: fun(self) -> i32 => self.x
+	unused: fun(self) -> i32 => self.x
+}
+
+showAny[T: Shows]: fun(value: T) -> i32 => value.show()
+
+if sizeOf(i64) == 4
+{
+	Foo: impl Shows
+	{
+		show: fun(self) -> i32 => 1
+	}
+
+	run: fun -> i32 => plain() + generic(3) + Foo(1).used() + fallback + showAny(Foo(2)) + double(4)
+}
+else
+	run: fun -> i32 => 0
+
+for field in typeOf(Foo).fields
+	if sizeOf(field.type) == 8
+		"{field.name}Get": fun -> i32 => viaLoop()
+
+Wraps[T]: trait
+{
+	unwrap: fun(self) -> T
+}
+
+if Foo: Wraps[Inner]
+	open: fun(foo: Foo) -> Inner => foo.unwrap()
+
+if Foo: Wraps[Other]
+	other: fun -> i32 => 5
+
+main: fun
+{
+	run()
+}

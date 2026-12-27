@@ -1,41 +1,41 @@
-Error at generated_branch_errors.ce:19:35
-18 │ 
-19 │ -: op(a: Foo, b: Foo) -> Foo => missingOperator
+Error at generated_branch_errors.ce:20:35
+19 │ 
+20 │ -: op(a: Foo, b: Foo) -> Foo => missingOperator
                                      ╘═════════════╛ Symbol 'missingOperator' not found in this scope
 
-Error at generated_branch_errors.ce:21:31
-20 │ 
-21 │ broken: fun(self) -> Foo => self + self
+Error at generated_branch_errors.ce:22:31
+21 │ 
+22 │ broken: fun(self) -> Foo => self + self
                                  ╘═════════╛ No operation defined for '+' between 'Foo' and 'Foo'
 
-Error at generated_branch_errors.ce:29:12
-28 │ {
-29 │     Foo: impl Shows
+Error at generated_branch_errors.ce:30:12
+29 │ {
+30 │     Foo: impl Shows
                    ╘═══╛ 'Foo' needs 'Shows.name'
 
-Error at generated_branch_errors.ce:31:34
-30 │ {
-31 │     show: fun(self) -> i32 => self.missingField
+Error at generated_branch_errors.ce:32:34
+31 │ {
+32 │     show: fun(self) -> i32 => self.missingField
                                         ╘══════════╛ Type 'Foo' has no member 'missingField'
 
-Error at generated_branch_errors.ce:34:35
-33 │ 
-34 │ useFoo: fun(foo: Foo) -> cstr => twice(foo)
+Error at generated_branch_errors.ce:35:35
+34 │ 
+35 │ useFoo: fun(foo: Foo) -> cstr => twice(foo)
                                       ╘════════╛ Cannot convert type 'i32' to 'cstr'
 
-Error at generated_branch_errors.ce:42:30
-41 │ show: fun(self) -> i32 => self.a
-42 │ name: fun(self) -> cstr => missingName
+Error at generated_branch_errors.ce:50:30
+49 │ show: fun(self) -> i32 => 1
+50 │ name: fun(self) -> cstr => missingName
                                 ╘═════════╛ Symbol 'missingName' not found in this scope
 
-Error at generated_branch_errors.ce:46:11
-45 │ else
-46 │     u8: impl NoSuchTrait
-                  ╘═════════╛ Trait 'NoSuchTrait' not found in this scope
+Error at generated_branch_errors.ce:53:11
+52 │ 
+53 │ u8: impl NoSuchTrait
+              ╘═════════╛ Trait 'NoSuchTrait' not found in this scope
 
-Error at generated_branch_errors.ce:50:35
-49 │ 
-50 │ unknown: fun(value: u8) -> i32 => twice(value)
+Error at generated_branch_errors.ce:58:35
+57 │ 
+58 │ unknown: fun(value: u8) -> i32 => twice(value)
                                        ╘═══╛ 'twice' requires 'T: Shows'
                                            | 'u8' doesn't implement 'Shows'
 

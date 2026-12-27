@@ -503,9 +503,7 @@ public sealed partial class FileParser
 		var source = ParseExpression(ref index);
 		Token? name = IsOnSameLine(index) && Match(ref index, out var written, TokenType.Identifier) ? written : null;
 		var group = new SpliceGroup(name, source, Span(dots, Tokens[index - 1]));
-		var expansion = ExpandSplice?.Invoke(source) ?? new([],
-			templateDepth > 0 ? null : "Cannot splice parameters outside generated declarations");
-		
+		var expansion = Expand(source, ExpandSplice);
 		if (expansion.Error is { } error)
 		{
 			Report(Tokens[index - 1] with { SourceLocation = group.SourceLocation }, error);

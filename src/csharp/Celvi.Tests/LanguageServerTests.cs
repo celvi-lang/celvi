@@ -2934,6 +2934,56 @@ public sealed partial class LanguageServerTests : IAsyncDisposable
 		Assert.Equal(0, await ShutDownAsync());
 	}
 	
+	private const string BranchSource = """
+	                                    mod test
+	                                    
+	                                    isSmall: const bool = false
+	                                    
+	                                    Foo: rec
+	                                    {
+	                                    	x: i32
+	                                    	
+	                                    	if isSmall
+	                                    		small: i32
+	                                    	else
+	                                    		large: i32
+	                                    }
+	                                    
+	                                    if !isSmall
+	                                    {
+	                                    	one: fun -> i32 => 1
+	                                    }
+	                                    else if isSmall
+	                                    {
+	                                    	one: fun -> i32 => missing()
+	                                    }
+	                                    
+	                                    for field in typeOf(Foo).fields
+	                                    {
+	                                    	if isSmall
+	                                    		"{field.name}Size": fun -> i32 => 2
+	                                    	
+	                                    	if field.type == i64
+	                                    		"{field.name}Wide": fun -> i32 => 3
+	                                    }
+	                                    
+	                                    main: fun -> i32 => one()
+	                                    
+	                                    """;
+	
+	[Fact]
+	public async Task DimsUnusedBranches()
+	{
+		await File.WriteAllTextAsync(SourcePath, BranchSource, Token);
+		await InitializeAsync();
+		await SetTextAsync(BranchSource);
+		await ReadInactiveAsync((SourceUri, ["18:5-21:1", "26:2-26:37", "9:2-9:12"]));
+		
+		await SetTextAsync(BranchSource.Replace("bool = false", "bool = true").Replace("missing()", "4"));
+		await ReadInactiveAsync((SourceUri, ["11:2-11:12", "15:0-17:1"]));
+		Assert.Equal(0, await ShutDownAsync());
+	}
+	
 	private static readonly string _otherSystem = OperatingSystem.IsWindows() ? "linux" : "windows";
 	
 	private static readonly string _otherSystemSource =

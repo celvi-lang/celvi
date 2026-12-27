@@ -10,10 +10,11 @@ Foo: rec
 {
 	a: i32
 
-	if sizeOf(i64) == 4
+	if sizeOf(i64) == 8
 	{
 		new: op(value: i64)
 		{
+			self.a = 1
 		}
 
 		-: op(a: Foo, b: Foo) -> Foo => missingOperator
@@ -24,7 +25,7 @@ Foo: rec
 
 twice[T: Shows]: fun(value: T) -> i32 => value.show() * 2
 
-if sizeOf(i64) == 4
+if sizeOf(i64) == 8
 {
 	Foo: impl Shows
 	{
@@ -34,18 +35,25 @@ if sizeOf(i64) == 4
 	useFoo: fun(foo: Foo) -> cstr => twice(foo)
 }
 
-if sizeOf(i64) == 8
+if sizeOf(i64) == 4
 {
-	Foo: impl Shows
+	u8: impl Shows
 	{
-		show: fun(self) -> i32 => self.a
-		name: fun(self) -> cstr => missingName
+		show: fun(self) -> i32 => self.missingField
 	}
 }
 else
+{
+	i16: impl Shows
+	{
+		show: fun(self) -> i32 => 1
+		name: fun(self) -> cstr => missingName
+	}
+
 	u8: impl NoSuchTrait
 	{
 	}
+}
 
 unknown: fun(value: u8) -> i32 => twice(value)
 

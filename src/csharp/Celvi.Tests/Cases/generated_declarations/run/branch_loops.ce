@@ -1,0 +1,81 @@
+mod test
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Point: rec
+{
+	x: i32
+	y: i32
+}
+
+same: fun(value: i32) -> i32 => value
+both[T: copy]: fun(a: T, b: i32) -> i32 => b
+
+if sizeOf(i64) == 8
+{
+	Tracked: rec
+	{
+		a: i32
+		b: i64
+
+		for field in typeOf(Point).fields
+			"{field.name}Changed": bool
+	}
+
+	for field in typeOf(Tracked).fields
+		"{field.name}Of": fun(value: Tracked) -> field.type => field.of(value)
+
+	for f in modOf(test).functions
+		if f.isGeneric
+			"traced{f.name}"[...f.typeParameters ps]: fun(...f.parameters args) -> f.result => f.value[...ps](...args)
+		else if f.hasResult
+			"plain{f.name}": fun(...f.parameters args) -> f.result
+			{
+				printf("%d ", i32(args.length))
+				ret f.value(...args)
+			}
+
+	run: fun
+	{
+		val tracked = Tracked(1, 2, true, false)
+		printf("%d %lld %d\n", aOf(tracked), bOf(tracked), i32(xChangedOf(tracked)))
+		printf("%d %d\n", plainsame(4), tracedboth(1u8, 6))
+	}
+}
+else
+{
+	Info[T]: rec
+	{
+		value: i32
+
+		for field in typeOf(T).fields
+			"size{field.name}": i32
+
+		if sizeOf(i64) == 8
+			wide: i32
+		else
+			narrow: i32
+	}
+
+	for field in typeOf(Point).fields
+		if sizeOf(i64) == 8
+			"{field.name}Name": fun -> i32 => 1
+		else
+			"{field.name}Text": fun -> cstr => field.name
+
+	for f in modOf(test).functions
+		if !f.isGeneric && f.hasResult
+			"plain{f.name}": fun(...f.parameters args) -> f.result => f.value(...args)
+
+	run: fun
+	{
+		val info = Info[Point](1, 2, 3, 4)
+		printf("%d %d %d\n", info.sizex, info.sizey, info.narrow)
+		printf("%s %s %d\n", xText(), yText(), plainsame(4))
+	}
+}
+
+main: fun
+{
+	run()
+}

@@ -1,0 +1,21 @@
+Hint at main.ce:4:1
+3 │ use helpers.double
+4 │ use helpers.triple
+    ╘════════════════╛ Unused import
+
+Hint at main.ce:10:1
+ 9 │ viaLoop: fun -> i32 => 2
+10 │ nowhere: fun -> i32 => 3
+     ╘═════╛ 'nowhere' is never used
+
+Hint at main.ce:21:2
+20 │ used: fun(self) -> i32 => self.x
+21 │ unused: fun(self) -> i32 => self.x
+     ╘════╛ 'unused' is never used
+
+Warning at main.ce:50:15
+49 │ 
+50 │ if Foo: Wraps[Other]
+                   ╘═══╛ 'Other' is never used
+
+[exit code 0]

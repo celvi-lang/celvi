@@ -137,7 +137,12 @@ public sealed partial class SignatureCollector : IDeclarations
 		foreach (var file in files)
 			RegisterFile(file);
 		
-		bodies.Await([..files, ..files.SelectMany(static file => file.Declarations)]);
+		foreach (var file in files)
+			bodies.Await(file, file.WrittenDeclarations.OfType<TemplateNode>());
+		
+		foreach (var file in files)
+			bodies.Await(file, file.Declarations);
+		
 		var isGenerating = bodies.IsGenerating;
 		if (!isGenerating)
 			ReportImports(files);

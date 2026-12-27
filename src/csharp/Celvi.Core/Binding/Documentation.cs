@@ -177,7 +177,7 @@ public sealed partial class Documentation
 		if (nodes.Remove(file.SourceLocation.Range.Start, out var description))
 		{
 			var module = _signatures.Modules.Find(file.ModuleName.Text)!;
-			if (file.Declarations.IsEmpty && file.InactiveCode.IsEmpty)
+			if (file.WrittenDeclarations.IsEmpty && file.InactiveCode.IsEmpty)
 				_modules.Add(new(module, module, null, symbol, description, file.HasSyntaxErrors));
 			else
 				Report(description.SourceLocation,
@@ -187,10 +187,25 @@ public sealed partial class Documentation
 		if (file.HasSyntaxErrors)
 			return;
 		
+		foreach (var name in file.WrittenDeclarations.SelectMany(FindWrittenNames))
+			nodes.Remove(name.Range.Start);
+		
 		foreach (var node in nodes.Values.Where(node => !file.InactiveCode.Any(inactive =>
 			         inactive.Range.Contains(node.Target.SourceLocation.Range))))
 			Report(node.SourceLocation, "Documentation comments must be above a declaration");
 	}
+	
+	private static IEnumerable<SourceLocation> FindWrittenNames(IDeclarationNode node) => node switch
+	{
+		TemplateNode template => template.Members.SelectMany(FindWrittenNames)
+			.Concat(template.Cases.Select(static enumCase => enumCase.Identifier.SourceLocation))
+			.Concat(template.Else is { } otherwise ? FindWrittenNames(otherwise) : []),
+		ImplNode impl => impl.WrittenMembers.SelectMany(FindWrittenNames),
+		EnumNode enumNode => enumNode.WrittenMembers.SelectMany(FindWrittenNames)
+			.Concat(enumNode.WrittenCases.Select(static enumCase => enumCase.Identifier.SourceLocation))
+			.Append(enumNode.SourceLocation),
+		_ => Resolver.GetWritten(node).SelectMany(FindWrittenNames).Append(node.SourceLocation)
+	};
 	
 	private IEnumerable<(Symbol Symbol, Symbol Declaration, Symbol? Owner, bool IsBroken)> GetDeclared(FileNode file)
 	{

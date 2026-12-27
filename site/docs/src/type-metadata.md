@@ -1641,7 +1641,7 @@ main: fun
 4 true false
 ```
 
-A template is checked once as written, like a loop body, with `field` standing for any field, so it's checked even when the list is empty, and a value of type `field.type` needs a test before it can do more than any type can. Then each copy is checked like a member written out by hand, with `field` standing for one field. Any list can generate members, and the loops and conditions can test attributes and constraints. An enum can generate cases the same way, for example one case for each type in a module that has an attribute:
+A template is checked once as written, like a loop body, with `field` standing for any field, so it's checked even when the list is empty, and a value of type `field.type` needs a test before it can do more than any type can. Then each copy is checked like a member written out by hand, with `field` standing for one field. If the condition of an `if` doesn't depend on `field` or a type parameter, the branch that isn't used is only parsed, like in a [`when`](conditional-compilation.md#code-in-other-builds-is-only-parsed). Any list can generate members, and the loops and conditions can test attributes and constraints. An enum can generate cases the same way, for example one case for each type in a module that has an attribute:
 
 ```celvi group=generated-cases file=main.ce
 ~ mod example

@@ -1,8 +1,6 @@
 using System.Collections.Immutable;
 using Celvi.Core.Binding.Nodes;
-using Celvi.Core.Syntax;
 using Celvi.Core.Syntax.Nodes;
-using Celvi.Core.Text;
 
 namespace Celvi.Core.Binding;
 
@@ -10,86 +8,68 @@ public sealed partial class Resolver
 {
 	private OpenCopy? checkedCopy;
 	
-	private void AddOpenRoot(TemplateNode template, ResolutionContext context, ImmutableArray<TemplateChoice> outer)
+	private void AddOpenRoot(TemplateNode? template, ResolutionContext context, TemplateBinding names,
+		ImmutableArray<TemplateChoice> outer)
 	{
-		if (outer.All(static choice => !choice.Template.IsLoop))
-			Expansion.OpenRoots.Add(new(template, context.File.Syntax, expandingOwner!, outer));
+		if (template is not null && outer.All(static choice => choice.Key is null))
+			Expansion.OpenRoots.Add(new(context, names, expandingOwner!, outer.Add(new(template, null, null))));
 	}
 	
-	public List<OpenCopy> CreateOpenCopies()
+	public ImmutableArray<OpenCopy> CreateOpenCopies()
 	{
-		var copies = new List<OpenCopy>();
-		foreach (var root in Templates.OpenRoots)
-			AddOpenCopy(root.Root, root, copies);
-		
-		return copies;
+		var roots = Templates.OpenRoots.ToList();
+		Templates.OpenRoots.Clear();
+		return [..roots.Select(root => InOwner(root.Owner, () => CreateOpenCopy(root)))];
 	}
 	
-	private void AddOpenCopy(TemplateNode template, OpenCopy outer, List<OpenCopy> copies)
+	private OpenCopy CreateOpenCopy(OpenRoot root)
 	{
-		var tokens = template.SourceTokens.ToBuilder();
-		foreach (var index in template.NameIndexes)
-			tokens[index] = new(TokenType.Identifier, tokens[index].SourceLocation, tokens[index].Text);
+		var outer = Expansion;
+		var expansion = Expansion = new();
+		var previous = Diagnostics.Redirect(Templates.Diagnostics);
+		var template = root.Choices[^1].Template;
+		var context = root.Context with { Diagnostics = Diagnostics };
+		var names = BindChoice(context, root.Choices[^1], root.Names);
+		var output = CreateOutput(root.Owner, template);
+		ExpandCopy(template, template, context with { Template = TemplateScope.Of(names) }, names, root.Choices,
+			output);
 		
-		var locals = TakeLocalNames(template, tokens);
-		var parser = new FileParser(tokens.ToImmutable(), template.FileName, template.FullPath, template.Flags)
+		Diagnostics.Redirect(previous);
+		var copy = new OpenCopy(root)
 		{
-			ExpandSplice = static _ => new([], null, true),
-			ExpandTypeSplice = static _ => new([], null, true)
+			Members = [..output.Members],
+			Cases = [..output.Cases],
+			Traits = [..output.Traits]
 		};
 		
-		var parsed = ParseCopy(parser, template,
-			new([], [], (outer.Owner as EnumNode)?.MatchedType, outer.Owner is EnumNode)
-			{
-				InRequirements = template.IsRequirement,
-				AtTopLevel = outer.Owner is FileNode
-			});
-		
-		if ((template.IsElse ? parsed?.Else : parsed) is not { } found)
-			return;
-		
-		var copy = new OpenCopy(outer.Root, outer.File, outer.Owner, outer.Choices.Add(new(template, null, null)))
-		{
-			Members = [..found.Members.Where(static member => member is not TemplateNode)],
-			Cases = found.Cases,
-			Traits = found.Traits
-		};
-		
-		copies.Add(copy);
 		foreach (var declaration in copy.Declarations)
-			Register(declaration, copy, locals);
+			Register(declaration, copy);
 		
-		for (var i = 0; i < found.Members.Length; i++)
-		{
-			var nested = found.Members[i] is TemplateNode
-				? copy
-				: new(copy.Root, copy.File, found.Members[i], copy.Choices);
-			
-			foreach (var branch in GetWrittenTemplates(template.Members[i])
-				         .SelectMany(static written => (TemplateNode?[])[written, written.Else]).OfType<TemplateNode>())
-				AddOpenCopy(branch, nested, copies);
-		}
+		Expansion = outer;
+		Keep(expansion);
+		return copy;
 	}
 	
-	private void Register(object declaration, OpenCopy copy, Dictionary<SourceLocation, Token> locals)
+	private void Register(object declaration, OpenCopy copy)
 	{
 		Templates.OpenCopies[declaration] = copy;
-		Templates.Choices[declaration] = copy.Choices;
-		Templates.Owners[declaration] = copy.Owner;
 		if (GetDeclaredName(declaration) is not { } name)
 			return;
 		
-		var local = locals.GetValueOrDefault(name.SourceLocation, name);
-		if (local == name && copy.Owner is RecordNode or EnumNode or ImplNode && declaration is not FieldNode)
-			return;
+		if (Expansion.Locals.Find(entry => entry.Declaration == declaration) is not { Declaration: not null } local)
+		{
+			if (copy.Owner is RecordNode or EnumNode or ImplNode && declaration is not FieldNode)
+				return;
+			
+			local = (copy.Choices, declaration, name);
+			Expansion.Locals.Add(local);
+		}
 		
-		Templates.Locals.Add((copy.Choices, declaration, local));
 		if (copy.Owner is RecordNode && declaration is FieldNode or FunctionNode ||
 		    copy.Owner is TraitNode && declaration is FunctionNode)
-			Templates.FormNames[declaration] = name;
+			Expansion.FormNames[declaration] = name;
 		
-		if (copy.Choices.Any(static choice => choice.Template.IsLoop))
-			_localMembers.Find(member => member.Name.SourceLocation == local.SourceLocation)?.Forms.Add(declaration);
+		_localMembers.Find(member => member.Name.SourceLocation == local.Name.SourceLocation)?.Forms.Add(declaration);
 	}
 	
 	public ResolvedFileNode Resolve(OpenCopy copy)

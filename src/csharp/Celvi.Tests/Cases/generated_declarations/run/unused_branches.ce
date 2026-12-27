@@ -1,0 +1,140 @@
+mod test
+
+ext printf: fun(format: cstr, ...) -> i32
+
+when windows || linux
+{
+	hasNumbers: const bool = true
+
+	Handle: rec
+	{
+		number: i32
+	}
+}
+else
+{
+	hasNumbers: const bool = false
+
+	Handle: rec
+	{
+		text: cstr
+	}
+}
+
+Shows: trait
+{
+	show: fun(self) -> i32
+}
+
+if hasNumbers
+	read: fun(handle: Handle) -> i32 => handle.number
+else
+	read: fun(handle: Handle) -> i32 => printf(handle.text)
+
+if !hasNumbers
+{
+	Handle: impl Missing
+	{
+		show: fun(self) -> i32 => self.nothing
+	}
+
+	Broken: rec
+	{
+		value: Missing
+
+		for field in typeOf(Missing).fields
+			"{field.name}Copy": field.type
+	}
+
+	limit: const i32 = 1 / 0
+}
+else if hasNumbers
+{
+	Handle: impl Shows
+	{
+		show: fun(self) -> i32 => self.number
+	}
+}
+else if missing
+	read: fun(handle: Handle) -> i32 => absent()
+
+Color: enum
+{
+	red
+
+	if hasNumbers
+		green
+	else
+		red
+
+	if hasNumbers
+		describe: fun(self) -> i32 => match self
+		{
+			red => 1
+			green => 2
+		}
+	else
+		describe: fun(self) -> i32 => missing(self)
+}
+
+Point: rec
+{
+	x: i32
+	y: i64
+}
+
+for field in typeOf(Point).fields
+{
+	if !hasNumbers
+		"{field.name}Size": fun(handle: Handle) -> i32 => printf(handle.text)
+	else if field.type == i32
+		"{field.name}Size": fun -> i32 => i32(sizeOf(field.type))
+	else
+		"{field.name}Size": fun -> i32 => i32(sizeOf(field.type)) * 10
+
+	"{field.name}Box": rec
+	{
+		value: field.type
+
+		if hasNumbers
+		{
+			extra: i32
+			size: fun(self) -> i32 => i32(sizeOf(field.type))
+		}
+		else
+			size: fun(self) -> i32 => self.nothing
+
+		total: fun(self) -> i32 => self.size() + self.extra
+	}
+}
+
+Holder[T]: rec
+{
+	value: T
+
+	for field in typeOf(T).fields
+	{
+		if hasNumbers
+			"{field.name}Number": fun(self) -> i32 => i32(sizeOf(field.type))
+		else
+			"{field.name}Number": fun(self) -> i32 => self.nothing
+	}
+
+	if sizeOf(T) == 16
+	{
+		if hasNumbers
+			"large": fun(self) -> i32 => 7
+		else
+			"large": fun(self) -> i32 => self.nothing
+	}
+}
+
+main: fun
+{
+	val handle = Handle(4)
+	printf("%d %d %d\n", read(handle), handle.show(), Color.green.describe())
+	printf("%d %d\n", xSize(), ySize())
+	printf("%d %d\n", xBox(1, 2).total(), yBox(3, 4).total())
+	val holder = Holder(Point(5, 6))
+	printf("%d %d %d\n", holder.xNumber(), holder.yNumber(), holder.large())
+}

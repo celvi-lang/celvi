@@ -29,18 +29,20 @@ public sealed record InstanceCopyKey(object Declaration, ImmutableArray<object> 
 
 public sealed record LocalName(string Name, Symbol Symbol, object Owner);
 
-public sealed class OpenCopy
+public sealed record OpenRoot
 (
-	TemplateNode root,
-	FileNode file,
-	IDeclarationNode owner,
-	ImmutableArray<TemplateChoice> choices
-)
+	ResolutionContext Context,
+	TemplateBinding Names,
+	IDeclarationNode Owner,
+	ImmutableArray<TemplateChoice> Choices
+);
+
+public sealed class OpenCopy(OpenRoot root)
 {
-	public TemplateNode Root { get; } = root;
-	public FileNode File { get; } = file;
-	public IDeclarationNode Owner { get; } = owner;
-	public ImmutableArray<TemplateChoice> Choices { get; } = choices;
+	public TemplateNode Loop { get; } = root.Choices.First(static choice => choice.Template.IsLoop).Template;
+	public FileNode File { get; } = root.Context.File.Syntax;
+	public IDeclarationNode Owner { get; } = root.Owner;
+	public ImmutableArray<TemplateChoice> Choices { get; } = root.Choices;
 	public ImmutableArray<IDeclarationNode> Members { get; init; } = [];
 	public ImmutableArray<EnumCaseNode> Cases { get; init; } = [];
 	public ImmutableArray<ITypeNode> Traits { get; init; } = [];
@@ -64,7 +66,8 @@ public sealed class TemplateTable
 	public Dictionary<object, Token> FormNames { get; } = new(ReferenceEqualityComparer.Instance);
 	public List<(ImmutableArray<TemplateChoice> Choices, object Declaration, Token Name)> Locals { get; } = [];
 	public List<Diagnostic> Diagnostics { get; } = [];
-	public List<OpenCopy> OpenRoots { get; } = [];
+	public List<OpenRoot> OpenRoots { get; } = [];
+	public List<(FileNode File, SourceLocation Branch)> UnusedBranches { get; } = [];
 	public Dictionary<object, OpenCopy> OpenCopies { get; } = new(ReferenceEqualityComparer.Instance);
 	public HashSet<TemplateNode> Failed { get; } = new(ReferenceEqualityComparer.Instance);
 	

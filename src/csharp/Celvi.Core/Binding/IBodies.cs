@@ -15,7 +15,7 @@ public interface IBodies
 	
 	bool IsWaiting(IDeclarationNode owner);
 	
-	void Await(IEnumerable<IDeclarationNode> declarations);
+	void Await(IDeclarationNode container, IEnumerable<IDeclarationNode> declarations);
 	
 	void Generate();
 	

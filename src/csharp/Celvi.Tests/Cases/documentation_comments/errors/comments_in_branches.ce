@@ -1,0 +1,67 @@
+mod test
+
+Empty: rec
+{
+}
+
+if sizeOf(i64) == 4
+{
+	/// Not in use.
+	one: fun -> i32 => 1
+
+	/// Above nothing.
+}
+else
+{
+	/// In use.
+	two: fun -> i32 => 2
+}
+
+Counts: trait
+{
+	count: fun(self) -> i32
+}
+
+Color: enum
+{
+	red
+
+	if sizeOf(i64) == 4
+	{
+		/// Not in use.
+		green
+	}
+}
+
+for field in typeOf(Empty).fields
+{
+	/// For each field.
+	"{field.name}Size": fun -> i32 => 1
+
+	/// A record for each field.
+	"{field.name}Info": rec
+	{
+		/// Its value.
+		value: i32
+
+		if sizeOf(i64) == 4
+		{
+			/// Not in use.
+			new: op
+			{
+				self.value = 1
+			}
+		}
+	}
+
+	/// Above an implementation.
+	i32: impl Counts
+	{
+		/// The same for each field.
+		count: fun(self) -> i32 => 1
+	}
+}
+
+main: fun
+{
+}

@@ -1,0 +1,43 @@
+mod test
+
+Empty: rec
+{
+}
+
+Point: rec
+{
+	x: i32
+
+	if sizeOf(i64) == 4
+		y: i32
+	else
+		y: Missing
+}
+
+if sizeOf(i64) == 4
+{
+	first: fun -> i32 => missing()
+	second: fun -> i32 => (1 + 2
+}
+else
+	third: fun -> i32 => missing()
+
+if absent
+	fourth: fun -> i32 => missing()
+
+for field in typeOf(Empty).fields
+{
+	if sizeOf(i64) == 4
+		"{field.name}Size": fun -> i32 => missing()
+	else
+		"{field.name}Size": fun -> i32 => notFound()
+
+	if field.type == i32
+		"{field.name}Name": fun -> i32 => unknownNumber()
+	else
+		"{field.name}Name": fun -> i32 => unknownName()
+}
+
+main: fun
+{
+}

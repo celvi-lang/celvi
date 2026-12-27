@@ -139,16 +139,7 @@ public sealed partial class Resolver
 		_ => null
 	};
 	
-	public static bool HasTemplates(IDeclarationNode owner) => owner switch
-	{
-		FileNode file => file.WrittenDeclarations.Any(static declaration => declaration is TemplateNode),
-		RecordNode record => record.WrittenMembers.Any(static member => member is TemplateNode),
-		EnumNode enumNode => enumNode.WrittenMembers.Any(static member => member is TemplateNode),
-		TraitNode trait => trait.WrittenMembers.Any(static member => member is TemplateNode) ||
-		                   !trait.RequirementTemplates.IsEmpty,
-		ImplNode impl => impl.WrittenMembers.Any(static member => member is TemplateNode),
-		_ => false
-	};
+	public static bool HasTemplates(IDeclarationNode owner) => GetWrittenTemplates(owner).Any();
 	
 	public static void ResetTemplates(IDeclarationNode owner)
 	{
@@ -217,8 +208,8 @@ public sealed partial class Resolver
 		switch (owner)
 		{
 			case TemplateNode template:
-				var copies = new TemplateOutput([], [], null, false) { AtTopLevel = true };
-				ExpandTemplate(template, template, context, names, outer, copies);
+				var copies = CreateOutput(expandingOwner!, template);
+				ExpandTemplate(template, (TemplateNode)identity, context, names, outer, copies);
 				template.Copies = [..copies.Members];
 				break;
 			
@@ -234,15 +225,15 @@ public sealed partial class Resolver
 				enumNode.Members = ExpandList(enumNode.WrittenMembers, written, context, names, outer, output);
 				enumNode.Cases = [..output.Cases];
 				enumNode.CaseForms = [..output.CaseForms];
-				RejectForms(output.Forms);
+				output.Forms.ForEach(form => RejectForm(form.SourceLocation));
 				break;
 			
 			case TraitNode trait:
 				var traitOutput = new TemplateOutput([], [], null, false);
 				trait.Members = ExpandList(trait.WrittenMembers, written, context, names, outer, traitOutput);
 				trait.Forms = [..traitOutput.Forms.Where(static form => form is not ConstructorNode)];
-				
-				RejectForms(traitOutput.Forms.Where(static form => form is ConstructorNode));
+				foreach (var constructor in traitOutput.Forms.OfType<ConstructorNode>())
+					RejectForm(constructor.SourceLocation);
 				
 				var requirements = new TemplateOutput([], [], null, false) { InRequirements = true };
 				var identities = ((TraitNode)identity).RequirementTemplates;
@@ -265,14 +256,17 @@ public sealed partial class Resolver
 		}
 	}
 	
-	private void RejectForms(IEnumerable<IDeclarationNode> forms)
-	{
-		foreach (var form in forms)
-			Diagnostics.Add(new(DiagnosticSeverity.Error, form.SourceLocation,
-				"Cannot generate this declaration from type parameters"));
-	}
+	private static TemplateOutput CreateOutput(IDeclarationNode owner, TemplateNode template) =>
+		new([], [], (owner as EnumNode)?.MatchedType, owner is EnumNode)
+		{
+			InRequirements = template.IsRequirement,
+			AtTopLevel = owner is FileNode
+		};
 	
-	private static ImmutableArray<IDeclarationNode> GetWritten(IDeclarationNode owner) => owner switch
+	private void RejectForm(SourceLocation location) => Diagnostics.Add(new(DiagnosticSeverity.Error, location,
+		"Cannot generate this declaration from type parameters"));
+	
+	public static ImmutableArray<IDeclarationNode> GetWritten(IDeclarationNode owner) => owner switch
 	{
 		FileNode file => file.WrittenDeclarations,
 		RecordNode record => record.WrittenMembers,
@@ -299,13 +293,9 @@ public sealed partial class Resolver
 	
 	public static IEnumerable<TemplateNode> GetWrittenTemplates(IDeclarationNode owner) => owner switch
 	{
-		FileNode file => file.WrittenDeclarations.OfType<TemplateNode>(),
 		TemplateNode template => [template],
-		RecordNode record => record.WrittenMembers.OfType<TemplateNode>(),
-		EnumNode enumNode => enumNode.WrittenMembers.OfType<TemplateNode>(),
 		TraitNode trait => [..trait.WrittenMembers.OfType<TemplateNode>(), ..trait.RequirementTemplates],
-		ImplNode impl => impl.WrittenMembers.OfType<TemplateNode>(),
-		_ => []
+		_ => GetWritten(owner).OfType<TemplateNode>()
 	};
 	
 	private sealed record TemplateOutput
@@ -328,46 +318,43 @@ public sealed partial class Resolver
 	private void ExpandTemplate(TemplateNode template, TemplateNode identity, ResolutionContext context,
 		TemplateBinding names, ImmutableArray<TemplateChoice> outer, TemplateOutput output)
 	{
-		var isForm = IsForm(identity, context, names);
-		if (identity.Binding is not null)
-			GetTemplateLoop(identity, context, names);
-		else if (identity.Condition is not null)
-			GetTemplateCondition(identity, context, names);
-		
+		var loop = identity.IsLoop ? GetTemplateLoop(identity, context, names) : null;
+		var condition = identity.IsLoop ? null : GetTemplateCondition(identity, context, names);
 		ReportHeader(identity);
-		if (isForm)
+		var isOpen = names.HasOpenLoops;
+		if (!isOpen && IsForm(context, loop, condition))
 		{
-			ExpandForm(template, identity, outer, output);
+			ExpandForm(template, identity, context, names, outer, output);
 			return;
 		}
 		
-		if (template.Binding is not { } binding)
+		if (condition is not null)
 		{
-			var result = EvaluateCondition(identity, context, names);
-			if (!IsInvalid(GetTemplateCondition(identity, context, names)))
+			var holds = FindUsedBranch(identity, context, names, outer, isOpen);
+			if (holds is null && isOpen)
 			{
-				if (result != true)
-					AddOpenRoot(identity, context, outer);
-				
-				if (result != false && identity.Else is { } otherwise)
-					AddOpenRoot(otherwise, context, outer);
+				AddOpenRoot(identity, context, names, outer);
+				AddOpenRoot(identity.Else, context, names, outer);
 			}
 			
-			if (result is not { } holds || (holds ? template : template.Else) is not { } branch)
+			if (holds is not { } isUsed || (isUsed ? template : template.Else) is not { } branch)
 				return;
 			
-			var branchIdentity = holds ? identity : identity.Else!;
-			var held = BindCondition(GetTemplateCondition(identity, context, names), names, holds);
+			var branchIdentity = isUsed ? identity : identity.Else!;
+			var held = BindCondition(condition, names, isUsed);
 			ExpandCopy(branch, branchIdentity, context with { Template = TemplateScope.Of(held) }, held,
 				outer.Add(new(branchIdentity, null, null)), output);
 			
 			return;
 		}
 		
-		if (GetTemplateLoop(identity, context, names) is not { } loop)
+		if (loop is null || template.Binding is not { } binding)
 			return;
 		
-		AddOpenRoot(identity, context, outer);
+		AddOpenRoot(identity, context, names, outer);
+		if (isOpen)
+			return;
+		
 		foreach (var item in FindTemplateItems(identity, loop, names))
 		{
 			var bound = names.With(binding.Text, GetTemplateName(loop, binding), loop, item,
@@ -378,35 +365,34 @@ public sealed partial class Resolver
 		}
 	}
 	
+	private bool? FindUsedBranch(TemplateNode template, ResolutionContext context, TemplateBinding names,
+		ImmutableArray<TemplateChoice> outer, bool isOpen)
+	{
+		if (isOpen && IsForm(context, null, GetTemplateCondition(template, context, names)))
+			return null;
+		
+		var holds = EvaluateCondition(template, context, names, isOpen);
+		if (holds is { } isUsed && (isUsed ? template.Else : template) is { } unused &&
+		    outer.All(static choice => choice.Key is null))
+			Expansion.UnusedBranches.Add((context.File.Syntax, unused.Body));
+		
+		return holds;
+	}
+	
 	private void ExpandCopy(TemplateNode template, TemplateNode identity, ResolutionContext context,
 		TemplateBinding names, ImmutableArray<TemplateChoice> choices, TemplateOutput output)
 	{
-		var tokens = template.SourceTokens.ToBuilder();
-		foreach (var index in template.NameIndexes)
-		{
-			var written = tokens[index];
-			if (CheckHeader(identity, () => ComputeName(written, context), null) is not { } name)
-				return;
-			
-			tokens[index] = new(TokenType.Identifier, tokens[index].SourceLocation, name);
-		}
+		var parsed = names.HasOpenLoops
+			? ParseCopy(template, output, static name => name.Text, SkipSplice, SkipSplice)
+			: CheckHeader(identity, () => ParseCopy(template, output, name => ComputeName(name, context),
+				source => DescribeSplice(context, source), source => DescribeTypeSplice(context, source)), null);
 		
-		var locals = TakeLocalNames(template, tokens);
-		var parser = new FileParser(tokens.ToImmutable(), template.FileName, template.FullPath, template.Flags)
-		{
-			ExpandSplice = source => DescribeSplice(context, source),
-			ExpandTypeSplice = source => DescribeTypeSplice(context, source)
-		};
-		
-		var copy = CheckHeader(identity, () => ParseCopy(parser, template, output), null);
-		if (template.IsElse)
-			copy = copy?.Else;
-		
-		if (copy is null)
+		if (parsed is not var (copy, locals))
 			return;
 		
 		AddLocalNames(copy, locals, choices);
 		
+		var isDirect = output.AtTopLevel && choices.All(static choice => !choice.Template.IsLoop);
 		var position = 0;
 		var cases = new Queue<EnumCaseNode>(copy.Cases);
 		foreach (var trait in copy.Traits)
@@ -419,7 +405,7 @@ public sealed partial class Resolver
 		{
 			var member = copy.Members[j];
 			AddCasesBefore(member.SourceLocation.Range.Start);
-			if (member is TemplateNode nested)
+			if (member is TemplateNode nested && !isDirect)
 				ExpandTemplate(nested, (TemplateNode)identity.Members[j], context, names, choices, output);
 			else
 			{
@@ -443,79 +429,60 @@ public sealed partial class Resolver
 		}
 	}
 	
-	private bool IsForm(TemplateNode identity, ResolutionContext context, TemplateBinding names)
+	private static bool IsForm(ResolutionContext context, MetadataLoop? loop, IResolvedExpressionNode? condition)
 	{
 		var parameters = context.Trait?.TypeParameters ?? context.ImplBlock?.TypeParameters ??
 			(context.ContainingType as NamedTypeSymbol)?.TypeParameters ?? [];
 		
-		if (parameters.IsEmpty)
-			return false;
-		
-		if (identity.Binding is null)
-			return GetTemplateCondition(identity, context, names) is var condition &&
-			       parameters.Any(parameter => DependsOn(condition, parameter));
-		
-		return GetTemplateLoop(identity, context, names) is { } loop &&
-		       parameters.Any(parameter => Mentions(loop.Described, parameter));
+		return parameters.Any(parameter => loop is not null && Mentions(loop.Described, parameter) ||
+		                                   condition is not null && DependsOn(condition, parameter));
 	}
 	
-	private void ExpandForm(TemplateNode template, TemplateNode identity, ImmutableArray<TemplateChoice> outer,
-		TemplateOutput output)
+	private static SpliceExpansion SkipSplice(IExpressionNode source) => new([], null, true);
+	
+	private void ExpandForm(TemplateNode template, TemplateNode identity, ResolutionContext context,
+		TemplateBinding names, ImmutableArray<TemplateChoice> outer, TemplateOutput output)
 	{
-		var tokens = template.SourceTokens.ToBuilder();
+		var holds = identity.IsLoop || FindUsedBranch(identity, context, names, outer, true) is not { } isUsed
+			? (bool?)null
+			: isUsed;
+		
+		if (holds != false)
+			ExpandFormBranch(template, identity, context, names, outer, output);
+		
+		if (holds != true && template.Else is { } otherwise)
+			ExpandFormBranch(otherwise, identity.Else!, context, names, outer, output);
+	}
+	
+	private void ExpandFormBranch(TemplateNode template, TemplateNode identity, ResolutionContext context,
+		TemplateBinding names, ImmutableArray<TemplateChoice> outer, TemplateOutput output)
+	{
 		var originals = new Dictionary<SourceLocation, Token>();
-		foreach (var index in template.NameIndexes)
-		{
-			originals[tokens[index].SourceLocation] = tokens[index];
-			tokens[index] = new(TokenType.Identifier, tokens[index].SourceLocation, tokens[index].Text);
-		}
-		
-		var locals = TakeLocalNames(template, tokens);
-		var parser = new FileParser(tokens.ToImmutable(), template.FileName, template.FullPath, template.Flags)
-		{
-			ExpandSplice = source =>
-				RejectSplice(source, "Cannot splice parameters in declarations generated from type parameters"),
-			ExpandTypeSplice = source =>
-				RejectSplice(source, "Cannot splice parameters in declarations generated from type parameters")
-		};
-		
-		if (ParseCopy(parser, template, output) is not { } parsed)
+		if (ParseCopy(template, output, TakeName, RejectSplices, RejectSplices) is not var (copy, locals))
 			return;
 		
-		var copy = template.IsElse ? parsed.Else : parsed;
-		var choices = outer.Add(new(identity, null, null));
-		if (copy is not null)
-			AddLocalNames(copy, locals, choices);
-		
-		for (var j = 0; j < copy?.Members.Length; j++)
+		var choice = new TemplateChoice(identity, null, null);
+		var choices = outer.Add(choice);
+		names = BindChoice(context, choice, names);
+		context = context with { Template = TemplateScope.Of(names) };
+		AddLocalNames(copy, locals, choices);
+		for (var j = 0; j < copy.Members.Length; j++)
 		{
-			if (copy.Members[j] is TemplateNode nested)
-				ExpandForm(nested, (TemplateNode)identity.Members[j], choices, output);
-			else if (copy.Members[j] is FieldNode or FunctionNode or GlobalNode or PropertyNode &&
-			         GetFormName(copy.Members[j]) is var name &&
-			         originals.TryGetValue(name.SourceLocation, out var original))
+			var member = copy.Members[j];
+			if (member is TemplateNode nested)
+				ExpandForm(nested, (TemplateNode)identity.Members[j], context, names, choices, output);
+			else if (GetFormName(member) is { } original)
 			{
-				output.Forms.Add(copy.Members[j]);
-				Expansion.Add(copy.Members[j], choices, expandingOwner!, j);
-				Expansion.FormNames[copy.Members[j]] = original;
-				output.FormSlots[copy.Members[j]] = output.Members.Count;
-			}
-			else if (copy.Members[j] is ConstructorNode constructor)
-			{
-				output.Forms.Add(constructor);
-				Expansion.Add(constructor, choices, expandingOwner!, j);
-				Expansion.FormNames[constructor] = constructor.Keyword;
-				output.FormSlots[constructor] = output.Members.Count;
+				output.Forms.Add(member);
+				Expansion.Add(member, choices, expandingOwner!, j);
+				Expansion.FormNames[member] = original;
+				output.FormSlots[member] = output.Members.Count;
 			}
 			else
-				Diagnostics.Add(new(DiagnosticSeverity.Error, copy.Members[j].SourceLocation,
-					"Cannot generate this declaration from type parameters"));
+				RejectForm(member.SourceLocation);
 		}
 		
-		if (!template.IsElse && template.Else is { } elseBranch && copy == parsed)
-			ExpandForm(elseBranch, identity.Else!, outer, output);
-		
-		foreach (var enumCase in copy?.Cases ?? [])
+		foreach (var enumCase in copy.Cases)
 		{
 			if (enumCase.Else is { } elseKeyword)
 				Diagnostics.Add(new(DiagnosticSeverity.Error, elseKeyword.SourceLocation,
@@ -527,11 +494,10 @@ public sealed partial class Resolver
 				Expansion.FormNames[enumCase] = original;
 			}
 			else
-				Diagnostics.Add(new(DiagnosticSeverity.Error, enumCase.Identifier.SourceLocation,
-					"Cannot generate this declaration from type parameters"));
+				RejectForm(enumCase.Identifier.SourceLocation);
 		}
 		
-		foreach (var trait in copy?.Traits ?? [])
+		foreach (var trait in copy.Traits)
 		{
 			if (output.InRequirements)
 			{
@@ -539,9 +505,27 @@ public sealed partial class Resolver
 				Expansion.Add(trait, choices, expandingOwner!, output.RequirementForms.Count);
 			}
 			else
-				Diagnostics.Add(new(DiagnosticSeverity.Error, trait.SourceLocation,
-					"Cannot generate this declaration from type parameters"));
+				RejectForm(trait.SourceLocation);
 		}
+		
+		return;
+		
+		string TakeName(Token written)
+		{
+			originals[written.SourceLocation] = written;
+			return written.Text;
+		}
+		
+		SpliceExpansion RejectSplices(IExpressionNode source) =>
+			RejectSplice(source, "Cannot splice parameters in declarations generated from type parameters");
+		
+		Token? GetFormName(IDeclarationNode member) => member switch
+		{
+			ConstructorNode constructor => constructor.Keyword,
+			FieldNode or FunctionNode or GlobalNode or PropertyNode when
+				originals.TryGetValue(GetDeclaredName(member)!.Value.SourceLocation, out var original) => original,
+			_ => null
+		};
 	}
 	
 	private readonly HashSet<MetadataLoop> _formLoops = [];
@@ -639,31 +623,9 @@ public sealed partial class Resolver
 				continue;
 			}
 			
-			switch (form)
-			{
-				case FieldSymbol field:
-					Add(new FieldSymbol(name, field.Node, field.IsMutable) { Copy = binding },
-						_typePool.Substitute(_signatures.GetFormType(field), binding.Substitution));
-					
-					break;
-				
-				case FunctionSymbol function:
-					Add(new MethodSymbol(name, CopyFunction(function, name, binding)), null);
-					break;
-				
-				case PropertySymbol property:
-					Add(CopyProperty(property, name, binding, instance), null);
-					break;
-				
-				case GlobalSymbol global:
-					Add(new GlobalSymbol(global.Syntax, global.Visibility, name)
-					{
-						Definition = global,
-						Copy = binding
-					}, null);
-					
-					break;
-			}
+			Add(CopyMember(form, name, binding, instance), form is FieldSymbol field
+				? _typePool.Substitute(_signatures.GetFormType(field), binding.Substitution)
+				: null);
 			
 			continue;
 			
@@ -710,6 +672,21 @@ public sealed partial class Resolver
 		FunctionSignature SubstituteSignature(MethodSymbol method) =>
 			_typePool.SubstituteSignature(_typePool.GetSignature(method.Function).Signature, map);
 	}
+	
+	private Symbol CopyMember(Symbol form, string name, TemplateBinding binding, TypeSymbol owner) => form switch
+	{
+		FieldSymbol field => new FieldSymbol(name, field.Node, field.IsMutable) { Copy = binding },
+		FunctionSymbol function => new MethodSymbol(name, CopyFunction(function, name, binding)),
+		PropertySymbol property => CopyProperty(property, name, binding, owner),
+		GlobalSymbol global => new GlobalSymbol(global.Syntax, global.Visibility, name)
+		{
+			Definition = global,
+			Copy = binding,
+			Impl = global.Impl,
+			Trait = global.Trait
+		},
+		_ => throw new InvalidOperationException()
+	};
 	
 	private PropertySymbol CopyProperty(PropertySymbol form, string name, TemplateBinding binding, TypeSymbol owner)
 	{
@@ -806,26 +783,7 @@ public sealed partial class Resolver
 			return;
 		}
 		
-		switch (form)
-		{
-			case FunctionSymbol function:
-				copies.Functions.Add(new MethodSymbol(name, CopyFunction(function, name, binding)));
-				break;
-			
-			case PropertySymbol property:
-				copies.Properties.Add(CopyProperty(property, name, binding, type));
-				break;
-			
-			case GlobalSymbol global:
-				copies.Constants.Add(new GlobalSymbol(global.Syntax, global.Visibility, name)
-				{
-					Definition = global,
-					Copy = binding,
-					Impl = global.Impl
-				});
-				
-				break;
-		}
+		copies.Add(CopyMember(form, name, binding, type));
 	}
 	
 	private IEnumerable<string> GetTraitMemberNames(TraitType trait, Symbol form) => form switch
@@ -987,29 +945,8 @@ public sealed partial class Resolver
 		foreach (var (form, binding) in BindForms(forms, static form => form.SourceLocation, context, instance))
 		{
 			if (ComputeName(Templates.FormNames[form], context with { Template = TemplateScope.Of(binding) }) is
-			    not { } name)
-				continue;
-			
-			switch (_symbolTable.DeclarationSymbols[form])
-			{
-				case FunctionSymbol function:
-					copies.Functions.Add(new MethodSymbol(name, CopyFunction(function, name, binding)));
-					break;
-				
-				case PropertySymbol property:
-					copies.Properties.Add(CopyProperty(property, name, binding, trait.Trait.Self));
-					break;
-				
-				case GlobalSymbol global:
-					copies.Constants.Add(new GlobalSymbol(global.Syntax, global.Visibility, name)
-					{
-						Definition = global,
-						Copy = binding,
-						Trait = global.Trait
-					});
-					
-					break;
-			}
+			    { } name)
+				copies.Add(CopyMember(_symbolTable.DeclarationSymbols[form], name, binding, trait.Trait.Self));
 		}
 		
 		return copies;
@@ -1065,15 +1002,6 @@ public sealed partial class Resolver
 				yield return copy;
 		}
 	}
-	
-	private static Token GetFormName(IDeclarationNode member) => member switch
-	{
-		FieldNode field => field.Identifier,
-		FunctionNode function => function.Identifier,
-		GlobalNode global => global.Identifier,
-		PropertyNode property => property.Identifier,
-		_ => throw new InvalidOperationException()
-	};
 	
 	private static Dictionary<SourceLocation, Token> TakeLocalNames(TemplateNode template,
 		ImmutableArray<Token>.Builder tokens)
@@ -1202,14 +1130,38 @@ public sealed partial class Resolver
 			], null)
 			: RejectSplice(source, $"Cannot splice '{source.SourceLocation.GetText()}'");
 	
-	private static TemplateNode? ParseCopy(FileParser parser, TemplateNode template, TemplateOutput output)
+	private static (TemplateNode Copy, Dictionary<SourceLocation, Token> Locals)? ParseCopy(TemplateNode template,
+		TemplateOutput output, Func<Token, string?> findName, Func<IExpressionNode, SpliceExpansion> splice,
+		Func<IExpressionNode, SpliceExpansion> spliceTypes)
 	{
-		if (output.InRequirements)
-			return parser.ParseRequirementTemplateAt(template.Start);
+		var tokens = template.SourceTokens.ToBuilder();
+		foreach (var index in template.NameIndexes)
+		{
+			if (findName(tokens[index]) is not { } name)
+				return null;
+			
+			tokens[index] = new(TokenType.Identifier, tokens[index].SourceLocation, name);
+		}
 		
-		return output.AtTopLevel
-			? parser.ParseTopLevelTemplateAt(template.Start)
-			: parser.ParseTemplateAt(template.Start, output.MatchedType, output.InEnum);
+		var locals = TakeLocalNames(template, tokens);
+		var parser = new FileParser(tokens.ToImmutable(), template.FileName, template.FullPath, template.Flags)
+		{
+			ExpandSplice = splice,
+			ExpandTypeSplice = spliceTypes
+		};
+		
+		var parsed = Parse();
+		return (template.IsElse ? parsed?.Else : parsed) is { } copy ? (copy, locals) : null;
+		
+		TemplateNode? Parse()
+		{
+			if (output.InRequirements)
+				return parser.ParseRequirementTemplateAt(template.Start);
+			
+			return output.AtTopLevel
+				? parser.ParseTopLevelTemplateAt(template.Start)
+				: parser.ParseTemplateAt(template.Start, output.MatchedType, output.InEnum);
+		}
 	}
 	
 	private string? ComputeName(Token token, ResolutionContext context)
@@ -1407,7 +1359,8 @@ public sealed partial class Resolver
 		_ => type
 	};
 	
-	private bool? EvaluateCondition(TemplateNode template, ResolutionContext context, TemplateBinding outer)
+	private bool? EvaluateCondition(TemplateNode template, ResolutionContext context, TemplateBinding outer,
+		bool isOpen = false)
 	{
 		var condition = GetTemplateCondition(template, context, outer);
 		if (IsInvalid(condition))
@@ -1419,7 +1372,7 @@ public sealed partial class Resolver
 				: _evaluator.EvaluateRequired(condition) switch
 				{
 					BoolConstant { Value: var value } => (value, null),
-					null when !outer.IsOpenInstance => (null, new(DiagnosticSeverity.Error,
+					null when !isOpen && !outer.IsOpenInstance => (null, new(DiagnosticSeverity.Error,
 						condition.Syntax.SourceLocation, "The condition must be a constant")),
 					_ => ((bool?)null, (Diagnostic?)null)
 				}), out var isFinal);
@@ -1429,7 +1382,7 @@ public sealed partial class Resolver
 		
 		if (error is not null)
 			Diagnostics.Add(error);
-		else if (holds is null && !outer.IsOpenInstance)
+		else if (holds is null && !isOpen && !outer.IsOpenInstance)
 			_typePool.Open.Report(() => _signatures.Containment!.FirstFailure ??= condition.Syntax.SourceLocation);
 		
 		return holds;

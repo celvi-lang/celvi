@@ -1,0 +1,51 @@
+mod test
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Shows: trait
+{
+	show: fun(self) -> i32
+}
+
+if sizeOf(i64) == 8
+{
+	First: impl Shows
+	{
+		show: fun(self) -> i32 => self.a
+	}
+
+	Holder: rec
+	{
+		first: First
+
+		if sizeOf(First) == 4
+			small: i32
+	}
+}
+
+if sizeOf(i32) == 4
+{
+	First: rec
+	{
+		a: i32
+	}
+
+	Second: rec
+	{
+		b: i32
+	}
+}
+
+if sizeOf(i16) == 2
+{
+	Second: impl Shows
+	{
+		show: fun(self) -> i32 => self.b
+	}
+}
+
+main: fun
+{
+	val holder = Holder(First(1), 2)
+	printf("%d %d %d\n", holder.first.show(), holder.small, Second(3).show())
+}

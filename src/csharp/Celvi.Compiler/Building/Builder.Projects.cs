@@ -90,7 +90,7 @@ public sealed partial class Builder
 			[..compiled.Diagnostics.Where(diagnostic => !IsBundled(project) || IsError(diagnostic))], compiled.Files)
 		{
 			Models = compiled.Models,
-			InactiveCode = inactiveCode,
+			InactiveCode = [..inactiveCode, ..files.SelectMany(static file => file.UnusedBranches)],
 			Documentation = compiled.Symbol.Documentation,
 			IsBundled = IsBundled(project)
 		});

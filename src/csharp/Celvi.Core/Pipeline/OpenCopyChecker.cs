@@ -7,12 +7,11 @@ namespace Celvi.Core.Pipeline;
 
 internal sealed class OpenCopyChecker(CompilationInput input, Phases phases, TemplateTable templates)
 {
-	private readonly Dictionary<object, TemplateNode> _roots = new(ReferenceEqualityComparer.Instance);
+	private readonly Dictionary<object, TemplateNode> _loops = new(ReferenceEqualityComparer.Instance);
 	
 	public void Check(CancellationToken ct)
 	{
-		var copies = phases.Resolver.CreateOpenCopies();
-		if (copies.Count == 0)
+		if (templates.OpenRoots.Count == 0)
 			return;
 		
 		var declared = phases.Symbols.DeclarationSymbols;
@@ -24,12 +23,24 @@ internal sealed class OpenCopyChecker(CompilationInput input, Phases phases, Tem
 		var marks = (Signatures: signatures.Mark, Bodies: bodies.Mark);
 		var view = new OpenView(templates);
 		containment.IsResolving = false;
-		input.TypePool.CheckOpen(view, null, () => phases.Signatures.DeclareOpen(copies));
+		var copies = new List<OpenCopy>();
+		input.TypePool.CheckOpen(view, null, () =>
+		{
+			while (phases.Resolver.CreateOpenCopies() is { IsEmpty: false } added)
+			{
+				copies.AddRange(added);
+				phases.Signatures.DeclareOpen(added);
+				phases.Resolver.Generate();
+			}
+			
+			phases.Signatures.CheckOpen(copies);
+		});
+		
 		foreach (var copy in copies)
 		{
 			ct.ThrowIfCancellationRequested();
 			foreach (var declaration in copy.Declarations)
-				AddRoot(declaration, copy.Root);
+				AddLoop(declaration, copy.Loop);
 			
 			input.TypePool.CheckOpen(view, copy, () =>
 			{
@@ -48,11 +59,11 @@ internal sealed class OpenCopyChecker(CompilationInput input, Phases phases, Tem
 		declared.Truncate(count);
 	}
 	
-	private void AddRoot(object declaration, TemplateNode root)
+	private void AddLoop(object declaration, TemplateNode loop)
 	{
-		_roots[declaration] = root;
+		_loops[declaration] = loop;
 		foreach (var owned in (declaration as IDeclarationNode)?.OwnedDeclarations ?? [])
-			AddRoot(owned, root);
+			AddLoop(owned, loop);
 	}
 	
 	private void CheckBodies(ResolvedFileNode file)
@@ -75,11 +86,11 @@ internal sealed class OpenCopyChecker(CompilationInput input, Phases phases, Tem
 			if (diagnostic.Severity != DiagnosticSeverity.Error ||
 			    (phases.Containment.FindPart(diagnostic) ?? phases.Containment.FindOwner(diagnostic) ??
 				    owners?.GetValueOrDefault(diagnostic)) is not { } owner ||
-			    !_roots.TryGetValue(owner, out var root))
+			    !_loops.TryGetValue(owner, out var loop))
 				continue;
 			
 			templates.Diagnostics.Add(diagnostic);
-			templates.Failed.Add(root);
+			templates.Failed.Add(loop);
 		}
 	}
 }

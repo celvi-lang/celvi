@@ -1,0 +1,11 @@
+Warning at comments_in_branches.ce:12:2
+11 │ 
+12 │ /// Above nothing.
+     ╘════════════════╛ Documentation comments must be above a declaration
+
+Warning at comments_in_branches.ce:57:2
+56 │ 
+57 │ /// Above an implementation.
+     ╘══════════════════════════╛ Documentation comments must be above a declaration
+
+[exit code 0]

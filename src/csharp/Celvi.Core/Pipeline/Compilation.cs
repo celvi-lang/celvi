@@ -28,6 +28,9 @@ public sealed class Compilation
 		_naming = naming;
 		_diagnostics = [input.ParseDiagnostics, new(input.Files.SelectMany(naming.Check))];
 		_recordName = input.ModelPath is null ? null : RecordName;
+		foreach (var file in input.Files)
+			file.UnusedBranches.Clear();
+		
 		foreach (var owner in input.Files.SelectMany(static file => file.WrittenDeclarations.Prepend(file))
 			         .Where(Resolver.HasTemplates))
 			Resolver.ResetTemplates(owner);
@@ -47,7 +50,6 @@ public sealed class Compilation
 		var modules = compilation._phases.Lower(files, functionValues);
 		ct.ThrowIfCancellationRequested();
 		var flow = compilation.AnalyzeFlow(modules, ct);
-		compilation.CheckOpenCopies(ct);
 		return new(assembly, compilation._phases.Signatures.Modules)
 		{
 			IsComplete = true,
@@ -114,11 +116,13 @@ public sealed class Compilation
 		resolver.ReportTypeConstantInstances();
 		
 		_phases.Containment.AddDeclarations(files);
+		CheckOpenCopies(ct);
 		_diagnostics.Add(resolver.Diagnostics);
 		_diagnostics.Add(new(resolver.FindUnusedDeclarations(files, _phases.Containment)));
-		_diagnostics.Add(new(resolver.FindUnusedTestNames(_phases.Containment)));
+		_diagnostics.Add(new(resolver.FindUnusedTestNames(files, _phases.Containment)));
 		_diagnostics.Add(new(_naming.CheckLoopBindings(resolver.LoopBindings)));
 		_diagnostics.Add(new(_naming.CheckLocalNames(_templates.Locals
+			.Where(local => !_templates.IsOpen(local.Declaration))
 			.Select(static local => (local.Name, local.Declaration)))));
 		
 		_diagnostics.Add(new(resolver.FindUnusedImports(files)));
@@ -148,12 +152,12 @@ public sealed class Compilation
 		isCheckingOpenCopies = true;
 		new OpenCopyChecker(_input, _phases, _templates).Check(ct);
 		isCheckingOpenCopies = false;
-		_diagnostics.Add(new(_templates.Diagnostics));
-		_diagnostics.Add(new(_phases.Resolver.FindUnreportedHeaders(_templates.Diagnostics)));
 	}
 	
 	private DiagnosticList MergeDiagnostics(FlowResult flow)
 	{
+		_diagnostics.Add(new(_templates.Diagnostics));
+		_diagnostics.Add(new(_phases.Resolver.FindUnreportedHeaders(_templates.Diagnostics)));
 		var containment = _phases.Containment;
 		var diagnostics = new DiagnosticList(TemplateDiagnostics.Merge(_diagnostics.SelectMany(static list => list),
 				_templates, _input.Files,

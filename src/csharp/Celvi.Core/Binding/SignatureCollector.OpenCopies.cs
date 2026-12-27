@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Celvi.Core.Symbols;
 using Celvi.Core.Syntax.Nodes;
 
@@ -5,12 +6,13 @@ namespace Celvi.Core.Binding;
 
 public sealed partial class SignatureCollector
 {
-	public void DeclareOpen(IReadOnlyList<OpenCopy> copies)
+	public void DeclareOpen(ImmutableArray<OpenCopy> copies)
 	{
 		foreach (var copy in copies)
 		{
 			_symbols.AddOpen(copy);
 			Containment?.AddAccessors(copy.Members);
+			bodies!.Await(copy.File, copy.Members);
 			if (_symbolTable.DeclarationSymbols[copy.Owner] is not FileSymbol file)
 				continue;
 			
@@ -18,17 +20,22 @@ public sealed partial class SignatureCollector
 				Modules.Place(file, _symbolTable.DeclarationSymbols[member]);
 		}
 		
-		var ofFiles = copies.Where(static copy => copy.Owner is FileNode).ToList();
-		var ofTypes = copies.Except(ofFiles).ToList();
-		Declare(
-		[
-			..ofFiles.SelectMany(static copy => copy.Members.Select(member =>
-				new Batch(copy.File, member, [..member.OwnedDeclarations]))),
-			..ofTypes.Select(static copy => new Batch(copy.File, copy.Owner, copy.Members, false) { Copy = copy })
+		Declare([
+			..copies.SelectMany<OpenCopy, Batch>(static copy => copy.Owner is FileNode
+				? copy.Members.Select(member => new Batch(copy.File, member, [..member.OwnedDeclarations]))
+				: [new(copy.File, copy.Owner, copy.Members, false) { Copy = copy }])
 		]);
-		
+	}
+	
+	public void CheckOpen(IReadOnlyList<OpenCopy> copies)
+	{
 		AddImpliedConformances();
-		CheckDeclarations([..ofFiles.SelectMany(static copy => copy.Members)], () => ofTypes.ForEach(Check));
+		CheckDeclarations(
+			[..copies.Where(static copy => copy.Owner is FileNode).SelectMany(static copy => copy.Members)], () =>
+			{
+				foreach (var copy in copies.Where(static copy => copy.Owner is not FileNode))
+					Check(copy);
+			});
 	}
 	
 	public void ListOpen(IDeclarationNode owner, IReadOnlyList<OpenCopy> copies, Func<object, bool> hides)

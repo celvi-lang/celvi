@@ -317,27 +317,28 @@ public sealed partial class FileParser
 			return null;
 		}
 		
+		var bodyStart = index;
 		if (ParseTemplateBranch(ref index, parseBody) is not var (members, cases, traits, names, locals))
 			return null;
 		
+		var body = Span(Tokens[bodyStart], Tokens[index - 1]);
 		TemplateNode? elseBranch = null;
 		if (condition is not null && Match(ref index, out var elseKeyword, TokenType.KeywordElse))
 		{
-			var elseHeader = new TemplateHeader(null, null, null, condition, null);
-			if (Peek(index, TokenType.KeywordIf) && IsOnSameLine(index))
-				elseBranch = ParseTemplate(ref index, parseBody, isRequirement) is { } nested
-					? CreateTemplate(elseKeyword, start..index, isRequirement, ([nested], [], [], [], []), elseHeader,
-						true)
-					: null;
-			else if (ParseTemplateBranch(ref index, parseBody) is { } branch)
-				elseBranch = CreateTemplate(elseKeyword, start..index, isRequirement, branch, elseHeader, true);
+			bodyStart = index;
+			var branch = Peek(index, TokenType.KeywordIf) && IsOnSameLine(index)
+				? ParseTemplate(ref index, parseBody, isRequirement) is { } nested ? ([nested], [], [], [], []) : null
+				: ParseTemplateBranch(ref index, parseBody);
 			
-			if (elseBranch is null)
+			if (branch is not { } otherwise)
 				return null;
+			
+			elseBranch = CreateTemplate(elseKeyword, start..index, isRequirement, otherwise,
+				new(null, null, null, condition, null, Span(Tokens[bodyStart], Tokens[index - 1])), true);
 		}
 		
 		return CreateTemplate(keyword, start..index, isRequirement, (members, cases, traits, names, locals),
-			new(binding, loopIndex, source, condition, elseBranch), false);
+			new(binding, loopIndex, source, condition, elseBranch, body), false);
 	}
 	
 	private sealed record TemplateHeader
@@ -346,7 +347,8 @@ public sealed partial class FileParser
 		ForIndexNode? Index,
 		IExpressionNode? Source,
 		IExpressionNode? Condition,
-		TemplateNode? Else
+		TemplateNode? Else,
+		SourceLocation Body
 	);
 	
 	private TemplateNode CreateTemplate(Token keyword, Range extent, bool isRequirement,
@@ -371,6 +373,7 @@ public sealed partial class FileParser
 			IsElse = isElse,
 			SourceTokens = [..Tokens.AsSpan(first, end - first), CreateEnd(end)],
 			Start = start - first,
+			Body = header.Body,
 			FileName = fileName,
 			FullPath = fullPath,
 			Flags = flags

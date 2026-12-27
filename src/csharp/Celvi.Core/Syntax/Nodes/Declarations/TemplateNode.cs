@@ -20,6 +20,7 @@ public sealed class TemplateNode(Token keyword, ImmutableArray<IDeclarationNode>
 	public IExpressionNode? Condition { get; init; }
 	public required ImmutableArray<Token> SourceTokens { get; init; }
 	public required int Start { get; init; }
+	public required SourceLocation Body { get; init; }
 	public required string FileName { get; init; }
 	public required string FullPath { get; init; }
 	public required IReadOnlyDictionary<string, bool> Flags { get; init; }
@@ -27,6 +28,9 @@ public sealed class TemplateNode(Token keyword, ImmutableArray<IDeclarationNode>
 	
 	public ImmutableArray<IDeclarationNode> Copies { get; set; } = [];
 	public IEnumerable<IDeclarationNode> OwnedDeclarations => Copies;
+	
+	public IEnumerable<IDeclarationNode> Generated => Copies.SelectMany(static copy =>
+		copy is TemplateNode nested ? nested.Generated : [copy]);
 	
 	public bool IsLoop => Keyword.Type == TokenType.KeywordFor;
 }

@@ -1,0 +1,37 @@
+Error at unused_branches.ce:14:6
+13 │ else
+14 │     y: Missing
+            ╘═════╛ Type 'Missing' not found in this scope
+
+Error at unused_branches.ce:21:1
+20 │     second: fun -> i32 => (1 + 2
+21 │ }
+     ^ Expected ')'
+     | To match the '(' on line 20
+
+Error at unused_branches.ce:23:23
+22 │ else
+23 │     third: fun -> i32 => missing()
+                              ╘═══════╛ Symbol 'missing' not found in this scope
+
+Error at unused_branches.ce:25:4
+24 │ 
+25 │ if absent
+        ╘════╛ Symbol 'absent' not found in this scope
+
+Error at unused_branches.ce:33:37
+32 │ else
+33 │     "{field.name}Size": fun -> i32 => notFound()
+                                           ╘════════╛ Symbol 'notFound' not found in this scope
+
+Error at unused_branches.ce:36:37
+35 │ if field.type == i32
+36 │     "{field.name}Name": fun -> i32 => unknownNumber()
+                                           ╘═════════════╛ Symbol 'unknownNumber' not found in this scope
+
+Error at unused_branches.ce:38:37
+37 │ else
+38 │     "{field.name}Name": fun -> i32 => unknownName()
+                                           ╘═══════════╛ Symbol 'unknownName' not found in this scope
+
+[compilation failed]

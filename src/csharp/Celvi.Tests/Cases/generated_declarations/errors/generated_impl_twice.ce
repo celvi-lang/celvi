@@ -22,13 +22,13 @@ Foo: impl Shows
 	show: fun(self) -> i32 => 1
 }
 
-if sizeOf(i64) == 4
+if sizeOf(i64) == 8
 	Foo: impl Shows
 	{
 		show: fun(self) -> i32 => 2
 	}
 
-if sizeOf(i64) == 4
+if sizeOf(i64) == 8
 {
 	Bar: impl Shows
 	{
@@ -45,9 +45,14 @@ if sizeOf(i64) == 4
 	{
 		show: fun(self) -> i32 => 2
 	}
+	
+	useBar: fun(bar: Bar) -> i32 => twice(bar)
 }
 else
-	useBar: fun(bar: Bar) -> i32 => twice(bar)
+	Foo: impl Shows
+	{
+		show: fun(self) -> i32 => 3
+	}
 
 for T in modOf(test).types
 {

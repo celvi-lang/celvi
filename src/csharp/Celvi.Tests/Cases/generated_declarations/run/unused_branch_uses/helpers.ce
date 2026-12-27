@@ -1,0 +1,4 @@
+mod helpers
+
+double: pub fun(value: i32) -> i32 => value * 2
+triple: pub fun(value: i32) -> i32 => value * 3

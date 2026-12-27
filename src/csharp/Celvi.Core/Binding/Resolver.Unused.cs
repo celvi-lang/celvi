@@ -40,16 +40,10 @@ public sealed partial class Resolver
 	{
 		foreach (var file in files)
 		{
-			var syntax = file.Symbol.Syntax;
-			var unresolved = syntax.InactiveCode
-				.Concat(syntax.BrokenStatements.Select(static statement => statement.SourceLocation))
-				.Select(static location => location.GetText().ToString())
-				.ToList();
-			
+			var unread = GetUnreadCode(file.Symbol.Syntax);
 			foreach (var (node, name) in FindDeclarations(file.Declarations))
 			{
-				if (_usedDeclarations.Contains(node.Syntax) || containment.IsBroken(node) ||
-				    unresolved.Any(text => Regex.IsMatch(text, $@"\b{Regex.Escape(name.Text)}\b")))
+				if (_usedDeclarations.Contains(node.Syntax) || containment.IsBroken(node) || Mentions(unread, name))
 					continue;
 				
 				yield return new Diagnostic(DiagnosticSeverity.Hint, name.SourceLocation,
@@ -61,17 +55,23 @@ public sealed partial class Resolver
 		}
 	}
 	
+	private static List<string> GetUnreadCode(FileNode file) =>
+	[
+		..file.InactiveCode.Concat(file.UnusedBranches)
+			.Concat(file.BrokenStatements.Select(static statement => statement.SourceLocation))
+			.Select(static location => location.GetText().ToString())
+	];
+	
+	private static bool Mentions(List<string> code, Token name) =>
+		code.Any(text => Regex.IsMatch(text, $@"\b{Regex.Escape(name.Text)}\b"));
+	
 	public IEnumerable<Diagnostic> FindUnusedImports(IEnumerable<ResolvedFileNode> files)
 	{
 		const string title = "Remove unused import";
 		foreach (var file in files)
 		{
 			var syntax = file.Symbol.Syntax;
-			var unresolved = syntax.InactiveCode
-				.Concat(syntax.BrokenStatements.Select(static statement => statement.SourceLocation))
-				.Select(static location => location.GetText().ToString())
-				.ToList();
-			
+			var unread = GetUnreadCode(syntax);
 			var errors = _signatures.Diagnostics.Concat(Diagnostics)
 				.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error &&
 				                     diagnostic.SourceLocation.Source == syntax.SourceLocation.Source)
@@ -89,9 +89,8 @@ public sealed partial class Resolver
 					error.Start >= use.Import.SourceLocation.Range.Start &&
 					error.Start < use.Import.SourceLocation.Range.End))
 				.Where(use => use.Name is { } name
-					? !_signatures.IsRedundantImport(name) &&
-					  !unresolved.Any(text => Regex.IsMatch(text, $@"\b{Regex.Escape(name.Text)}\b"))
-					: unresolved.Count == 0);
+					? !_signatures.IsRedundantImport(name) && !Mentions(unread, name)
+					: unread.Count == 0);
 			
 			foreach (var group in unused.GroupBy(static use => use.Import.SourceLocation))
 			{

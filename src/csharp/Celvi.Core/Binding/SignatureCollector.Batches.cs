@@ -50,7 +50,10 @@ public sealed partial class SignatureCollector
 	public void DeclareGenerated(IDeclarationNode owner, IDeclarationNode container)
 	{
 		ImmutableArray<IDeclarationNode> added =
-			[..owner.OwnedDeclarations.Where(node => !_symbolTable.DeclarationSymbols.ContainsKey(node))];
+		[
+			..owner.OwnedDeclarations.Where(node =>
+				node is not TemplateNode && !_symbolTable.DeclarationSymbols.ContainsKey(node))
+		];
 		
 		var file = _symbolTable.DeclarationSymbols[container] as FileSymbol;
 		if (file is null)
@@ -59,13 +62,13 @@ public sealed partial class SignatureCollector
 			_symbols.Add(file, added);
 		
 		Containment?.AddAccessors(added);
-		bodies!.Await(added);
 		if (file is null)
 		{
 			Declare([new(_memberContexts[owner].File.Syntax, owner, added, false)]);
 			return;
 		}
 		
+		bodies!.Await(file.Syntax, owner.OwnedDeclarations);
 		foreach (var declaration in added.Where(static declaration => declaration is not ImplNode))
 			Modules.AddGenerated(file, _symbolTable.DeclarationSymbols[declaration]);
 		

@@ -16,6 +16,16 @@ public sealed record MemberCopies
 )
 {
 	public static MemberCopies Empty { get; } = new([], [], [], []);
+	
+	public void Add(Symbol member)
+	{
+		if (member is MethodSymbol function)
+			Functions.Add(function);
+		else if (member is PropertySymbol property)
+			Properties.Add(property);
+		else if (member is GlobalSymbol constant)
+			Constants.Add(constant);
+	}
 }
 
 public sealed partial class TypePool

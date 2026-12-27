@@ -1,4 +1,5 @@
 ﻿using System.Collections.Immutable;
+using Celvi.Core.Binding.Nodes;
 using Celvi.Core.Collections;
 using Celvi.Core.Symbols;
 using Celvi.Core.Syntax.Nodes;
@@ -21,13 +22,21 @@ public sealed partial class Resolver
 	
 	private readonly Dictionary<SourceLocation, (Token Name, string? Match)> _testNames = [];
 	
-	public IEnumerable<Diagnostic> FindUnusedTestNames(ErrorContainment containment) => _testNames
-		.Where(pair => !_signatures.UsedTestNames.Contains(pair.Key) && !containment.IsBrokenAt(pair.Key))
-		.Select(static pair => DiagnosticReporter.WithSuggestion(
-			new Diagnostic(DiagnosticSeverity.Warning, pair.Key, $"'{pair.Value.Name.Text}' is never used")
-			{
-				Lint = Lints.UnusedTestName
-			}, pair.Value.Match));
+	public IEnumerable<Diagnostic> FindUnusedTestNames(IEnumerable<ResolvedFileNode> files,
+		ErrorContainment containment)
+	{
+		var unread = files.Select(static file => file.Symbol.Syntax)
+			.ToDictionary(static file => file.SourceLocation.Source, GetUnreadCode);
+		
+		return _testNames
+			.Where(pair => !_signatures.UsedTestNames.Contains(pair.Key) && !containment.IsBrokenAt(pair.Key) &&
+			               !Mentions(unread.GetValueOrDefault(pair.Key.Source, []), pair.Value.Name))
+			.Select(static pair => DiagnosticReporter.WithSuggestion(
+				new Diagnostic(DiagnosticSeverity.Warning, pair.Key, $"'{pair.Value.Name.Text}' is never used")
+				{
+					Lint = Lints.UnusedTestName
+				}, pair.Value.Match));
+	}
 	
 	private TestNames DeclareTestNames(IEnumerable<ITypeNode> types, ImmutableArray<TypeParameterNode> declared)
 	{

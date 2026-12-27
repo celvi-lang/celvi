@@ -24,7 +24,7 @@ public sealed partial class Resolver
 	private readonly List<IDeclarationNode> _owners = [];
 	private readonly HashSet<IDeclarationNode> _waiting = [];
 	private readonly List<TemplateNode> _watchedLoops = [];
-	private readonly Dictionary<IDeclarationNode, FileNode> _files = [];
+	private readonly Dictionary<IDeclarationNode, IDeclarationNode> _containers = [];
 	private readonly Dictionary<IDeclarationNode, List<Diagnostic>> _ownerErrors = [];
 	private readonly List<Action> _reports = [];
 	private readonly Dictionary<IDeclarationNode, (AnswerKind Kind, object Key)> _blockers = [];
@@ -43,35 +43,23 @@ public sealed partial class Resolver
 	
 	public bool IsWaiting(IDeclarationNode owner) => _waiting.Contains(owner);
 	
-	public void Await(IEnumerable<IDeclarationNode> declarations)
+	public void Await(IDeclarationNode container, IEnumerable<IDeclarationNode> declarations)
 	{
 		foreach (var declaration in declarations.Where(HasTemplates))
 		{
-			if (declaration is not FileNode file)
+			_owners.Add(declaration);
+			_waiting.Add(declaration);
+			if (declaration is TemplateNode loop)
 			{
-				Add(declaration);
-				_symbolTable.DeclarationSymbols[declaration].Finish = () => Require(declaration);
-				continue;
-			}
-			
-			foreach (var loop in GetWrittenTemplates(file))
-			{
-				Add(loop);
 				_watchedLoops.Add(loop);
-				_files[loop] = file;
+				_containers[loop] = container;
 			}
-		}
-		
-		return;
-		
-		void Add(IDeclarationNode owner)
-		{
-			_owners.Add(owner);
-			_waiting.Add(owner);
+			else
+				_symbolTable.DeclarationSymbols[declaration].Finish = () => Require(declaration);
 		}
 	}
 	
-	private IDeclarationNode GetContainer(IDeclarationNode owner) => _files.GetValueOrDefault(owner) ?? owner;
+	private IDeclarationNode GetContainer(IDeclarationNode owner) => _containers.GetValueOrDefault(owner) ?? owner;
 	
 	public void Generate()
 	{
@@ -82,6 +70,9 @@ public sealed partial class Resolver
 		Templates.Diagnostics.AddRange(errors);
 		if (errors.Count == 0)
 			_reports.ForEach(static report => report());
+		
+		_owners.Clear();
+		_reports.Clear();
 	}
 	
 	private void Require(IDeclarationNode owner)
@@ -170,15 +161,15 @@ public sealed partial class Resolver
 		}
 		
 		var assumed = _typePool.Open.FindSeen();
-		Templates.Merge(expansion);
+		Keep(expansion);
 		_ownerErrors[owner] = expansion.Diagnostics;
 		_reports.AddRange(reports);
 		_blockers.Remove(owner);
 		_waiting.Remove(owner);
-		if (!owner.OwnedDeclarations.All(static declaration => declaration is ImplNode))
+		if (!owner.OwnedDeclarations.All(static declaration => declaration is ImplNode or TemplateNode))
 			_generatedImpls.Clear();
 		
-		if (_files.TryGetValue(owner, out var file))
+		if (GetContainer(owner) is FileNode file)
 			file.Declarations = default;
 		
 		if (assumed is { } unfinished)
@@ -189,6 +180,13 @@ public sealed partial class Resolver
 		SettleAssumptions(owner, assumed);
 		_signatures.DeclareGenerated(owner, GetContainer(owner));
 		CheckEarlyLooks(owner);
+	}
+	
+	private void Keep(TemplateTable expansion)
+	{
+		Templates.Merge(expansion);
+		foreach (var (file, branch) in expansion.UnusedBranches)
+			file.UnusedBranches.Add(branch);
 	}
 	
 	private void SettleAssumptions(IDeclarationNode owner, (AnswerKind Kind, object Key)? outer)
@@ -349,8 +347,8 @@ public sealed partial class Resolver
 		if (_watchedLoops.Count == 0)
 			return;
 		
-		var searched = files.Select(static file => file.Syntax).ToHashSet();
-		foreach (var loop in _watchedLoops.Where(loop => searched.Contains(_files[loop]) && MayDeclare(loop, name))
+		var searched = files.Select(static file => file.Syntax).ToHashSet<IDeclarationNode>();
+		foreach (var loop in _watchedLoops.Where(loop => searched.Contains(_containers[loop]) && MayDeclare(loop, name))
 			         .ToList())
 		{
 			if (isListingImpls)
@@ -450,7 +448,7 @@ public sealed partial class Resolver
 		if (owner is ImplNode impl)
 			ListImpl(impl, _signatures.MemberContexts[owner], [], impls);
 		else if (owner is TemplateNode loop)
-			ListImpls(loop, _signatures.MemberContexts[_files[loop]], [], impls);
+			ListImpls(loop, _signatures.MemberContexts[_containers[loop]], [], impls);
 		
 		isListingImpls = outer;
 		return impls;
@@ -475,7 +473,15 @@ public sealed partial class Resolver
 	private void ListImpl(ImplNode impl, ResolutionContext context, ImmutableArray<string> bindings,
 		List<GeneratedImpl> impls)
 	{
-		var target = Find(impl.Target) as TypeSymbol;
+		TypeSymbol? target = null;
+		if (GetPlainName(impl.Target) is { } name && !bindings.Contains(name) &&
+		    impl.TypeParameters.All(parameter => parameter.Identifier.Text != name))
+		{
+			target = context.ResolveAll(name) as TypeSymbol;
+			if (target is null)
+				return;
+		}
+		
 		if (impl.Traits.IsEmpty)
 			impls.Add(new([], target, true));
 		
@@ -487,7 +493,10 @@ public sealed partial class Resolver
 		Symbol? Find(ITypeNode type)
 		{
 			isImplUnknown = false;
-			var symbol = GetPlainName(type) is { } name && !bindings.Contains(name) ? context.ResolveAll(name) : null;
+			var symbol = GetPlainName(type) is { } trait && !bindings.Contains(trait)
+				? context.ResolveAll(trait)
+				: null;
+			
 			return isImplUnknown ? null : symbol;
 		}
 	}

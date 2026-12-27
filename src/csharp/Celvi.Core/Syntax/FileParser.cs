@@ -22,6 +22,14 @@ public sealed partial class FileParser
 	public Func<IExpressionNode, SpliceExpansion>? ExpandSplice { get; init; }
 	public Func<IExpressionNode, SpliceExpansion>? ExpandTypeSplice { get; init; }
 	
+	private SpliceExpansion Expand(IExpressionNode source, Func<IExpressionNode, SpliceExpansion>? expand)
+	{
+		if (expand is null)
+			return new([], templateDepth > 0 ? null : "Cannot splice parameters outside generated declarations");
+		
+		return templateDepth > 1 ? new([], null, true) : expand(source);
+	}
+	
 	private static readonly Dictionary<string, TokenType> _topLevelContextualKeywords =
 		BuildContextualKeywords(TokenType.KeywordMod, TokenType.KeywordPub, TokenType.KeywordPvt, TokenType.KeywordExt,
 			TokenType.KeywordRec, TokenType.KeywordEnum, TokenType.KeywordUnion, TokenType.KeywordTrait,

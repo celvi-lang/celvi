@@ -17,7 +17,7 @@ public sealed class FileNode(SourceLocation sourceLocation) : IDeclarationNode
 			? field =
 			[
 				..WrittenDeclarations.SelectMany(static declaration =>
-					declaration is TemplateNode template ? template.Copies : [declaration])
+					declaration is TemplateNode template ? template.Generated : [declaration])
 			]
 			: field;
 		set;
@@ -37,6 +37,7 @@ public sealed class FileNode(SourceLocation sourceLocation) : IDeclarationNode
 	public ImmutableArray<IncompleteHeaderNode> IncompleteHeaders { get; init; } = [];
 	public ImmutableArray<Token> ContextualKeywords { get; init; } = [];
 	public ImmutableArray<SourceLocation> InactiveCode { get; init; } = [];
+	public List<SourceLocation> UnusedBranches { get; } = [];
 	public ImmutableArray<DocumentationNode> Documentation { get; init; } = [];
 	public bool IsExcluded { get; init; }
 	public bool HasSyntaxErrors { get; init; }
