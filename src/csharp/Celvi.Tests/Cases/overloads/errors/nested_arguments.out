@@ -1,0 +1,171 @@
+Error at nested_arguments.ce:14:225
+13 │ {
+14 │     val fields = Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(first))))))))))))))))))))))))))))))
+                                                                                                                                                                                                                                        ╘═══╛ Symbol 'first' not found in this scope
+
+Error at nested_arguments.ce:15:16
+14 │ val fields = Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(first))))))))))))))))))))))))))))))
+15 │ val statics = Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(second))))))))))))))))))))))))))))))
+                   ╘════╛ Cannot infer 'T' for 'Holder'
+
+Error at nested_arguments.ce:15:26
+14 │ val fields = Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(first))))))))))))))))))))))))))))))
+15 │ val statics = Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(second))))))))))))))))))))))))))))))
+                             ╘════╛ Cannot infer 'T' for 'Holder'
+
+Error at nested_arguments.ce:15:36
+14 │ val fields = Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(first))))))))))))))))))))))))))))))
+15 │ val statics = Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(second))))))))))))))))))))))))))))))
+                                       ╘════╛ Cannot infer 'T' for 'Holder'
+
+Error at nested_arguments.ce:15:46
+14 │ val fields = Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(first))))))))))))))))))))))))))))))
+15 │ val statics = Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(second))))))))))))))))))))))))))))))
+                                                 ╘════╛ Cannot infer 'T' for 'Holder'
+
+Error at nested_arguments.ce:15:56
+14 │ val fields = Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(first))))))))))))))))))))))))))))))
+15 │ val statics = Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(second))))))))))))))))))))))))))))))
+                                                           ╘════╛ Cannot infer 'T' for 'Holder'
+
+Error at nested_arguments.ce:15:66
+14 │ val fields = Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(first))))))))))))))))))))))))))))))
+15 │ val statics = Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(second))))))))))))))))))))))))))))))
+                                                                     ╘════╛ Cannot infer 'T' for 'Holder'
+
+Error at nested_arguments.ce:15:76
+14 │ val fields = Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(first))))))))))))))))))))))))))))))
+15 │ val statics = Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(second))))))))))))))))))))))))))))))
+                                                                               ╘════╛ Cannot infer 'T' for 'Holder'
+
+Error at nested_arguments.ce:15:86
+14 │ val fields = Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(first))))))))))))))))))))))))))))))
+15 │ val statics = Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(second))))))))))))))))))))))))))))))
+                                                                                         ╘════╛ Cannot infer 'T' for 'Holder'
+
+Error at nested_arguments.ce:15:96
+14 │ val fields = Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(first))))))))))))))))))))))))))))))
+15 │ val statics = Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(second))))))))))))))))))))))))))))))
+                                                                                                   ╘════╛ Cannot infer 'T' for 'Holder'
+
+Error at nested_arguments.ce:15:106
+14 │ val fields = Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(first))))))))))))))))))))))))))))))
+15 │ val statics = Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(second))))))))))))))))))))))))))))))
+                                                                                                             ╘════╛ Cannot infer 'T' for 'Holder'
+
+Error at nested_arguments.ce:15:116
+14 │ val fields = Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(first))))))))))))))))))))))))))))))
+15 │ val statics = Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(second))))))))))))))))))))))))))))))
+                                                                                                                       ╘════╛ Cannot infer 'T' for 'Holder'
+
+Error at nested_arguments.ce:15:126
+14 │ val fields = Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(first))))))))))))))))))))))))))))))
+15 │ val statics = Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(second))))))))))))))))))))))))))))))
+                                                                                                                                 ╘════╛ Cannot infer 'T' for 'Holder'
+
+Error at nested_arguments.ce:15:136
+14 │ val fields = Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(first))))))))))))))))))))))))))))))
+15 │ val statics = Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(second))))))))))))))))))))))))))))))
+                                                                                                                                           ╘════╛ Cannot infer 'T' for 'Holder'
+
+Error at nested_arguments.ce:15:146
+14 │ val fields = Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(first))))))))))))))))))))))))))))))
+15 │ val statics = Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(second))))))))))))))))))))))))))))))
+                                                                                                                                                     ╘════╛ Cannot infer 'T' for 'Holder'
+
+Error at nested_arguments.ce:15:156
+14 │ val fields = Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(first))))))))))))))))))))))))))))))
+15 │ val statics = Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(second))))))))))))))))))))))))))))))
+                                                                                                                                                               ╘════╛ Cannot infer 'T' for 'Holder'
+
+Error at nested_arguments.ce:15:166
+14 │ val fields = Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(first))))))))))))))))))))))))))))))
+15 │ val statics = Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(second))))))))))))))))))))))))))))))
+                                                                                                                                                                         ╘════╛ Cannot infer 'T' for 'Holder'
+
+Error at nested_arguments.ce:15:176
+14 │ val fields = Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(first))))))))))))))))))))))))))))))
+15 │ val statics = Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(second))))))))))))))))))))))))))))))
+                                                                                                                                                                                   ╘════╛ Cannot infer 'T' for 'Holder'
+
+Error at nested_arguments.ce:15:186
+14 │ val fields = Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(first))))))))))))))))))))))))))))))
+15 │ val statics = Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(second))))))))))))))))))))))))))))))
+                                                                                                                                                                                             ╘════╛ Cannot infer 'T' for 'Holder'
+
+Error at nested_arguments.ce:15:196
+14 │ val fields = Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(first))))))))))))))))))))))))))))))
+15 │ val statics = Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(second))))))))))))))))))))))))))))))
+                                                                                                                                                                                                       ╘════╛ Cannot infer 'T' for 'Holder'
+
+Error at nested_arguments.ce:15:206
+14 │ val fields = Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(first))))))))))))))))))))))))))))))
+15 │ val statics = Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(second))))))))))))))))))))))))))))))
+                                                                                                                                                                                                                 ╘════╛ Cannot infer 'T' for 'Holder'
+
+Error at nested_arguments.ce:15:216
+14 │ val fields = Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(first))))))))))))))))))))))))))))))
+15 │ val statics = Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(second))))))))))))))))))))))))))))))
+                                                                                                                                                                                                                           ╘════╛ Cannot infer 'T' for 'Holder'
+
+Error at nested_arguments.ce:15:226
+14 │ val fields = Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(first))))))))))))))))))))))))))))))
+15 │ val statics = Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(second))))))))))))))))))))))))))))))
+                                                                                                                                                                                                                                     ╘════╛ Cannot infer 'T' for 'Holder'
+
+Error at nested_arguments.ce:15:236
+14 │ val fields = Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(first))))))))))))))))))))))))))))))
+15 │ val statics = Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(second))))))))))))))))))))))))))))))
+                                                                                                                                                                                                                                               ╘════╛ Cannot infer 'T' for 'Holder'
+
+Error at nested_arguments.ce:15:246
+14 │ val fields = Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(first))))))))))))))))))))))))))))))
+15 │ val statics = Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(second))))))))))))))))))))))))))))))
+                                                                                                                                                                                                                                                         ╘════╛ Cannot infer 'T' for 'Holder'
+
+Error at nested_arguments.ce:15:256
+14 │ val fields = Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(first))))))))))))))))))))))))))))))
+15 │ val statics = Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(second))))))))))))))))))))))))))))))
+                                                                                                                                                                                                                                                                   ╘════╛ Cannot infer 'T' for 'Holder'
+
+Error at nested_arguments.ce:15:266
+14 │ val fields = Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(first))))))))))))))))))))))))))))))
+15 │ val statics = Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(second))))))))))))))))))))))))))))))
+                                                                                                                                                                                                                                                                             ╘════╛ Cannot infer 'T' for 'Holder'
+
+Error at nested_arguments.ce:15:276
+14 │ val fields = Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(first))))))))))))))))))))))))))))))
+15 │ val statics = Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(second))))))))))))))))))))))))))))))
+                                                                                                                                                                                                                                                                                       ╘════╛ Cannot infer 'T' for 'Holder'
+
+Error at nested_arguments.ce:15:286
+14 │ val fields = Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(first))))))))))))))))))))))))))))))
+15 │ val statics = Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(second))))))))))))))))))))))))))))))
+                                                                                                                                                                                                                                                                                                 ╘════╛ Cannot infer 'T' for 'Holder'
+
+Error at nested_arguments.ce:15:296
+14 │ val fields = Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(first))))))))))))))))))))))))))))))
+15 │ val statics = Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(second))))))))))))))))))))))))))))))
+                                                                                                                                                                                                                                                                                                           ╘════╛ Cannot infer 'T' for 'Holder'
+
+Error at nested_arguments.ce:15:306
+14 │ val fields = Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(first))))))))))))))))))))))))))))))
+15 │ val statics = Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(second))))))))))))))))))))))))))))))
+                                                                                                                                                                                                                                                                                                                     ╘════╛ Cannot infer 'T' for 'Holder'
+
+Error at nested_arguments.ce:15:316
+14 │ val fields = Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(first))))))))))))))))))))))))))))))
+15 │ val statics = Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(second))))))))))))))))))))))))))))))
+                                                                                                                                                                                                                                                                                                                               ╘════╛ Symbol 'second' not found in this scope
+
+Error at nested_arguments.ce:16:198
+15 │ val statics = Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(second))))))))))))))))))))))))))))))
+16 │ val overloads = twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(third))))))))))))))))))))))))))))))
+                                                                                                                                                                                                         ╘═══╛ Symbol 'third' not found in this scope
+
+Error at nested_arguments.ce:17:16
+16 │ val overloads = twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(third))))))))))))))))))))))))))))))
+17 │ val chained = fourth.next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next()
+                   ╘════╛ Symbol 'fourth' not found in this scope
+
+[compilation failed]

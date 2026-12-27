@@ -3,6 +3,8 @@ using Celvi.Core;
 
 namespace Celvi.Diagnostics;
 
+public readonly record struct DiagnosticTarget(Action<Diagnostic>? Listener, List<Diagnostic>? List = null);
+
 public sealed class DiagnosticList : IEnumerable<Diagnostic>
 {
 	public int Count { get; private set; }
@@ -10,7 +12,7 @@ public sealed class DiagnosticList : IEnumerable<Diagnostic>
 	
 	private readonly SortedList<LineColumnKey, List<Diagnostic>> _diagnostics = [];
 	private readonly List<(LineColumnKey Key, Diagnostic Diagnostic)> _added = [];
-	private List<Diagnostic>? redirect;
+	private DiagnosticTarget target;
 	
 	public IDiagnosticGate? Gate { get; set; }
 	
@@ -23,10 +25,12 @@ public sealed class DiagnosticList : IEnumerable<Diagnostic>
 		AddRange(diagnostics);
 	}
 	
-	public List<Diagnostic>? Redirect(List<Diagnostic>? target)
+	public DiagnosticTarget Redirect(List<Diagnostic>? list) => Redirect(new DiagnosticTarget(null, list));
+	
+	public DiagnosticTarget Redirect(DiagnosticTarget next)
 	{
-		var previous = redirect;
-		redirect = target;
+		var previous = target;
+		target = next;
 		return previous;
 	}
 	
@@ -35,15 +39,20 @@ public sealed class DiagnosticList : IEnumerable<Diagnostic>
 		if (Gate?.Admit(diagnostic) == false)
 			return;
 		
-		if (redirect is { } target)
+		if (target != default)
 		{
-			target.Add(diagnostic);
+			target.Listener?.Invoke(diagnostic);
+			target.List?.Add(diagnostic);
 			return;
 		}
 		
-		Gate?.Record(diagnostic);
 		var key = new LineColumnKey(diagnostic.Line, diagnostic.Column);
-		_diagnostics.GetOrAdd(key).Add(diagnostic);
+		var bucket = _diagnostics.GetOrAdd(key);
+		if (bucket.Exists(added => ReferenceEquals(added, diagnostic)))
+			return;
+		
+		Gate?.Record(diagnostic);
+		bucket.Add(diagnostic);
 		_added.Add((key, diagnostic));
 		Count++;
 		
@@ -51,21 +60,21 @@ public sealed class DiagnosticList : IEnumerable<Diagnostic>
 			ErrorCount++;
 	}
 	
-	public int Mark => redirect?.Count ?? _added.Count;
+	public int Mark => target.List?.Count ?? _added.Count;
 	
 	public int CountErrorsSince(int mark) => ErrorsSince(mark).Count();
 	
 	public IEnumerable<Diagnostic> AddedSince(int mark) =>
-		(redirect ?? _added.Select(static added => added.Diagnostic)).Skip(mark);
+		(target.List ?? _added.Select(static added => added.Diagnostic)).Skip(mark);
 	
 	public IEnumerable<Diagnostic> ErrorsSince(int mark) =>
 		AddedSince(mark).Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
 	
 	public void Rollback(int mark)
 	{
-		if (redirect is { } target)
+		if (target.List is { } list)
 		{
-			target.RemoveRange(mark, target.Count - mark);
+			list.RemoveRange(mark, list.Count - mark);
 			return;
 		}
 		

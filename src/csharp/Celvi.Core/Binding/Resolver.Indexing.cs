@@ -37,22 +37,19 @@ public sealed partial class Resolver
 			case VarExpressionNode variable when CurrentResolutionContext.ResolveNear(variable.Identifier.Text) is
 				LocalVariableSymbol { Type: LoopItemType } local:
 				MarkUsed(local);
-				RecordName?.Invoke(variable.Identifier, local);
+				Record(variable.Identifier, local);
 				return local;
 			
 			case IndexerExpressionNode indexer:
-				var checkpoint = OpenCheckpoint();
-				if (VisitNode(indexer) is ResolvedVarExpressionNode
+				var tried = Ask(() => VisitNode(indexer));
+				if (tried.Value is not ResolvedVarExpressionNode
 				    {
 					    Symbol: LocalVariableSymbol { Type: LoopItemType } found
 				    })
-				{
-					Commit(checkpoint);
-					return found;
-				}
+					return null;
 				
-				Rollback(checkpoint);
-				return null;
+				Use(tried);
+				return found;
 			
 			default:
 				return null;
@@ -113,8 +110,6 @@ public sealed partial class Resolver
 			
 			_indexedItems[(owner, list, position)] = indexed = (loop, new(new(TokenType.Identifier, node.SourceLocation,
 				loop.VariableName), _typePool.CreateLoopVariableType(loop), false) { IsLoopBinding = true });
-			
-			Journal(() => _indexedItems.Remove((owner, list, position)));
 		}
 		
 		var (item, local) = indexed;
@@ -141,14 +136,11 @@ public sealed partial class Resolver
 	
 	private TypeSymbol? ResolveIndexedType(IndexerExpressionNode node)
 	{
-		var checkpoint = OpenCheckpoint();
-		if (VisitNode(node.Target) is not ResolvedTypeOfExpressionNode { Type: MetadataListType list } target)
-		{
-			Rollback(checkpoint);
+		var tried = Ask(() => VisitNode(node.Target));
+		if (tried.Value is not ResolvedTypeOfExpressionNode { Type: MetadataListType list } target)
 			return null;
-		}
 		
-		Commit(checkpoint);
+		Use(tried);
 		return ResolveIndexedItem(node, target, list) switch
 		{
 			ResolvedTypeOfExpressionNode { Described: TypeParameterSymbol item } when

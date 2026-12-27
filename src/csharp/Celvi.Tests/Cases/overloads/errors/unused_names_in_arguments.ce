@@ -1,0 +1,57 @@
+mod test
+
+Shape: enum
+{
+	Dot
+	Line(length: i32)
+}
+
+Holder[T]: rec
+{
+	value: T
+}
+
+take: fun(shape: Shape) -> i32 => 1
+take: fun(text: str) -> i32 => 2
+
+single: fun(shape: Shape) -> i32 => 3
+
+call: fun(shape: Shape, change: fun[i32 -> i32]) -> i32 => change(1)
+call: fun(text: str, change: fun[i64 -> i64]) -> i32 => 2
+
+first: fun -> i32
+{
+	val Dot = 5
+	ret single(Dot)
+}
+
+second: fun -> i32
+{
+	val Dot = 5
+	ret take(Dot)
+}
+
+third: fun -> i32
+{
+	val Dot = 5
+	ret call(Dot, fun(x) => x + 1)
+}
+
+fourth: fun -> i32
+{
+	val Dot = 5
+	val shapes: array[Shape, 2] = [Dot, Line(2)]
+	ret take(shapes[0])
+}
+
+fifth: fun -> i32
+{
+	val Dot = Shape.Line(2)
+	ret take(Dot)
+}
+
+main: fun -> i32
+{
+	val total = first() + second() + third() + fourth() + fifth()
+	ret missing
+}

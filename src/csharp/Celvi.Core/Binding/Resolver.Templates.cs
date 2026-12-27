@@ -181,25 +181,16 @@ public sealed partial class Resolver
 		}
 	}
 	
-	private void ExpandTemplates(IDeclarationNode owner, IDeclarationNode container)
-	{
-		var previous = Diagnostics.Redirect(Expansion.Diagnostics);
-		try
+	private void ExpandTemplates(IDeclarationNode owner, IDeclarationNode container) =>
+		Separate(Expansion.Diagnostics, () => InOwner(container, () =>
 		{
 			var context = WithTemplate(_signatures.MemberContexts[container] with { Diagnostics = Diagnostics }, owner);
-			var names = context.Template?.Binding ?? new TemplateBinding(_typePool);
-			var outer = Templates.Choices.GetValueOrDefault(owner, []);
-			InOwner(container, () =>
-			{
-				ExpandMembers(owner, Templates.Identities.GetValueOrDefault(owner, owner), context, names, outer);
-				return true;
-			});
-		}
-		finally
-		{
-			Diagnostics.Redirect(previous);
-		}
-	}
+			ExpandMembers(owner, Templates.Identities.GetValueOrDefault(owner, owner), context,
+				context.Template?.Binding ?? new TemplateBinding(_typePool),
+				Templates.Choices.GetValueOrDefault(owner, []));
+			
+			return true;
+		}));
 	
 	private void ExpandMembers(IDeclarationNode owner, IDeclarationNode identity, ResolutionContext context,
 		TemplateBinding names, ImmutableArray<TemplateChoice> outer)
@@ -537,43 +528,32 @@ public sealed partial class Resolver
 		if (isRereadingHeaders)
 			return;
 		
-		var errors = _typePool.TakeInstanceErrors(type);
-		if (errors.Count == 0)
-			return;
-		
-		Diagnostics.AddRange(errors.Select(error =>
-			new Diagnostic(DiagnosticSeverity.Error, location, error.Message)));
-		
-		Journal(() =>
-		{
-			foreach (var (form, message) in errors)
-				_typePool.AddInstanceError(type, form, message);
-		});
+		var errors = _typePool.GetInstanceErrors(type);
+		if (errors.Count > 0)
+			Note(new InstanceErrors(type, CurrentOwner, [
+				..errors.Select(error =>
+					new Diagnostic(DiagnosticSeverity.Error, location, error.Message))
+			]));
 	}
 	
 	public T Detach<T>(Func<T> resolve, IDeclarationNode? owner = null, List<Diagnostic>? errors = null)
 	{
 		var inference = (survey, settledTypes, settledSurvey);
 		var targets = (storeTarget, placeTarget);
-		var undo = (journal, openCheckpoints);
 		var outerNames = (expandingOwner, searchedName);
-		var capturedErrors = Diagnostics.Redirect(errors);
 		var capturedSignatureErrors = _signatures.Diagnostics.Redirect(errors);
 		(survey, settledTypes, settledSurvey) = (null, null, null);
 		(storeTarget, placeTarget) = (null, null);
-		(journal, openCheckpoints) = (null, 0);
 		(expandingOwner, searchedName) = (owner, null);
 		try
 		{
-			return _evaluator.Isolate(resolve);
+			return Separate(errors, () => _evaluator.Isolate(resolve));
 		}
 		finally
 		{
 			(survey, settledTypes, settledSurvey) = inference;
 			(storeTarget, placeTarget) = targets;
-			(journal, openCheckpoints) = undo;
 			(expandingOwner, searchedName) = outerNames;
-			Diagnostics.Redirect(capturedErrors);
 			_signatures.Diagnostics.Redirect(capturedSignatureErrors);
 		}
 	}
@@ -1186,18 +1166,17 @@ public sealed partial class Resolver
 		if (checkedCopy is not null)
 			return;
 		
-		var previous = Diagnostics.Redirect([]);
 		isRereadingHeaders = true;
-		try
+		var headers = Gather(() =>
 		{
 			foreach (var template in written.OfType<TemplateNode>())
 				ResolveTemplateHeader(template);
-		}
-		finally
-		{
-			isRereadingHeaders = false;
-			Diagnostics.Redirect(previous);
-		}
+			
+			return true;
+		});
+		
+		UseOnly(headers, static finding => finding is not FoundDiagnostic);
+		isRereadingHeaders = false;
 	}
 	
 	private void ResolveTemplateHeader(TemplateNode template)
@@ -1214,7 +1193,7 @@ public sealed partial class Resolver
 			
 			if (loop.BindsType)
 			{
-				RecordName?.Invoke(template.Binding.Value, loop.ItemType);
+				Record(template.Binding.Value, loop.ItemType);
 				context = context with
 				{
 					ScopedTypes = [..context.ScopedTypes.IsDefault ? [] : context.ScopedTypes, loop.ItemType]
@@ -1238,7 +1217,7 @@ public sealed partial class Resolver
 	}
 	
 	private ResolutionContext WithHeader(ResolutionContext context, TemplateBinding outer) =>
-		context with { Template = TemplateScope.Of(outer.Generic), GenericTypes = [], Diagnostics = Diagnostics };
+		context with { Template = TemplateScope.Of(outer.Generic), Diagnostics = Diagnostics };
 	
 	private readonly List<(TemplateNode Template, IDeclarationNode? Owner, Diagnostic Error)> _headerErrors = [];
 	
@@ -1268,10 +1247,7 @@ public sealed partial class Resolver
 		if (_templateLoops.TryGetValue(key, out var cached))
 			return cached;
 		
-		var errors = new List<Diagnostic>();
-		var previous = Diagnostics.Redirect(errors);
-		_resolutionContexts.Push(WithHeader(context, outer));
-		try
+		return _templateLoops[key] = ResolveHeader(template, key.Owner, WithHeader(context, outer), () =>
 		{
 			var source = CheckHeader(template, () => VisitNode(template.Source!, null),
 				new ResolvedInvalidExpressionNode(template.Source!, NativeSymbols.Invalid));
@@ -1282,22 +1258,25 @@ public sealed partial class Resolver
 					Diagnostics.Add(new(DiagnosticSeverity.Error, template.Source!.SourceLocation,
 						$"Cannot generate {DescribeGenerated(template)} from type '{source.Type.Name}'"));
 				
-				return _templateLoops[key] = null;
+				return null;
 			}
 			
 			if (DependsOnSelf(template, source))
-				return _templateLoops[key] = null;
+				return null;
 			
 			var loop = new MetadataLoop(list, template.Binding!.Value.Text) { View = ViewFields(list.Described) };
 			_fieldTypeLoops[loop.ItemType] = loop;
-			return _templateLoops[key] = loop;
-		}
-		finally
-		{
-			_resolutionContexts.Pop();
-			Diagnostics.Redirect(previous);
-			_headerErrors.AddRange(errors.Select(error => (template, key.Owner, error)));
-		}
+			return loop;
+		});
+	}
+	
+	private T ResolveHeader<T>(TemplateNode template, IDeclarationNode? owner, ResolutionContext context,
+		Func<T> resolve)
+	{
+		var errors = new List<Diagnostic>();
+		var result = Separate(errors, () => ResolveIn(context, resolve));
+		_headerErrors.AddRange(errors.Select(error => (template, owner, error)));
+		return result;
 	}
 	
 	private IResolvedExpressionNode GetTemplateCondition(TemplateNode template, ResolutionContext context,
@@ -1308,19 +1287,12 @@ public sealed partial class Resolver
 		if (_templateConditions.TryGetValue(key, out var condition))
 			return condition;
 		
-		var errors = new List<Diagnostic>();
-		var previous = Diagnostics.Redirect(errors);
-		_resolutionContexts.Push(WithHeader(context, outer));
-		condition = CheckHeader(template, () => VisitNode(syntax, NativeSymbols.Bool),
-			new ResolvedInvalidExpressionNode(syntax, NativeSymbols.Bool));
-		
-		if (DependsOnSelf(template, condition))
-			condition = new ResolvedInvalidExpressionNode(syntax, NativeSymbols.Bool);
-		
-		_resolutionContexts.Pop();
-		Diagnostics.Redirect(previous);
-		_headerErrors.AddRange(errors.Select(error => (template, key.Owner, error)));
-		return _templateConditions[key] = condition;
+		return _templateConditions[key] = ResolveHeader(template, key.Owner, WithHeader(context, outer), () =>
+		{
+			var invalid = new ResolvedInvalidExpressionNode(syntax, NativeSymbols.Bool);
+			var resolved = CheckHeader(template, () => VisitNode(syntax, NativeSymbols.Bool), invalid);
+			return DependsOnSelf(template, resolved) ? invalid : resolved;
+		});
 	}
 	
 	private bool DependsOnSelf(TemplateNode template, IResolvedExpressionNode header)

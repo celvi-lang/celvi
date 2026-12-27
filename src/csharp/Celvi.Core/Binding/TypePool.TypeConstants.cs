@@ -60,7 +60,4 @@ public sealed partial class TypePool
 		list.Add(use);
 		return true;
 	}
-	
-	public void RemoveTypeConstantUse(FunctionSymbol function, TypeConstantUse use) =>
-		_typeConstantUses.GetValueOrDefault(function)?.Remove(use);
 }

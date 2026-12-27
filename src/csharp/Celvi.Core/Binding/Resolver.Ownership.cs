@@ -135,7 +135,8 @@ public sealed partial class Resolver
 				op.SourceLocation));
 		
 		if (owner is not null)
-			AddAtomicRequirement(owner, new((TypeParameterSymbol)type, operation, op.Text, op.SourceLocation));
+			Note(new AtomicRequest(owner,
+				new((TypeParameterSymbol)type, operation, op.Text, op.SourceLocation)));
 		
 		var amount = VisitNode(node.Value!, amountType);
 		return new ResolvedAtomicExpressionNode(access, node.Ordering, pointer, operation, null, amount, type, node);

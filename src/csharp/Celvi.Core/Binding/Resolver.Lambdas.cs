@@ -1,5 +1,6 @@
 ﻿using System.Collections.Immutable;
 using Celvi.Core.Binding.Nodes;
+using Celvi.Core.Collections;
 using Celvi.Core.Symbols;
 using Celvi.Core.Syntax.Nodes;
 using Celvi.Core.Text;
@@ -72,37 +73,41 @@ public sealed partial class Resolver
 			if (node.ExpressionBody is not { } probe)
 				return Error(node, "Cannot infer the return type", null);
 			
-			var checkpoint = OpenCheckpoint();
-			var probed = EnterLambda(outer, CreateLambdaInfo(node, outer, types, NativeSymbols.Void, takesVariadic));
-			var value = AsPlace(MaterializeAsDefault(VisitNode(probe, null)));
-			ExitLambda(probed);
-			Rollback(checkpoint);
-			returnType = value.Type;
+			var probed = FindFrame(node, outer, types,
+				IsKnown(target!.ReturnType, open) ? target.ReturnType : NativeSymbols.Void, takesVariadic);
+			
+			returnType = Ask(() => ResolveInLambda(probed,
+				() => AsPlace(MaterializeAsDefault(VisitNode(probe, null))))).Value.Type;
 		}
 		
-		var info = CreateLambdaInfo(node, outer, types, returnType, takesVariadic);
+		foreach (var parameter in node.Parameters)
+			RejectBuiltInName(parameter.Identifier);
+		
+		var frame = FindFrame(node, outer, types, returnType, takesVariadic);
+		var info = frame.Info;
 		var isInvalid = returnType is InvalidType || types.Any(static type => type is InvalidType);
 		if (!resolveBody)
 			return isInvalid ? new ResolvedInvalidExpressionNode(node, expected) : CreateLambdaGroup(info, node);
 		
-		var frame = EnterLambda(outer, info);
-		IResolvedNode body = node.ExpressionBody is { } expression
-			? VisitNode(returnType == NativeSymbols.Void
+		var body = Gather(() => ResolveInLambda(frame, () => VisitNode(node.ExpressionBody is { } expression
+			? returnType == NativeSymbols.Void
 				? new ExpressionStatementNode(expression) { DiscardsValue = true }
-				: new ExpressionStatementNode(new ReturnExpressionNode(expression.SourceLocation, expression)))
-			: VisitNode(node.BlockBody!);
+				: new ExpressionStatementNode(new ReturnExpressionNode(expression.SourceLocation, expression))
+			: node.BlockBody!)));
 		
-		ExitLambda(frame);
-		var function = new ResolvedFunctionNode(info, body, info.Symbol.Syntax);
-		_lambdas.Add(function);
-		Journal(() => _lambdas.Remove(function));
+		Note(new ResolvedFunctionNode(info, Use(body), info.Symbol.Syntax));
 		if (isInvalid)
 			return new ResolvedInvalidExpressionNode(node, expected);
 		
-		if (frame.Captures.Count == 0)
+		var captures = body.Findings.Find<CaptureUse>()
+			.Where(capture => capture.Frame == frame)
+			.FirstOfEach(static capture => capture.Binding)
+			.OrderBy(static capture => GetDeclarationStart(capture.Binding))
+			.ToList();
+		
+		if (captures.Count == 0)
 			return CreateLambdaGroup(info, node);
 		
-		var captures = frame.Captures.OrderBy(static capture => GetDeclarationStart(capture.Binding)).ToList();
 		info.Symbol.Captures = [..captures.Select(static capture => capture.Binding)];
 		var type = _typePool.GetClosureType(info,
 			[..captures.Select(static capture => ((PointerType)capture.Binding.Type).BaseType)],
@@ -189,12 +194,31 @@ public sealed partial class Resolver
 	private static bool IsKnown(TypeSymbol type, IReadOnlyCollection<TypeParameterSymbol>? open) =>
 		open is null || !TypePool.FindTypeParameters(type).Any(open.Contains);
 	
+	private LambdaFrame FindFrame(LambdaExpressionNode node, ResolutionContext outer, TypeSymbol[] types,
+		TypeSymbol returnType, bool takesVariadic)
+	{
+		var key = (node, _typePool.GetFunctionType(false, types, returnType, false, takesVariadic), outer);
+		if (keptAnswers.Lambdas.TryGetValue(key, out var known))
+			return known;
+		
+		var info = CreateLambdaInfo(node, outer, types, returnType, takesVariadic);
+		var created = new LambdaFrame(info, outer);
+		created.Context = outer with
+		{
+			ContainingFunction = info,
+			LocalScope = info.Scope,
+			InlineReturn = null,
+			Capture = name => outer.ResolveNear(name) is LocalVariableSymbol or ParameterSymbol or CapturedSymbol
+				? new CapturedSymbol(name, created)
+				: null
+		};
+		
+		return keptAnswers.Lambdas[key] = created;
+	}
+	
 	private FunctionInfo CreateLambdaInfo(LambdaExpressionNode node, ResolutionContext outer,
 		IReadOnlyList<TypeSymbol> types, TypeSymbol returnType, bool takesVariadic)
 	{
-		foreach (var parameter in node.Parameters)
-			RejectBuiltInName(parameter.Identifier);
-		
 		var parameters = node.Parameters
 			.Select(static parameter => new ParameterSymbol(parameter.Identifier))
 			.ToList();
@@ -205,7 +229,6 @@ public sealed partial class Resolver
 			TypeParameters = outer.ContainingFunction?.Symbol.TypeParameters ?? GetEnclosingTypeParameters(outer)
 		};
 		
-		Journal(() => lambdaCount--);
 		var signature = new FunctionSignature(types, returnType, hasVariadicParameter: takesVariadic);
 		symbol.QualifiedName = outer.Qualify(symbol);
 		var (mangledName, mangledBase) = outer.Mangle(symbol, signature);
@@ -213,7 +236,6 @@ public sealed partial class Resolver
 			{ MangledBase = mangledBase };
 		
 		_signatures.AddLambda(info);
-		Journal(() => _signatures.RemoveLambda(info));
 		return info;
 	}
 	
@@ -223,27 +245,12 @@ public sealed partial class Resolver
 		..context.TypeParameters.IsDefault ? [] : context.TypeParameters
 	];
 	
-	private LambdaFrame EnterLambda(ResolutionContext outer, FunctionInfo info)
+	private T ResolveInLambda<T>(LambdaFrame frame, Func<T> resolve)
 	{
-		var frame = new LambdaFrame(outer, Containment?.EnterLambda());
-		_resolutionContexts.Push(outer with
-		{
-			ContainingFunction = info,
-			LocalScope = info.Scope,
-			InlineReturn = null,
-			Capture = name => (Symbol?)frame.Bindings.GetValueOrDefault(name) ??
-			                  (outer.ResolveNear(name) is LocalVariableSymbol or ParameterSymbol or CapturedSymbol
-				                  ? new CapturedSymbol(name, frame)
-				                  : null)
-		});
-		
-		return frame;
-	}
-	
-	private void ExitLambda(LambdaFrame frame)
-	{
-		_resolutionContexts.Pop();
-		Containment?.ExitLambda(frame.Holder);
+		var holder = Containment?.EnterLambda();
+		var result = ResolveIn(frame.Context, resolve);
+		Containment?.ExitLambda(holder);
+		return result;
 	}
 	
 	private IResolvedExpressionNode ResolveCapture(VarExpressionNode node, CapturedSymbol symbol)
@@ -266,9 +273,6 @@ public sealed partial class Resolver
 	{
 		var frame = symbol.Frame;
 		var name = symbol.Name;
-		if (frame.Bindings.TryGetValue(name, out var existing))
-			return existing;
-		
 		var captured = symbol.Outer is CapturedSymbol outer ? Capture(outer, node) : symbol.Outer as VariableSymbol;
 		if (captured is null)
 			return null;
@@ -279,21 +283,16 @@ public sealed partial class Resolver
 			return null;
 		}
 		
-		var binding = new LocalVariableSymbol(node.Identifier, _typePool.GetPointerType(GetValueType(captured)!), false)
-		{
-			IsAlias = true,
-			IsMutBinding = IsWritable(captured),
-			Captured = captured
-		};
+		if (!frame.Bindings.TryGetValue(name, out var binding))
+			frame.Bindings[name] = binding = new(node.Identifier,
+				_typePool.GetPointerType(GetValueType(captured)!), false)
+			{
+				IsAlias = true,
+				IsMutBinding = IsWritable(captured),
+				Captured = captured
+			};
 		
-		frame.Bindings[name] = binding;
-		frame.Captures.Add((binding, node));
-		Journal(() =>
-		{
-			frame.Bindings.Remove(name);
-			frame.Captures.RemoveAt(frame.Captures.Count - 1);
-		});
-		
+		Note(new CaptureUse(frame, binding, node));
 		return binding;
 	}
 	

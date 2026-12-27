@@ -1,4 +1,5 @@
 ﻿using System.Collections.Immutable;
+using System.Diagnostics.CodeAnalysis;
 using Celvi.Core.Binding.Constants;
 using Celvi.Core.Binding.Nodes;
 using Celvi.Core.Collections;
@@ -17,7 +18,9 @@ public sealed class InlineDeclaration(ResolutionContext context)
 	public ResolutionContext Context { get; } = context;
 }
 
-public readonly struct ResolutionContext
+[SuppressMessage("ReSharper", "TypeWithSuspiciousEqualityIsUsedInRecord.Global",
+	Justification = "Contexts are the same only when they share their lists")]
+public readonly record struct ResolutionContext
 {
 	public FileSymbol File { get; init; }
 	public TypeSymbol? ContainingType { get; init; }
@@ -31,8 +34,8 @@ public readonly struct ResolutionContext
 	public ErrorContainment? Containment { get; init; }
 	public Func<IExpressionNode, ResolutionContext, TypeSymbol?, Constant?>? EvaluateConstant { get; init; }
 	public Func<IExpressionNode, ResolutionContext, ValueParameterUse?>? FindValueParameterUse { get; init; }
-	public Dictionary<IndexerExpressionNode, TypeSymbol?>? GenericTypes { get; init; }
-	public Action<Action>? RecordUndo { get; init; }
+	public Func<IndexerExpressionNode, Func<TypeSymbol?>, TypeSymbol?>? KeepType { get; init; }
+	public Action<SizeCheck>? NoteSizeCheck { get; init; }
 	public ImmutableArray<TypeParameterSymbol> TypeParameters { get; init; }
 	public IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol>? TypeNarrowings { get; init; }
 	public ImmutableArray<TypeParameterSymbol> ScopedTypes { get; init; }
@@ -64,12 +67,14 @@ public readonly struct ResolutionContext
 	public Action<ResolutionContext, TypeSymbol, SourceLocation>? TrackInstance { get; init; }
 	public Action<Token, Symbol>? RecordName { get; init; }
 	public Action<LocalVariableSymbol>? MarkUsed { get; init; }
-	public HashSet<SourceLocation>? UsedTestNames { get; init; }
+	public Action<SourceLocation>? MarkTestNameUsed { get; init; }
 	public Func<ListedInstance, TypeSymbol?>? ResolveListedInstance { get; init; }
 	public Func<IndexerExpressionNode, TypeSymbol?>? ResolveIndexedType { get; init; }
 	public Func<IndexerExpressionNode, LocalVariableSymbol?>? FindIndexedItem { get; init; }
 	public CompletionProbe? Probe { get; init; }
 	public InlineReturn? InlineReturn { get; init; }
+	
+	public override int GetHashCode() => HashCode.Combine(ContainingFunction?.Symbol, LocalScope);
 	
 	public string Mangle(Symbol symbol) => Mangling.Mangle(symbol, Modules, GetQualifiers());
 	
@@ -162,19 +167,19 @@ public readonly struct ResolutionContext
 			return discard;
 		
 		var symbol = Resolve(name.Text);
-		MarkTestNameUsed(name);
+		FindTestName(name);
 		return Record(name, symbol);
 	}
 	
-	private void MarkTestNameUsed(Token name)
+	private void FindTestName(Token name)
 	{
-		if (UsedTestNames is null || LocalScope?.Resolve(name.Text) is not null)
+		if (MarkTestNameUsed is null || LocalScope?.Resolve(name.Text) is not null)
 			return;
 		
 		var scoped = ScopedTypes.IsDefault ? null : ScopedTypes.LastOrDefault(scoped => scoped.Name == name.Text);
 		if ((scoped ?? Template?.FindBound(name.Text)) is TypeParameterSymbol { Definition: { } definition } &&
 		    definition.SourceLocation != name.SourceLocation)
-			UsedTestNames.Add(definition.SourceLocation);
+			MarkTestNameUsed(definition.SourceLocation);
 	}
 	
 	public Symbol? ResolveAll(Token name) => Record(name, ResolveAll(name.Text));
@@ -1614,19 +1619,17 @@ public readonly struct ResolutionContext
 	
 	private TypeSymbol? TryResolveGenericType(IndexerExpressionNode node)
 	{
-		if (GenericTypes?.TryGetValue(node, out var cached) == true)
-			return cached;
-		
+		var context = this;
+		return KeepType is null ? ResolveGenericType(node) : KeepType(node, () => context.ResolveGenericType(node));
+	}
+	
+	private TypeSymbol? ResolveGenericType(IndexerExpressionNode node)
+	{
 		var result = ResolveGenericExpression(node);
 		if (result is not null and not InvalidType && node.Target is VarExpressionNode { Identifier: var name } &&
 		    NativeSymbols.FindGeneric(name.Text) is not null)
 			Record(name, result);
 		
-		if (GenericTypes is not { } genericTypes)
-			return result;
-		
-		genericTypes[node] = result;
-		RecordUndo?.Invoke(() => genericTypes.Remove(node));
 		return result;
 	}
 	
@@ -1809,12 +1812,9 @@ public readonly struct ResolutionContext
 		return type;
 	}
 	
-	private void AddSizeCheck(TypeSymbol type, SourceLocation location)
-	{
-		var checks = TypePool.SizeChecks;
-		checks.Add((type, location, ContainingFunction?.Symbol, Containment?.Current ?? default));
-		RecordUndo?.Invoke(() => checks.RemoveAt(checks.Count - 1));
-	}
+	private void AddSizeCheck(TypeSymbol type, SourceLocation location) =>
+		(NoteSizeCheck ?? TypePool.SizeChecks.Add).Invoke(new(type, location, ContainingFunction?.Symbol,
+			Containment?.Current ?? default));
 	
 	public TypeSymbol ResolveTypeExpression(IExpressionNode expression) =>
 		CheckTypeExpression(expression, TryResolveExpressionAsType(expression));

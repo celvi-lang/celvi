@@ -38,19 +38,19 @@ public sealed partial class Resolver
 	{
 		Containment?.Enter(function.Syntax);
 		using var frame = new ErrorContainment.Scope(Containment);
-		var mark = Diagnostics.Mark;
-		var node = function.Syntax is ConstructorNode constructor
+		var answer = Gather(() => function.Syntax is ConstructorNode constructor
 			? ResolveFunction(function, constructor, constructor.Body)
-			: ResolveFunction(function, function.Syntax, ((FunctionNode)function.Syntax).Body);
+			: ResolveFunction(function, function.Syntax, ((FunctionNode)function.Syntax).Body));
 		
+		var node = Use(answer);
 		if (function.IsConstant)
 		{
 			var isConstant = new ConstantBodyChecker(_typePool, Diagnostics).Check(node);
-			return new(node, isConstant && Diagnostics.CountErrorsSince(mark) == 0);
+			return new(node, isConstant && !answer.HasErrors);
 		}
 		
 		var checker = new ConstantBodyChecker(_typePool, new DiagnosticList());
 		var isValid = checker.CheckDefault(node, function.Trait!);
-		return new(node, isValid && Diagnostics.CountErrorsSince(mark) == 0) { Problem = checker.FirstError };
+		return new(node, isValid && !answer.HasErrors) { Problem = checker.FirstError };
 	}
 }

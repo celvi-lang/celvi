@@ -29,8 +29,10 @@ public sealed partial class TypePool
 	public void AddInstanceError(TypeSymbol type, SourceLocation form, string message) =>
 		Open.Report(() => _instanceErrors.GetOrAdd(type).Add((form, message)));
 	
-	public IReadOnlyList<(SourceLocation Form, string Message)> TakeInstanceErrors(TypeSymbol type) =>
-		_instanceErrors.Remove(type, out var errors) ? errors : [];
+	public IReadOnlyList<(SourceLocation Form, string Message)> GetInstanceErrors(TypeSymbol type) =>
+		_instanceErrors.GetValueOrDefault(type, []);
+	
+	public bool TakeInstanceErrors(TypeSymbol type) => _instanceErrors.Remove(type);
 	
 	public List<Diagnostic> TakeInstanceErrors()
 	{

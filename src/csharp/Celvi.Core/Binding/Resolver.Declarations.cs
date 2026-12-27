@@ -45,14 +45,14 @@ public sealed partial class Resolver
 		EvaluateConstant = EvaluateConstant,
 		FindValueParameterUse = FindValueParameterUse,
 		MarkUsed = MarkUsed,
-		UsedTestNames = _signatures.UsedTestNames,
+		MarkTestNameUsed = definition => Note(new TestNameUse(definition)),
 		ResolveListedInstance = ResolveListedInstance,
 		ResolveIndexedType = ResolveIndexedType,
 		FindIndexedItem = FindItemVariable,
-		GenericTypes = [],
-		RecordUndo = Journal,
+		KeepType = KeepType,
+		NoteSizeCheck = check => Note(check),
 		TrackInstance = TrackTypeInstance,
-		RecordName = RecordName,
+		RecordName = _recordName is null ? null : Record,
 		Probe = Probe
 	};
 	

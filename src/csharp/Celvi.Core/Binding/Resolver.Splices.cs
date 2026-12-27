@@ -3,7 +3,6 @@ using Celvi.Core.Binding.Nodes;
 using Celvi.Core.Symbols;
 using Celvi.Core.Syntax.Nodes;
 using Celvi.Core.Text;
-using Celvi.Diagnostics;
 
 namespace Celvi.Core.Binding;
 
@@ -164,12 +163,9 @@ public sealed partial class Resolver
 			CloseParen = node.CloseParen
 		};
 		
-		var captured = new List<Diagnostic>();
-		var previous = Diagnostics.Redirect(captured);
-		Visit(call);
-		Diagnostics.Redirect(previous);
-		return new ResolvedLiteralExpressionNode(NativeSymbols.Bool,
-			captured.All(static diagnostic => diagnostic.Severity != DiagnosticSeverity.Error), node);
+		var fit = Ask(() => Visit(call));
+		UseNames(fit);
+		return new ResolvedLiteralExpressionNode(NativeSymbols.Bool, !fit.HasErrors, node);
 	}
 	
 	private (SpliceGroup, IExpressionNode)? FindFit(IResolvedExpressionNode test) => test is

@@ -165,11 +165,11 @@ public sealed partial class Resolver
 	
 	private void RecordCallees(IExpressionNode target, IEnumerable<FunctionSymbol> functions)
 	{
-		if (RecordName is not { } record || FindCallName(target) is not { } name)
+		if (_recordName is null || FindCallName(target) is not { } name)
 			return;
 		
 		foreach (var function in functions.ToOrderedSet())
-			record(name, function);
+			Record(name, function);
 	}
 	
 	private static Token? FindCallName(IExpressionNode target) => target switch
@@ -327,18 +327,11 @@ public sealed partial class Resolver
 		var failures = new List<List<Diagnostic>>();
 		foreach (var candidate in shaped)
 		{
-			var trial = OpenCheckpoint();
-			var result = ResolveCall(node, functionName, [candidate], receiver, typeArguments);
-			var errors = trial.Redirections
-				.SelectMany(static redirection => redirection.Captured)
-				.Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
-				.ToList();
-			
-			Rollback(trial);
-			if (errors.Count == 0 && !IsInvalid(result))
+			var answer = Ask(() => ResolveCall(node, functionName, [candidate], receiver, typeArguments));
+			if (!answer.HasErrors && !IsInvalid(answer.Value))
 				succeeded.Add(candidate);
 			else
-				failures.Add(errors);
+				failures.Add([..answer.Findings.Errors]);
 		}
 		
 		if (succeeded.Count > 0)

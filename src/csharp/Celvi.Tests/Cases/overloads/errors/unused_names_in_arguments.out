@@ -1,0 +1,66 @@
+Hint at unused_names_in_arguments.ce:5:2
+4 │ {
+5 │     Dot
+        ╘═╛ 'Dot' doesn't match {camelCase}
+
+Hint at unused_names_in_arguments.ce:6:2
+5 │ Dot
+6 │ Line(length: i32)
+    ╘══╛ 'Line' doesn't match {camelCase}
+
+Hint at unused_names_in_arguments.ce:24:6
+23 │ {
+24 │     val Dot = 5
+             ╘═╛ 'Dot' doesn't match {camelCase}
+
+Hint at unused_names_in_arguments.ce:24:6
+23 │ {
+24 │     val Dot = 5
+             ╘═╛ 'Dot' is never used
+
+Hint at unused_names_in_arguments.ce:30:6
+29 │ {
+30 │     val Dot = 5
+             ╘═╛ 'Dot' doesn't match {camelCase}
+
+Hint at unused_names_in_arguments.ce:30:6
+29 │ {
+30 │     val Dot = 5
+             ╘═╛ 'Dot' is never used
+
+Hint at unused_names_in_arguments.ce:36:6
+35 │ {
+36 │     val Dot = 5
+             ╘═╛ 'Dot' doesn't match {camelCase}
+
+Hint at unused_names_in_arguments.ce:36:6
+35 │ {
+36 │     val Dot = 5
+             ╘═╛ 'Dot' is never used
+
+Hint at unused_names_in_arguments.ce:42:6
+41 │ {
+42 │     val Dot = 5
+             ╘═╛ 'Dot' doesn't match {camelCase}
+
+Hint at unused_names_in_arguments.ce:42:6
+41 │ {
+42 │     val Dot = 5
+             ╘═╛ 'Dot' is never used
+
+Hint at unused_names_in_arguments.ce:49:6
+48 │ {
+49 │     val Dot = Shape.Line(2)
+             ╘═╛ 'Dot' doesn't match {camelCase}
+
+Error at unused_names_in_arguments.ce:50:11
+49 │ val Dot = Shape.Line(2)
+50 │ ret take(Dot)
+              ╘═╛ 'Dot' is ambiguous
+
+Error at unused_names_in_arguments.ce:56:6
+55 │ val total = first() + second() + third() + fourth() + fifth()
+56 │ ret missing
+         ╘═════╛ Symbol 'missing' not found in this scope
+
+[compilation failed]

@@ -185,6 +185,7 @@ public sealed class Compilation
 		return new(path, file, _names.GetValueOrDefault(path, []), signatures.FindFunctionInfo,
 			signatures.FindGlobalInfo, signatures.DescribeTypeConstant, typePool.GetCaseValue, signatures.FindImports,
 			typePool.FoldFunction, _phases.Resolver.FindSignatureExpressions(path),
+			_phases.Resolver.FindTriedNames(path),
 			property => typePool.TryGetTypeOfMember(property, out var type) ? type : null);
 	}
 	

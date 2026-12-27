@@ -15,8 +15,6 @@ public sealed partial class TypePool
 	
 	public void KeepSignature(FunctionInfo info) => _signatures.Keep(info.Symbol, info);
 	
-	public void ForgetSignature(FunctionSymbol function) => _signatures.Forget(function);
-	
 	private FunctionInfo Instantiate((FunctionSymbol Function, ImmutableArray<TypeSymbol> Arguments) use) =>
 		use.Arguments.IsEmpty
 			? GetSignature(use.Function)

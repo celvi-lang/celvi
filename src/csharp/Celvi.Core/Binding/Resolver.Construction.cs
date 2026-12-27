@@ -104,17 +104,16 @@ public sealed partial class Resolver
 				CreateShape(new ConversionCallable(info, record), GetOpenTypeParameters(info)))
 		];
 		
-		var checkpoint = OpenCheckpoint();
-		var first = argument is ArrayExpressionNode ? VisitHinted(argument, record) : null;
-		var args = ResolveArguments(Unspread(node.Arguments), shapes, out var isAmbiguous, Succeeds, null, first);
+		var isAmbiguous = false;
+		var tried = Ask(() => ResolveArguments(Unspread(node.Arguments), shapes, out isAmbiguous, Succeeds, null,
+			argument is ArrayExpressionNode ? VisitHinted(argument, record) : null));
+		
+		var args = tried.Value;
 		var conversions = FindConversionCallables(args, record);
 		if (conversions.Length == 0)
-		{
-			Rollback(checkpoint);
 			return null;
-		}
 		
-		Commit(checkpoint);
+		Use(tried);
 		if (isAmbiguous)
 			return Error(node, $"Conversion to '{record.Name}' is ambiguous", record, node);
 		

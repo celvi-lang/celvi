@@ -274,13 +274,11 @@ public sealed partial class Resolver
 			IsAlias = !isCopy && !IsInvalid(subjectType)
 		};
 		
-		var checkpoint = OpenCheckpoint();
-		var resolved = ResolveExpected(NativeSymbols.Bool,
-			() => ResolvePatternTest(syntax, ResolveSymbolValue(syntax.Value!, subject)));
+		var answer = Gather(() => ResolveExpected(NativeSymbols.Bool,
+			() => ResolvePatternTest(syntax, ResolveSymbolValue(syntax.Value!, subject))));
 		
-		var hasErrors = checkpoint.HasErrors;
-		Commit(checkpoint);
-		if (IsInvalid(resolved) || hasErrors)
+		var resolved = Use(answer);
+		if (IsInvalid(resolved) || answer.HasErrors)
 			return null;
 		
 		if (syntax.Kind != PatternKind.Range && subjectType is FloatType or UntypedFloatType &&
@@ -622,12 +620,11 @@ public sealed partial class Resolver
 		{
 			foreach (var binding in sameName)
 			{
-				if (!_repeatedBindings.Add(binding))
-					continue;
+				if (!_repeatedBindings.TryGetValue(binding, out var error))
+					_repeatedBindings[binding] = error = new(DiagnosticSeverity.Error,
+						binding.Identifier.SourceLocation, $"'{binding.Name}' is bound more than once");
 				
-				Journal(() => _repeatedBindings.Remove(binding));
-				Diagnostics.Add(new(DiagnosticSeverity.Error, binding.Identifier.SourceLocation,
-					$"'{binding.Name}' is bound more than once"));
+				Diagnostics.Add(error);
 			}
 		}
 	}

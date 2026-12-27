@@ -16,19 +16,18 @@ public sealed partial class Resolver
 		while (local.Captured is LocalVariableSymbol captured)
 			local = captured;
 		
-		UsedLocals.Add(local);
+		Note(local);
 	}
 	
 	private void TrackFunctionUse(FunctionInfo info, IExpressionNode syntax)
 	{
 		MarkUsed(info.Symbol);
-		if ((!_signatures.IsLocal(info.Symbol) || info.File?.Module != CurrentResolutionContext.File.Module) &&
-		    _importedFunctions.TryAdd(info.Symbol, info))
-			Journal(() => _importedFunctions.Remove(info.Symbol));
+		if (!_signatures.IsLocal(info.Symbol) || info.File?.Module != CurrentResolutionContext.File.Module)
+			Note(info);
 		
 		if (!info.TypeArguments.IsDefaultOrEmpty)
-			AddGenericUse(new(FindGenericCaller(CurrentResolutionContext), info.Symbol, info.TypeArguments,
-				syntax.SourceLocation));
+			Note(new GenericUse(FindGenericCaller(CurrentResolutionContext), info.Symbol, info.TypeArguments,
+				syntax.SourceLocation) { ErrorOwner = CurrentOwner });
 		
 		if (FindGenericCaller(CurrentResolutionContext) is not { } caller || info.TypeArguments.IsDefaultOrEmpty)
 			return;
@@ -149,55 +148,8 @@ public sealed partial class Resolver
 			RecordInstantiations(function, function.TypeParameters, signature.ReturnType, returnType.SourceLocation);
 	}
 	
-	private void AddInstantiation(Instantiation instantiation)
-	{
-		_instantiations.Add(instantiation with { ErrorOwner = CurrentOwner });
-		Journal(() => _instantiations.RemoveAt(_instantiations.Count - 1));
-	}
-	
-	private void Journal(Action undo) => journal?.Add(undo);
-	
-	private Checkpoint OpenCheckpoint()
-	{
-		journal ??= [];
-		openCheckpoints++;
-		var redirects = new[] { Diagnostics, CurrentResolutionContext.Diagnostics }
-			.ToOrderedSet()
-			.Select(static list =>
-			{
-				var captured = new List<Diagnostic>();
-				return new Redirection(list, list.Redirect(captured), captured);
-			})
-			.ToList();
-		
-		return new(journal.Count, redirects);
-	}
-	
-	private void Commit(Checkpoint checkpoint)
-	{
-		Close(checkpoint);
-		foreach (var redirection in checkpoint.Redirections)
-			redirection.List.AddRange(redirection.Captured);
-	}
-	
-	private void Rollback(Checkpoint checkpoint)
-	{
-		var entries = journal!;
-		for (var i = entries.Count - 1; i >= checkpoint.JournalLength; i--)
-			entries[i]();
-		
-		entries.RemoveRange(checkpoint.JournalLength, entries.Count - checkpoint.JournalLength);
-		Close(checkpoint);
-	}
-	
-	private void Close(Checkpoint checkpoint)
-	{
-		foreach (var redirection in Enumerable.Reverse(checkpoint.Redirections))
-			redirection.List.Redirect(redirection.Previous);
-		
-		if (--openCheckpoints == 0)
-			journal = null;
-	}
+	private void AddInstantiation(Instantiation instantiation) =>
+		Note(instantiation with { ErrorOwner = CurrentOwner });
 	
 	private static bool Mentions(TypeSymbol type, TypeParameterSymbol parameter) => type switch
 	{

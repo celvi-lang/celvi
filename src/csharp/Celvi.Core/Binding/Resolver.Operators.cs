@@ -300,17 +300,15 @@ public sealed partial class Resolver
 			var isConjunction = op.Type == TokenType.OpAmpersandAmpersand;
 			var isDisjunction = op.Type == TokenType.OpBarBar;
 			IResolvedExpressionNode left, right;
-			var leftTrial = OpenCheckpoint();
-			left = AsPlace(VisitOperand(node.Left, candidates, 0));
-			if (!isConjunction && left is ResolvedInvalidExpressionNode { NeedsTargetType: true })
+			var tried = node.Left is CallExpressionNode ? Ask(VisitLeft) : Gather(VisitLeft);
+			if (!isConjunction && tried.Value is ResolvedInvalidExpressionNode { NeedsTargetType: true })
 			{
-				Rollback(leftTrial);
 				right = AsPlace(VisitOperand(node.Right, candidates, 1));
-				left = AsPlace(VisitPeerOperand(node.Left, () => VisitOperand(node.Left, candidates, 0), right.Type));
+				left = AsPlace(VisitPeerOperand(node.Left, VisitLeft, right.Type));
 			}
 			else
 			{
-				Commit(leftTrial);
+				left = AsPlace(Use(tried));
 				right = isConjunction || isDisjunction
 					? AsPlace(WithNarrowings(left, isConjunction,
 						() => VisitInScope(node.Right, GetBindings(left, isConjunction))))
@@ -327,6 +325,8 @@ public sealed partial class Resolver
 			return isConjunction && result is ResolvedInvalidExpressionNode invalid
 				? invalid.With(bindings: [..GetTrueBindings(left), ..GetTrueBindings(right)])
 				: result;
+			
+			IResolvedExpressionNode VisitLeft() => VisitOperand(node.Left, candidates, 0);
 		}
 	}
 	

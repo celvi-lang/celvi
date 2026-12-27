@@ -81,7 +81,7 @@ public sealed partial class Resolver
 		var resolutionContext = CurrentResolutionContext;
 		if (FindLocal(target.Type, memberName) is FieldSymbol local)
 		{
-			RecordName?.Invoke(node.Member, local);
+			Record(node.Member, local);
 			return new ResolvedAccessExpressionNode(target, local, resolutionContext.Narrow(GetMemberType(local)),
 				node);
 		}
@@ -96,7 +96,7 @@ public sealed partial class Resolver
 		{
 			var functions = FindFunctions(target.Type, memberName);
 			foreach (var function in functions)
-				RecordName?.Invoke(node.Member, function.Function);
+				Record(node.Member, function.Function);
 			
 			return Retain(target, Error(node, functions switch
 			{
@@ -246,11 +246,11 @@ public sealed partial class Resolver
 	public IResolvedExpressionNode Visit(InterpolatedStringExpressionNode node) =>
 		new ResolvedInterpolatedStringExpressionNode(node.Values.Select(value => VisitNode(value, null)), node);
 	
-	private IResolvedExpressionNode FoldInterpolation(ResolvedInterpolatedStringExpressionNode node)
+	private IResolvedExpressionNode FoldInterpolation(ResolvedInterpolatedStringExpressionNode node) =>
+		AskOnce(_foldedStrings, node, () => FoldHoles(node));
+	
+	private IResolvedExpressionNode FoldHoles(ResolvedInterpolatedStringExpressionNode node)
 	{
-		if (_foldedStrings.TryGetValue(node, out var folded))
-			return folded;
-		
 		if (node.Values.FirstOrDefault(static value => value.Type is NeverType) is { } endless)
 			return endless;
 		
@@ -283,7 +283,7 @@ public sealed partial class Resolver
 			texts.Add(syntax.Segments[i + 1]);
 		}
 		
-		return _foldedStrings[node] = isValid
+		return isValid
 			? JoinParts(node, segments, texts, parts)
 			: new ResolvedInvalidExpressionNode(syntax);
 	}
@@ -312,11 +312,11 @@ public sealed partial class Resolver
 			                               type.Value));
 	}
 	
-	private IResolvedExpressionNode CreateTemplate(ResolvedInterpolatedStringExpressionNode node, FStrType type)
+	private IResolvedExpressionNode CreateTemplate(ResolvedInterpolatedStringExpressionNode node, FStrType type) =>
+		AskOnce(_templates, (node, type), () => ConvertHoles(node, type));
+	
+	private IResolvedExpressionNode ConvertHoles(ResolvedInterpolatedStringExpressionNode node, FStrType type)
 	{
-		if (_templates.TryGetValue((node, type), out var existing))
-			return existing;
-		
 		var syntax = node.Interpolation;
 		var values = new List<IResolvedExpressionNode>(node.Values.Length);
 		foreach (var hole in node.Values)
@@ -339,12 +339,9 @@ public sealed partial class Resolver
 			texts.Add(syntax.Segments[i + 1]);
 		}
 		
-		IResolvedExpressionNode template = values.Count == node.Values.Length
+		return values.Count == node.Values.Length
 			? new ResolvedFStrExpressionNode(type, texts, values, null, syntax)
 			: new ResolvedInvalidExpressionNode(syntax, type);
-		
-		_templates[(node, type)] = template;
-		return template;
 	}
 	
 	private ResolvedFStrExpressionNode CreateTextTemplate(IResolvedExpressionNode text, FStrType type) =>
@@ -497,11 +494,11 @@ public sealed partial class Resolver
 		var named = new List<Symbol>();
 		var parts = new List<IResolvedExpressionNode>();
 		var defined = IsDefinedName(node.Name, named, parts);
-		if (RecordName is { } record && FindNamedToken(node.Name) is { } token)
+		if (FindNamedToken(node.Name) is { } token)
 		{
 			foreach (var symbol in named.SelectMany(static symbol =>
 				         symbol is AmbiguousSymbol ambiguous ? ambiguous.Candidates : [symbol]))
-				record(token, symbol);
+				Record(token, symbol);
 		}
 		
 		if (!defined)

@@ -51,6 +51,7 @@ public sealed class SemanticModel
 		Func<FileSymbol, ImportEnvironment?>? imports = null,
 		Func<FunctionSymbol, Constant?>? foldedFunctions = null,
 		IEnumerable<IResolvedExpressionNode>? signatureExpressions = null,
+		IEnumerable<(Token Name, Symbol Symbol)>? triedNames = null,
 		Func<PropertySymbol, TypeSymbol?>? propertyTypes = null)
 	{
 		_propertyTypes = propertyTypes;
@@ -66,7 +67,11 @@ public sealed class SemanticModel
 		if (file is not null)
 			Walk(file);
 		
-		WalkSignatureExpressions(signatureExpressions ?? []);
+		AddMissing(() =>
+		{
+			foreach (var expression in signatureExpressions ?? [])
+				Walk(expression);
+		});
 		
 		var named = new OrderedDictionary<SourceLocation, List<Symbol>>();
 		foreach (var (name, symbol) in names)
@@ -84,6 +89,12 @@ public sealed class SemanticModel
 		foreach (var (location, symbols) in named)
 			Add(location, symbols[0], string.Join('\n', symbols.Select(symbol => DescribeNamed(symbol, functions))),
 				symbols.Skip(1));
+		
+		AddMissing(() =>
+		{
+			foreach (var (name, symbol) in triedNames ?? [])
+				Add(name, symbol, DescribeNamed(symbol, functions));
+		});
 		
 		var declared = new Dictionary<Symbol, string>(ReferenceEqualityComparer.Instance);
 		foreach (var reference in _references)
@@ -220,13 +231,11 @@ public sealed class SemanticModel
 			Add(name.SourceLocation, symbol, description);
 	}
 	
-	private void WalkSignatureExpressions(IEnumerable<IResolvedExpressionNode> expressions)
+	private void AddMissing(Action add)
 	{
 		var known = _references.Select(static reference => reference.Location).ToHashSet();
 		var start = _references.Count;
-		foreach (var expression in expressions)
-			Walk(expression);
-		
+		add();
 		var added = _references.Skip(start).Where(reference => known.Add(reference.Location)).ToList();
 		_references.RemoveRange(start, _references.Count - start);
 		_references.AddRange(added);

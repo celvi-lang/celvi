@@ -95,10 +95,26 @@ public sealed partial class Resolver
 		if (statics.Length == 0 || node.Arguments.Any(static argument => argument is SpreadExpressionNode))
 			return RequireTypeArguments(definition, access.Target);
 		
-		var trial = OpenCheckpoint();
-		var args = node.Arguments.Select(argument => VisitNode(argument, null)).ToArray();
 		var failures = new List<Diagnostic>();
 		var location = access.Target.SourceLocation;
+		var owners = Ask(() => FindStaticOwners(node, definition, statics, location, failures)).Value;
+		if (owners is [var only])
+			return only;
+		
+		Diagnostics.Add(owners is []
+			? failures.FirstOrDefault() ?? ResolutionContext.ReportGenericArgumentCount(location, definition)
+			: new(DiagnosticSeverity.Error, access.Member.SourceLocation, $"Call to '{GetName(access)}' is ambiguous"));
+		
+		foreach (var argument in node.Arguments)
+			VisitNode(argument, NativeSymbols.Invalid);
+		
+		return null;
+	}
+	
+	private List<NamedTypeSymbol> FindStaticOwners(CallExpressionNode node, NamedTypeSymbol definition,
+		IEnumerable<MethodSymbol> statics, SourceLocation location, List<Diagnostic> failures)
+	{
+		var args = node.Arguments.Select(argument => VisitNode(argument, null)).ToArray();
 		var owners = new List<NamedTypeSymbol>();
 		foreach (var method in statics)
 		{
@@ -117,18 +133,7 @@ public sealed partial class Resolver
 				owners.Add(owner);
 		}
 		
-		Rollback(trial);
-		if (owners is [var only])
-			return only;
-		
-		Diagnostics.Add(owners is []
-			? failures.FirstOrDefault() ?? ResolutionContext.ReportGenericArgumentCount(location, definition)
-			: new(DiagnosticSeverity.Error, access.Member.SourceLocation, $"Call to '{GetName(access)}' is ambiguous"));
-		
-		foreach (var argument in node.Arguments)
-			VisitNode(argument, NativeSymbols.Invalid);
-		
-		return null;
+		return owners;
 	}
 	
 	private IResolvedExpressionNode VisitStaticCall(CallExpressionNode node, AccessExpressionNode access,
@@ -199,7 +204,7 @@ public sealed partial class Resolver
 		MarkUsed(use.Constant);
 		if (!Templates.IsForm(use.Constant.Syntax) && TypePool.ContainsTypeParameters(use) &&
 		    FindGenericCaller(CurrentResolutionContext) is { } caller)
-			AddTypeConstantUse(caller, use);
+			Note(new TypeConstantRequest(caller, use));
 		
 		if (_typePool.GetTypeConstant(use).Fault is not null)
 			return Error(node, $"'{use.Owner.Name}.{use.Constant.Name}' has no constant value", CurrentTargetType);

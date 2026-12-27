@@ -26,7 +26,7 @@ public sealed partial class Resolver
 		{
 			symbol = (symbol as ModulePathSymbol)?.Children.GetValueOrDefault(part.Text);
 			if (symbol is not null)
-				RecordName?.Invoke(part, symbol);
+				Record(part, symbol);
 		}
 		
 		if (symbol is not ModulePathSymbol path)
@@ -59,7 +59,7 @@ public sealed partial class Resolver
 		    CurrentResolutionContext.Template?.Resolve(name.Text) is not TypeParameterSymbol templated)
 			return null;
 		
-		RecordName?.Invoke(name, templated);
+		Record(name, templated);
 		return templated;
 	}
 	
@@ -72,7 +72,7 @@ public sealed partial class Resolver
 		    } property)
 			return Error(node, DescribeMissingMember(target.Type, name), CurrentTargetType, node.Member.SourceLocation);
 		
-		RecordName?.Invoke(node.Member, property);
+		Record(node.Member, property);
 		RecordLoopVariable(node.Target, target);
 		
 		if (target.Type is LoopItemType { Loop: var used } &&
@@ -314,7 +314,7 @@ public sealed partial class Resolver
 		
 		var bindsType = loop.BindsType;
 		if (bindsType)
-			RecordName?.Invoke(node.Binding, loop.ItemType);
+			Record(node.Binding, loop.ItemType);
 		
 		return new(bindsType ? null : variable, (body, label, index) =>
 			new ResolvedMetadataLoopStatementNode(loop, variable, body, label, node) { Index = index })
@@ -406,7 +406,7 @@ public sealed partial class Resolver
 			return null;
 		
 		MarkUsed(local);
-		RecordName?.Invoke(variable, local);
+		Record(variable, local);
 		if (ResolveInstantiationArguments(info.Loop, resolveArguments()) is not { } instantiation)
 			return NativeSymbols.Invalid;
 		
@@ -885,6 +885,6 @@ public sealed partial class Resolver
 		    {
 			    Symbol: LocalVariableSymbol local
 		    })
-			RecordName?.Invoke(variable.Identifier, local);
+			Record(variable.Identifier, local);
 	}
 }

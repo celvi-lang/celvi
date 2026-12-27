@@ -13,6 +13,12 @@ public sealed partial class Resolver
 	
 	private void MarkUsed(Symbol? symbol)
 	{
+		if (symbol is FunctionSymbol or MethodSymbol or GlobalSymbol or AmbiguousSymbol)
+			Note(symbol);
+	}
+	
+	private void MarkDeclarationUsed(Symbol symbol)
+	{
 		switch (symbol)
 		{
 			case FunctionSymbol function:
@@ -29,7 +35,7 @@ public sealed partial class Resolver
 			
 			case AmbiguousSymbol ambiguous:
 				foreach (var candidate in ambiguous.Candidates)
-					MarkUsed(candidate);
+					MarkDeclarationUsed(candidate);
 				
 				break;
 		}

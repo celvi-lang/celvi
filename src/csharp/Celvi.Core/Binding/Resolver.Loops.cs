@@ -110,11 +110,9 @@ public sealed partial class Resolver
 		if (bounds.All(static bound => bound.Type == NativeSymbols.Char))
 			return NativeSymbols.Char;
 		
-		var trial = OpenCheckpoint();
-		var sums = ResolveCallable(_operatorRegistry.GetBinaryCandidates(TokenType.OpPlus), [..bounds],
-			MaterializationMode.Overload);
+		var sums = Ask(() => ResolveCallable(_operatorRegistry.GetBinaryCandidates(TokenType.OpPlus), [..bounds],
+			MaterializationMode.Overload)).Value;
 		
-		Rollback(trial);
 		return sums is { HasResult: true, IsAmbiguous: false } &&
 		       sums[0].Callable.ParameterTypes is [var left, var right] && left == right
 			? left
@@ -187,15 +185,11 @@ public sealed partial class Resolver
 			value = ResolveLambda(lambda, function);
 		else
 		{
-			var trial = OpenCheckpoint();
-			value = VisitNode(maker, null);
-			if (value.Type is not (FunctionType or FunctionGroupType or ClosureType))
-			{
-				Rollback(trial);
+			var tried = Ask(() => VisitNode(maker, null));
+			if (tried.Value.Type is not (FunctionType or FunctionGroupType or ClosureType))
 				return null;
-			}
 			
-			Commit(trial);
+			value = Use(tried);
 		}
 		
 		var make = value.Type is ClosureType && _typePool.IsCallableAs(value.Type, function)

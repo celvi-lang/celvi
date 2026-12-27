@@ -22,11 +22,10 @@ public sealed partial class Resolver
 		return [..roots.Select(root => InOwner(root.Owner, () => CreateOpenCopy(root)))];
 	}
 	
-	private OpenCopy CreateOpenCopy(OpenRoot root)
+	private OpenCopy CreateOpenCopy(OpenRoot root) => Separate(Templates.Diagnostics, () =>
 	{
 		var outer = Expansion;
 		var expansion = Expansion = new();
-		var previous = Diagnostics.Redirect(Templates.Diagnostics);
 		var template = root.Choices[^1].Template;
 		var context = root.Context with { Diagnostics = Diagnostics };
 		var names = BindChoice(context, root.Choices[^1], root.Names);
@@ -34,7 +33,6 @@ public sealed partial class Resolver
 		ExpandCopy(template, template, context with { Template = TemplateScope.Of(names) }, names, root.Choices,
 			output);
 		
-		Diagnostics.Redirect(previous);
 		var copy = new OpenCopy(root)
 		{
 			Members = [..output.Members],
@@ -48,7 +46,7 @@ public sealed partial class Resolver
 		Expansion = outer;
 		Keep(expansion);
 		return copy;
-	}
+	});
 	
 	private void Register(object declaration, OpenCopy copy)
 	{

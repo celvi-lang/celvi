@@ -24,9 +24,6 @@ public sealed partial class TypePool
 		return true;
 	}
 	
-	public void RemoveAtomicRequirement(FunctionSymbol function, AtomicRequirement requirement) =>
-		_atomicRequirements.GetValueOrDefault(function)?.Remove(requirement);
-	
 	public TypeSymbol? FindAtomicAmountType(BinaryOperation operation, TypeSymbol type) => OperatorRegistry
 		.GetBinaryCandidates(GetCompoundOperator(operation))
 		.OfType<NativeImpl>()

@@ -71,11 +71,8 @@ public sealed partial class Resolver
 	private ResolvedInvalidExpressionNode RecordFailedPanic(PanicExpressionNode node, FunctionSymbol[] forms,
 		ResolvedInvalidExpressionNode result)
 	{
-		if (RecordName is { } record)
-		{
-			foreach (var form in forms)
-				record(node.Keyword, form);
-		}
+		foreach (var form in forms)
+			Record(node.Keyword, form);
 		
 		return result;
 	}
@@ -145,12 +142,11 @@ public sealed partial class Resolver
 		var argument = new ResolvedVarExpressionNode(
 			new LocalVariableSymbol(syntax.Identifier, NativeSymbols.Str, false), NativeSymbols.Str, syntax);
 		
-		var checkpoint = OpenCheckpoint();
-		var call = ResolvePanicCall(GetPanicForm(functions, takesMessage),
-			takesMessage ? [argument, argument] : [argument],
-			syntax, out isAmbiguous);
+		var isTied = false;
+		var call = Ask(() => ResolvePanicCall(GetPanicForm(functions, takesMessage),
+			takesMessage ? [argument, argument] : [argument], syntax, out isTied)).Value;
 		
-		Rollback(checkpoint);
+		isAmbiguous = isTied;
 		return call?.Function.Symbol;
 	}
 	
@@ -264,6 +260,7 @@ public sealed partial class Resolver
 			return null;
 		
 		_signatures.AddLambda(info);
+		_signatures.UseLambda(info);
 		var body = new ResolvedExpressionStatementNode(call, new ExpressionStatementNode(syntax));
 		return (info, new ResolvedFunctionNode(info, body, target.Syntax));
 	}

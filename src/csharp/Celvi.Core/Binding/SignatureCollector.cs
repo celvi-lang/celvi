@@ -328,19 +328,11 @@ public sealed partial class SignatureCollector : IDeclarations
 	{
 		_lambdas.Add(info.Symbol);
 		_typePool.KeepSignature(info);
-		_builder.Functions[info.Symbol] = info;
 		for (var i = 0; i < info.Symbol.Parameters.Length; i++)
 			_builder.VariableTypes[info.Symbol.Parameters[i]] = info.Signature.ParameterTypes[i];
 	}
 	
-	public void RemoveLambda(FunctionInfo info)
-	{
-		_lambdas.Remove(info.Symbol);
-		_typePool.ForgetSignature(info.Symbol);
-		_builder.Functions.Remove(info.Symbol);
-		foreach (var parameter in info.Symbol.Parameters)
-			_builder.VariableTypes.Remove(parameter);
-	}
+	public void UseLambda(FunctionInfo info) => _builder.Functions[info.Symbol] = info;
 	
 	public ImportEnvironment GetImports(FileSymbol file) => _builder.ImportEnvironments[file];
 	
@@ -480,6 +472,12 @@ public sealed partial class SignatureCollector : IDeclarations
 		}
 	}
 	
+	private static Func<IndexerExpressionNode, Func<TypeSymbol?>, TypeSymbol?> KeepTypes()
+	{
+		var types = new Dictionary<IndexerExpressionNode, TypeSymbol?>();
+		return (node, resolve) => types.TryGetValue(node, out var type) ? type : types[node] = resolve();
+	}
+	
 	private void RegisterFile(FileNode node)
 	{
 		var file = (FileSymbol)_symbolTable.DeclarationSymbols[node];
@@ -493,9 +491,9 @@ public sealed partial class SignatureCollector : IDeclarations
 			Containment = Containment,
 			EvaluateConstant = EvaluateConstant,
 			FindValueParameterUse = FindValueParameterUse,
-			GenericTypes = [],
+			KeepType = KeepTypes(),
 			DeferConstraintCheck = DeferConstraintCheck,
-			UsedTestNames = UsedTestNames,
+			MarkTestNameUsed = definition => UsedTestNames.Add(definition),
 			RecordName = RecordName,
 			Probe = Probe
 		};

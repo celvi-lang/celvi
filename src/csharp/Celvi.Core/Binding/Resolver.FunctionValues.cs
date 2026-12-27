@@ -185,8 +185,8 @@ public sealed partial class Resolver
 	
 	private ResolvedInvalidExpressionNode RejectNamedValue(IExpressionNode node, Symbol symbol, string message)
 	{
-		if (RecordName is { } record && FindCallName(node) is { } name)
-			record(name, symbol);
+		if (FindCallName(node) is { } name)
+			Record(name, symbol);
 		
 		return Error(node, message, CurrentTargetType);
 	}

@@ -97,7 +97,7 @@ public sealed partial class Resolver
 			return null;
 		
 		MarkUsed(local);
-		RecordName?.Invoke(token, local);
+		Record(token, local);
 		RejectConstantPattern(pattern);
 		if (IsInLambda(loop, node, local.Name))
 			return new ResolvedInvalidExpressionNode(node, NativeSymbols.Bool);

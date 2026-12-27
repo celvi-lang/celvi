@@ -1,0 +1,53 @@
+mod test
+
+ext printf: fun(format: cstr, ...) -> i32
+
+Code: rec
+{
+	value: i32
+}
+
+Holder[T]: rec
+{
+	value: T
+	of: fun(value: T) -> Holder[T] => Holder[T](value)
+}
+
+Pair[T]: rec
+{
+	value: T
+}
+
+Link: rec
+{
+	value: i32
+	new: op(value: i32)
+	{
+		self.value = value
+	}
+	of: fun(link: Link) -> Link => Link(link.value + 1)
+	of: fun(value: i32) -> Link => Link(value)
+	next: fun(self) -> Link => Link(self.value + 1)
+}
+
+twice: fun(value: i32) -> i32 => value + 1
+twice: fun(value: i64) -> i64 => value + 2
+
+run: fun(f: fun[i32 -> i32], value: i32) -> i32 => f(value) + 1
+run: fun(f: fun[i64 -> i64], value: i64) -> i64 => f(value) + 2
+
+main: fun -> i32
+{
+	val fields = Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Code]]]]]]]]]]]]]]]]]]]]]]]](Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Code]]]]]]]]]]]]]]]]]]]]]]](Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Code]]]]]]]]]]]]]]]]]]]]]](Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Code]]]]]]]]]]]]]]]]]]]]](Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Code]]]]]]]]]]]]]]]]]]]](Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Code]]]]]]]]]]]]]]]]]]](Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Code]]]]]]]]]]]]]]]]]](Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Code]]]]]]]]]]]]]]]]](Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Code]]]]]]]]]]]]]]]](Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Code]]]]]]]]]]]]]]](Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Code]]]]]]]]]]]]]](Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Code]]]]]]]]]]]]](Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Code]]]]]]]]]]]](Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Code]]]]]]]]]]](Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Code]]]]]]]]]](Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Code]]]]]]]]](Pair[Pair[Pair[Pair[Pair[Pair[Pair[Pair[Code]]]]]]]](Pair[Pair[Pair[Pair[Pair[Pair[Pair[Code]]]]]]](Pair[Pair[Pair[Pair[Pair[Pair[Code]]]]]](Pair[Pair[Pair[Pair[Pair[Code]]]]](Pair[Pair[Pair[Pair[Code]]]](Pair[Pair[Pair[Code]]](Pair[Pair[Code]](Pair[Code](Code(1)))))))))))))))))))))))))
+	val statics = Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Code(2)))))))))))))))))))))))))))))))
+	val links = Link.of(Link.of(Link.of(Link.of(Link.of(Link.of(Link.of(Link.of(Link.of(Link.of(Link.of(Link.of(Link.of(Link.of(Link.of(Link.of(Link.of(Link.of(Link.of(Link.of(Link.of(Link.of(Link.of(Link.of(Link.of(Link.of(Link.of(Link.of(Link.of(Link.of(1))))))))))))))))))))))))))))))
+	val overloads = twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(1))))))))))))))))))))))))))))))
+	val wide: i64 = twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(1))))))))))))))))))))))))))))))
+	val chained = Link(1).next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next()
+	val lambdas: i32 = run(fun(n9) => run(fun(n8) => run(fun(n7) => run(fun(n6) => run(fun(n5) => run(fun(n4) => run(fun(n3) => run(fun(n2) => run(fun(n1) => run(fun(n0) => n0, 1), 1), 1), 1), 1), 1), 1), 1), 1), 1)
+	val rows = [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[7]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]
+	val cell = rows[0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0]
+	printf("%d %d\n", fields.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value, statics.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value)
+	printf("%d %d %lld %d %d %d\n", links.value, overloads, wide, chained.value, lambdas, cell)
+	ret 0
+}

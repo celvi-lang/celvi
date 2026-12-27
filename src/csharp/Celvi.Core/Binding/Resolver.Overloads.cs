@@ -516,7 +516,9 @@ public sealed partial class Resolver
 		if (target is EnumSymbol enumType && ChooseCase(enumType, caseName) != CaseChoice.Symbol)
 			return (IsViableCase(enumType, caseName) ? 0 : 1, null);
 		
-		return caseName.Symbol is null ? (int.MaxValue, null) : MatchArg(GetFallback(caseName), target, mode);
+		return caseName.Symbol is null
+			? (int.MaxValue, null)
+			: MatchArg(Ask(() => GetFallback(caseName)).Value, target, mode);
 	}
 	
 	private static bool IsTemplateSource(TypeSymbol source, TypeSymbol target) =>

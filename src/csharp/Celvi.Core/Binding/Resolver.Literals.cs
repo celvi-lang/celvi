@@ -170,16 +170,8 @@ public sealed partial class Resolver
 	
 	private IResolvedExpressionNode? TryResolveAs(IExpressionNode syntax, TypeSymbol type)
 	{
-		var checkpoint = OpenCheckpoint();
-		var value = VisitNode(syntax, type);
-		if (!checkpoint.HasErrors && value.Type == type)
-		{
-			Commit(checkpoint);
-			return value;
-		}
-		
-		Rollback(checkpoint);
-		return null;
+		var tried = Ask(() => VisitNode(syntax, type));
+		return !tried.HasErrors && tried.Value.Type == type ? Use(tried) : null;
 	}
 	
 	private IResolvedExpressionNode MaterializeAsDefault(IResolvedExpressionNode node)
@@ -350,7 +342,7 @@ public sealed partial class Resolver
 	
 	private IResolvedExpressionNode ResolveMatchOnce(ResolvedMatchExpressionNode match, TypeSymbol? target,
 		bool isCoerced, Func<IResolvedExpressionNode> resolve) => survey is { } activeSurvey
-		? ResolveOnce(activeSurvey.Matches, (match, target, isCoerced), resolve)
+		? AskOnce(activeSurvey.Matches, (match, target, isCoerced), resolve)
 		: resolve();
 	
 	private static List<IResolvedExpressionNode> FindResults(IResolvedExpressionNode value)

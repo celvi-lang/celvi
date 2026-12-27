@@ -120,6 +120,8 @@ public sealed partial class Resolver
 		if (condition is null)
 			return resolve();
 		
+		var outerTests = heldTests;
+		heldTests = new(condition, holds, outerTests);
 		var tests = FindHeldTests(condition, holds).ToList();
 		var narrowings = tests.OfType<ResolvedIsExpressionNode>()
 			.Select(static test => test.Pattern)
@@ -249,6 +251,7 @@ public sealed partial class Resolver
 		}
 		finally
 		{
+			heldTests = outerTests;
 			if (scoped)
 				_resolutionContexts.Pop();
 			

@@ -32,13 +32,18 @@ public sealed partial class Resolver : IStatementNodeVisitor<IResolvedStatementN
 	}
 	
 	public ImmutableArray<ImportExpression> ProjectImports { get; init; } = [];
-	public Action<Token, Symbol>? RecordName { get; init; }
+	
+	public Action<Token, Symbol>? RecordName
+	{
+		init => _recordName = value;
+	}
 	
 	private const int UserConversionCost = 100;
 	
 	private static readonly NativeConversion _boolPromotion =
 		new(NativeSymbols.Bool, NativeSymbols.Int32, ConversionKind.Implicit, 0);
 	
+	private readonly Action<Token, Symbol>? _recordName;
 	private readonly SymbolTable _symbolTable;
 	private readonly SignatureCollector _signatures;
 	private readonly ConstantEvaluator _evaluator;
@@ -63,10 +68,17 @@ public sealed partial class Resolver : IStatementNodeVisitor<IResolvedStatementN
 		new(ReferenceEqualityComparer.Instance);
 	
 	private readonly List<IResolvedExpressionNode[]?> _callArguments = [];
-	private readonly HashSet<LocalVariableSymbol> _repeatedBindings = [];
-	private readonly Dictionary<ResolvedCaseNameExpressionNode, IResolvedExpressionNode> _caseNameFallbacks = [];
-	private readonly Dictionary<ResolvedInterpolatedStringExpressionNode, IResolvedExpressionNode> _foldedStrings = [];
-	private readonly Dictionary<(IResolvedExpressionNode, FStrType), IResolvedExpressionNode> _templates = [];
+	private readonly Dictionary<LocalVariableSymbol, Diagnostic> _repeatedBindings = [];
+	
+	private readonly Dictionary<ResolvedCaseNameExpressionNode, Answer<IResolvedExpressionNode>>
+		_caseNameFallbacks = [];
+	
+	private readonly Dictionary<ResolvedInterpolatedStringExpressionNode, Answer<IResolvedExpressionNode>>
+		_foldedStrings = [];
+	
+	private readonly Dictionary<(ResolvedInterpolatedStringExpressionNode, FStrType), Answer<IResolvedExpressionNode>>
+		_templates = [];
+	
 	private readonly ExtSignatureTypes _extSignatureTypes;
 	private readonly List<IResolvedExpressionNode> _visited = [];
 	private readonly TypeInference _inference;
@@ -75,8 +87,6 @@ public sealed partial class Resolver : IStatementNodeVisitor<IResolvedStatementN
 	private readonly List<ResolvedFunctionNode> _lambdas = [];
 	private readonly HashSet<IExpressionNode> _resolvingFallbacks = [];
 	private IExpressionNode? storeTarget;
-	private List<Action>? journal;
-	private int openCheckpoints;
 	private int lambdaCount;
 	private LocalSurvey? survey;
 	private IReadOnlyDictionary<ISyntaxNode, Expectation>? settledTypes;
@@ -84,7 +94,7 @@ public sealed partial class Resolver : IStatementNodeVisitor<IResolvedStatementN
 	private IExpressionNode? placeTarget;
 	private ResolutionContext CurrentResolutionContext => _resolutionContexts.Peek();
 	private Scope CurrentScope => CurrentResolutionContext.LocalScope ?? Scope.Empty;
-	private bool reportedNesting;
+	private Diagnostic? nestingError;
 	
 	private Expectation CurrentExpectation => _expectations.TryPeek(out var top) ? top : new(null, false);
 	private TypeSymbol? CurrentTargetType => CurrentExpectation is { IsHint: false, Type: var type } ? type : null;
@@ -114,7 +124,7 @@ public sealed partial class Resolver : IStatementNodeVisitor<IResolvedStatementN
 	
 	private IResolvedExpressionNode KeepSignatureExpression(IExpressionNode syntax, IResolvedExpressionNode resolved)
 	{
-		if (RecordName is not null)
+		if (_recordName is not null)
 			_signatureExpressions[syntax] = resolved;
 		
 		return resolved;
@@ -152,14 +162,11 @@ public sealed partial class Resolver : IStatementNodeVisitor<IResolvedStatementN
 	
 	public ValueParameterUse? FindValueParameterUse(IExpressionNode expression, ResolutionContext context)
 	{
-		_resolutionContexts.Push(context);
-		var checkpoint = OpenCheckpoint();
-		var result = VisitNode(expression, null);
-		Rollback(checkpoint);
-		_resolutionContexts.Pop();
-		return FindProjection(result) is { } projection
+		var answer = ResolveIn(context, () => Ask(() => VisitNode(expression, null)));
+		UseNames(answer);
+		return FindProjection(answer.Value) is { } projection
 			? new(false, "", projection)
-			: FindValueParameterUse(result, true);
+			: FindValueParameterUse(answer.Value, true);
 	}
 	
 	private TypeParameterSymbol? FindProjection(IResolvedExpressionNode node) => node is ResolvedVarExpressionNode
@@ -198,12 +205,13 @@ public sealed partial class Resolver : IStatementNodeVisitor<IResolvedStatementN
 	
 	private IResolvedDeclarationNode VisitNode(IDeclarationNode node)
 	{
-		var outerNesting = reportedNesting;
-		reportedNesting = false;
+		var outerNesting = nestingError;
+		nestingError = null;
 		Containment?.Enter(node);
 		var result = ((IDeclarationNodeVisitor<IResolvedDeclarationNode>)this).Visit(node);
 		Containment?.Exit();
-		reportedNesting = outerNesting;
+		nestingError = outerNesting;
+		ForgetAnswers();
 		return result;
 	}
 	
@@ -218,24 +226,18 @@ public sealed partial class Resolver : IStatementNodeVisitor<IResolvedStatementN
 		Containment?.Enter(node);
 		var visited = _visited.Count;
 		var result = ((IStatementNodeVisitor<IResolvedStatementNode>)this).Visit(node);
-		if (RecordName is not null && result is ResolvedInvalidStatementNode invalid && _visited.Count > visited)
+		if (_recordName is not null && result is ResolvedInvalidStatementNode invalid && _visited.Count > visited)
 			result = new ResolvedInvalidStatementNode(invalid.Syntax)
 				{ Parts = [..invalid.Parts, .._visited.Skip(visited)] };
 		
 		_visited.RemoveRange(visited, _visited.Count - visited);
 		Containment?.Exit();
+		ForgetAnswers();
 		return result;
 	}
 	
-	private void ReportNesting(SourceLocation location)
-	{
-		if (reportedNesting)
-			return;
-		
-		Diagnostics.Add(new(DiagnosticSeverity.Error, location, "Nesting is too deep"));
-		reportedNesting = true;
-		Journal(() => reportedNesting = false);
-	}
+	private void ReportNesting(SourceLocation location) =>
+		Diagnostics.Add(nestingError ??= new(DiagnosticSeverity.Error, location, "Nesting is too deep"));
 	
 	private IResolvedExpressionNode VisitNode(IExpressionNode node) => VisitNode(node, null);
 	
@@ -252,7 +254,7 @@ public sealed partial class Resolver : IStatementNodeVisitor<IResolvedStatementN
 		IResolvedExpressionNode result;
 		try
 		{
-			result = ((IExpressionNodeVisitor<IResolvedExpressionNode>)this).Visit(node);
+			result = VisitOnce(node);
 			if (result.Type == NativeSymbols.Void)
 				result = ReportVoidValue(result, targetType);
 			else if (FindUnknownResult(node) is { } unknown)
@@ -270,7 +272,7 @@ public sealed partial class Resolver : IStatementNodeVisitor<IResolvedStatementN
 	
 	private IResolvedExpressionNode KeepVisitedParts(IResolvedExpressionNode result, int visited)
 	{
-		if (RecordName is null)
+		if (_recordName is null)
 			return result;
 		
 		if (result is ResolvedInvalidExpressionNode { Parts.IsEmpty: true } invalid && _visited.Count > visited)
@@ -298,7 +300,7 @@ public sealed partial class Resolver : IStatementNodeVisitor<IResolvedStatementN
 	{
 		_expectations.Push(new(null, false));
 		var visited = _visited.Count;
-		var result = KeepVisitedParts(((IExpressionNodeVisitor<IResolvedExpressionNode>)this).Visit(node), visited);
+		var result = KeepVisitedParts(VisitOnce(node), visited);
 		_expectations.Pop();
 		return result is ResolvedInterpolatedStringExpressionNode ? MaterializeAsDefault(result) : result;
 	}
@@ -486,37 +488,18 @@ public sealed partial class Resolver : IStatementNodeVisitor<IResolvedStatementN
 		TypeSymbol? ReturnType
 	);
 	
-	private sealed class LambdaFrame(ResolutionContext outer, IStatementNode? holder)
+	private sealed class LambdaFrame(FunctionInfo info, ResolutionContext outer)
 	{
+		public FunctionInfo Info { get; } = info;
 		public ResolutionContext Outer { get; } = outer;
-		public IStatementNode? Holder { get; } = holder;
+		public ResolutionContext Context { get; set; }
 		public Dictionary<string, LocalVariableSymbol> Bindings { get; } = [];
-		public List<(LocalVariableSymbol Binding, VarExpressionNode Use)> Captures { get; } = [];
 	}
 	
 	private sealed class CapturedSymbol(string name, LambdaFrame frame) : Symbol(name)
 	{
 		public LambdaFrame Frame { get; } = frame;
 		public Symbol? Outer => Frame.Outer.ResolveNear(Name);
-	}
-	
-	private readonly record struct Redirection
-	(
-		DiagnosticList List,
-		List<Diagnostic>? Previous,
-		List<Diagnostic> Captured
-	);
-	
-	private sealed class Checkpoint(int journalLength, List<Redirection> redirections)
-	{
-		public int JournalLength { get; } = journalLength;
-		public List<Redirection> Redirections { get; } = redirections;
-		
-		public bool HasErrors => FindError() is not null;
-		
-		public Diagnostic? FindError() => Redirections
-			.SelectMany(static redirection => redirection.Captured)
-			.FirstOrDefault(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
 	}
 	
 	private readonly record struct TypeArgumentList

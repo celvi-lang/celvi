@@ -12,8 +12,7 @@ public sealed partial class TypePool
 	public ConversionTable ConversionTable { get; }
 	public OperatorRegistry OperatorRegistry { get; } = new();
 	
-	public List<(TypeSymbol Type, SourceLocation Location, FunctionSymbol? Owner, ErrorContainment.Owner ErrorOwner)>
-		SizeChecks { get; } = [];
+	public List<SizeCheck> SizeChecks { get; } = [];
 	
 	public Dictionary<FunctionSymbol, List<(TypeSymbol Type, SourceLocation Location)>> GenericSizeChecks { get; } = [];
 	

@@ -142,14 +142,16 @@ public sealed partial class Resolver
 	private ImmutableArray<IResolvedExpressionNode> ResolveAbandonedParts(CallExpressionNode node,
 		IResolvedExpressionNode[]? arguments)
 	{
-		var trial = OpenCheckpoint();
-		var parts = new List<IResolvedExpressionNode>();
-		if (node.Target is AccessExpressionNode { Target: var receiver })
-			parts.Add(VisitNode(receiver, null));
+		var parts = Ask(ImmutableArray<IResolvedExpressionNode> () =>
+		[
+			..node.Target is AccessExpressionNode { Target: var receiver }
+				? [VisitNode(receiver, null)]
+				: (IResolvedExpressionNode[])[],
+			..arguments ?? node.Arguments.Select(argument => VisitNode(argument, NativeSymbols.Invalid))
+		]);
 		
-		parts.AddRange(arguments ?? node.Arguments.Select(argument => VisitNode(argument, NativeSymbols.Invalid)));
-		Rollback(trial);
-		return [..parts.Where(static part => part is not ResolvedInvalidExpressionNode { Parts.IsEmpty: true })];
+		UseNames(parts);
+		return [..parts.Value.Where(static part => part is not ResolvedInvalidExpressionNode { Parts.IsEmpty: true })];
 	}
 	
 	private IResolvedExpressionNode VisitCall(CallExpressionNode node)

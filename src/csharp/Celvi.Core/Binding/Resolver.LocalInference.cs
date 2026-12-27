@@ -16,18 +16,19 @@ public sealed partial class Resolver
 		if (survey is not null || settledTypes is not null)
 			return resolve();
 		
-		var checkpoint = OpenCheckpoint();
 		var activeSurvey = survey = new LocalSurvey();
-		var surveyed = resolve();
+		var surveyed = Gather(resolve);
 		survey = null;
-		if (activeSurvey.IsSettled)
-		{
-			Commit(checkpoint);
-			return surveyed;
-		}
+		var hasOpenRows = activeSurvey.SawOpenRow && surveyed.Findings.Find<CaseRow>()
+			.GroupBy(static row => row.Row)
+			.Any(static states => states.Last().IsOpen);
 		
-		var settlement = activeSurvey.Settle(ConvertsInOneStep, CastsInOneStep, AcceptsType);
-		Rollback(checkpoint);
+		if (activeSurvey.IsEmpty && !hasOpenRows)
+			return Use(surveyed);
+		
+		keptAnswers = new();
+		var settlement = activeSurvey.Settle(surveyed.Findings.Find<LocalUse>(), ConvertsInOneStep, CastsInOneStep,
+			AcceptsType);
 		
 		foreach (var (local, types) in settlement.Conflicts)
 			Diagnostics.Add(new(DiagnosticSeverity.Error, local.Identifier.SourceLocation,
@@ -96,8 +97,11 @@ public sealed partial class Resolver
 	
 	private void MarkCaseRow(ArrayExpressionNode row, bool isOpen)
 	{
-		if (survey is { } activeSurvey && activeSurvey.MarkRow(row, isOpen))
-			Journal(() => activeSurvey.MarkRow(row, !isOpen));
+		if (survey is null)
+			return;
+		
+		survey.SawOpenRow |= isOpen;
+		Note(new CaseRow(row, isOpen));
 	}
 	
 	private bool IsUndecided(IExpressionNode syntax, IResolvedExpressionNode value) =>
@@ -106,20 +110,14 @@ public sealed partial class Resolver
 	
 	private void Link(OpenLocal local, OpenLocal other)
 	{
-		if (survey is not { } activeSurvey || local == other)
-			return;
-		
-		activeSurvey.Add(new(local, LocalUseKind.Link, null, other));
-		Journal(activeSurvey.RemoveLast);
+		if (survey is not null && local != other)
+			Note(new LocalUse(local, LocalUseKind.Link, null, other));
 	}
 	
 	private void RecordUse(OpenLocal local, TypeSymbol type, LocalUseKind kind)
 	{
-		if (survey is not { } activeSurvey || IsInvalid(type) || ContainsUntyped(type))
-			return;
-		
-		activeSurvey.Add(new(local, kind, GetLambdaSignature(type), null));
-		Journal(activeSurvey.RemoveLast);
+		if (survey is not null && !IsInvalid(type) && !ContainsUntyped(type))
+			Note(new LocalUse(local, kind, GetLambdaSignature(type), null));
 	}
 	
 	private TypeSymbol GetLambdaSignature(TypeSymbol type) => type switch
@@ -202,9 +200,7 @@ public sealed partial class Resolver
 	
 	private OpenLocal CreateElement(TrackedLocal tracked, IExpressionNode element, int length)
 	{
-		var checkpoint = OpenCheckpoint();
-		var value = VisitNode(element, null);
-		Rollback(checkpoint);
+		var value = Ask(() => VisitNode(element, null)).Value;
 		return new(tracked.Local.Declaration, tracked.Local.Identifier, element, CurrentResolutionContext)
 		{
 			Owner = tracked.Local,
@@ -263,9 +259,7 @@ public sealed partial class Resolver
 		if (!IsName(node))
 			return false;
 		
-		var checkpoint = OpenCheckpoint();
-		var value = VisitNode(node, null);
-		Rollback(checkpoint);
+		var value = Ask(() => VisitNode(node, null)).Value;
 		return value.Type is FunctionGroupType { Functions: [_, _, ..] } ||
 		       value.Type is FunctionGroupType { Functions: [var only] } && !GetOpenTypeParameters(only).IsEmpty;
 	}
@@ -382,36 +376,12 @@ public sealed partial class Resolver
 	
 	private bool CanResolveAs(IExpressionNode syntax, TypeSymbol type)
 	{
-		var checkpoint = OpenCheckpoint();
-		var value = VisitNode(syntax, type);
-		var fits = !checkpoint.HasErrors && value.Type == type;
-		Rollback(checkpoint);
-		return fits;
+		var tried = Ask(() => VisitNode(syntax, type));
+		return !tried.HasErrors && tried.Value.Type == type;
 	}
 	
-	private IResolvedExpressionNode Substitute(OpenLocal local)
-	{
-		return survey!.Copy(ResolveOnce(local.Reads, CurrentExpectation, () => ResolveRead(local, CurrentExpectation)));
-	}
-	
-	private IResolvedExpressionNode ResolveOnce<TKey>(Dictionary<TKey, Resolution> resolutions, TKey key,
-		Func<IResolvedExpressionNode> resolve) where TKey : notnull
-	{
-		if (resolutions.TryGetValue(key, out var known))
-		{
-			if (known.Error is { } error)
-				Diagnostics.Add(error);
-			
-			return known.Value;
-		}
-		
-		var checkpoint = OpenCheckpoint();
-		var value = resolve();
-		Commit(checkpoint);
-		resolutions[key] = new(value, checkpoint.FindError());
-		Journal(() => resolutions.Remove(key));
-		return value;
-	}
+	private IResolvedExpressionNode Substitute(OpenLocal local) =>
+		survey!.Copy(AskOnce(local.Reads, CurrentExpectation, () => ResolveRead(local, CurrentExpectation)));
 	
 	private IResolvedExpressionNode ResolveRead(OpenLocal local, Expectation expectation)
 	{

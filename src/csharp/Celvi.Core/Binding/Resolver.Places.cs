@@ -220,17 +220,15 @@ public sealed partial class Resolver
 		
 		if (!GetOpenTypeParameters(info).IsEmpty)
 		{
-			var checkpoint = OpenCheckpoint();
-			var trial = node.Arguments.Select(argument => VisitNode(argument, null)).ToList();
-			if (AnyInvalid([..trial]))
+			var tried = Ask(() => node.Arguments.Select(argument => VisitNode(argument, null)).ToArray());
+			if (AnyInvalid(tried.Value))
 			{
-				Commit(checkpoint);
+				Use(tried);
 				return new ResolvedInvalidExpressionNode(node, CurrentTargetType);
 			}
 			
-			Rollback(checkpoint);
 			var failures = new List<Diagnostic>();
-			if (Specialize(new ReceiverCallable(info, info.Signature.ReturnType), "[]", trial, null,
+			if (Specialize(new ReceiverCallable(info, info.Signature.ReturnType), "[]", tried.Value, null,
 				    node.SourceLocation, failures) is not ReceiverCallable specialized)
 			{
 				Diagnostics.AddRange(failures);

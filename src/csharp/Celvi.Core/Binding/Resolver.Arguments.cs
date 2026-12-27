@@ -41,26 +41,15 @@ public sealed partial class Resolver
 		if (deferred.Count == 0)
 			return values!;
 		
-		var checkpoint = OpenCheckpoint();
-		foreach (var i in deferred)
-			values[i] = FindLambda(nodes[i]) is { } lambda
-				? VisitLambdaArgument(lambda, i, shapes, values)
-				: VisitDeferred(nodes[i], i, shapes,
-				[
-					..shapes.Select(shape =>
-						ExpectedAt(shape, values, i) ?? ExpectArrayLiteral(shape, values, i, nodes[i]) ??
-						ExpectMatchedFunction(shape, values, i, nodes[i]))
-				]);
+		if (succeeds is null || accepts is null ||
+		    shapes.Count < 2 && shapes.All(static shape => shape.Open.IsEmpty))
+			return VisitAll();
 		
-		var resolved = values.Select(static value => value!).ToArray();
-		if (succeeds is null || accepts is null || AnyInvalid(resolved) ||
-		    shapes.Count < 2 && shapes.All(static shape => shape.Open.IsEmpty) ||
-		    succeeds(resolved) && (shapes.Count < 2 ||
-		                           !deferred.Any(i => resolved[i] is ResolvedCaseNameExpressionNode)))
-		{
-			Commit(checkpoint);
-			return resolved;
-		}
+		var tried = Ask(VisitAll);
+		var resolved = tried.Value;
+		if (AnyInvalid(resolved) || Ask(() => succeeds(resolved)).Value &&
+		    (shapes.Count < 2 || !deferred.Any(i => resolved[i] is ResolvedCaseNameExpressionNode)))
+			return Use(tried);
 		
 		var retries = FindRetries(nodes, shapes, resolved, deferred, accepts, true);
 		if (retries.Count == 0)
@@ -70,12 +59,10 @@ public sealed partial class Resolver
 		var best = retries.Where(retry => retry.Cost == cheapest).ToList();
 		if (best is not [var (shape, hints, _)])
 		{
-			Commit(checkpoint);
 			isAmbiguous = best.Select(static retry => retry.Shape).Distinct().Count() > 1;
-			return resolved;
+			return Use(tried);
 		}
 		
-		Rollback(checkpoint);
 		foreach (var i in deferred)
 		{
 			resolved[i] = FindLambda(nodes[i]) is { } lambda
@@ -88,6 +75,21 @@ public sealed partial class Resolver
 		}
 		
 		return resolved;
+		
+		IResolvedExpressionNode[] VisitAll()
+		{
+			foreach (var i in deferred)
+				values[i] = FindLambda(nodes[i]) is { } lambda
+					? VisitLambdaArgument(lambda, i, shapes, values)
+					: VisitDeferred(nodes[i], i, shapes,
+					[
+						..shapes.Select(shape =>
+							ExpectedAt(shape, values, i) ?? ExpectArrayLiteral(shape, values, i, nodes[i]) ??
+							ExpectMatchedFunction(shape, values, i, nodes[i]))
+					]);
+			
+			return [..values.Select(static value => value!)];
+		}
 	}
 	
 	private IResolvedExpressionNode VisitDeferred(IExpressionNode node, int index, IReadOnlyList<CallShape> shapes,
@@ -181,31 +183,28 @@ public sealed partial class Resolver
 		
 		return retries;
 		
-		int? Fit(int index, TypeSymbol?[] hints)
+		int? Fit(int index, TypeSymbol?[] hints) => Ask(() =>
 		{
-			var checkpoint = OpenCheckpoint();
-			try
+			var trial = values.ToArray();
+			var isInvalid = Ask(() =>
 			{
-				var trial = values.ToArray();
 				foreach (var i in deferred)
 					trial[i] = FindLambda(nodes[i]) is { } lambda
 						? VisitLambdaArgument(lambda, i, [shapes[index]], trial, true, checksBodies)
 						: VisitDeferred(nodes[i], i, [shapes[index]], [hints[i]]);
 				
-				return AnyInvalid(trial) || checkpoint.HasErrors || !accepts(index, trial)
-					? null
-					: deferred
-						.Select(i => FindLambda(nodes[i]) is { } lambda
-							? FindLambdaDistance(lambda, trial, shapes[index], i) ?? 0
-							: FindCaseDistance(nodes[i], values[i], trial[i], shapes[index], i) ??
-							  LiteralDistance(values[i].Type, trial[i].Type))
-						.Aggregate(0, AddCosts);
-			}
-			finally
-			{
-				Rollback(checkpoint);
-			}
-		}
+				return AnyInvalid(trial);
+			});
+			
+			return isInvalid.Value || isInvalid.HasErrors || !accepts(index, trial)
+				? (int?)null
+				: deferred
+					.Select(i => FindLambda(nodes[i]) is { } lambda
+						? FindLambdaDistance(lambda, trial, shapes[index], i) ?? 0
+						: FindCaseDistance(nodes[i], values[i], trial[i], shapes[index], i) ??
+						  LiteralDistance(values[i].Type, trial[i].Type))
+					.Aggregate(0, AddCosts);
+		}).Value;
 	}
 	
 	private int? FindCaseDistance(IExpressionNode node, IResolvedExpressionNode value, IResolvedExpressionNode trial,
@@ -238,13 +237,10 @@ public sealed partial class Resolver
 		    ExpectLambda(shape, trial, index, ResolveAnnotations(lambda)) is not { } target)
 			return null;
 		
-		var checkpoint = OpenCheckpoint();
-		var natural = ResolveIn(lambda.Context, () =>
-			ResolveLambda(lambda.Syntax, target, false, true, shape.Open)).Type;
+		var natural = Ask(() => ResolveIn(lambda.Context, () =>
+			ResolveLambda(lambda.Syntax, target, false, true, shape.Open)).Type);
 		
-		var hasErrors = checkpoint.HasErrors;
-		Rollback(checkpoint);
-		return !hasErrors && natural is FunctionGroupType { Functions: [var function] }
+		return !natural.HasErrors && natural.Value is FunctionGroupType { Functions: [var function] }
 			? LiteralDistance(function.Signature.ReturnType, target.ReturnType)
 			: null;
 	}
@@ -405,14 +401,10 @@ public sealed partial class Resolver
 	
 	private LambdaAnnotations ResolveAnnotations(LambdaExpressionNode node)
 	{
-		var checkpoint = OpenCheckpoint();
 		var context = CurrentResolutionContext;
-		var annotations = new LambdaAnnotations(
+		return Ask(() => new LambdaAnnotations(
 			[..node.Parameters.Select(parameter => parameter.Type is { } type ? context.ResolveType(type) : null)],
-			node.ReturnType is { } returnType ? context.ResolveReturnType(returnType) : null);
-		
-		Rollback(checkpoint);
-		return annotations;
+			node.ReturnType is { } returnType ? context.ResolveReturnType(returnType) : null)).Value;
 	}
 	
 	private void ReportAnnotations(LambdaExpressionNode node)
@@ -576,7 +568,7 @@ public sealed partial class Resolver
 		_expectations.Push(expectation);
 		try
 		{
-			var result = ((IExpressionNodeVisitor<IResolvedExpressionNode>)this).Visit(node);
+			var result = VisitOnce(node);
 			if (result.Type == NativeSymbols.Void)
 				return ReportVoidValue(result, null);
 			
@@ -608,24 +600,11 @@ public sealed partial class Resolver
 		if (node is not CallExpressionNode || peer is UntypedType or InvalidType or NeverType)
 			return visit();
 		
-		var trial = OpenCheckpoint();
-		var value = visit();
-		if (value is not ResolvedInvalidExpressionNode { NeedsTargetType: true })
-		{
-			Commit(trial);
-			return value;
-		}
+		var tried = Ask(visit);
+		if (tried.Value is not ResolvedInvalidExpressionNode { NeedsTargetType: true })
+			return Use(tried);
 		
-		Rollback(trial);
-		var retry = OpenCheckpoint();
-		var hinted = VisitHinted(node, peer);
-		if (!IsInvalid(hinted))
-		{
-			Commit(retry);
-			return hinted;
-		}
-		
-		Rollback(retry);
-		return visit();
+		var hinted = Ask(() => VisitHinted(node, peer));
+		return Use(IsInvalid(hinted.Value) ? tried : hinted);
 	}
 }

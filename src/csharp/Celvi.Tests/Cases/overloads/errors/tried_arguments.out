@@ -1,0 +1,137 @@
+Hint at tried_arguments.ce:5:2
+4 │ {
+5 │     Dot
+        ╘═╛ 'Dot' doesn't match {camelCase}
+
+Hint at tried_arguments.ce:6:2
+5 │ Dot
+6 │ Line(length: i32)
+    ╘══╛ 'Line' doesn't match {camelCase}
+
+Hint at tried_arguments.ce:25:1
+24 │ 
+25 │ errors_in_arguments: fun
+     ╘═════════════════╛ 'errors_in_arguments' doesn't match {camelCase}
+
+Error at tried_arguments.ce:27:20
+26 │ {
+27 │     take(Line(first), second)
+                           ╘════╛ Symbol 'second' not found in this scope
+
+Error at tried_arguments.ce:28:29
+27 │ take(Line(first), second)
+28 │ apply(fun(x) => third + x, fourth)
+                                ╘════╛ Symbol 'fourth' not found in this scope
+
+Error at tried_arguments.ce:29:2
+28 │ apply(fun(x) => third + x, fourth)
+29 │ Holder.of(fifth)
+     ╘════╛ Cannot infer 'T' for 'Holder'
+
+Error at tried_arguments.ce:29:12
+28 │ apply(fun(x) => third + x, fourth)
+29 │ Holder.of(fifth)
+               ╘═══╛ Symbol 'fifth' not found in this scope
+
+Error at tried_arguments.ce:30:9
+29 │ Holder.of(fifth)
+30 │ Holder(Holder.of(sixth))
+            ╘════╛ Cannot infer 'T' for 'Holder'
+
+Error at tried_arguments.ce:30:19
+29 │ Holder.of(fifth)
+30 │ Holder(Holder.of(sixth))
+                      ╘═══╛ Symbol 'sixth' not found in this scope
+
+Error at tried_arguments.ce:31:16
+30 │ Holder(Holder.of(sixth))
+31 │ run(fun(x) => seventh)
+                   ╘═════╛ Symbol 'seventh' not found in this scope
+
+Error at tried_arguments.ce:32:30
+31 │ run(fun(x) => seventh)
+32 │ run(fun(x) => run(fun(y) => eighth))
+                                 ╘════╛ Symbol 'eighth' not found in this scope
+
+Hint at tried_arguments.ce:35:1
+34 │ 
+35 │ errors_in_bodies: fun
+     ╘══════════════╛ 'errors_in_bodies' doesn't match {camelCase}
+
+Error at tried_arguments.ce:40:7
+39 │ val unused = 1
+40 │ ret x + "text"
+         ╘════════╛ No operation defined for '+' between 'i32' and 'string literal'
+
+Error at tried_arguments.ce:45:7
+44 │ val alsoUnused = 1
+45 │ ret ninth
+         ╘═══╛ Symbol 'ninth' not found in this scope
+
+Hint at tried_arguments.ce:49:1
+48 │ 
+49 │ hints_in_arguments: fun
+     ╘════════════════╛ 'hints_in_arguments' doesn't match {camelCase}
+
+Hint at tried_arguments.ce:51:10
+50 │ {
+51 │     make(fun() => 1)
+                 ╘╛ Redundant '()'
+
+Hint at tried_arguments.ce:52:10
+51 │ make(fun() => 1)
+52 │ make(fun() => 1, 2)
+             ╘╛ Redundant '()'
+
+Hint at tried_arguments.ce:53:24
+52 │ make(fun() => 1, 2)
+53 │ run(fun(x) => make(fun() => 1))
+                           ╘╛ Redundant '()'
+
+Hint at tried_arguments.ce:54:6
+53 │ run(fun(x) => make(fun() => 1))
+54 │ val same: i64 = apply(fun(x) => i64(x), 1)
+         ╘══╛ 'same' is never used
+
+Hint at tried_arguments.ce:57:1
+56 │ 
+57 │ errors_in_operands: fun
+     ╘════════════════╛ 'errors_in_operands' doesn't match {camelCase}
+
+Error at tried_arguments.ce:60:14
+59 │ val shape = Shape.Dot
+60 │ val first = shape == Line(tenth)
+                 ╘══════════════════╛ No operation defined for '==' between 'Shape' and 'Shape'
+
+Error at tried_arguments.ce:60:28
+59 │ val shape = Shape.Dot
+60 │ val first = shape == Line(tenth)
+                               ╘═══╛ Symbol 'tenth' not found in this scope
+                                   | Did you mean 'test'?
+
+Error at tried_arguments.ce:61:15
+60 │ val first = shape == Line(tenth)
+61 │ val second = Line(eleventh) == shape
+                  ╘════════════╛ Cannot infer the type of 'Line'
+
+Error at tried_arguments.ce:62:15
+61 │ val second = Line(eleventh) == shape
+62 │ val third = [twelfth][0]
+                  ╘═════╛ Symbol 'twelfth' not found in this scope
+
+Error at tried_arguments.ce:63:15
+62 │ val third = [twelfth][0]
+63 │ val fourth = undefined.map(1).map(2)
+                  ╘═══════╛ Symbol 'undefined' not found in this scope
+
+Error at tried_arguments.ce:66:8
+65 │ {
+66 │     0 => thirteenth
+              ╘════════╛ Symbol 'thirteenth' not found in this scope
+
+Error at tried_arguments.ce:67:21
+66 │ 0 => thirteenth
+67 │ else => take(Dot, fourteenth)
+                       ╘════════╛ Symbol 'fourteenth' not found in this scope
+
+[compilation failed]

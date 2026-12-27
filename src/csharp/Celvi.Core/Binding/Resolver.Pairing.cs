@@ -115,9 +115,8 @@ public sealed partial class Resolver
 	
 	private (MetadataLoop, TypeSymbol?)? DescribeLocal(IDeclarationNode owner, ResolutionContext context,
 		ImmutableArray<TemplateChoice> outer, ImmutableArray<TemplateNode> chain, object declaration,
-		List<(IResolvedExpressionNode Test, bool Holds)> facts)
+		List<(IResolvedExpressionNode Test, bool Holds)> facts) => Separate<(MetadataLoop, TypeSymbol?)?>([], () =>
 	{
-		var previous = Diagnostics.Redirect([]);
 		var outerOwner = expandingOwner;
 		expandingOwner = owner;
 		try
@@ -155,9 +154,8 @@ public sealed partial class Resolver
 		finally
 		{
 			expandingOwner = outerOwner;
-			Diagnostics.Redirect(previous);
 		}
-	}
+	});
 	
 	private TypeSymbol? ResolveDeclaredType(object declaration, ResolutionContext context)
 	{

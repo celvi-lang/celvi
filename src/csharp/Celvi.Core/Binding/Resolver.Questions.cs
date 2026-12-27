@@ -64,17 +64,16 @@ public sealed partial class Resolver
 			RecordName = null
 		});
 		
-		var captured = new List<Diagnostic>();
-		var previous = Diagnostics.Redirect(captured);
-		var resolvedBody = body is IExpressionNode expression ? VisitNode(expression, info.Signature.ReturnType) : null;
-		var resolvedStatement = body is IStatementNode statement ? VisitNode(statement) : null;
-		Diagnostics.Redirect(previous);
-		Diagnostics.AddRange(captured.Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
+		var answer = Gather(() => (
+			Value: body is IExpressionNode expression ? VisitNode(expression, info.Signature.ReturnType) : null,
+			Statement: body is IStatementNode statement ? VisitNode(statement) : null));
+		
+		UseOnly(answer, static finding => finding is not FoundDiagnostic { IsError: false });
 		_resolutionContexts.Pop();
 		_inlinedQuestions.Remove(function);
 		
-		return new ResolvedQuestionExpressionNode(info, self, CreateReceiver(operand, info), resolvedBody,
-			resolvedStatement, node);
+		return new ResolvedQuestionExpressionNode(info, self, CreateReceiver(operand, info), answer.Value.Value,
+			answer.Value.Statement, node);
 	}
 	
 	private ResolvedFunctionNode? ResolveQuestionDeclaration(FunctionSymbol function)
@@ -117,8 +116,8 @@ public sealed partial class Resolver
 			EvaluateConstant = current.EvaluateConstant,
 			FindValueParameterUse = current.FindValueParameterUse,
 			MarkUsed = current.MarkUsed,
-			GenericTypes = current.GenericTypes,
-			RecordUndo = current.RecordUndo,
+			KeepType = current.KeepType,
+			NoteSizeCheck = current.NoteSizeCheck,
 			TrackInstance = current.TrackInstance,
 			DeferConstraintCheck = current.DeferConstraintCheck,
 			Capture = null
@@ -136,8 +135,6 @@ public sealed partial class Resolver
 		_questionBodies[function] = true;
 		using var frame = Own(function);
 		var info = _typePool.GetSignature(function);
-		var errors = Diagnostics.ErrorCount;
-		
 		_resolutionContexts.Push(WithResolverState(declaration) with
 		{
 			ContainingFunction = info,
@@ -146,15 +143,17 @@ public sealed partial class Resolver
 			InlineReturn = new(null, body.SourceLocation)
 		});
 		
-		if (body is IExpressionNode expression)
-			_questionDeclarations[function] =
-				Detach(() => InferLocals(() => VisitNode(expression, info.Signature.ReturnType)));
-		else if (body is IStatementNode statement)
-			_questionStatements[function] = Detach(() => InferLocals(() => VisitNode(statement)));
+		isSound = Detach(() =>
+		{
+			var answer = Gather(() => InferLocals<object>(() => body is IExpressionNode expression
+				? _questionDeclarations[function] = VisitNode(expression, info.Signature.ReturnType)
+				: _questionStatements[function] = VisitNode((IStatementNode)body)));
+			
+			Use(answer);
+			return !answer.HasErrors;
+		});
 		
 		_resolutionContexts.Pop();
-		
-		isSound = Diagnostics.ErrorCount == errors;
 		_questionBodies[function] = isSound;
 		return isSound;
 	}
@@ -164,45 +163,35 @@ public sealed partial class Resolver
 		if (inline.Caller is null && node.Value is { } guessed &&
 		    CurrentResolutionContext.ContainingType is EnumSymbol owner)
 		{
-			var guess = OpenCheckpoint();
-			var resolvedGuess = VisitNode(guessed, owner);
+			var guess = Ask(() => VisitNode(guessed, owner));
 			if (!guess.HasErrors)
-			{
-				Rollback(guess);
-				return new ResolvedReturnExpressionNode(resolvedGuess, node) { HasUnknownTarget = true };
-			}
-			
-			Rollback(guess);
+				return new ResolvedReturnExpressionNode(guess.Value, node) { HasUnknownTarget = true };
 		}
 		
-		var checkpoint = OpenCheckpoint();
 		if (inline.Caller is not { } caller)
 		{
-			var discarded = node.Value is { } value ? VisitDiscarded(value) : null;
-			var isBroken = checkpoint.HasErrors;
-			Rollback(checkpoint);
-			if (isBroken && discarded is not null)
+			var answer = Ask(() => node.Value is { } value ? VisitDiscarded(value) : null);
+			var discarded = answer.Value;
+			if (answer.HasErrors && discarded is not null)
 				discarded = new ResolvedInvalidExpressionNode(discarded.Syntax) { Parts = [discarded] };
 			
 			return new ResolvedReturnExpressionNode(discarded, node) { HasUnknownTarget = true };
 		}
 		
 		var returnType = caller.Signature.ReturnType;
-		var resolved = node.Value is not { } expression ? null
+		var returned = Ask(() => node.Value is not { } expression ? null
 			: returnType is NeverType || returnType == NativeSymbols.Void ? VisitDiscarded(expression)
-			: VisitNode(expression, returnType);
+			: VisitNode(expression, returnType));
 		
+		var resolved = returned.Value;
 		var isMismatched = returnType is NeverType ? resolved is not { Type: NeverType }
 			: returnType == NativeSymbols.Void ? resolved is not (null or { Type: NeverType })
 			: resolved is null;
 		
-		if (!checkpoint.HasErrors && !isMismatched)
-		{
-			Commit(checkpoint);
-			return new ResolvedReturnExpressionNode(resolved, node) { IsInline = true };
-		}
+		if (!returned.HasErrors && !isMismatched)
+			return new ResolvedReturnExpressionNode(Use(returned), node) { IsInline = true };
 		
-		Rollback(checkpoint);
+		_visited.AddRange(returned.Findings.Parts);
 		var function = DiagnosticReporter.DescribeFunction(caller.Symbol);
 		var subject = DiagnosticReporter.DescribeFunction(caller.Symbol, true);
 		Diagnostics.Add(new(DiagnosticSeverity.Error, inline.Site,

@@ -1,0 +1,19 @@
+mod test
+
+Holder[T]: rec
+{
+	value: T
+	of: fun(value: T) -> Holder[T] => Holder[T](value)
+}
+
+twice: fun(value: i32) -> i32 => value
+twice: fun(value: i64) -> i64 => value
+
+main: fun -> i32
+{
+	val fields = Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(Holder(first))))))))))))))))))))))))))))))
+	val statics = Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(Holder.of(second))))))))))))))))))))))))))))))
+	val overloads = twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(twice(third))))))))))))))))))))))))))))))
+	val chained = fourth.next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next()
+	ret 0
+}

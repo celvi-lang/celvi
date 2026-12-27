@@ -21,24 +21,6 @@ public sealed partial class Resolver
 	
 	private readonly List<GenericUse> _genericUses = [];
 	
-	private void AddGenericUse(GenericUse use)
-	{
-		_genericUses.Add(use with { ErrorOwner = CurrentOwner });
-		Journal(() => _genericUses.RemoveAt(_genericUses.Count - 1));
-	}
-	
-	private void AddTypeConstantUse(FunctionSymbol owner, TypeConstantUse use)
-	{
-		if (_typePool.AddTypeConstantUse(owner, use))
-			Journal(() => _typePool.RemoveTypeConstantUse(owner, use));
-	}
-	
-	private void AddAtomicRequirement(FunctionSymbol owner, AtomicRequirement requirement)
-	{
-		if (_typePool.AddAtomicRequirement(owner, requirement))
-			Journal(() => _typePool.RemoveAtomicRequirement(owner, requirement));
-	}
-	
 	public void ReportAtomicInstances()
 	{
 		bool changed;

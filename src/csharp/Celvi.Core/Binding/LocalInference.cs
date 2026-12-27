@@ -6,7 +6,6 @@ using Celvi.Core.Collections;
 using Celvi.Core.Symbols;
 using Celvi.Core.Syntax.Nodes;
 using Celvi.Core.Text;
-using Celvi.Diagnostics;
 
 namespace Celvi.Core.Binding;
 
@@ -29,7 +28,7 @@ public sealed class OpenLocal
 	public OpenLocal? Owner { get; init; }
 	public LambdaArgument? Lambda { get; init; }
 	public ImmutableArray<BigInteger> Lengths { get; init; } = [];
-	public Dictionary<Expectation, Resolution> Reads { get; } = [];
+	public Dictionary<Expectation, Answer<IResolvedExpressionNode>> Reads { get; } = [];
 	public Dictionary<int, OpenLocal> Elements { get; } = [];
 	public TrackedLocal Tracked => new(Owner ?? this, Lengths);
 }
@@ -37,6 +36,11 @@ public sealed class OpenLocal
 public readonly record struct Expectation(TypeSymbol? Type, bool IsHint)
 {
 	public ImmutableArray<TypeParameterSymbol> Open { get; init; } = [];
+	
+	public bool Equals(Expectation other) =>
+		Type == other.Type && IsHint == other.IsHint && Open.SequenceEqual(other.Open);
+	
+	public override int GetHashCode() => HashCode.Combine(Type, IsHint);
 }
 
 public readonly record struct LambdaArgument
@@ -45,8 +49,6 @@ public readonly record struct LambdaArgument
 	LambdaExpressionNode Syntax,
 	ResolutionContext Context
 );
-
-public readonly record struct Resolution(IResolvedExpressionNode Value, Diagnostic? Error);
 
 public readonly record struct TrackedLocal(OpenLocal Local, ImmutableArray<BigInteger> Lengths)
 {
@@ -81,18 +83,12 @@ public sealed class LocalSurvey
 	private readonly Dictionary<LocalVariableSymbol, OpenAddress> _addresses = [];
 	private readonly Dictionary<IResolvedExpressionNode, ImmutableArray<TrackedLocal>> _tracked = [];
 	private readonly HashSet<IResolvedExpressionNode> _defaulted = [];
-	private readonly List<LocalUse> _uses = [];
-	private readonly HashSet<ArrayExpressionNode> _openRows = [];
 	
-	public Dictionary<(ResolvedMatchExpressionNode Match, TypeSymbol? Type, bool IsCoerced), Resolution> Matches
-	{
-		get;
-	} =
-		[];
+	public Dictionary<(ResolvedMatchExpressionNode Match, TypeSymbol? Type, bool IsCoerced),
+		Answer<IResolvedExpressionNode>> Matches { get; } = [];
 	
-	public bool IsSettled => _locals.Count == 0 && _openRows.Count == 0;
-	
-	public bool MarkRow(ArrayExpressionNode row, bool isOpen) => isOpen ? _openRows.Add(row) : _openRows.Remove(row);
+	public bool SawOpenRow { get; set; }
+	public bool IsEmpty => _locals.Count == 0;
 	
 	public OpenLocal Declare(OpenLocal local)
 	{
@@ -148,20 +144,16 @@ public sealed class LocalSurvey
 	
 	public bool IsDefaulted(IResolvedExpressionNode node) => _defaulted.Contains(node);
 	
-	public void Add(LocalUse use) => _uses.Add(use);
-	
-	public void RemoveLast() => _uses.RemoveAt(_uses.Count - 1);
-	
-	public LocalSettlement Settle(Func<TypeSymbol, TypeSymbol, bool> converts, Func<TypeSymbol, TypeSymbol, bool> casts,
-		Func<OpenLocal, TypeSymbol, bool> accepts)
+	public LocalSettlement Settle(IReadOnlyList<LocalUse> found, Func<TypeSymbol, TypeSymbol, bool> converts,
+		Func<TypeSymbol, TypeSymbol, bool> casts, Func<OpenLocal, TypeSymbol, bool> accepts)
 	{
 		var parents = _declared.ToDictionary(static local => local, static local => local);
-		foreach (var use in _uses.Where(static use => use.Kind == LocalUseKind.Link))
+		foreach (var use in found.Where(static use => use.Kind == LocalUseKind.Link))
 			parents[FindRoot(parents, use.Local)] = FindRoot(parents, use.Other!);
 		
 		var types = new Dictionary<ISyntaxNode, Expectation>();
 		var conflicts = new List<(OpenLocal, ImmutableArray<TypeSymbol>)>();
-		var uses = _uses
+		var uses = found
 			.Where(use => parents.ContainsKey(use.Local))
 			.ToLookup(use => FindRoot(parents, use.Local));
 		

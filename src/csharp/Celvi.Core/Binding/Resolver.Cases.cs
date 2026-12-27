@@ -33,7 +33,7 @@ public sealed partial class Resolver
 		{
 			var values = arguments.Select(argument => VisitNode(argument, null)).ToArray();
 			if (enumCase is not null)
-				RecordName?.Invoke(name, enumCase);
+				Record(name, enumCase);
 			
 			if (enumCase is not null && !AnyInvalid(values))
 				Diagnostics.Add(ReportPayloadCount(node.SourceLocation, enumType, enumCase));
@@ -183,15 +183,16 @@ public sealed partial class Resolver
 	
 	private IResolvedExpressionNode GetFallback(ResolvedCaseNameExpressionNode caseName)
 	{
-		if (_caseNameFallbacks.TryGetValue(caseName, out var fallback))
-			return fallback;
-		
-		if (!_resolvingFallbacks.Add(caseName.Syntax))
+		if (!_caseNameFallbacks.ContainsKey(caseName) && _resolvingFallbacks.Contains(caseName.Syntax))
 			return new ResolvedInvalidExpressionNode(caseName.Syntax);
 		
-		_caseNameFallbacks[caseName] = fallback = VisitNode(caseName.Syntax, null);
-		_resolvingFallbacks.Remove(caseName.Syntax);
-		return fallback;
+		return AskOnce(_caseNameFallbacks, caseName, () =>
+		{
+			_resolvingFallbacks.Add(caseName.Syntax);
+			var fallback = VisitNode(caseName.Syntax, null);
+			_resolvingFallbacks.Remove(caseName.Syntax);
+			return fallback;
+		});
 	}
 	
 	private IResolvedExpressionNode ResolveUnmatched(IResolvedExpressionNode node, TypeSymbol? peer = null) =>

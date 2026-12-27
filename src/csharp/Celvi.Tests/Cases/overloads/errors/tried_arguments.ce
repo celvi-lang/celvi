@@ -1,0 +1,78 @@
+mod test
+
+Shape: enum
+{
+	Dot
+	Line(length: i32)
+}
+
+Holder[T]: rec
+{
+	value: T
+	of: fun(value: T) -> Holder[T] => Holder[T](value)
+}
+
+take: fun(shape: Shape, number: i32) -> i32 => number
+take: fun(text: str, number: i32) -> i32 => number
+
+apply: fun(change: fun[i32 -> i32], value: i32) -> i32 => change(value)
+apply: fun(change: fun[i64 -> i64], value: i64) -> i64 => change(value)
+
+run[T]: fun(change: fun[i32 -> T]) -> T => change(1)
+make: fun(build: fun[-> i32]) -> i32 => build()
+make: fun(build: fun[-> i64], count: i32) -> i64 => build()
+
+errors_in_arguments: fun
+{
+	take(Line(first), second)
+	apply(fun(x) => third + x, fourth)
+	Holder.of(fifth)
+	Holder(Holder.of(sixth))
+	run(fun(x) => seventh)
+	run(fun(x) => run(fun(y) => eighth))
+}
+
+errors_in_bodies: fun
+{
+	apply(fun(x) -> i32
+	{
+		val unused = 1
+		ret x + "text"
+	}, 1)
+	run(fun(x) -> i32
+	{
+		val alsoUnused = 1
+		ret ninth
+	})
+}
+
+hints_in_arguments: fun
+{
+	make(fun() => 1)
+	make(fun() => 1, 2)
+	run(fun(x) => make(fun() => 1))
+	val same: i64 = apply(fun(x) => i64(x), 1)
+}
+
+errors_in_operands: fun
+{
+	val shape = Shape.Dot
+	val first = shape == Line(tenth)
+	val second = Line(eleventh) == shape
+	val third = [twelfth][0]
+	val fourth = undefined.map(1).map(2)
+	val fifth = match 1
+	{
+		0 => thirteenth
+		else => take(Dot, fourteenth)
+	}
+}
+
+main: fun -> i32
+{
+	errors_in_arguments()
+	errors_in_bodies()
+	hints_in_arguments()
+	errors_in_operands()
+	ret 0
+}
