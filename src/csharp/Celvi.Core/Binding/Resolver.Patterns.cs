@@ -321,7 +321,8 @@ public sealed partial class Resolver
 		switch (test)
 		{
 			case ResolvedChainedExpressionNode { Operands: [var lower, _, var upper] } chain
-				when chain.Links.All(static link => link.Operation is NativeImpl) &&
+				when chain.Links.All(static link =>
+					     link is ResolvedBinaryOpExpressionNode { Operation: NativeImpl }) &&
 				     GetPatternValue(_evaluator.Evaluate(lower)) is { } low &&
 				     GetPatternValue(_evaluator.Evaluate(upper)) is { } high:
 				var last = syntax.IsInclusive ? high : high - 1;

@@ -9,9 +9,6 @@ namespace Celvi.Core.Binding;
 
 public sealed partial class Resolver
 {
-	private static bool IsDynTarget(TypeSymbol type) =>
-		type is DynType or PointerType { BaseType: DynType };
-	
 	private bool CanErase(TypeSymbol type, DynType dyn) => type switch
 	{
 		DynType { Instance: { } from } => dyn.Instance is { } to &&
@@ -30,37 +27,12 @@ public sealed partial class Resolver
 		_ => false
 	};
 	
-	private IResolvedExpressionNode? ConvertToDyn(IResolvedExpressionNode source, TypeSymbol target)
+	private IResolvedExpressionNode ConvertToDyn(IResolvedExpressionNode source, TypeSymbol target) => target switch
 	{
-		if (source.Type is UntypedType && CanConvertToDyn(GetDefaultType(source), target))
-			source = MaterializeAsDefault(source);
-		else if (source is ResolvedLiteralExpressionNode { Type: UntypedType } literal &&
-		         target is DynType dyn &&
-		         FindLiteralConformer(literal, dyn) is { } conformer)
-			source = MaterializeExpression(literal, conformer);
-		
-		if (!CanConvertToDyn(source.Type, target))
-			return null;
-		
-		var syntax = source.Syntax;
-		switch (target)
-		{
-			case DynType dyn when source.Type == dyn:
-				return source;
-			
-			case PointerType { BaseType: DynType dyn } when source.Type is PointerType { BaseType: var baseType } &&
-			                                                baseType == dyn &&
-			                                                _conversionTable.FindImplicit(source.Type, target) is
-				                                                { } readOnly:
-				return new ResolvedConversionExpressionNode(source, readOnly, syntax);
-			
-			case DynType dyn:
-				return ReadThrough(Erase(TakeImplicitAddress(source), _typePool.GetPointerType(dyn, true)));
-			
-			default:
-				return Erase(source, target);
-		}
-	}
+		_ when source.Type == target => source,
+		DynType dyn => ReadThrough(Erase(TakeImplicitAddress(source), _typePool.GetPointerType(dyn, true))),
+		_ => Erase(source, target)
+	};
 	
 	private IResolvedExpressionNode TakeErasedAddress(IResolvedExpressionNode value) =>
 		value is ResolvedUnaryOpExpressionNode

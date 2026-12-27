@@ -1,0 +1,9 @@
+mod test
+
+take: fun(value: i64) { }
+
+main: fun
+{
+	val number: i32 = match 3 { }
+	take(match 3 { })
+}

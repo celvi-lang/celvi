@@ -325,8 +325,8 @@ public sealed partial class Resolver
 			if (IsInvalid(value))
 				continue;
 			
-			if (ConvertToDyn(AsPlace(value), type.Value) is { } converted)
-				values.Add(TakeErasedAddress(converted));
+			if (CanConvertToDyn(AsPlace(value).Type, type.Value))
+				values.Add(TakeErasedAddress(ConvertToDyn(AsPlace(value), type.Value)));
 			else
 				Diagnostics.Add(new(DiagnosticSeverity.Error, hole.Syntax.SourceLocation,
 					$"'{AsPlace(value).Type.Name}' doesn't implement '{type.Value.TraitName}'"));

@@ -327,13 +327,14 @@ public sealed partial class Resolver
 		return typed.Arms.All(arm => arm.Value.Type == target) ? typed : match;
 	}
 	
-	private IResolvedExpressionNode CoerceMatch(ResolvedMatchExpressionNode match, TypeSymbol target)
-	{
-		var typed = ConvertArms(match, target, CoerceToType);
-		return typed.Arms.Any(static arm => arm.Value is ResolvedInvalidExpressionNode)
-			? new ResolvedInvalidExpressionNode(match.Syntax, target) { Parts = [typed] }
-			: typed;
-	}
+	private IResolvedExpressionNode CoerceMatch(ResolvedMatchExpressionNode match, TypeSymbol target) =>
+		ResolveMatchOnce(match, target, true, () =>
+		{
+			var typed = ConvertArms(match, target, CoerceToType);
+			return typed.Arms.Any(static arm => arm.Value is ResolvedInvalidExpressionNode)
+				? new ResolvedInvalidExpressionNode(match.Syntax, target) { Parts = [typed] }
+				: typed;
+		});
 	
 	private static ResolvedMatchExpressionNode ConvertArms(ResolvedMatchExpressionNode match, TypeSymbol target,
 		Func<IResolvedExpressionNode, TypeSymbol, IResolvedExpressionNode> convert) => new(match.Value,

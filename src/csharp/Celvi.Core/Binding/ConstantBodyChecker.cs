@@ -258,13 +258,12 @@ public sealed class ConstantBodyChecker(TypePool typePool, DiagnosticList diagno
 	
 	public void Visit(ResolvedChainedExpressionNode node)
 	{
-		foreach (var link in node.Links)
-		{
-			if (link.Function is { } function)
-				CheckCall(function, node.Syntax);
-		}
-		
-		VisitAll(node.Operands);
+		VisitAll(node.Operands.Select(static operand => operand.Value));
+		VisitAll(node.Links);
+	}
+	
+	public void Visit(ResolvedHeldExpressionNode node)
+	{
 	}
 	
 	public void Visit(ResolvedClosureExpressionNode node) =>

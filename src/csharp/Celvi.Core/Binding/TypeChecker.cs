@@ -268,6 +268,7 @@ public sealed class TypeChecker
 		ResolvedAccessExpressionNode { Member: FieldSymbol } e => FindWrittenLocal(e.Target),
 		ResolvedIndexerExpressionNode { Target.Type: ArrayType } e => FindWrittenLocal(e.Target),
 		ResolvedAssignmentExpressionNode e => FindWrittenLocal(e.Left),
+		ResolvedHeldExpressionNode e => FindWrittenLocal(e.Value),
 		ResolvedUnaryOpExpressionNode
 		{
 			Operation.Op: TokenType.OpStar,
@@ -691,6 +692,7 @@ public sealed class TypeChecker
 		ResolvedIndexerExpressionNode e => IsLValue(e.Target),
 		ResolvedUnaryOpExpressionNode { Operation.Op: TokenType.OpStar } => true,
 		ResolvedAssignmentExpressionNode e => IsLValue(e.Left),
+		ResolvedHeldExpressionNode e => IsLValue(e.Value),
 		ResolvedConversionExpressionNode { Source.Type: FunctionType { Shared: { } shared } } e when
 			e.Type == shared => IsLValue(e.Source),
 		_ => false
@@ -781,7 +783,7 @@ public sealed class TypeChecker
 		ResolvedUnaryOpExpressionNode => false,
 		ResolvedBinaryOpExpressionNode { Operation: NativeImpl } => true,
 		ResolvedBinaryOpExpressionNode => false,
-		ResolvedChainedExpressionNode n => n.Links.All(static link => link.Function is null),
+		ResolvedChainedExpressionNode n => n.Links.All(CanFold),
 		_ => true
 	};
 	
@@ -958,19 +960,14 @@ public sealed class TypeChecker
 	public void Visit(ResolvedChainedExpressionNode node)
 	{
 		foreach (var operand in node.Operands)
-			VisitNode(operand);
+			VisitNode(operand.Value);
 		
-		for (var i = 0; i < node.Links.Length; i++)
-		{
-			if (node.Links[i].Function is not { } function)
-				continue;
-			
-			for (var j = 0; j < 2; j++)
-			{
-				if (function.Signature.GetMode(j) == ParameterMode.Value)
-					CheckConsumed(node.Operands[i + j]);
-			}
-		}
+		foreach (var link in node.Links)
+			VisitNode(link);
+	}
+	
+	public void Visit(ResolvedHeldExpressionNode node)
+	{
 	}
 	
 	public void Visit(ResolvedConstructorCallExpressionNode node)
@@ -1086,6 +1083,7 @@ public sealed class TypeChecker
 	
 	private void CheckConsumed(IResolvedExpressionNode value)
 	{
+		value = SkipHeld(value);
 		ReportRedundantOwn(value);
 		var place = SkipAssignment(value);
 		if (value is ResolvedOwnExpressionNode || !IsLValue(place) || typePool.IsCopy(value.Type))
@@ -1243,8 +1241,12 @@ public sealed class TypeChecker
 		});
 	}
 	
+	private static IResolvedExpressionNode SkipHeld(IResolvedExpressionNode node) =>
+		node is ResolvedHeldExpressionNode held ? held.Value : node;
+	
 	private void CheckMutPlace(IResolvedExpressionNode place)
 	{
+		place = SkipHeld(place);
 		MarkChanged(place);
 		if (FindMutPlaceError(place) is { } error)
 			Diagnostics.Add(error);

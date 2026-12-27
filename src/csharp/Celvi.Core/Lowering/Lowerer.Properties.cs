@@ -26,12 +26,13 @@ public sealed partial class Lowerer
 				var place = StoreTemporary(new CallValue(node.Getter, PassReceiver(node.Getter, receiver), location),
 					"current");
 				
-				args.Insert(0, new UnaryOpValue(_typePool.GetPointerType(place.Type), place, UnaryOperation.AddressOf,
-					location));
-				
+				args.Insert(0, TakeAddress(place));
 				Evaluate(new CallValue(compound, args, location));
 				return new CallValue(node.Setter,
-					[..PassReceiver(node.Setter, receiver), PassChainArgument(place, node.Setter, valueIndex)],
+					[
+						..PassReceiver(node.Setter, receiver),
+						PassPlace(place, node.Setter.DeclaredSignature.GetMode(valueIndex))
+					],
 					location);
 			}
 			
@@ -53,16 +54,18 @@ public sealed partial class Lowerer
 			if (receiver is null)
 				return [];
 			
-			var signature = accessor.DeclaredSignature;
-			var mode = signature.GetMode(0);
-			if (mode != ParameterMode.Mut && GetPassing(mode) != Passing.Place)
-				return [receiver];
-			
-			return
-			[
-				new UnaryOpValue(_typePool.GetPointerType(receiver.Type), receiver, UnaryOperation.AddressOf,
-					receiver.SourceLocation)
-			];
+			var mode = accessor.DeclaredSignature.GetMode(0);
+			return [mode == ParameterMode.Mut || GetPassing(mode) == Passing.Place ? TakeAddress(receiver) : receiver];
 		}
+		
+		private Value PassPlace(Value place, ParameterMode mode) => GetPassing(mode) switch
+		{
+			Passing.Place => TakeAddress(place),
+			Passing.Consume => Consume(place),
+			_ => place
+		};
+		
+		private UnaryOpValue TakeAddress(Value place) =>
+			new(_typePool.GetPointerType(place.Type), place, UnaryOperation.AddressOf, place.SourceLocation);
 	}
 }

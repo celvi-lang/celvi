@@ -102,7 +102,8 @@ public sealed partial class Resolver
 		{
 			for (var j = 0; j < diverging; j++)
 			{
-				if (!IsSameConversion(resolutionSet[0].ArgumentConversions[j], resolutionSet[i].ArgumentConversions[j]))
+				if (!IsSameConversion(resolutionSet[0].Arguments[j].Conversion,
+					    resolutionSet[i].Arguments[j].Conversion))
 					return false;
 			}
 		}
@@ -230,7 +231,7 @@ public sealed partial class Resolver
 			resolvedArgs.Insert(0, CreateReceiver(receiver, info));
 		
 		var result = new ResolvedFunctionCallExpressionNode(info, resolvedArgs, node);
-		return isErased ? new ResolvedErasedCallExpressionNode(result) : ApplyResultResolution(result, resolution);
+		return isErased ? new ResolvedErasedCallExpressionNode(result) : result;
 	}
 	
 	private CallableResolution? RateCall(ICallable candidate, string name, IResolvedExpressionNode[] args,
@@ -384,7 +385,7 @@ public sealed partial class Resolver
 		CallableResolution resolution)
 	{
 		var operands = ApplyArgumentResolution(args, resolution);
-		IResolvedExpressionNode result = resolution.Callable switch
+		return resolution.Callable switch
 		{
 			StoreCallable store => new ResolvedAssignmentExpressionNode(store.Place,
 				((ResolvedMutArgumentExpressionNode)operands[0]).Place, store.Op, operands[1], store.Operation, node,
@@ -394,8 +395,6 @@ public sealed partial class Resolver
 			var operation => new ResolvedBinaryOpExpressionNode(operands[0], operands[1], (OperationImpl)operation,
 				node)
 		};
-		
-		return ApplyResultResolution(result, resolution);
 	}
 	
 	private sealed class StoreCallable(OperationImpl operation, Token op, TypePool typePool) : ICallable

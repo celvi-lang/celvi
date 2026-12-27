@@ -196,7 +196,7 @@ public sealed partial class Resolver : IStatementNodeVisitor<IResolvedStatementN
 		}
 		
 		var keepsArithmetic = isArithmetic && node is ResolvedBinaryOpExpressionNode or ResolvedUnaryOpExpressionNode
-			or ResolvedChainedExpressionNode or ResolvedConversionExpressionNode;
+			or ResolvedChainedExpressionNode or ResolvedHeldExpressionNode or ResolvedConversionExpressionNode;
 		
 		return ConstantEvaluator.GetOperands(node)
 			.Select(operand => FindValueParameterUse(operand, keepsArithmetic))
@@ -399,8 +399,7 @@ public sealed partial class Resolver : IStatementNodeVisitor<IResolvedStatementN
 	(
 		ICallable Callable,
 		CallableCost Cost,
-		Conversion? ResultConversion,
-		Conversion?[] ArgumentConversions
+		Fit[] Arguments
 	);
 	
 	private const int VoidResultRank = 2;

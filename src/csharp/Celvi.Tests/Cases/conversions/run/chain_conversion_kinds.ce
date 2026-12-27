@@ -1,0 +1,83 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+Shows: trait
+{
+	show: fun(self) -> i32
+}
+
+i32: impl Shows
+{
+	show: fun(self) -> i32 => self
+}
+
+Same: rec
+{
+	size: i32
+
+	==: op(a: Same, b: Same) -> bool
+	{
+		printf("%d-%d ", a.size, b.size)
+		ret a.size == b.size
+	}
+
+	<: op(a: dyn[Shows], b: Same) -> bool => a.show() < b.size
+	<: op(a: Same, b: dyn[Shows]) -> bool => a.size < b.show()
+	>: op(a: fstr[Shows], b: Same) -> bool => i32(a.holes) > b.size
+	>: op(a: Same, b: fstr[Shows]) -> bool => a.size > i32(b.holes)
+}
+
+Wide: rec
+{
+	size: i64
+
+	as: op(size: i64) -> Wide => Wide(size)
+
+	<: op(a: Wide, b: Wide) -> bool => a.size < b.size
+}
+
+Counter: rec
+{
+	hits: i32
+
+	as: op(mut self) -> Same
+	{
+		self.hits += 1
+		ret Same(self.hits)
+	}
+}
+
+Noted: rec
+{
+	name: i32
+
+	as: op(self) -> Same
+	{
+		printf("n%d ", self.name)
+		ret Same(1)
+	}
+}
+
+main: fun -> i32
+{
+	val low = 1
+	val high = 9
+	val text: str = "abc"
+	printf("%d %d\n", i32(@low < Same(5) < @high), i32(@high < Same(5) < @low))
+	printf("%d %d\n", i32(@low < Same(5) < @i32(9)), i32(@low < Same(5) < @i32(3)))
+	printf("%d %d\n", i32("{1}{2}{3}" > Same(2) > text), i32(text > Same(2) > text))
+	printf("%d %d\n", i32(Wide(1) < 5 < Wide(9)), i32(1 < Wide(5) < 3))
+
+	var counter = Counter(0)
+	printf("%d ", i32(Same(1) == counter == Same(1)))
+	printf("%d\n", counter.hits)
+	printf("%d ", i32(counter == Same(2) == counter))
+	printf("%d\n", counter.hits)
+
+	printf("%d\n", i32(Noted(1) == Same(1) == Noted(3)))
+	ret 0
+}

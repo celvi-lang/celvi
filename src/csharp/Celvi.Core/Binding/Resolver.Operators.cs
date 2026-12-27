@@ -87,7 +87,7 @@ public sealed partial class Resolver
 				var operation = (OperationImpl)resolution.Callable;
 				var result = new ResolvedUnaryOpExpressionNode(resolvedOperand[0], operation, node);
 				
-				return ApplyResultResolution(result, resolution);
+				return result;
 			}
 		}
 	}
@@ -208,7 +208,8 @@ public sealed partial class Resolver
 	
 	private bool IsAddressable(IResolvedExpressionNode place) => place switch
 	{
-		ResolvedVarExpressionNode or ResolvedGlobalExpressionNode or ResolvedTemporaryExpressionNode => true,
+		ResolvedVarExpressionNode or ResolvedGlobalExpressionNode or ResolvedTemporaryExpressionNode
+			or ResolvedHeldExpressionNode => true,
 		ResolvedAccessExpressionNode { Member: FieldSymbol } e => e.Target.Type is PointerType ||
 		                                                          IsAddressable(e.Target),
 		ResolvedIndexerExpressionNode { Target.Type: StringType or PointerType } => true,
@@ -499,8 +500,7 @@ public sealed partial class Resolver
 		if (FindShiftRangeError(op.Type, resolvedArgs[0].Type, resolvedArgs[1]) is { } rangeError)
 			return Error(node, rangeError, CurrentTargetType);
 		
-		var result = new ResolvedBinaryOpExpressionNode(resolvedArgs[0], resolvedArgs[1], operation, node);
-		return ApplyResultResolution(result, resolution);
+		return new ResolvedBinaryOpExpressionNode(resolvedArgs[0], resolvedArgs[1], operation, node);
 	}
 	
 	private IEnumerable<(TypeSymbol Owner, MethodSymbol Method)> FindOperators(TypeSymbol type, TokenType op) =>
@@ -654,7 +654,7 @@ public sealed partial class Resolver
 		if (AnyInvalid([..operands]))
 			return new ResolvedInvalidExpressionNode(node, CurrentTargetType);
 		
-		var links = new List<ChainLink>(ops.Length);
+		var comparisons = new List<Comparison>(ops.Length);
 		for (var i = 0; i < ops.Length; i++)
 		{
 			var op = ops[i];
@@ -663,7 +663,9 @@ public sealed partial class Resolver
 			var location = new SourceLocation(source, range.Join(operandLocations[i + 1].Range));
 			if (IsMixedSignComparison(op.Type, args[0].Type, args[1].Type))
 			{
-				links.Add(new ChainLink(new NativeImpl(op.Type, NativeSymbols.Bool, args[0].Type, args[1].Type), null));
+				comparisons.Add(new(new NativeImpl(op.Type, NativeSymbols.Bool, args[0].Type, args[1].Type),
+					[Fit.Same, Fit.Same]));
+				
 				continue;
 			}
 			
@@ -704,54 +706,114 @@ public sealed partial class Resolver
 				return Error(node, $"Cannot chain '{op.Text}' results of type '{resolution.Callable.ReturnType.Name}'",
 					CurrentTargetType, location);
 			
+			var comparison = new Comparison(resolution.Callable, resolution.Arguments);
 			for (var j = 0; j < 2; j++)
-				operands[i + j] = MaterializeChainOperand(args[j], resolution.Callable.ParameterTypes[j]);
+			{
+				if (comparison.Function is not null)
+					RecordAddressUse(args[j], comparison.Callable.ParameterTypes[j]);
+				
+				operands[i + j] = SettleOperand(args[j], comparison, j);
+			}
 			
-			var function = resolution.Callable is FunctionCallable callable ? callable.Info : (FunctionInfo?)null;
-			if (FindSharedMove(operands, i, function, resolution.ArgumentConversions) is { } shared)
+			if (FindSharedMove(operands, i, comparison) is { } shared)
 				return Error(node, "Cannot move operands shared by two comparisons", CurrentTargetType,
 					shared.Syntax.SourceLocation);
 			
-			if (function is { } used)
+			if (comparison.Function is { } used)
 				TrackFunctionUse(used, node);
 			
-			links.Add(new ChainLink(resolution.Callable as OperationImpl, function)
-			{
-				LeftConversion = resolution.ArgumentConversions[0],
-				RightConversion = resolution.ArgumentConversions[1]
-			});
+			comparisons.Add(comparison);
 		}
 		
-		return new ResolvedChainedExpressionNode(NativeSymbols.Bool, operands, links, node);
+		return LinkComparisons(node, comparisons, operands);
 	}
+	
+	private ResolvedChainedExpressionNode LinkComparisons(IExpressionNode node, List<Comparison> comparisons,
+		List<IResolvedExpressionNode> operands)
+	{
+		ImmutableArray<ResolvedHeldExpressionNode> held =
+		[
+			..operands.Select((operand, i) => new ResolvedHeldExpressionNode(operand)
+			{
+				IsLent = i > 0 && comparisons[i - 1].Lends(1) || i < comparisons.Count && comparisons[i].Lends(0)
+			})
+		];
+		
+		var links = ImmutableArray.CreateBuilder<IResolvedExpressionNode>(comparisons.Count);
+		ResolvedHeldExpressionNode? shared = null;
+		for (var i = 0; i < comparisons.Count; i++)
+		{
+			var comparison = comparisons[i];
+			var left = shared ?? Convert(held[i], comparison.Callable.ParameterTypes[0], comparison.Fits[0]);
+			var right = Convert(held[i + 1], comparison.Callable.ParameterTypes[1], comparison.Fits[1]);
+			shared = i + 1 < comparisons.Count && SharesConversion(comparison, comparisons[i + 1])
+				? new ResolvedHeldExpressionNode(right)
+				: null;
+			
+			links.Add(comparison.Function is { } function
+				? new ResolvedFunctionCallExpressionNode(function, [left, shared ?? right], node)
+				: new ResolvedBinaryOpExpressionNode(left, shared ?? right, (OperationImpl)comparison.Callable, node));
+		}
+		
+		return new ResolvedChainedExpressionNode(NativeSymbols.Bool, held, links.MoveToImmutable(), node);
+	}
+	
+	private bool SharesConversion(Comparison comparison, Comparison next) =>
+		(comparison.Fits[1], next.Fits[0]) is ({ Route: not Route.Direct } fit, var other) &&
+		fit.Route == other.Route && IsSameConversion(fit.Conversion, other.Conversion) &&
+		comparison.Callable.ParameterTypes[1] is var type && type == next.Callable.ParameterTypes[0] &&
+		(_typePool.IsCopy(type) || comparison.PassesByPointer(1) && next.PassesByPointer(0));
 	
 	private ResolutionSet ResolveBuiltInLink(Token op, IResolvedExpressionNode[] args) =>
 		ResolveCallable(_operatorRegistry.GetBinaryCandidates(op.Type), args, NativeSymbols.Bool);
 	
-	private IResolvedExpressionNode MaterializeChainOperand(IResolvedExpressionNode operand, TypeSymbol target)
+	private IResolvedExpressionNode SettleOperand(IResolvedExpressionNode operand, Comparison comparison, int index)
 	{
+		if (comparison.Lends(index))
+			return MakeWritable(operand);
+		
 		if (operand.Type is not UntypedType)
 			return operand;
 		
-		var materialized = MaterializeExpression(operand, target);
-		return materialized.Type is UntypedType ? MaterializeAsDefault(materialized) : materialized;
+		var target = comparison.Callable.ParameterTypes[index];
+		var fit = comparison.Fits[index];
+		if (fit.Route == Route.Arms)
+		{
+			comparison.Fits[index] = Fit.Same;
+			return Convert(operand, target, fit);
+		}
+		
+		var settled = MaterializeExpression(operand, fit.Settled ?? target);
+		return settled.Type is UntypedType ? MaterializeAsDefault(settled) : settled;
 	}
 	
 	private IResolvedExpressionNode? FindSharedMove(List<IResolvedExpressionNode> operands, int link,
-		FunctionInfo? function, IReadOnlyList<Conversion?> conversions)
+		Comparison comparison)
 	{
 		for (var j = 0; j < 2; j++)
 		{
 			var index = link + j;
-			var moves = function?.Signature.GetMode(j) == ParameterMode.Value ||
-			            conversions[j] is FunctionConversion { Function.Signature: var signature } &&
-			            signature.GetMode(0) == ParameterMode.Value;
+			var moves = comparison.Function?.Signature.GetMode(j) == ParameterMode.Value ||
+			            comparison.GetConversionMode(j) == ParameterMode.Value;
 			
 			if (index > 0 && index < operands.Count - 1 && moves && !_typePool.IsCopy(operands[index].Type))
 				return operands[index];
 		}
 		
 		return null;
+	}
+	
+	private sealed record Comparison(ICallable Callable, Fit[] Fits)
+	{
+		public FunctionInfo? Function => (Callable as FunctionCallable)?.Info;
+		
+		public ParameterMode? GetConversionMode(int index) =>
+			(Fits[index].Conversion as FunctionConversion)?.Function.Signature.GetMode(0);
+		
+		public bool Lends(int index) => GetConversionMode(index) == ParameterMode.Mut;
+		
+		public bool PassesByPointer(int index) =>
+			Function is { } function && TypePool.PassesByPointer(function.DeclaredSignature.GetMode(index));
 	}
 	
 	private static TypeSymbol? FindNullableOperand(IResolvedExpressionNode left, IResolvedExpressionNode right) =>

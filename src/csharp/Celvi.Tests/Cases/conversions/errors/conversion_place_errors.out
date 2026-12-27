@@ -1,0 +1,66 @@
+Error at conversion_place_errors.ce:28:32
+27 │ 
+28 │ give: fun(x: f64) -> Meters => x
+                                    ^ Cannot convert type 'f64' to 'Meters'
+
+Error at conversion_place_errors.ce:32:22
+31 │ {
+32 │     val value: Meters = x
+                             ^ Cannot convert type 'f64' to 'Meters'
+
+Error at conversion_place_errors.ce:34:11
+33 │ var stored: Meters = 0
+34 │ stored = x
+              ^ Cannot convert type 'f64' to 'Meters'
+
+Error at conversion_place_errors.ce:35:26
+34 │ stored = x
+35 │ val field = Box[Meters](x)
+                             ^ Cannot convert type 'f64' to 'Meters'
+
+Error at conversion_place_errors.ce:36:36
+35 │ val field = Box[Meters](x)
+36 │ val items: array[Meters, 2] = [1, x]
+                                       ^ Cannot convert type 'f64' to 'Meters'
+
+Error at conversion_place_errors.ce:37:55
+36 │ val items: array[Meters, 2] = [1, x]
+37 │ val chosen: Meters = match flag { true => 1, else => x }
+                                                          ^ Cannot convert type 'f64' to 'Meters'
+
+Error at conversion_place_errors.ce:38:7
+37 │ val chosen: Meters = match flag { true => 1, else => x }
+38 │ take(x)
+          ^ Cannot convert type 'f64' to 'Meters'
+
+Error at conversion_place_errors.ce:39:26
+38 │ take(x)
+39 │ val shown: dyn[Shows] = p
+                             ^ Cannot convert type 'ptr[i64]' to 'dyn[Shows]'
+
+Error at conversion_place_errors.ce:40:30
+39 │ val shown: dyn[Shows] = p
+40 │ val template: fstr[Shows] = x
+                                 ^ Cannot convert type 'f64' to 'fstr[Shows]'
+
+Error at conversion_place_errors.ce:41:24
+40 │ val template: fstr[Shows] = x
+41 │ val literal: Meters = "a"
+                           ╘═╛ Cannot convert type 'string literal' to 'Meters'
+
+Error at conversion_place_errors.ce:42:18
+41 │ val literal: Meters = "a"
+42 │ val large: i8 = 300
+                     ╘═╛ '300' doesn't fit in 'i8'
+
+Error at conversion_place_errors.ce:51:17
+50 │ {
+51 │     val x: f64 = typeOf(A).value
+                      ╘═════════════╛ Cannot convert type 'integer literal' to 'f64'
+
+Error at conversion_place_errors.ce:52:17
+51 │ val x: f64 = typeOf(A).value
+52 │ val y = half(typeOf(A).value)
+                  ╘═════════════╛ Cannot convert type 'integer literal' to 'f64'
+
+[compilation failed]

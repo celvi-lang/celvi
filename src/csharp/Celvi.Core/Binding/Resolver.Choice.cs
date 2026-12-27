@@ -1,5 +1,4 @@
 using System.Collections.Immutable;
-using Celvi.Core.Binding.Conversions;
 using Celvi.Core.Binding.Nodes;
 using Celvi.Core.Collections;
 using Celvi.Core.Symbols;
@@ -17,11 +16,11 @@ public sealed partial class Resolver
 	(
 		int Candidate,
 		Answer<IResolvedExpressionNode>[] Arguments,
-		Answer<CallableResolution?> Fit,
+		Answer<CallableResolution?> Rating,
 		int Distance
 	)
 	{
-		public CallableResolution Resolution => Fit.Value!;
+		public CallableResolution Resolution => Rating.Value!;
 		
 		public bool HasErrors => Arguments.Any(static argument => argument.HasErrors);
 		public (bool, int, CallableCost) Cost => (HasErrors, Distance, Resolution.Cost);
@@ -50,7 +49,7 @@ public sealed partial class Resolver
 		if (best is not [var only])
 			return Finish(own, new(best.Select(static attempt => attempt.Resolution)));
 		
-		Use(only.Fit);
+		Use(only.Rating);
 		return Finish(only.Arguments, new([only.Resolution]));
 		
 		IEnumerable<Attempt> TryExpected(CallShape shape, int candidate)
@@ -220,47 +219,41 @@ public sealed partial class Resolver
 		var discardCount = candidate.DiscardCount;
 		var distance = 0;
 		var materializationCost = 0;
-		var argumentConversions = new Conversion?[args.Count];
+		var fits = new Fit[parameterCount];
 		for (var i = 0; i < parameterCount; i++)
 		{
-			var (cost, conversion) = MatchArg(args[i], candidate.ParameterTypes[i], candidate.GetMode(i),
-				MaterializationMode.Overload);
-			
-			if (cost == int.MaxValue || conversion is not null && candidate is ConversionCallable { Info: var info } &&
+			var fit = fits[i] = FindArgumentConversion(args[i], candidate.ParameterTypes[i], candidate.GetMode(i));
+			if (!fit.Works || fit.Conversion is { } conversion && candidate is ConversionCallable { Info: var info } &&
 			    ToConversionSource(info, conversion.From) != conversion.To)
 				return null;
 			
 			if (args[i].Type is UntypedType)
-				materializationCost += cost;
+				materializationCost += fit.Cost;
 			else
 			{
-				conversionCost += cost;
-				distance += conversion?.Distance ?? 0;
+				conversionCost += fit.Cost;
+				distance += fit.Conversion?.Distance ?? 0;
 			}
 			
-			argumentConversions[i] = conversion;
 			if (Discards(args[i], candidate.ParameterTypes[i]))
 				discardCount++;
 		}
 		
 		var resultRank = 0;
 		var resultCost = 0;
-		Conversion? resultConversion = null;
-		if (target is not null && candidate.ReturnType != target &&
-		    candidate.ReturnType is not (NeverType or InvalidType))
+		if (candidate.ReturnType == NativeSymbols.Void)
+			resultRank = target is null || target == NativeSymbols.Void ? 0 : VoidResultRank;
+		else if (target is not null && candidate.ReturnType != target &&
+		         candidate.ReturnType is not (NeverType or InvalidType))
 		{
-			(resultCost, resultConversion) = candidate.ReturnType == NativeSymbols.Void
-				? (0, null)
-				: MatchResult(candidate.ReturnType, target);
-			
+			resultRank = 1;
+			resultCost = FindConversion(candidate.ReturnType, target).Cost;
 			if (resultCost == int.MaxValue)
 				return null;
-			
-			resultRank = candidate.ReturnType == NativeSymbols.Void ? VoidResultRank : 1;
 		}
 		
 		return new(candidate, new(resultRank, discardCount, conversionCost, distance, materializationCost, resultCost,
-			candidate.IsGeneric ? 1 : 0), resultConversion, argumentConversions);
+			candidate.IsGeneric ? 1 : 0), fits);
 	}
 	
 	private static bool Discards(IResolvedExpressionNode argument, TypeSymbol parameter) =>

@@ -1,0 +1,64 @@
+mod test
+
+Shows: trait
+{
+	show: fun(self) -> i32
+}
+
+Meters: rec
+{
+	size: i64
+
+	as: op(size: i64) -> Meters => Meters(size)
+}
+
+Box[T]: rec
+{
+	item: T
+}
+
+Buffer[T, const n: usize]: rec
+{
+	item: T
+}
+
+take: fun(x: Meters) => ret
+half: fun(x: f64) -> f64 => x / 2
+
+give: fun(x: f64) -> Meters => x
+
+places: fun(x: f64, p: ptr[i64], flag: bool)
+{
+	val value: Meters = x
+	var stored: Meters = 0
+	stored = x
+	val field = Box[Meters](x)
+	val items: array[Meters, 2] = [1, x]
+	val chosen: Meters = match flag { true => 1, else => x }
+	take(x)
+	val shown: dyn[Shows] = p
+	val template: fstr[Shows] = x
+	val literal: Meters = "a"
+	val large: i8 = 300
+}
+
+values[T]: fun
+{
+	for A in typeOf(T).typeArguments
+	{
+		if typeOf(A).isValue
+		{
+			val x: f64 = typeOf(A).value
+			val y = half(typeOf(A).value)
+		}
+	}
+}
+
+main: fun -> i32
+{
+	val x = 1.0
+	var n: i64 = 1
+	places(x, @n, true)
+	values[Buffer[i32, 5]]()
+	ret 0
+}

@@ -14,73 +14,231 @@ namespace Celvi.Core.Binding;
 
 public sealed partial class Resolver
 {
-	[return: NotNullIfNotNull(nameof(source))]
-	private IResolvedExpressionNode? ApplyImplicitConversion(IResolvedExpressionNode? source, TypeSymbol target)
+	private enum Route
 	{
-		if (source is null)
-			return null;
+		None,
+		Direct,
+		Place,
+		Fallback,
+		Convert,
+		Call,
+		Erase,
+		Template,
+		Arms,
+		Pass
+	}
+	
+	private sealed class Fit(Route route, int cost, Conversion? conversion = null)
+	{
+		public static Fit None { get; } = new(Route.None, int.MaxValue);
+		public static Fit Same { get; } = new(Route.Direct, 0);
 		
-		RecordAddressUse(source, target);
-		if (source.Type == target)
-			return source;
+		public Route Route { get; } = cost == int.MaxValue ? Route.None : route;
+		public int Cost { get; } = cost;
+		public Conversion? Conversion { get; } = conversion;
+		public TypeSymbol? Settled { get; init; }
+		public Fit? Inner { get; init; }
+		public bool Works => Route != Route.None;
+	}
+	
+	private Fit FindConversion(IResolvedExpressionNode value, TypeSymbol target)
+	{
+		if (FindOpenAddress(value) is { } address && FindOpenConversion(address, target) is { } open)
+			return open;
 		
-		if (IsInvalid(source) || IsInvalid(target))
-			return new ResolvedConversionExpressionNode(source, new IdentityConversion(target), source.Syntax);
+		if (value is ResolvedCaseNameExpressionNode caseName)
+			return FindCaseConversion(caseName, target);
 		
-		if (target is FStrType fstr && AsPlace(source).Type == NativeSymbols.Str)
-			return CreateTextTemplate(AsPlace(source), fstr);
+		if (value.Type == target)
+			return Fit.Same;
 		
-		if (IsDynTarget(target) && ConvertToDyn(source, target) is { } dynValue)
-			return dynValue;
+		if (value.Type is UntypedType)
+			return FindLiteralConversion(value, target);
 		
-		if (AsPlace(source) is var place && place != source)
-			return ApplyImplicitConversion(place, target);
+		if (AsPlace(value) is var place && place != value && !CanConvertToDyn(value.Type, target))
+			return FindConversion(place, target) is { Works: true } inner
+				? new(Route.Place, inner.Cost + 1, inner.Conversion) { Inner = inner }
+				: Fit.None;
 		
-		if (_conversionTable.FindImplicit(source.Type, target) is { } conversion)
-			return new ResolvedConversionExpressionNode(source, conversion, source.Syntax);
+		if (FindConversion(value.Type, target) is { Works: true } typed)
+			return typed;
 		
-		if (FindUserConversion(source, target) is { } userConversion)
-			return ApplyUserConversion(source, userConversion);
+		return IsStored(value) && IsWritablePlace(value) && FindLendingConversion(value, target) is { } lending
+			? new(Route.Call, lending.Cost, lending)
+			: Fit.None;
+	}
+	
+	private Fit FindConversion(TypeSymbol source, TypeSymbol target)
+	{
+		if (source == target)
+			return Fit.Same;
 		
-		if (IsStored(source) && IsWritablePlace(source) && FindLendingConversion(source, target) is { } lending)
-			return ApplyUserConversion(new ResolvedMutArgumentExpressionNode(MakeWritable(source),
-				_typePool.GetPointerType(source.Type), source.Syntax), lending);
+		if (_conversionTable.FindImplicit(source, target) is { } native)
+			return new(Route.Convert, native.Cost, native);
 		
-		if (IsDynTarget(target) && ConvertToDyn(source, target) is { } erased)
-			return erased;
+		if (CanConvertToDyn(source, target))
+			return new(Route.Erase, 1);
 		
-		if (source is ResolvedMatchExpressionNode { Type: UntypedType } match)
-			return ResolveMatchOnce(match, target, true, () => CoerceMatch(match, target));
+		if (target is FStrType && source == NativeSymbols.Str)
+			return new(Route.Template, 1);
 		
-		if (source is ResolvedFunctionGroupExpressionNode group)
+		return FindUserConversion(source, null, ParameterMode.Value, target) is { } declared
+			? new(Route.Call, declared.Cost, declared)
+			: Fit.None;
+	}
+	
+	private Fit FindCaseConversion(ResolvedCaseNameExpressionNode caseName, TypeSymbol target)
+	{
+		if (target is EnumSymbol enumType && ChooseCase(enumType, caseName) != CaseChoice.Symbol)
+			return new(Route.Direct, IsViableCase(enumType, caseName) ? 0 : 1) { Settled = target };
+		
+		return caseName.Symbol is not null &&
+		       FindConversion(Ask(() => GetFallback(caseName)).Value, target) is { Works: true } inner
+			? new(Route.Fallback, inner.Cost, inner.Conversion) { Inner = inner }
+			: Fit.None;
+	}
+	
+	private Fit FindLiteralConversion(IResolvedExpressionNode value, TypeSymbol target)
+	{
+		if (FindLiteralCost(value, target) is var cost and < int.MaxValue)
+			return new(Route.Direct, cost) { Settled = target };
+		
+		if (target is FStrType && value is ResolvedMetadataExpressionNode { Type: UntypedStringType })
+			return new(Route.Template, 2) { Settled = NativeSymbols.Str };
+		
+		if (GetDefaultType(value) is var type && CanConvertToDyn(type, target))
+			return new(Route.Erase, 1) { Settled = type };
+		
+		if (target is DynType dyn && value is ResolvedLiteralExpressionNode literal &&
+		    FindLiteralConformer(literal, dyn) is { } conformer)
+			return new(Route.Erase, 2 + FindLiteralCost(literal, conformer)) { Settled = conformer };
+		
+		if (FindUserConversion(value, target) is { } declared)
+			return new(Route.Call, declared.Cost, declared) { Settled = declared.From };
+		
+		return value is ResolvedMatchExpressionNode match
+			? new(Route.Arms, match.Arms.Max(arm => FindConversion(arm.Value, target).Cost))
+			: Fit.None;
+	}
+	
+	private int FindLiteralCost(IResolvedExpressionNode value, TypeSymbol target) => value switch
+	{
+		ResolvedMatchExpressionNode { Type: UntypedType and not NeverType } match => FindResults(match)
+			.Where(static result => result is not ResolvedMatchExpressionNode { Type: UntypedType })
+			.Max(result => FindLiteralCost(result, target)),
+		ResolvedFunctionGroupExpressionNode { Group: var group } => target is FunctionType type &&
+		                                                            FindFunction(group, type) is { } function
+			? (function.Symbol.IsExternal == type.IsExternal ? 0 : 1) +
+			  (FunctionGroupType.Matches(function, type) ? 0 : 1)
+			: int.MaxValue,
+		ResolvedLiteralExpressionNode literal when !LiteralFits(literal, target) => int.MaxValue,
+		ResolvedInterpolatedStringExpressionNode template when target is FStrType fstr &&
+		                                                       !HolesConform(template, fstr) => int.MaxValue,
+		ResolvedMetadataExpressionNode when target is not (IntegerType or StringType) => int.MaxValue,
+		{ Type: UntypedType untyped } => untyped.MaterializationCost(target, MaterializationMode.Overload),
+		_ => int.MaxValue
+	};
+	
+	private bool LiteralFits(ResolvedLiteralExpressionNode literal, TypeSymbol target) => (literal.Type, target) switch
+	{
+		(UntypedIntegerType, IntegerType type) => IntegerValueIn(literal, type) is not null,
+		(UntypedIntegerType, FloatType type) => IsExactInFloat(DefaultIntegerValue(literal), type),
+		(UntypedFloatType, FloatType type) => FitsInFloat(literal.Value!, type),
+		_ => true
+	};
+	
+	private Fit FindArgumentConversion(IResolvedExpressionNode arg, TypeSymbol target, ParameterMode mode)
+	{
+		if (mode != ParameterMode.Mut)
+			return arg is not ResolvedMutArgumentExpressionNode lent ? FindConversion(arg, target)
+				: FindLendingConversion(lent.Place, target) is { } lending ? new(Route.Call, lending.Cost, lending)
+				: Fit.None;
+		
+		if (AsMutArgument(arg) is not { Place: var place } argument || GetMutTarget(target, mode) is not { } declared)
+			return Fit.None;
+		
+		if (FindOpenPlace(place) is { } open)
+			return new(Route.Pass, MatchOpenPlace(open, declared));
+		
+		if (IsMutPlaceOf(place, declared))
+			return new(Route.Pass, place.Type == declared ? 0 : 1);
+		
+		return FindUserConversion(argument, declared) is { } conversion
+			? new(Route.Call, conversion.Cost, conversion)
+			: Fit.None;
+	}
+	
+	private IResolvedExpressionNode Convert(IResolvedExpressionNode value, TypeSymbol target, Fit fit)
+	{
+		if (fit.Settled is { } type)
+			value = MaterializeExpression(value, type);
+		
+		return fit.Route switch
+		{
+			Route.Place => Convert(AsPlace(value), target, fit.Inner!),
+			Route.Fallback => Convert(MaterializeExpression(value, target), target, fit.Inner!),
+			Route.Convert => new ResolvedConversionExpressionNode(value, fit.Conversion!, value.Syntax),
+			Route.Call => ApplyUserConversion(value, (FunctionConversion)fit.Conversion!),
+			Route.Erase => ConvertToDyn(value, target),
+			Route.Template => CreateTextTemplate(value, (FStrType)target),
+			Route.Arms => CoerceMatch((ResolvedMatchExpressionNode)value, target),
+			Route.Pass => ApplyMutArgument(AsMutArgument(value)!, target),
+			_ => value
+		};
+	}
+	
+	[return: NotNullIfNotNull(nameof(value))]
+	private IResolvedExpressionNode? CoerceToType(IResolvedExpressionNode? value, TypeSymbol target)
+	{
+		if (value is null || value.Type == target)
+			return value;
+		
+		RecordAddressUse(value, target);
+		if (IsInvalid(value) || IsInvalid(target))
+			return new ResolvedConversionExpressionNode(value, new IdentityConversion(target), value.Syntax);
+		
+		return FindConversion(value, target) is { Works: true } fit
+			? Convert(value, target, fit)
+			: ReportMismatch(value, target);
+	}
+	
+	private IResolvedExpressionNode ReportMismatch(IResolvedExpressionNode value, TypeSymbol target)
+	{
+		if (value.Type is UntypedType && MaterializeExpression(value, target) is var settled && settled != value)
+			return CoerceToType(settled, target);
+		
+		value = AsPlace(value);
+		if (value is ResolvedMatchExpressionNode { Type: UntypedType } match)
+			return CoerceMatch(match, target);
+		
+		if (value is ResolvedFunctionGroupExpressionNode group)
 			return ReportFunctionMismatch(group, target);
 		
-		if (source.Type is ClosureType && target is FunctionType)
-			return Retain(source, Error(source.Syntax, $"Cannot convert a lambda with captures to '{target.Name}'",
+		if (value.Type is ClosureType && target is FunctionType)
+			return Retain(value, Error(value.Syntax, $"Cannot convert a lambda with captures to '{target.Name}'",
 				target));
 		
-		if (HoldsDistinctClosures([source.Type, target]))
-			return Retain(source, Error(source.Syntax, "Cannot convert between different lambdas", target));
+		if (HoldsDistinctClosures([value.Type, target]))
+			return Retain(value, Error(value.Syntax, "Cannot convert between different lambdas", target));
 		
-		if (TypePool.ContainsInvalid(source.Type) || TypePool.ContainsInvalid(target))
-			return new ResolvedInvalidExpressionNode(source.Syntax, target);
+		if (TypePool.ContainsInvalid(value.Type) || TypePool.ContainsInvalid(target))
+			return new ResolvedInvalidExpressionNode(value.Syntax, target);
 		
-		if (source is ResolvedLiteralExpressionNode { Type: UntypedIntegerType untyped, Value: BigInteger value } &&
+		if (value is ResolvedLiteralExpressionNode { Type: UntypedIntegerType untyped, Value: BigInteger number } &&
 		    target is IntegerType { IsSigned: var isSigned } && !(untyped.IsUnsigned && isSigned))
-			return Retain(source, Error(source.Syntax, value == _integerBound
+			return Retain(value, Error(value.Syntax, number == _integerBound
 				? IntegerTooLarge
-				: $"'{value}' doesn't fit in '{target.Name}'", target));
+				: $"'{number}' doesn't fit in '{target.Name}'", target));
 		
-		if (DescribeLiteralMismatch(source, target) is { } literalMismatch)
-			return Retain(source, Error(source.Syntax, literalMismatch, target));
+		if (DescribeLiteralMismatch(value, target) is { } literalMismatch)
+			return Retain(value, Error(value.Syntax, literalMismatch, target));
 		
-		var from = DiagnosticReporter.DescribeType(source.Type);
-		return Retain(source, Error(source.Syntax, new Diagnostic(DiagnosticSeverity.Error,
-			source.Syntax.SourceLocation,
-			$"Cannot convert type '{from}' to '{DiagnosticReporter.DescribeType(target)}'")
+		var from = DiagnosticReporter.DescribeType(value.Type);
+		return Retain(value, Error(value.Syntax, new Diagnostic(DiagnosticSeverity.Error,
+			value.Syntax.SourceLocation, $"Cannot convert type '{from}' to '{DiagnosticReporter.DescribeType(target)}'")
 		{
-			Fixes = FitsByAddress(source, target)
-				? [DiagnosticFix.Insert("Add '@'", source.Syntax.SourceLocation, "@")]
+			Fixes = FitsByAddress(value, target)
+				? [DiagnosticFix.Insert("Add '@'", value.Syntax.SourceLocation, "@")]
 				: []
 		}, target));
 	}
@@ -229,18 +387,6 @@ public sealed partial class Resolver
 		return null;
 	}
 	
-	[return: NotNullIfNotNull(nameof(node))]
-	private IResolvedExpressionNode? CoerceToType(IResolvedExpressionNode? node, TypeSymbol target)
-	{
-		if (node?.Type is NeverType)
-			return MaterializeExpression(node, target);
-		
-		if (node?.Type is UntypedType)
-			node = MaterializeExpression(node, target);
-		
-		return ApplyImplicitConversion(node, target);
-	}
-	
 	private static IResolvedExpressionNode AsPlace(IResolvedExpressionNode node) =>
 		node is ResolvedFunctionCallExpressionNode { PlaceOperator: not null, Type: PointerType }
 			? ReadThrough(node)
@@ -251,16 +397,6 @@ public sealed partial class Resolver
 	
 	private ResolvedImplicitAddressExpressionNode TakeImplicitAddress(IResolvedExpressionNode place) =>
 		new(place, _typePool.GetPointerType(place.Type, true), place.Syntax);
-	
-	private IResolvedExpressionNode ApplyArgumentConversion(IResolvedExpressionNode arg, FunctionConversion conversion)
-	{
-		if (arg is not ResolvedMutArgumentExpressionNode && conversion.Function.Symbol.Kind != FunctionKind.Free &&
-		    conversion.Function.Signature.GetMode(0) == ParameterMode.Mut && IsStored(arg) && IsWritablePlace(arg))
-			arg = new ResolvedMutArgumentExpressionNode(MakeWritable(arg), _typePool.GetPointerType(arg.Type),
-				arg.Syntax);
-		
-		return ApplyUserConversion(arg, conversion);
-	}
 	
 	private FunctionConversion? FindUserConversion(IResolvedExpressionNode source, TypeSymbol target,
 		bool isExplicit = false)
@@ -274,11 +410,11 @@ public sealed partial class Resolver
 		
 		return IsInvalid(value)
 			? null
-			: FindUserConversion(value.Type, value as ResolvedLiteralExpressionNode, use, target, isExplicit);
+			: FindUserConversion(value.Type, value, use, target, isExplicit);
 	}
 	
-	private FunctionConversion? FindUserConversion(TypeSymbol type, ResolvedLiteralExpressionNode? literal,
-		ParameterMode use, TypeSymbol target, bool isExplicit = false)
+	private FunctionConversion? FindUserConversion(TypeSymbol type, IResolvedExpressionNode? value, ParameterMode use,
+		TypeSymbol target, bool isExplicit = false)
 	{
 		if (IsInvalid(type) || IsInvalid(target))
 			return null;
@@ -293,10 +429,9 @@ public sealed partial class Resolver
 			..outward.Select(static info => (Info: info, Cost: 0)),
 			..inward
 				.Where(static info => info.Signature.GetMode(0) != ParameterMode.Mut)
-				.Select(info => InferConversion(info, type, literal))
+				.Select(info => InferConversion(info, type, value as ResolvedLiteralExpressionNode))
 				.OfType<FunctionInfo>()
-				.Select(info => (Info: info,
-					Cost: MatchConversionSource(type, literal, info)))
+				.Select(info => (Info: info, Cost: MatchConversionSource(type, value, info)))
 				.Where(static candidate => candidate.Cost < int.MaxValue)
 		];
 		
@@ -318,7 +453,7 @@ public sealed partial class Resolver
 			? _typePool.GetPointerType(pointer.BaseType, true)
 			: type;
 	
-	private int MatchConversionSource(TypeSymbol type, ResolvedLiteralExpressionNode? literal, FunctionInfo info)
+	private int MatchConversionSource(TypeSymbol type, IResolvedExpressionNode? value, FunctionInfo info)
 	{
 		var parameter = info.Signature.ParameterTypes[0];
 		if (type == parameter)
@@ -327,9 +462,7 @@ public sealed partial class Resolver
 		if (ToConversionSource(info, type) == parameter)
 			return 1;
 		
-		return type is UntypedType untyped && (literal is null || LiteralFits(literal, parameter))
-			? untyped.MaterializationCost(parameter, MaterializationMode.Overload)
-			: int.MaxValue;
+		return value?.Type is UntypedType ? FindLiteralCost(value, parameter) : int.MaxValue;
 	}
 	
 	private List<FunctionInfo> FindOutwardConversions(TypeSymbol type, ParameterMode use, TypeSymbol target,
@@ -459,6 +592,9 @@ public sealed partial class Resolver
 	private IResolvedExpressionNode ApplyUserConversion(IResolvedExpressionNode source, FunctionConversion conversion,
 		IExpressionNode? syntax = null)
 	{
+		if (conversion.Function.Signature.GetMode(0) == ParameterMode.Mut && AsMutArgument(source) is { } lent)
+			source = lent;
+		
 		if (!conversion.IsAmbiguous)
 			return CallConversion(conversion.Function, source, syntax ?? source.Syntax);
 		
@@ -491,7 +627,7 @@ public sealed partial class Resolver
 				ResolvedMutArgumentExpressionNode argument =>
 					ApplyMutArgument(argument, info.Signature.ParameterTypes[0]),
 				ResolvedOwnExpressionNode => source,
-				{ Type: PointerType } => ApplyImplicitConversion(source, info.Signature.ParameterTypes[0]),
+				{ Type: PointerType } => CoerceToType(source, info.Signature.ParameterTypes[0]),
 				_ => AsPlace(source)
 			};
 			

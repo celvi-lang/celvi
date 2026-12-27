@@ -13,57 +13,19 @@ public sealed partial class Resolver
 		CallableResolution resolution)
 	{
 		var result = new List<IResolvedExpressionNode>(args.Count);
-		
 		for (var i = 0; i < args.Count; i++)
 		{
-			var arg = args[i];
-			if (i >= resolution.Callable.ParameterTypes.Length)
+			if (i >= resolution.Arguments.Length)
 			{
-				result.Add(PromoteVariadicArgument(arg));
+				result.Add(PromoteVariadicArgument(args[i]));
 				continue;
 			}
 			
 			var target = resolution.Callable.ParameterTypes[i];
-			if (resolution.ArgumentConversions[i] is FunctionConversion userConversion)
-			{
-				result.Add(ApplyArgumentConversion(arg, userConversion));
-				continue;
-			}
-			
-			if (resolution.Callable.GetMode(i) == ParameterMode.Mut && LendOperand(arg) is { } lent)
-				arg = lent;
-			
-			if (arg is ResolvedMutArgumentExpressionNode argument)
-			{
-				result.Add(ApplyMutArgument(argument, target));
-				continue;
-			}
-			
 			if (resolution.Callable is not OperationImpl)
-				RecordAddressUse(arg, target);
+				RecordAddressUse(args[i], target);
 			
-			if (arg is ResolvedCaseNameExpressionNode caseName)
-				arg = ResolveCaseName(caseName, target);
-			
-			if (IsDynTarget(target) && arg.Type != target && ConvertToDyn(arg, target) is { } erased)
-			{
-				result.Add(erased);
-				continue;
-			}
-			
-			if (arg.Type is UntypedType)
-				arg = MaterializeExpression(arg, target);
-			
-			if (arg.Type is UntypedType)
-				arg = MaterializeAsDefault(arg);
-			
-			if (target is FStrType fstr && arg.Type == NativeSymbols.Str)
-				arg = CreateTextTemplate(arg, fstr);
-			
-			if (resolution.ArgumentConversions[i] is { } conversion)
-				arg = new ResolvedConversionExpressionNode(arg, conversion, arg.Syntax);
-			
-			result.Add(arg);
+			result.Add(Convert(args[i], target, resolution.Arguments[i]));
 		}
 		
 		return result;
@@ -144,71 +106,30 @@ public sealed partial class Resolver
 	
 	private uint CountBits(TypeSymbol type) => _arithmetic.CountBits(type);
 	
-	private IResolvedExpressionNode ApplyResultResolution(IResolvedExpressionNode node,
-		CallableResolution resolution) => resolution.ResultConversion switch
-	{
-		FunctionConversion userConversion => ApplyUserConversion(node, userConversion),
-		{ } conversion => new ResolvedConversionExpressionNode(node, conversion, node.Syntax),
-		null => node
-	};
-	
-	private (int Cost, Conversion? Conversion) MatchArg(IResolvedExpressionNode arg, TypeSymbol target,
-		ParameterMode parameterMode, MaterializationMode mode)
-	{
-		var mutTarget = GetMutTarget(target, parameterMode);
-		if (parameterMode == ParameterMode.Mut || mutTarget is not null)
-		{
-			if (parameterMode == ParameterMode.Mut && LendOperand(arg) is { } lent)
-				arg = lent;
-			
-			if (arg is ResolvedMutArgumentExpressionNode { Place: var place } && mutTarget is not null &&
-			    FindOpenPlace(place) is { } open)
-				return (MatchOpenPlace(open, mutTarget), null);
-			
-			if (arg is ResolvedMutArgumentExpressionNode mutArgument && mutTarget is not null &&
-			    IsMutPlaceOf(mutArgument.Place, mutTarget))
-				return (mutArgument.Place.Type == mutTarget ? 0 : 1, null);
-			
-			if (arg is ResolvedMutArgumentExpressionNode && mutTarget is not null &&
-			    FindUserConversion(arg, mutTarget) is { } mutConversion)
-				return (mutConversion.Cost, mutConversion);
-			
-			return (int.MaxValue, null);
-		}
-		
-		if (FindOpenAddress(arg) is var (addressed, isReadOnly))
-		{
-			if (target is PointerType pointer)
-				return (isReadOnly && !pointer.IsReadOnly
-					? int.MaxValue
-					: MatchOpenAddress(addressed, pointer.BaseType), null);
-			
-			if (FindAddressedArray(addressed, target) is { } array)
-				return (MatchOpenPlace(addressed, array) is var cost and < int.MaxValue
-					? cost + UserConversionCost
-					: int.MaxValue, null);
-		}
-		
-		if (arg is not ResolvedMutArgumentExpressionNode argument)
-			return NeedsLending(arg, target, parameterMode) && IsStored(arg) && IsWritablePlace(arg)
-				? FindLendingConversion(arg, target) is var lent ? (lent!.Cost, lent) : default
-				: MatchArg(arg, target, mode);
-		
-		if (parameterMode.IsReadOnly() && FindLendingConversion(argument.Place, target) is { } lending)
-			return (lending.Cost, lending);
-		
-		return (int.MaxValue, null);
-	}
-	
-	private ResolvedMutArgumentExpressionNode? LendOperand(IResolvedExpressionNode arg)
+	private ResolvedMutArgumentExpressionNode? AsMutArgument(IResolvedExpressionNode arg)
 	{
 		if (arg is ResolvedMutArgumentExpressionNode || IsInvalid(arg))
-			return null;
+			return arg as ResolvedMutArgumentExpressionNode;
 		
 		var place = AsPlace(arg);
 		return IsAddressable(place) && IsWritablePlace(place)
 			? new ResolvedMutArgumentExpressionNode(MakeWritable(place), _typePool.GetPointerType(place.Type),
 				arg.Syntax)
+			: null;
+	}
+	
+	private Fit? FindOpenConversion(OpenAddress address, TypeSymbol target)
+	{
+		var (open, isReadOnly) = address;
+		if (target is PointerType pointer)
+			return isReadOnly && !pointer.IsReadOnly
+				? Fit.None
+				: new(Route.Direct, MatchOpenAddress(open, pointer.BaseType));
+		
+		return FindAddressedArray(open, target) is { } array
+			? new(Route.Direct, MatchOpenPlace(open, array) is var cost and < int.MaxValue
+				? cost + UserConversionCost
+				: int.MaxValue)
 			: null;
 	}
 	
@@ -290,10 +211,6 @@ public sealed partial class Resolver
 		_ => 0
 	};
 	
-	private bool NeedsLending(IResolvedExpressionNode arg, TypeSymbol target, ParameterMode parameterMode) =>
-		parameterMode.IsReadOnly() && MatchArg(arg, target, MaterializationMode.Overload).Cost ==
-		int.MaxValue && FindLendingConversion(arg, target) is not null;
-	
 	private FunctionConversion? FindLendingConversion(IResolvedExpressionNode place, TypeSymbol target)
 	{
 		var type = AsPlace(place).Type;
@@ -336,102 +253,4 @@ public sealed partial class Resolver
 	private static bool HaveSameLength(TypeSymbol first, TypeSymbol second) =>
 		first is ArrayType { LengthParameter: null } a && second is ArrayType { LengthParameter: null } b &&
 		a.Length == b.Length;
-	
-	private (int Cost, Conversion? Conversion) MatchArg(IResolvedExpressionNode arg, TypeSymbol target,
-		MaterializationMode mode)
-	{
-		if (arg is ResolvedCaseNameExpressionNode caseName)
-			return MatchCaseName(caseName, target, mode);
-		
-		if (arg is ResolvedInterpolatedStringExpressionNode template && target is FStrType fstr &&
-		    !HolesConform(template, fstr))
-			return (int.MaxValue, null);
-		
-		if (arg.Type == target)
-			return (0, null);
-		
-		if (IsDynTarget(target))
-			return CanConvertToDyn(arg.Type is UntypedType ? GetDefaultType(arg) : arg.Type, target)
-				? (1, null)
-				: arg is ResolvedLiteralExpressionNode { Type: UntypedType untyped } literal &&
-				  target is DynType dyn &&
-				  FindLiteralConformer(literal, dyn) is { } conformer
-					? (2 + untyped.MaterializationCost(conformer, MaterializationMode.Overload), null)
-					: (int.MaxValue, null);
-		
-		if (AsPlace(arg) is var placeArg && placeArg != arg)
-		{
-			var (cost, placeConversion) = MatchArg(placeArg, target, mode);
-			return cost == int.MaxValue ? (cost, null) : (cost + 1, placeConversion);
-		}
-		
-		if (arg is ResolvedFunctionGroupExpressionNode group && target is FunctionType functionType)
-			return FindFunction(group.Group, functionType) is { } function
-				? ((function.Symbol.IsExternal == functionType.IsExternal ? 0 : 1) +
-				   (FunctionGroupType.Matches(function, functionType) ? 0 : 1), null)
-				: (int.MaxValue, null);
-		
-		if (arg.Type is UntypedType u)
-		{
-			// Special case for literals: If target type cannot store the value, conversion is impossible
-			if (FindResults(arg).OfType<ResolvedLiteralExpressionNode>().Any(literal => !LiteralFits(literal, target)))
-				return (int.MaxValue, null);
-			
-			var cost = u.MaterializationCost(target, mode);
-			return cost == int.MaxValue && FindUserConversion(arg, target) is { } literalConversion
-				? (literalConversion.Cost, literalConversion)
-				: (cost, null);
-		}
-		
-		if (IsTemplateSource(arg.Type, target))
-			return (1, null);
-		
-		if (_conversionTable.FindImplicit(arg.Type, target) is { } conversion)
-			return (conversion.Cost, conversion);
-		
-		return FindUserConversion(arg, target) is { } userConversion
-			? (userConversion.Cost, userConversion)
-			: (int.MaxValue, null);
-	}
-	
-	private (int Cost, Conversion? Conversion) MatchResult(TypeSymbol source, TypeSymbol target)
-	{
-		if (source == target)
-			return (0, null);
-		
-		if (IsDynTarget(target))
-			return CanConvertToDyn(source, target) ? (1, null) : (int.MaxValue, null);
-		
-		if (IsTemplateSource(source, target))
-			return (1, null);
-		
-		if (_conversionTable.FindImplicit(source, target) is { } conversion)
-			return (conversion.Cost, conversion);
-		
-		return FindUserConversion(source, null, ParameterMode.Value, target) is { } userConversion
-			? (userConversion.Cost, userConversion)
-			: (int.MaxValue, null);
-	}
-	
-	private (int Cost, Conversion? Conversion) MatchCaseName(ResolvedCaseNameExpressionNode caseName,
-		TypeSymbol target, MaterializationMode mode)
-	{
-		if (target is EnumSymbol enumType && ChooseCase(enumType, caseName) != CaseChoice.Symbol)
-			return (IsViableCase(enumType, caseName) ? 0 : 1, null);
-		
-		return caseName.Symbol is null
-			? (int.MaxValue, null)
-			: MatchArg(Ask(() => GetFallback(caseName)).Value, target, mode);
-	}
-	
-	private static bool IsTemplateSource(TypeSymbol source, TypeSymbol target) =>
-		target is FStrType && source == NativeSymbols.Str;
-	
-	private bool LiteralFits(ResolvedLiteralExpressionNode literal, TypeSymbol target) => (literal.Type, target) switch
-	{
-		(UntypedIntegerType, IntegerType type) => IntegerValueIn(literal, type) is not null,
-		(UntypedIntegerType, FloatType type) => IsExactInFloat(DefaultIntegerValue(literal), type),
-		(UntypedFloatType, FloatType type) => FitsInFloat(literal.Value!, type),
-		_ => true
-	};
 }

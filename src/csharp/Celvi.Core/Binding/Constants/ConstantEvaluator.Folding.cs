@@ -30,7 +30,8 @@ public sealed partial class ConstantEvaluator
 		ResolvedLiteralExpressionNode n => FoldLiteral(n),
 		ResolvedUnaryOpExpressionNode n => FoldUnary(n),
 		ResolvedBinaryOpExpressionNode n => FoldBinary(n),
-		ResolvedChainedExpressionNode n => FoldChain(n),
+		ResolvedChainedExpressionNode n => FoldAll(n.Links, static values =>
+			values.All(static value => value is BoolConstant { Value: true }) ? BoolConstant.True : BoolConstant.False),
 		ResolvedConversionExpressionNode n => FoldAll([n.Source], values => Convert(values[0], n.Conversion)),
 		ResolvedVarExpressionNode { Symbol: LocalVariableSymbol symbol } when
 			scope.Bindings.TryGetValue(symbol, out var bound) => bound,
@@ -60,6 +61,7 @@ public sealed partial class ConstantEvaluator
 		ResolvedFunctionCallExpressionNode n when TypePool.FoldsAsConstant(n.Function.Symbol) =>
 			typePool.FoldFunction(typePool.FindFunctionCopy(n.Function, scope.Siblings, scope.Items).Symbol),
 		ResolvedOwnExpressionNode n => Fold(n.Value),
+		ResolvedHeldExpressionNode n => Fold(n.Value),
 		ResolvedTemporaryExpressionNode n => Fold(n.Value),
 		ResolvedNewExpressionNode n when SubstituteType(n.Type) is var type &&
 		                                 !TypePool.ContainsTypeParameters(type) &&
@@ -104,7 +106,8 @@ public sealed partial class ConstantEvaluator
 	{
 		ResolvedUnaryOpExpressionNode n => [n.Operand],
 		ResolvedBinaryOpExpressionNode n => [n.Left, n.Right],
-		ResolvedChainedExpressionNode n => n.Operands,
+		ResolvedChainedExpressionNode n => n.Links,
+		ResolvedHeldExpressionNode n => [n.Value],
 		ResolvedConversionExpressionNode n => [n.Source],
 		ResolvedTemporaryExpressionNode n => [n.Value],
 		ResolvedAccessExpressionNode n => [n.Target],
@@ -210,26 +213,6 @@ public sealed partial class ConstantEvaluator
 	private static bool Decides(Constant? left, ResolvedBinaryOpExpressionNode node) =>
 		(left, node.Operation) is (BoolConstant { Value: false }, NativeImpl { Op: TokenType.OpAmpersandAmpersand })
 		or (BoolConstant { Value: true }, NativeImpl { Op: TokenType.OpBarBar });
-	
-	private Constant? FoldChain(ResolvedChainedExpressionNode node) => FoldAll(node.Operands, values =>
-	{
-		for (var i = 0; i < node.Links.Length; i++)
-		{
-			var link = node.Links[i];
-			if (link.Operation is not { } operation || ConvertOperand(values[i], link.LeftConversion) is not { } left ||
-			    ConvertOperand(values[i + 1], link.RightConversion) is not { } right ||
-			    Apply(operation, left, right, node.Type) is not BoolConstant result)
-				return null;
-			
-			if (!result.Value)
-				return BoolConstant.False;
-		}
-		
-		return BoolConstant.True;
-	});
-	
-	private Constant? ConvertOperand(Constant value, Conversion? conversion) =>
-		conversion is null ? value : Convert(value, conversion);
 	
 	private Constant? Convert(Constant value, Conversion conversion) =>
 		ActiveArithmetic.Convert(value, SubstituteTypes(conversion));

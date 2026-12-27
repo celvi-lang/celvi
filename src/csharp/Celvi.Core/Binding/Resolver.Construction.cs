@@ -355,8 +355,8 @@ public sealed partial class Resolver
 				constructors.Select(static info => info.Symbol)), targetType);
 		
 		if (targetType is PointerType { BaseType: DynType } && args is [var pointer] &&
-		    ConvertToDyn(pointer, targetType) is { } converted)
-			return converted;
+		    CanConvertToDyn(pointer.Type, targetType))
+			return ConvertToDyn(pointer, targetType);
 		
 		return ResolveConstructorCall(node, targetType, args, ctorCandidates, set, targetType);
 	}
@@ -436,9 +436,6 @@ public sealed partial class Resolver
 			CompleteArguments(resolvedArgs, info, form, node);
 		
 		var result = new ResolvedConstructorCallExpressionNode(info, resolvedArgs, callable.ReturnType, node);
-		
-		if (resolution.ResultConversion is { } resultConversion && resultConversion.To != targetType)
-			throw new InvalidOperationException(); // Should be impossible
 		
 		TrackFunctionUse(info, node.Target);
 		

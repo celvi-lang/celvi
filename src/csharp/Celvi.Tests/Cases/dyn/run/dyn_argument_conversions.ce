@@ -1,0 +1,66 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+Shows: trait
+{
+	show: fun(self) -> i32
+}
+
+i32: impl Shows
+{
+	show: fun(self) -> i32 => self
+}
+
+Holder: rec
+{
+	item: i32
+
+	as: op(self) -> dyn[Shows] => @self.item
+}
+
+Reader: rec
+{
+	size: i32
+
+	+: op(left: Reader, right: dyn[Shows]) -> i32 => left.size + show(right)
+}
+
+show: fun(value: dyn[Shows]) -> i32
+{
+	if value == null
+		ret -1
+
+	ret value.show()
+}
+
+pick: fun(value: dyn[Shows]) -> i32 => show(value)
+pick: fun(value: bool) -> i32 => 100
+
+either[T]: fun(value: dyn[Shows], other: T) -> i32 => show(value)
+
+leave: fun(flag: bool) -> i32
+{
+	if flag
+		ret show(ret 5)
+
+	ret 6
+}
+
+main: fun -> i32
+{
+	val nothing: dyn[Shows] = null
+	val undecided = null
+	val act: fun[dyn[Shows] -> i32] = show
+	printf("%d %d %d %d\n", show(nothing), show(null), pick(null), either(null, true))
+	printf("%d %d %d\n", act(null), Reader(3) + null, show(undecided))
+	printf("%d %d\n", leave(true), leave(false))
+
+	val holder = Holder(7)
+	printf("%d %d %d %d\n", show(holder), show(Holder(8)), pick(holder), either(holder, 1))
+	printf("%d %d\n", act(holder), Reader(3) + holder)
+	ret 0
+}

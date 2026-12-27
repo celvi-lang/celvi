@@ -215,8 +215,7 @@ public sealed partial class Resolver
 	}
 	
 	private bool CouldConvert(TypeSymbol type, TypeSymbol target) =>
-		type == target || type is NeverType || _conversionTable.FindImplicit(type, target) is not null ||
-		FindUserConversion(type, null, ParameterMode.Value, target) is not null ||
+		type is NeverType || FindConversion(type, target).Works ||
 		TypePool.ContainsTypeParameters(type) && type.OriginalDefinition == target.OriginalDefinition;
 	
 	private TypeSymbol? GetValueType(Symbol symbol) => symbol switch

@@ -49,7 +49,6 @@ public sealed partial class ConstantEvaluator
 		ResolvedConstructorCallExpressionNode n => !n.Arguments.IsEmpty || !n.Function.Symbol.IsDefaultConstructor,
 		ResolvedUnaryOpExpressionNode { Operation.Op: TokenType.OpAt } => true,
 		ResolvedIsExpressionNode { Pattern.HasBindings: true } => true,
-		ResolvedChainedExpressionNode n when n.Links.Any(static link => link.Function is not null) => true,
 		ResolvedOwnExpressionNode n => MustRun(n.Value),
 		_ => GetOperands(node).Any(MustRun)
 	};

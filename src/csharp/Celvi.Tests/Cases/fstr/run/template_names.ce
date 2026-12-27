@@ -1,0 +1,38 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+Shows: trait
+{
+	show: fun(self) -> i32
+}
+
+Pair: rec
+{
+	first: i32
+	second: i64
+}
+
+measure: fun(text: fstr[Shows]) -> i32 => i32(text.piece(0).byteLength)
+
+names[T]: fun
+{
+	val stored: fstr[Shows] = typeOf(T).name
+	printf("%d %d", measure(stored), measure(typeOf(T).name))
+	for field in typeOf(T).fields
+	{
+		val name: fstr[Shows] = field.name
+		printf(" %d %d", measure(name), measure(field.name))
+	}
+
+	printf("\n")
+}
+
+main: fun -> i32
+{
+	names[Pair]()
+	ret 0
+}

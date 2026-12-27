@@ -162,11 +162,8 @@ public sealed partial class Resolver
 		for (var i = 0; i < Math.Min(args.Length, callable.ParameterTypes.Length); i++)
 		{
 			var parameterType = callable.ParameterTypes[i];
-			if (MatchArg(args[i], parameterType, callable.GetMode(i), MaterializationMode.Overload).Cost !=
-			    int.MaxValue)
-				continue;
-			
-			return CoerceToType(args[i], parameterType) is ResolvedInvalidExpressionNode;
+			if (!FindArgumentConversion(args[i], parameterType, callable.GetMode(i)).Works)
+				return CoerceToType(args[i], parameterType) is ResolvedInvalidExpressionNode;
 		}
 		
 		return false;
