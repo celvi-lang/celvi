@@ -52,6 +52,9 @@ public sealed partial class Resolver
 		if (IsInvalid(target))
 			return RejectIndexing(node, target, new ResolvedInvalidExpressionNode(node, CurrentTargetType));
 		
+		if (target.Type is PointerType { BaseType: var pointee } && HasIndexer(pointee))
+			target = ResolveDereference(TokenType.OpStar, target, node);
+		
 		return target.Type switch
 		{
 			ArrayType { ElementType: var elementType } => ResolveBuiltInIndexing(node, target, elementType),
@@ -59,13 +62,18 @@ public sealed partial class Resolver
 			PointerType { BaseType: var baseType } pointer when baseType != NativeSymbols.Void &&
 			                                                    baseType is not DynType =>
 				ResolvePointerIndexing(node, target, pointer),
-			var type when GetOperators(type, TokenType.OpOpenBracket)
-				.Where(static method => method.HasReceiver)
-				.ToList() is { Count: > 0 } declared => ResolveDeclaredIndexing(node, target, declared),
+			var type when FindIndexers(type) is { Count: > 0 } declared =>
+				ResolveDeclaredIndexing(node, target, declared),
 			_ => RejectIndexing(node, target,
 				Error(node, $"Cannot index into type '{target.Type.Name}'", target.Syntax))
 		};
 	}
+	
+	// Strings don't count, so a pointer to several strings can be indexed
+	private bool HasIndexer(TypeSymbol type) => type is ArrayType || FindIndexers(type).Count > 0;
+	
+	private List<MethodSymbol> FindIndexers(TypeSymbol type) =>
+		[..GetOperators(type, TokenType.OpOpenBracket).Where(static method => method.HasReceiver)];
 	
 	private ResolvedInvalidExpressionNode RejectIndexing(IndexerExpressionNode node, IResolvedExpressionNode target,
 		ResolvedInvalidExpressionNode error)

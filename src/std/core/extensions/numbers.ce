@@ -156,7 +156,16 @@ f32: impl const Float
 	tau: const f32 = Bitcast[u32, f32](0x40C90FDBu32).to
 	e: const f32 = Bitcast[u32, f32](0x402DF854u32).to
 	
-	approxEq: const fun(a: f32, b: f32) -> bool => a == b || abs(a - b) <= epsilon * max(abs(a), abs(b))
+	approxEq: const fun(a: f32, b: f32) -> bool
+	{
+		if a == b
+			ret true
+		
+		if !isFinite(a) || !isFinite(b)
+			ret false
+		
+		ret abs(a - b) <= epsilon * max(abs(a), abs(b))
+	}
 	
 	/// Finds the smaller of @[a] and @[b], treating -0 as less than +0. If only one is NaN, the result is the other.
 	min: const fun(a: f32, b: f32) -> f32
@@ -207,13 +216,21 @@ f32: impl const Float
 	
 	lerp: const fun(a: f32, b: f32, t: f32) -> f32
 	{
-		if (a <= zero && b >= zero) || (a >= zero && b <= zero)
-			ret t * b + (one - t) * a
+		if t == zero
+			ret a
 		
 		if t == one
 			ret b
 		
+		val crossesZero = (a <= zero && b >= zero) || (a >= zero && b <= zero)
+		val hasInfiniteEnd = !isFinite(a) || !isFinite(b)
+		if isFinite(t) && (crossesZero || hasInfiniteEnd)
+			ret t * b + (one - t) * a
+		
 		val x = a + t * (b - a)
+		if isNan(x)
+			ret x
+		
 		if (t > one) == (b > a)
 			ret match b < x { true => x, else => b }
 		
@@ -414,7 +431,16 @@ f64: impl const Float
 	tau: const f64 = Bitcast[u64, f64](0x401921FB54442D18u64).to
 	e: const f64 = Bitcast[u64, f64](0x4005BF0A8B145769u64).to
 	
-	approxEq: const fun(a: f64, b: f64) -> bool => a == b || abs(a - b) <= epsilon * max(abs(a), abs(b))
+	approxEq: const fun(a: f64, b: f64) -> bool
+	{
+		if a == b
+			ret true
+		
+		if !isFinite(a) || !isFinite(b)
+			ret false
+		
+		ret abs(a - b) <= epsilon * max(abs(a), abs(b))
+	}
 	
 	/// @use [f32.min]
 	min: const fun(a: f64, b: f64) -> f64
@@ -464,13 +490,21 @@ f64: impl const Float
 	
 	lerp: const fun(a: f64, b: f64, t: f64) -> f64
 	{
-		if (a <= zero && b >= zero) || (a >= zero && b <= zero)
-			ret t * b + (one - t) * a
+		if t == zero
+			ret a
 		
 		if t == one
 			ret b
 		
+		val crossesZero = (a <= zero && b >= zero) || (a >= zero && b <= zero)
+		val hasInfiniteEnd = !isFinite(a) || !isFinite(b)
+		if isFinite(t) && (crossesZero || hasInfiniteEnd)
+			ret t * b + (one - t) * a
+		
 		val x = a + t * (b - a)
+		if isNan(x)
+			ret x
+		
 		if (t > one) == (b > a)
 			ret match b < x { true => x, else => b }
 		

@@ -1,0 +1,53 @@
+mod test
+
+Item: own rec
+{
+	id: i32
+	next: Item
+
+	drop: op
+	{
+	}
+}
+
+First: own rec
+{
+	id: i32
+	second: Second
+
+	drop: op
+	{
+	}
+}
+
+Second: own rec
+{
+	id: i32
+	first: First
+
+	drop: op
+	{
+	}
+}
+
+Link[T]: own rec
+{
+	value: T
+	next: Link[T]
+
+	drop: op
+	{
+	}
+}
+
+take: fun(item: Item) -> i32
+{
+	var other: Item = undef
+	other.id = 1
+	val moved = own item.next
+	ret moved.id
+}
+
+read: fun(link: Link[i32]) -> i32 => link.value
+
+main: fun -> i32 => 0

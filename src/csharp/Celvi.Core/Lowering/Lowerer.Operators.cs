@@ -56,12 +56,25 @@ public sealed partial class Lowerer
 		{
 			var isAddress = node.Operation?.Op == TokenType.OpAt;
 			var operand = isAddress ? VisitPlace(node.Operand) : VisitNode(node.Operand);
-			if (node.Operation?.Op == TokenType.OpStar &&
-			    operand is not (VariableValue { Type: PointerType } or CallValue { IsPlaceOperator: true }))
+			if (node.Operation?.Op == TokenType.OpStar && !KeepsPointer(operand))
 				operand = Operand(operand);
 			
 			return Diverge(LowerUnaryOp(operand, node.Operation, isAddress));
 		}
+		
+		private static bool KeepsPointer(Value pointer) => pointer switch
+		{
+			VariableValue { Type: PointerType } v => !CanBeReassigned(v.Variable.Symbol),
+			CallValue call => call.IsPlaceOperator,
+			_ => false
+		};
+		
+		private static bool CanBeReassigned(VariableSymbol symbol) => symbol switch
+		{
+			LocalVariableSymbol local => local is { IsMutable: true, IsSynthesized: false },
+			ParameterSymbol parameter => parameter is { Mode: ParameterMode.Value, IsReceiver: false },
+			_ => false
+		};
 		
 		private Value LowerBinOp(Value left, OperationImpl? op, Value right, SourceLocation location) =>
 			LowerBinaryOperation(_typePool, left, op, right, location);

@@ -69,6 +69,24 @@ public sealed partial class FileParser
 			templateLocals!.Add(index);
 	}
 	
+	private bool CheckComputedNames(List<int> names)
+	{
+		var errorCount = Diagnostics.ErrorCount;
+		foreach (var index in names)
+		{
+			try
+			{
+				ExpressionParser.ParseName(Tokens[index]);
+			}
+			catch (ParseException e)
+			{
+				AddParseError(e);
+			}
+		}
+		
+		return Diagnostics.ErrorCount == errorCount;
+	}
+	
 	private bool MatchComputedName(ref int index, out Token name)
 	{
 		name = Tokens[index];
@@ -394,7 +412,10 @@ public sealed partial class FileParser
 		templateLocals = locals;
 		try
 		{
-			return parseBody(ref index, members, cases, traits) ? (members, cases, traits, names, locals) : null;
+			if (!parseBody(ref index, members, cases, traits))
+				return null;
+			
+			return CheckComputedNames(names) ? (members, cases, traits, names, locals) : null;
 		}
 		finally
 		{
@@ -711,6 +732,9 @@ public sealed partial class FileParser
 		else if (!isGetter && parameters.Count != 1)
 			Report(parameters.Count > 1 ? parameters[1].SourceLocation : keyword.SourceLocation,
 				"Setters must take one parameter");
+		
+		if (!isGetter && parameters.Count == 0)
+			parameters.Add(new(keyword, propertyType ?? MissingType(index), null));
 		
 		if (!isGetter && returnType is not null)
 			Report(returnType.SourceLocation, "Setters cannot return values");

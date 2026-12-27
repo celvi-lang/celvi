@@ -1,0 +1,16 @@
+Error at stray_tokens_after_names.ce:15:3
+14 │ {
+15 │     "{field.name}Count", : i32
+         ╘═════════════════╛ Unexpected token
+
+Error at stray_tokens_after_names.ce:24:2
+23 │ {
+24 │     "{field.name}First", : fun -> i32 => 1
+         ╘═════════════════╛ Unexpected token
+
+Error at stray_tokens_after_names.ce:26:17
+25 │ 
+26 │ if field.type: copy
+                    ╘══╛ Expected a declaration
+
+[compilation failed]

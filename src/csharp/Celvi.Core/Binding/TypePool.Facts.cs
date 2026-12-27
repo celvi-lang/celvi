@@ -9,6 +9,8 @@ namespace Celvi.Core.Binding;
 
 public sealed partial class TypePool
 {
+	private const int InstanceNestingLimit = 500;
+	
 	public bool NeedsDrop(TypeSymbol type) => GetFacts(type).NeedsDrop;
 	public bool IsCopy(TypeSymbol type) => GetFacts(type).IsCopy;
 	public bool HasDefault(TypeSymbol type) => GetFacts(type).HasDefault;
@@ -295,7 +297,7 @@ public sealed partial class TypePool
 			var mode = expected.GetMode(i + 1);
 			var given = expected.ParameterTypes[i + 1];
 			if (mode == ParameterMode.Mut || given != type && !FunctionType.CanAdapt(given, type) ||
-			    mode.IsReadOnly() && !IsCopy(type))
+			    mode == ParameterMode.Imm && !IsCopy(type))
 				return false;
 		}
 		
@@ -344,8 +346,15 @@ public sealed partial class TypePool
 	
 	private TypeFacts GetFacts(TypeSymbol type) => _facts.Ask(type);
 	
+	private bool IsEndless(AnswerKind kind, TypeSymbol type) =>
+		type is NamedTypeSymbol { IsGenericInstance: true, Definition: var definition } &&
+		Open.Count(kind, definition) > InstanceNestingLimit;
+	
 	private TypeFacts FindFacts(TypeSymbol type)
 	{
+		if (IsEndless(AnswerKind.Facts, type))
+			return TypeFacts.Plain;
+		
 		if (type is NamedTypeSymbol)
 			Open.ReliesOn(AnswerKind.Members, type);
 		

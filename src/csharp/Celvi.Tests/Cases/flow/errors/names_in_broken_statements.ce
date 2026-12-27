@@ -1,0 +1,50 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+eat: fun(value: i32) => printf("%d\n", value)
+
+literal: fun
+{
+	var n: i32 = undef
+	n += 1
+	missing("n")
+}
+
+comment: fun
+{
+	var n: i32 = undef
+	n += 1
+	missing( // n
+		1)
+}
+
+after: fun
+{
+	var n: i32 = undef
+	n += 1
+	missing(n)
+}
+
+shadow: fun
+{
+	var n: i32 = undef
+	n += 1
+	if true
+	{
+		val n = 5
+		missing(n)
+	}
+}
+
+assigned: fun
+{
+	var n: i32 = undef
+	missing(@n)
+	n += 1
+}
+
+main: fun -> i32 => 0

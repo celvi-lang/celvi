@@ -1,0 +1,32 @@
+﻿mod test
+
+use std.View
+use std.containers.List
+use std.io.printLine
+
+total: fun(values: View[i32]) -> i32
+{
+	var sum = 0
+	for value in values
+		sum += value
+	
+	ret sum
+}
+
+fill: fun(list: ptr[List[i32]])
+{
+	list.add(5)
+	list.add(6)
+	list[1] += 10
+	printLine("{list.count} {list[0]} {list[1]}")
+}
+
+main: fun(args: View[str])
+{
+	val none: array[i32, 0] = []
+	printLine("{total(@none)} {total(@[1, 2])}")
+	var list = List[i32]()
+	fill(@list)
+	val names: View[str] = @["ab", "cd"]
+	printLine("{names.data[1]} {args.data[0].byteLength > 0}")
+}

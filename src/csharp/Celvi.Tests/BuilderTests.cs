@@ -8,6 +8,7 @@ using Celvi.Compiler;
 using Celvi.Compiler.Building;
 using Celvi.Compiler.Projects;
 using Celvi.Core.Binding;
+using Celvi.Core.Syntax.Nodes;
 using Celvi.Core.CodeGen;
 using Celvi.Core.Symbols;
 using Celvi.Diagnostics;
@@ -965,6 +966,63 @@ public sealed class BuilderTests : IDisposable
 		
 		static object? FindSyntax(IEnumerable<FileModel> files, string path) =>
 			files.Single(file => string.Equals(file.Path, path, StringComparison.OrdinalIgnoreCase)).Syntax;
+	}
+	
+	[Fact]
+	public async Task KeepsEarlierResultsWhenGeneratedDeclarationsChange()
+	{
+		await WriteProgramAsync("""
+		                        mod test
+		                        
+		                        if enabled
+		                        {
+		                        	yes: fun -> i32 => 1
+		                        }
+		                        else
+		                        {
+		                        	no: fun -> i32 => 2
+		                        }
+		                        
+		                        Point: rec
+		                        {
+		                        	x: i32
+		                        
+		                        	if enabled
+		                        		y: i32
+		                        }
+		                        
+		                        main: fun -> i32 => 0
+		                        """);
+		
+		var flag = Path.Combine(_directory, "flag.ce");
+		const string enabled = "mod test\n\nenabled: const bool = true\n";
+		const string disabled = "mod test\n\nenabled: const bool = false\n";
+		await File.WriteAllTextAsync(flag, enabled, Token);
+		var builder = CreateBuilder(new RecordingOutput());
+		var first = await EditAsync(builder, flag, enabled);
+		var second = await EditAsync(builder, flag, disabled);
+		var third = await EditAsync(builder, flag, enabled + "\n");
+		
+		var stopping = CancellationTokenSource.CreateLinkedTokenSource(Token);
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => EditAsync(builder, flag, disabled + "\n",
+			_ => stopping.Cancel(), stopping.Token));
+		
+		Assert.Equal("yes main | x y | 8", DescribeSource(first));
+		Assert.Equal("no main | x | 4 17", DescribeSource(second));
+		Assert.Equal("yes main | x y | 8", DescribeSource(third));
+		
+		string DescribeSource(BuildResult result)
+		{
+			var syntax = Assert.Single(result.Projects).Models
+				.Single(file => string.Equals(file.Path, SourcePath, StringComparison.OrdinalIgnoreCase)).Syntax!;
+			
+			var functions = syntax.Declarations.OfType<FunctionNode>().Select(static node => node.Identifier.Text);
+			var fields = syntax.Declarations.OfType<RecordNode>().Single().Members.OfType<FieldNode>()
+				.Select(static node => node.Identifier.Text);
+			
+			var unused = syntax.UnusedBranches.Select(static branch => branch.GetLineColumn().Line);
+			return $"{string.Join(' ', functions)} | {string.Join(' ', fields)} | {string.Join(' ', unused)}";
+		}
 	}
 	
 	[Fact]

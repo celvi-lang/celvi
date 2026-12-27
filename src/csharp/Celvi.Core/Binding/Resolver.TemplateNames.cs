@@ -178,8 +178,7 @@ public sealed partial class Resolver
 	
 	private string? ComputeName(Token token, ResolutionContext context)
 	{
-		var index = 0;
-		var expression = new ExpressionParser([token, new(TokenType.EndOfFile, token.SourceLocation)]).Parse(ref index);
+		var expression = ExpressionParser.ParseName(token);
 		if (EvaluateConstant(expression, context, NativeSymbols.Str) is not StringConstant name)
 			return null;
 		

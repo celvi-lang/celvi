@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Celvi.Core.Binding.Nodes;
 using Celvi.Core.Symbols;
 using Celvi.Core.Syntax.Nodes;
@@ -160,23 +161,9 @@ public sealed partial class Resolver
 	
 	private IResolvedExpressionNode ResolveInlineReturn(ReturnExpressionNode node, InlineReturn inline)
 	{
-		if (inline.Caller is null && node.Value is { } guessed &&
-		    CurrentResolutionContext.ContainingType is EnumSymbol owner)
-		{
-			var guess = Ask(() => VisitNode(guessed, owner));
-			if (!guess.HasErrors)
-				return new ResolvedReturnExpressionNode(guess.Value, node) { HasUnknownTarget = true };
-		}
-		
 		if (inline.Caller is not { } caller)
-		{
-			var answer = Ask(() => node.Value is { } value ? VisitDiscarded(value) : null);
-			var discarded = answer.Value;
-			if (answer.HasErrors && discarded is not null)
-				discarded = new ResolvedInvalidExpressionNode(discarded.Syntax) { Parts = [discarded] };
-			
-			return new ResolvedReturnExpressionNode(discarded, node) { HasUnknownTarget = true };
-		}
+			return new ResolvedReturnExpressionNode(node.Value is { } open ? ResolveOpenReturn(open) : null, node)
+				{ HasUnknownTarget = true };
 		
 		var returnType = caller.Signature.ReturnType;
 		var returned = Ask(() => node.Value is not { } expression ? null
@@ -206,5 +193,41 @@ public sealed partial class Resolver
 		});
 		
 		return new ResolvedInvalidExpressionNode(node);
+	}
+	
+	private IResolvedExpressionNode ResolveOpenReturn(IExpressionNode value)
+	{
+		if (CurrentResolutionContext.ContainingType is EnumSymbol owner)
+		{
+			var guess = Ask(() => VisitNode(value, owner));
+			if (!guess.HasErrors)
+				return guess.Value;
+			
+			if (value is CallExpressionNode { Target: VarExpressionNode target } call &&
+			    HasCase(owner, target.Identifier.Text))
+				ReportUntypedErrors(guess.Findings, call.Arguments);
+		}
+		
+		var untyped = Ask(() => VisitDiscarded(value));
+		return untyped.HasErrors
+			? new ResolvedInvalidExpressionNode(value) { Parts = [untyped.Value] }
+			: untyped.Value;
+	}
+	
+	// An error found with and without an expected type is real
+	private void ReportUntypedErrors(Findings guessed, ImmutableArray<IExpressionNode> arguments)
+	{
+		foreach (var argument in arguments)
+		{
+			var untyped = Ask(() => VisitDiscarded(argument));
+			foreach (var error in untyped.Findings.Errors)
+			{
+				var wasFoundBefore = guessed.Errors.Any(other =>
+					other.SourceLocation == error.SourceLocation && other.Message == error.Message);
+				
+				if (wasFoundBefore)
+					Diagnostics.Add(error);
+			}
+		}
 	}
 }

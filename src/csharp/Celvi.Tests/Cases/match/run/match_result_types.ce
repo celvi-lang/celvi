@@ -1,0 +1,51 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+wide: fun(x: i128) => printf("%d\n", i32(sizeOf(x)))
+show[T]: fun(x: T) => printf("T %d\n", i32(sizeOf(x)))
+long: fun(x: i64) => printf("long\n")
+
+third: fun(flag: bool)
+{
+	val a = 1
+	val b = match flag { true => a, else => 7 }
+	wide(b)
+	printf("%d %d\n", i32(sizeOf(a)), i32(sizeOf(b)))
+}
+
+fourth: fun(flag: bool)
+{
+	val a = 1
+	show(match flag { true => a, else => a })
+	long(a)
+	val c = 1
+	val d = match flag { true => match flag { true => c, else => 2 }, else => c }
+	long(d)
+	printf("%d %d %d\n", i32(sizeOf(a)), i32(sizeOf(c)), i32(sizeOf(d)))
+}
+
+fifth: fun(flag: bool)
+{
+	val a = 1
+	val b = match flag { true => a, else => 2 }
+	printf("%d %d\n", i32(sizeOf(a)), i32(sizeOf(b)))
+}
+
+give: fun(flag: bool) -> cstr
+{
+	val name = "yes"
+	val text = match flag { true => name, else => name }
+	ret text
+}
+
+main: fun
+{
+	third(true)
+	fourth(false)
+	fifth(true)
+	printf("%s\n", give(true))
+}

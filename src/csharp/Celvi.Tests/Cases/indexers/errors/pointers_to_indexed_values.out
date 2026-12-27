@@ -1,0 +1,41 @@
+Error at pointers_to_indexed_values.ce:19:2
+18 │ {
+19 │     bag[0] = 1
+         ╘════╛ Cannot write through read-only pointers
+
+Error at pointers_to_indexed_values.ce:20:2
+19 │ bag[0] = 1
+20 │ cells[0] = 1
+     ╘══════╛ Cannot write through read-only pointers
+
+Error at pointers_to_indexed_values.ce:21:16
+20 │ cells[0] = 1
+21 │ val a = cells[2]
+                   ^ Index 2 is out of range for 'array[i32, 2]'
+
+Error at pointers_to_indexed_values.ce:22:16
+21 │ val a = cells[2]
+22 │ val b = cells[-1]
+                   ╘╛ '-1' doesn't fit in 'usize'
+
+Error at pointers_to_indexed_values.ce:23:14
+22 │ val b = cells[-1]
+23 │ val c = bag[-1]
+                 ╘╛ '-1' doesn't fit in 'usize'
+
+Error at pointers_to_indexed_values.ce:24:10
+23 │ val c = bag[-1]
+24 │ val d = bag[0, 1]
+             ╘═══════╛ Indexing 'Bag' takes one argument
+
+Error at pointers_to_indexed_values.ce:26:10
+25 │ val e = plain[0].x
+26 │ val f = hidden[0]
+             ╘═══════╛ '[]' is private to its type
+
+Error at pointers_to_indexed_values.ce:27:10
+26 │ val f = hidden[0]
+27 │ val g = raw[0]
+             ╘═╛ Cannot index into type 'ptr'
+
+[compilation failed]

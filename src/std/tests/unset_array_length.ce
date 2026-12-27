@@ -1,0 +1,11 @@
+﻿mod test
+
+use std.io.printLine
+
+main: fun
+{
+	val grid: array[i32, 4]
+	val length = grid.length
+	printLine("{length}")
+	printLine("{grid.length}")
+}

@@ -1,0 +1,12 @@
+Hint at functions_used_by_generated_ones.ce:9:1
+8 │ same: fun(value: i32) -> i32 => value
+9 │ limit: const i32 = 4
+    ╘═══╛ 'limit' is never used
+
+Hint at functions_used_by_generated_ones.ce:10:1
+ 9 │ limit: const i32 = 4
+10 │ total: val i32 = 5
+     ╘═══╛ 'total' is never used
+
+4
+[exit code 0]

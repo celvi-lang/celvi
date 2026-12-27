@@ -729,7 +729,7 @@ View[T]: rec
 	data: imm[T]
 	length: usize
 
-	as[const count: usize]: op(values: imm[array[T, count]]) -> View[T] => View(@(*values)[0], count)
+	as[const count: usize]: op(values: imm[array[T, count]]) -> View[T] => View[T](values, count)
 
 	[]: op(self, i: usize) -> imm[T] => @self.data[i]
 }
@@ -815,7 +815,7 @@ Variadic functions are values like other functions, and their [function types](c
 ~ 	data: imm[T]
 ~ 	length: usize
 ~
-~ 	as[const count: usize]: op(values: imm[array[T, count]]) -> View[T] => View(@(*values)[0], count)
+~ 	as[const count: usize]: op(values: imm[array[T, count]]) -> View[T] => View[T](values, count)
 ~
 ~ 	[]: op(self, i: usize) -> imm[T] => @self.data[i]
 ~ }

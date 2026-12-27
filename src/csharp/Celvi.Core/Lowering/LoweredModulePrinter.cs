@@ -108,6 +108,7 @@ public static class LoweredModulePrinter
 		BeginScopeInstruction i => $"~begin:{i.ScopeId}",
 		EndScopeInstruction i => $"~end:{i.ScopeId}",
 		MetadataLoopInstruction i => $"~{i.Step}:{i.Loop.VariableName}",
+		SkippedInstruction i => $"~skipped:{string.Join(", ", i.Variables.Select(static variable => variable.Name))}",
 		_ => throw new InvalidOperationException()
 	};
 	

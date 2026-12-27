@@ -1,0 +1,40 @@
+﻿mod test
+
+use std.io.printLine
+use std.thread.processorCount
+
+when windows
+{
+	ext
+	{
+		GetCurrentProcess: fun -> ptr
+		SetProcessAffinityMask: fun(process: ptr, mask: usize) -> i32
+	}
+	
+	restrict: fun(mask: usize) => SetProcessAffinityMask(GetCurrentProcess(), mask) != 0
+}
+else
+{
+	ext
+	{
+		sched_setaffinity: fun(process: i32, size: usize, mask: ptr[usize]) -> i32
+	}
+	
+	restrict: fun(mask: usize)
+	{
+		var bits = mask
+		sched_setaffinity(0, 8, @bits)
+	}
+}
+
+main: fun
+{
+	val before = processorCount()
+	restrict(1)
+	printLine("{before >= 1} {processorCount()}")
+	if before > 1
+	{
+		restrict(3)
+		printLine("{processorCount()}")
+	}
+}

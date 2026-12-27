@@ -222,6 +222,13 @@ public sealed class ExpressionParser(ImmutableArray<Token> tokens, List<Token>? 
 	
 	public override IExpressionNode Parse(ref int index) => ParseExpression(ref index);
 	
+	public static IExpressionNode ParseName(Token name)
+	{
+		var index = 0;
+		var end = new Token(TokenType.EndOfFile, name.SourceLocation);
+		return new ExpressionParser([name, end]).Parse(ref index);
+	}
+	
 	private IExpressionNode ParseExpression(ref int index)
 	{
 		EnsureStack(index);

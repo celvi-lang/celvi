@@ -1,0 +1,46 @@
+Error at broken_attributes.ce:8:8
+7 │ 
+8 │ #Tag(1 2)
+           ^ Expected ',' or ')'
+           | To match the '(' on line 8
+
+Error at broken_attributes.ce:12:7
+11 │ #Tag(
+12 │ first: i32
+          ^ Expected ',' or ')'
+          | To match the '(' on line 11
+
+Error at broken_attributes.ce:21:8
+20 │ #
+21 │ plain: fun
+            ╘═╛ Expected '['
+
+Error at broken_attributes.ce:27:9
+26 │ {
+27 │     #Tag(1 2)
+                ^ Expected ',' or ')'
+                | To match the '(' on line 27
+
+Error at broken_attributes.ce:32:18
+31 │ 
+32 │ take: fun(#Tag(1 2) x: i32)
+                      ^ Expected ',' or ')'
+                      | To match the '(' on line 32
+
+Error at broken_attributes.ce:37:1
+36 │ #Tag(
+37 │ Opened: rec
+     ╘════╛ Expected ')'
+          | To match the '(' on line 36
+
+Error at broken_attributes.ce:43:2
+42 │ #Tag(1)
+43 │ #Tag(1 +)
+      ╘══════╛ Attributes must be constants
+
+Error at broken_attributes.ce:43:9
+42 │ #Tag(1)
+43 │ #Tag(1 +)
+             ^ Expected an expression
+
+[compilation failed]

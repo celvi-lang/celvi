@@ -141,16 +141,18 @@ public sealed partial class Resolver
 			return new ResolvedInvalidExpressionNode(node, CurrentTargetType);
 		
 		var standIn = instantiation.StandIn;
-		return intrinsic == NativeMemberIntrinsic.FieldType
-			? new ResolvedTypeOfExpressionNode(standIn, _typePool.GetTypeInfoType(standIn), node)
-			: new ResolvedMetadataExpressionNode(MetadataKind.FunctionValue,
-				FindForwardedInstance(info.Loop, instantiation) ??
-				_instantiationNarrowings.GetValueOrDefault(standIn, standIn),
-				node)
-			{
-				Loop = info.Loop,
-				Described = standIn
-			};
+		if (intrinsic == NativeMemberIntrinsic.FieldType)
+			return new ResolvedTypeOfExpressionNode(standIn, _typePool.GetTypeInfoType(standIn), node);
+		
+		MarkItemsUsed(info.Loop);
+		var type = FindForwardedInstance(info.Loop, instantiation) ??
+		           _instantiationNarrowings.GetValueOrDefault(standIn, standIn);
+		
+		return new ResolvedMetadataExpressionNode(MetadataKind.FunctionValue, type, node)
+		{
+			Loop = info.Loop,
+			Described = standIn
+		};
 	}
 	
 	private IResolvedExpressionNode? TryVisitMethodCall(CallExpressionNode node)

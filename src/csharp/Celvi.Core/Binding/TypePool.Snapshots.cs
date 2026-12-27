@@ -58,7 +58,6 @@ public sealed partial class TypePool
 		snapshot.Save(_constantProjections);
 		snapshot.Save(_writtenConstraints);
 		snapshot.Save(_parameterGroups);
-		snapshot.Save(_constructorBounds);
 		snapshot.Save(_requiredTraits);
 		snapshot.Save(_allMemberBlocks);
 		snapshot.Save(_memberBlocks);

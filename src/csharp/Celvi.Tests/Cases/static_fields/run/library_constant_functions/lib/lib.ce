@@ -1,0 +1,31 @@
+mod lib
+
+Handler: pub rec
+{
+	run: fun[usize -> usize]
+	size: usize
+}
+
+helper: fun(size: usize) -> usize => size + 1
+other: fun(size: usize) -> usize => size + 2
+pick: const fun -> fun[usize -> usize] => other
+
+Buffer[T]: pub rec
+{
+	handler: const Handler = Handler(helper, sizeOf(T))
+	picked: const Handler = Handler(pick(), sizeOf(T))
+}
+
+chosen: pub const fun -> fun[usize -> usize] => other
+
+last: pvt fun(size: usize) -> usize => size + 3
+held: pvt const Handler = Handler(last, 1)
+nested: const fun -> Handler => held
+
+Outer[T]: pub rec
+{
+	handler: const Handler = nested()
+	sized: const usize = nested().size + sizeOf(T)
+}
+
+runDefault: pub fun(handler: Handler = Handler(helper, 5)) -> usize => handler.run(1)

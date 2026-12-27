@@ -9,7 +9,7 @@ public sealed class ControlFlowAnalyzer(DiagnosticList diagnostics)
 {
 	public bool Analyze(LoweredFunction function)
 	{
-		if (function.SkippedCode.Count > 0)
+		if (function.SkipsCode)
 			return false;
 		
 		DetectUnreachableCode(function);

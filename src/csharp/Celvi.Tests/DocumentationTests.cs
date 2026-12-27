@@ -249,6 +249,71 @@ public sealed class DocumentationTests : IDisposable
 	}
 	
 	[Fact]
+	public async Task ShowsTheParentsCommentOnASubTraitsDefault()
+	{
+		var project = await CheckAsync("""
+		                               mod test
+		                               
+		                               Same: pub trait
+		                               {
+		                               	/// Checks whether they are equal.
+		                               	==: op(left: Self, right: Self) -> bool
+		                               }
+		                               
+		                               Order: pub trait req Same
+		                               {
+		                               	compare: fun(left: Self, right: Self) -> i32
+		                               	==: op(left: Self, right: Self) -> bool => Self.compare(left, right) == 0
+		                               }
+		                               
+		                               """);
+		
+		var order = (TraitSymbol)FindAll(project, "Order").Single();
+		var equality = order.Functions.Single(static method => method.Function.Operator is not null).Function;
+		Assert.Equal([": Checks whether they are equal."], Read(project, equality));
+	}
+	
+	[Fact]
+	public async Task ListsMembersThatImplementTraits()
+	{
+		var project = await CheckAsync("", ("main.ce", """
+		                                               mod test
+		                                               
+		                                               Named: pub trait
+		                                               {
+		                                               	name: fun(self) -> i32
+		                                               }
+		                                               
+		                                               Point: pub rec
+		                                               {
+		                                               	x: i32
+		                                               }
+		                                               
+		                                               """), ("other.ce", """
+		                                                                  mod test.other
+		                                                                  
+		                                                                  use test.[Named, Point]
+		                                                                  
+		                                                                  Point: impl Named
+		                                                                  {
+		                                                                  	name: fun(self) -> i32 => self.x
+		                                                                  }
+		                                                                  
+		                                                                  i32: impl Named
+		                                                                  {
+		                                                                  	name: fun(self) -> i32 => self
+		                                                                  }
+		                                                                  
+		                                                                  """));
+		
+		Assert.Empty(project.Diagnostics);
+		var rows = project.Documentation!.ListReference(static _ => "", static _ => null);
+		Assert.Equal(["test/Named", "test/Point", "test/other/i32"], rows
+			.Where(static row => row is { Kind: ReferenceKind.Methods, Name: "name" })
+			.Select(static row => row.Page.Path));
+	}
+	
+	[Fact]
 	public async Task JoinsTheDescriptionsOfAModuleInFileNameOrder()
 	{
 		Directory.CreateDirectory(Path.Combine(_directory, "a"));

@@ -1,0 +1,62 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+Loud: own rec
+{
+	id: i32
+
+	drop: op => printf("drop %d\n", self.id)
+}
+
+make: fun -> array[i32, 3]
+{
+	printf("make\n")
+	ret [1, 2, 3]
+}
+
+owned: fun -> array[Loud, 2] => [Loud(1), Loud(2)]
+
+makeAny[T: default + copy]: fun(value: T) -> array[T, 2]
+{
+	printf("any\n")
+	ret [value, value]
+}
+
+show[T: default + copy, const n: usize]: fun(value: T, items: array[T, n])
+{
+	printf("%d %d\n", i32(makeAny(value).length), i32(items.length))
+}
+
+fixed: const fun -> array[i32, 5] => [1, 2, 3, 4, 5]
+sized: const fun(n: i32) -> array[i32, 6] => [n, 2, 3, 4, 5, 6]
+
+unset: const fun -> usize
+{
+	val grid: array[i32, 7]
+	ret grid.length
+}
+
+open[const n: usize]: fun(items: array[i32, n]) -> usize
+{
+	val grid: array[i32, n]
+	ret grid.length + items.length
+}
+
+main: fun
+{
+	printf("%d\n", i32(make().length))
+	show(2, [1, 2])
+	const a = fixed().length
+	const b = sized(1).length
+	const c = unset()
+	const d = [1, 2].length
+	printf("%d %d %d %d\n", i32(a), i32(b), i32(c), i32(d))
+	printf("%d\n", i32(owned().length))
+	printf("%d\n", i32(open([1, 2, 3])))
+	val p = @[1, 2, 3, 4]
+	printf("%d\n", i32(p.length))
+}

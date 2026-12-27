@@ -30,7 +30,6 @@ public sealed class MemoryChecker(TypePool typePool, ConstantEvaluator evaluator
 	private readonly ShapeLayout _layout = new(typePool);
 	private readonly ValueEvaluator _values = new(evaluator.Arithmetic);
 	
-	private LoweredFunction currentFunction = null!;
 	private ParameterSymbol? destructorSelf;
 	private ParameterSymbol? ownSelf;
 	private List<Diagnostic> pending = [];
@@ -39,7 +38,6 @@ public sealed class MemoryChecker(TypePool typePool, ConstantEvaluator evaluator
 	
 	public void Check(LoweredFunction function)
 	{
-		currentFunction = function;
 		destructorSelf = function.Info.Symbol is { Kind: FunctionKind.Destructor, Parameters: [var self] }
 			? self
 			: null;
@@ -111,7 +109,10 @@ public sealed class MemoryChecker(TypePool typePool, ConstantEvaluator evaluator
 				}));
 			}
 			
-			followed.Remove(follower.Unfollowable!);
+			if (follower.Unfollowable is not { } loop)
+				return fallback;
+			
+			followed.Remove(loop);
 		}
 	}
 	
@@ -517,7 +518,9 @@ public sealed class MemoryChecker(TypePool typePool, ConstantEvaluator evaluator
 		var isWhole = (depth == place.Path.Length || IsComputedIndex(place.Path[depth])) &&
 		              path.Type is not PointerType;
 		
-		if (isWhole ? state.IsWhollyInitialized(path) : state.GetOwnState(path) == PathState.Initialized)
+		if (isWhole
+			    ? state.IsWhollyInitialized(path)
+			    : state.GetOwnState(path) is PathState.Initialized or PathState.None)
 			return null;
 		
 		var uninitialized = isWhole ? state.GetUninitialized(path) : state.GetOwnState(path) & ~PathState.Initialized;
@@ -662,9 +665,6 @@ public sealed class MemoryChecker(TypePool typePool, ConstantEvaluator evaluator
 	
 	private void Report(SourceLocation location, string message, IEnumerable<string> hints, VariableSymbol? root)
 	{
-		if (currentFunction.SkippedCode.Count > 0 && (root is null || currentFunction.SkipsName(root.Name)))
-			return;
-		
 		if (root is not null)
 			errorRoots.Add(root);
 		
@@ -910,6 +910,10 @@ public sealed class MemoryChecker(TypePool typePool, ConstantEvaluator evaluator
 			
 			case StorageDeadEvent e:
 				state.Set(paths.GetRoot(e.Local), PathState.Unassigned);
+				break;
+			
+			case SkipEvent e:
+				state.Set(paths.GetRoot(e.Variable), PathState.Skipped);
 				break;
 		}
 	}

@@ -96,6 +96,12 @@ public sealed class EventLinearizer
 				events.Add(new MetadataLoopEvent(i));
 				break;
 			
+			case SkippedInstruction i:
+				foreach (var variable in i.Variables)
+					events.Add(new SkipEvent(variable, i.SourceLocation));
+				
+				break;
+			
 			case EndScopeInstruction i when _scopeLocals.TryGetValue(i.ScopeId, out var locals):
 				foreach (var local in locals)
 					events.Add(new StorageDeadEvent(local, i.SourceLocation));
@@ -129,6 +135,10 @@ public sealed class EventLinearizer
 			case VariableValue or GlobalValue or AccessValue { Member: FieldSymbol } or IndexerValue
 				or EnumPayloadValue or UnaryOpValue { Op: UnaryOperation.Dereference }:
 				AddAccess(value, AccessKind.Read);
+				break;
+			
+			case AccessValue { Target.Type: ArrayType } length:
+				AddOperands(length.Target);
 				break;
 			
 			case CallValue v:
@@ -229,7 +239,8 @@ public sealed class EventLinearizer
 		GlobalValue v => new(v.Global.Symbol, []),
 		UnaryOpValue
 			{
-				Op: UnaryOperation.Dereference, Operand: VariableValue { Variable.Symbol: var symbol } operand
+				Op: UnaryOperation.Dereference,
+				Operand.Definition: VariableValue { Variable.Symbol: var symbol } operand
 			} =>
 			symbol switch
 			{

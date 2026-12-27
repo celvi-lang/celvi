@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Celvi.Core.Collections;
+using Celvi.Core.Symbols;
 using Celvi.Diagnostics;
 
 namespace Celvi.Core.Binding;
@@ -42,6 +43,12 @@ public sealed class OpenQuestions
 	}
 	
 	public bool Contains(AnswerKind kind, object key) => _open.Contains((kind, key));
+	
+	public int Count(AnswerKind kind, NamedTypeSymbol definition) => _open.Count(entry =>
+		entry.Kind == kind && entry.Key is NamedTypeSymbol type && type.OriginalDefinition == definition);
+	
+	public int Count(GlobalSymbol constant) =>
+		_open.Count(entry => entry.Key is TypeConstantUse use && use.Constant == constant);
 	
 	public bool IsInHeader => _open.Exists(IsHeader);
 	

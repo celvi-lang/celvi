@@ -1,0 +1,17 @@
+created: ok
+directory onto file: alreadyExists
+directory onto file, replacing: ok
+false true
+into itself: invalidInput
+into a nested directory: invalidInput
+onto itself: invalidInput
+false false true
+beside itself: ok
+out of a directory: ok
+missing parent: notFound
+missing source: notFound
+file as source: notADirectory
+true true false
+finished: ok
+removed: ok
+[exit code 0]

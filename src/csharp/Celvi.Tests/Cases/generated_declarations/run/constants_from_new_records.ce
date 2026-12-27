@@ -1,0 +1,32 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+Point: rec
+{
+	x: i32
+	y: i32
+}
+
+Hold[T]: rec
+{
+	value: i32
+	
+	for field in typeOf(T).fields
+	{
+		"{field.name}Count" count: i32
+		"{field.name}Next" next: const fun(self) -> i32 => self.count + 1
+		"{field.name}Fold": const fun -> i32
+		{
+			var hold = Hold[T]()
+			ret hold.next()
+		}
+	}
+}
+
+folded: const i32 = Hold[Point].yFold()
+
+main: fun => printf("%d %d\n", folded, Hold[Point].xFold())

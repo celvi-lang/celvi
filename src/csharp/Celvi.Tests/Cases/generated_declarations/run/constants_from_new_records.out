@@ -1,0 +1,7 @@
+Hint at constants_from_new_records.ce:24:8
+23 │ {
+24 │     var hold = Hold[T]()
+             ╘══╛ 'hold' is never changed
+
+1 1
+[exit code 0]

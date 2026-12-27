@@ -1,4 +1,3 @@
-using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
 using Celvi.Core.Collections;
 using Celvi.Core.Symbols;
@@ -53,6 +52,9 @@ public sealed partial class TypePool
 		return index;
 	}
 	
+	public TypeSymbol GetFieldType(TypeSymbol type, FieldSymbol field) =>
+		GetTypeOfMember((FieldSymbol)GetMembers(type)[GetFieldIndex(type, field)]);
+	
 	private IReadOnlyList<FieldSymbol>? GetFields(NamedTypeSymbol type)
 	{
 		if (IsExpanding(type))
@@ -83,14 +85,15 @@ public sealed partial class TypePool
 	}
 	
 	private IReadOnlyList<FieldSymbol> ListFields(NamedTypeSymbol type) =>
-		type is RecordSymbol record ? [..NameFields(record.Members).Where(_memberTypes.ContainsKey)] : [];
+		type is RecordSymbol record
+			? [..NameFields(record.Members.OfType<FieldSymbol>()).Where(_memberTypes.ContainsKey)]
+			: [];
 	
 	private IReadOnlyList<FieldSymbol> ListWrittenFields(NamedTypeSymbol type) => type.IsGenericInstance
 		? ListFields(type)
-		: [..NameFields(type.Written.Stored).Where(_memberTypes.ContainsKey)];
+		: [..NameFields(type.Written.Stored.OfType<FieldSymbol>()).Where(_memberTypes.ContainsKey)];
 	
-	private static IEnumerable<FieldSymbol> NameFields(ImmutableArray<MemberSymbol> members) => members
-		.OfType<FieldSymbol>()
+	private static IEnumerable<FieldSymbol> NameFields(IEnumerable<FieldSymbol> fields) => fields
 		.GroupBy(static field => field.Name)
 		.Select(static sameName => sameName.Last());
 	
@@ -151,7 +154,7 @@ public sealed partial class TypePool
 	
 	public IEnumerable<FieldSymbol> GetRecordFields(TypeSymbol type, FieldView view) =>
 		type is RecordSymbol { IsUnion: false } record
-			? NameFields(record.Members).Where(field => view.CanRead(type, field))
+			? NameFields(record.Members.OfType<FieldSymbol>().Where(field => view.CanRead(type, field)))
 			: [];
 	
 	private TypeSymbol FindListedType(RecordSymbol record, FieldSymbol field, FieldView view)

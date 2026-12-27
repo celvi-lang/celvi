@@ -1,0 +1,64 @@
+mod test
+
+forgotten: fun(flag: bool) -> i32
+{
+	var buf: array[u8, 100] = undef
+	var i: usize = 0
+	var count = 0
+	while i < 100
+	{
+		buf[i] = 1
+		count += 1
+	}
+
+	ret i32(buf[99]) + count
+}
+
+unreached: fun(flag: bool) -> i32
+{
+	var buf: array[u8, 100] = undef
+	var i: usize = 0
+	var count = 0
+	loop
+	{
+		buf[i] = 1
+		count += 1
+		if i == 200
+			break
+	}
+
+	ret i32(buf[99]) + count
+}
+
+stopped: fun(flag: bool) -> i32
+{
+	var buf: array[u8, 100] = undef
+	var i: usize = 0
+	var count = 0
+	while i < 100
+	{
+		buf[i] = 1
+		count += 1
+		if flag
+			break
+	}
+
+	ret i32(buf[99]) + count
+}
+
+finished: fun(flag: bool) -> i32
+{
+	var buf: array[u8, 100] = undef
+	var i: usize = 0
+	var count = 0
+	while i < 100
+	{
+		buf[i] = 1
+		count += 1
+		i += 1
+	}
+
+	ret i32(buf[99]) + count
+}
+
+main: fun -> i32 => forgotten(true) + unreached(true) + stopped(true) + finished(true)

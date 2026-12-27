@@ -19,7 +19,7 @@ View[T]: pub rec
 		self.length = length
 	}
 	
-	as[const count: usize]: const op(items: imm[array[T, count]]) -> View[T] => View[T](@items[0], count)
+	as[const count: usize]: const op(items: imm[array[T, count]]) -> View[T] => View[T](items, count)
 	
 	// TODO Accept ranges like v[a..b]
 	/// Creates a view of the elements from @[start] to @[end].

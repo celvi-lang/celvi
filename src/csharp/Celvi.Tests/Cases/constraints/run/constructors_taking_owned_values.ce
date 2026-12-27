@@ -1,0 +1,38 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+Loud: own rec
+{
+	id: i32
+
+	drop: op => printf("drop %d\n", self.id)
+}
+
+Holder: own rec { loud: Loud, size: i32 }
+
+Built[T: new(Loud, i32)]: own rec
+{
+	value: T
+
+	new: op(id: i32)
+	{
+		self.value = T(Loud(id), id)
+	}
+}
+
+pair[T: new(Loud, i32)]: fun(first: Loud, second: Loud) -> T
+{
+	val dropped = T(first, 1)
+	ret T(second, 2)
+}
+
+main: fun
+{
+	val built = Built[Holder](5)
+	val made = pair[Holder](Loud(1), Loud(2))
+	printf("%d %d %d\n", built.value.loud.id, made.loud.id, made.size)
+}

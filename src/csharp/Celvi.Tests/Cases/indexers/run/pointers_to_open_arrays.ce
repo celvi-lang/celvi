@@ -1,0 +1,114 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+Bag: own rec
+{
+	items: array[i32, 3]
+	
+	[]: op(self, index: usize) -> imm[i32] => @self.items[index]
+	[]: op(mut self, index: usize) -> ptr[i32] => @self.items[index]
+}
+
+Loud: own rec
+{
+	id: i32
+	drop: op => printf("drop %d\n", self.id)
+}
+
+wide: fun(x: i64) => printf("wide %d\n", i32(sizeOf(x)))
+byte: fun(x: u8) => printf("byte %d\n", i32(sizeOf(x)))
+show[T]: fun(x: T) => printf("show %d\n", i32(sizeOf(x)))
+grow: fun(x: ptr[i16]) { *x += 1 }
+fill: const fun -> i32
+{
+	var cells = [1, 2, 3]
+	val p = @cells
+	p[1] = 20
+	p[2] += p[1]
+	ret p[2]
+}
+
+first: fun
+{
+	var open = [1, 2, 3]
+	val p = @open
+	val x = p[0]
+	wide(x)
+	show(open)
+}
+
+second: fun
+{
+	var open = [1, 2]
+	val p = @open
+	byte(p[0])
+	val y = [p[0], p[1]]
+	show(y)
+	show(open)
+}
+
+third: fun(flag: bool)
+{
+	var open = [1, 2]
+	val p = @open
+	grow(@p[1])
+	val z = match flag { true => p[0], else => p[1] }
+	show(z)
+	show(open)
+}
+
+fourth: fun
+{
+	var open = [[1, 2], [3, 4]]
+	val p = @open
+	p[1][0] = 9
+	val q = @p[1]
+	wide(q[0])
+	show(open)
+	printf("%d\n", i32(open[1][0]))
+}
+
+fifth: fun
+{
+	var louds = [Loud(1), Loud(2)]
+	val p = @louds
+	p[0] = Loud(3)
+	val taken = own p[1]
+	p[1] = Loud(4)
+	printf("%d %d\n", p[0].id, taken.id)
+	printf("%d\n", i32(p.length))
+}
+
+sixth: fun(bags: ptr[Bag])
+{
+	var i: usize = 0
+	while i < 3
+	{
+		bags[i] = bags[i] * 2 + i32(i)
+		i += 1
+	}
+	
+	for x in 0..3
+		printf("%d ", bags[x])
+	
+	val at = @bags[1]
+	*at = -1
+	printf("%d\n", bags[1])
+}
+
+main: fun
+{
+	first()
+	second()
+	third(true)
+	fourth()
+	fifth()
+	var bag = Bag([1, 2, 3])
+	sixth(@bag)
+	const three = fill()
+	printf("%d\n", three)
+}

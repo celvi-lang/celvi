@@ -42,7 +42,6 @@ public sealed partial class TypePool
 	
 	private readonly Dictionary<TypeConstantUse, TypeParameterSymbol> _constantProjections = [];
 	
-	private readonly Dictionary<TypeParameterSymbol, ImmutableArray<FunctionInfo>> _constructorBounds = [];
 	private readonly Dictionary<TraitSymbol, ImmutableArray<TraitType>> _requiredTraits = [];
 	private readonly List<(ImplSymbol Impl, TypeSymbol Target)> _allMemberBlocks = [];
 	private readonly List<(ImplSymbol Impl, TypeSymbol Target)> _memberBlocks = [];

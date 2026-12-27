@@ -114,7 +114,7 @@ public sealed partial class Resolver
 		}
 		
 		var resolved = arms.Select((v, i) => new ResolvedMatchExpressionArm(patterns[i], guards[i],
-			type is UntypedType ? SettleOpenArm(v, type) : CoerceToType(v, type)));
+			type is UntypedType ? v : CoerceToType(v, type)));
 		
 		var bindsMut = isMut || patterns.Any(static armPatterns => armPatterns.Any(static p => p.HasMutBindings));
 		return new ResolvedMatchExpressionNode(value, resolved, bindsMut, ownsValue, type, node);
@@ -229,9 +229,6 @@ public sealed partial class Resolver
 		return new(value, type, false, isMut, OwnsValue(value));
 	}
 	
-	private IResolvedExpressionNode SettleOpenArm(IResolvedExpressionNode arm, TypeSymbol type) =>
-		arm.Type is NeverType ? arm : MaterializeExpression(arm, type);
-	
 	private bool TakesHint(IResolvedExpressionNode arm, TypeSymbol hint) => arm switch
 	{
 		ResolvedCaseNameExpressionNode caseName => HasCase(hint, caseName.Name.Text),
@@ -264,9 +261,11 @@ public sealed partial class Resolver
 		return patterns.Select((pattern, i) =>
 		{
 			var enumCase = pattern.IsConditional ? null : pattern.Case;
-			return new MatchArmSummary(false, enumCase,
-				enumCase is not null ? _typePool.GetCaseValue((EnumSymbol)subjectType, enumCase) : null,
-				syntax[i].SourceLocation)
+			BigInteger? caseValue = enumCase is not null && subjectType is EnumSymbol enumType
+				? _typePool.GetCaseValue(enumType, enumCase)
+				: null;
+			
+			return new MatchArmSummary(false, enumCase, caseValue, syntax[i].SourceLocation)
 			{
 				Type = pattern.IsConditional ? null : pattern.TestedType,
 				Constant = pattern.Constant switch

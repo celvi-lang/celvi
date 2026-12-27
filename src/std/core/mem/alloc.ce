@@ -38,9 +38,13 @@ Allocator: pub trait
 		if result == null
 			ret null
 		
+		var count = layout.size
+		if newSize < count
+			count = newSize
+		
 		val source = ptr[u8](memory)
 		val target = ptr[u8](result)
-		copy(target, source, layout.size)
+		copy(target, source, count)
 		
 		self.release(memory, layout)
 		ret result

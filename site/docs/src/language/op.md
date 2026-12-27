@@ -115,7 +115,7 @@ Two operators with the same parameter types in one type are an error, reported a
 
 `[]` is an indexer. It takes a receiver and at least one parameter, of any types. A type has at most one indexer with `self` and one with `mut self`, with the same parameters and element type.
 
-The `mut self` indexer returns a `ptr[T]`. The `self` one returns an `imm[T]`, or a `ptr[T]` to elements outside the value. Either way, `v[i]` is the element the pointer points to. A computed element, one that is not stored anywhere, is a method instead.
+The `mut self` indexer returns a `ptr[T]`. The `self` one returns an `imm[T]`, or a `ptr[T]` to elements outside the value. Either way, `v[i]` is the element the pointer points to. `[]` on a pointer to such a value looks through it, so `p[i]` is `(*p)[i]`. A computed element, one that is not stored anywhere, is a method instead.
 
 ```celvi
 ~ mod example

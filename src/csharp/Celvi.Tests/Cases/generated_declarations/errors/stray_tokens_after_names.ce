@@ -1,0 +1,34 @@
+mod test
+
+Point: rec
+{
+	x: i32
+	y: i32
+}
+
+Table[T]: rec
+{
+	value: T
+	
+	for field in typeOf(T).fields
+	{
+		"{field.name}Count", : i32
+		
+		if field.type: copy
+			"{field.name}Copy": field.type
+	}
+}
+
+for field in typeOf(Point).fields
+{
+	"{field.name}First", : fun -> i32 => 1
+	
+	if field.type: copy
+		"{field.name}Second": fun -> i32 => 2
+}
+
+main: fun -> i32
+{
+	var table: Table[Point]
+	ret table.xCopy
+}

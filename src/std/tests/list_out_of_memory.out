@@ -1,0 +1,5 @@
+100
+0
+[stderr]
+Panic at containers/list.ce:64:4: out of memory
+[exit code -1073740286]

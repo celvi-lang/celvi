@@ -678,8 +678,9 @@ public sealed partial class FileParser
 	private bool ParseTopLevelWithCuts(ref int index, List<IDeclarationNode> declarations, Token? block,
 		bool insideBraces = false)
 	{
+		var attributes = ParseTopLevelAttributes(ref index);
 		var count = declarations.Count;
-		return ParseWithStrayRecovery(ref index, start =>
+		var isParsed = ParseWithStrayRecovery(ref index, start =>
 		{
 			var end = start;
 			var parsed = ParseTopLevelCut(ref end, declarations, block, insideBraces);
@@ -689,6 +690,9 @@ public sealed partial class FileParser
 			_brokenDeclarations.UnionWith(declarations.Skip(count));
 			_declarationsWithErrors.UnionWith(declarations.Skip(count));
 		});
+		
+		AttachAttributes(attributes, [..declarations.Skip(count)]);
+		return isParsed;
 	}
 	
 	private bool ParseTopLevelCut(ref int index, List<IDeclarationNode> declarations, Token? block,

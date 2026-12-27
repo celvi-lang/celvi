@@ -1,4 +1,5 @@
-﻿using Celvi.Core.Binding;
+﻿using System.Collections.Immutable;
+using Celvi.Core.Binding;
 using Celvi.Core.Collections;
 using Celvi.Core.Lowering;
 using Celvi.Core.Symbols;
@@ -240,9 +241,12 @@ public sealed class MovePaths
 		return child;
 	}
 	
-	private void SplitMixedParts(MovePath path)
+	private void SplitMixedParts(MovePath path) => SplitMixedParts(path, []);
+	
+	private void SplitMixedParts(MovePath path, ImmutableHashSet<TypeSymbol> containers)
 	{
-		if (!HasMixedParts(path.Type))
+		var containsItself = containers.Contains(path.Type);
+		if (containsItself || !HasMixedParts(path.Type))
 			return;
 		
 		if (path.Type is not RecordSymbol record)
@@ -254,8 +258,11 @@ public sealed class MovePaths
 		foreach (var field in _typePool.GetStoredFields(record))
 		{
 			var projection = new FieldProjection(field);
-			if (path.GetChild(projection) is null)
-				SplitMixedParts(AddChild(path, projection, _typePool.GetTypeOfMember(field)));
+			if (path.GetChild(projection) is not null)
+				continue;
+			
+			var child = AddChild(path, projection, _typePool.GetTypeOfMember(field));
+			SplitMixedParts(child, containers.Add(record));
 		}
 	}
 	

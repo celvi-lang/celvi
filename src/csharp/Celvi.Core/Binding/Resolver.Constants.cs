@@ -113,17 +113,13 @@ public sealed partial class Resolver
 	private ValueParameterUse? FindValueParameterUse(IResolvedExpressionNode node, bool isArithmetic)
 	{
 		var text = node.Syntax.SourceLocation.GetText().ToString();
-		if (_typePool.FindMetadataProjection(node) is { Projection.Subject: var subject })
-			return new(isArithmetic, $"'{text}' depends on '{TypePool.FindTypeParameters(
-				subject is MetadataListType list ? list.Described : subject).First().Name}'");
+		if (_typePool.FindProjection(node) is { } projection)
+			return new(isArithmetic, $"'{text}' depends on '{TypePool.FindProjectedParameter(projection).Name}'");
 		
 		switch (node)
 		{
 			case ResolvedValueParameterExpressionNode:
 				return new(isArithmetic, $"'{text}' is a value parameter");
-			
-			case ResolvedTypeConstantExpressionNode { Owner: TypeParameterSymbol owner }:
-				return new(isArithmetic, $"'{text}' depends on '{owner.Name}'");
 			
 			case ResolvedVarExpressionNode { Symbol: LocalVariableSymbol { ConstantValue: ParametricConstant source } }:
 				return FindValueParameterUse(source.Value, isArithmetic);
@@ -142,5 +138,5 @@ public sealed partial class Resolver
 		Symbol: LocalVariableSymbol { ConstantValue: ParametricConstant source }
 	}
 		? FindProjection(source.Value)
-		: _typePool.FindMetadataProjection(node);
+		: _typePool.FindProjection(node);
 }

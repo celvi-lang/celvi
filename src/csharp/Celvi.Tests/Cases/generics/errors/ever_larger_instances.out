@@ -1,0 +1,41 @@
+Error at ever_larger_instances.ce:11:8
+10 │ {
+11 │     next: Direct[Pair[T]]
+               ╘═════════════╛ Field 'next' of type 'Direct[Pair[T]]' causes a cycle in the memory layout
+
+Error at ever_larger_instances.ce:17:23
+16 │ for field in typeOf(T).fields
+17 │     "{field.name}Next": Generated[Pair[T]]
+                             ╘════════════════╛ Instantiating 'Generated' never ends
+
+Error at ever_larger_instances.ce:22:16
+21 │ {
+22 │     next: Counted[n + 1]
+                       ╘═══╛ Cannot use arithmetic on value parameters in generic arguments
+
+Error at ever_larger_instances.ce:27:8
+26 │ {
+27 │     next: ptr[Pointing[Pair[T]]]
+               ╘════════════════════╛ Instantiating 'Pointing' never ends
+
+Hint at ever_larger_instances.ce:37:6
+36 │ {
+37 │     var value: Direct[T]
+             ╘═══╛ 'value' is never used
+
+Hint at ever_larger_instances.ce:43:6
+42 │ {
+43 │     var value: Generated[T]
+             ╘═══╛ 'value' is never used
+
+Hint at ever_larger_instances.ce:49:6
+48 │ {
+49 │     var value: Counted[n]
+             ╘═══╛ 'value' is never used
+
+Hint at ever_larger_instances.ce:55:6
+54 │ {
+55 │     var value: Pointing[T]
+             ╘═══╛ 'value' is never used
+
+[compilation failed]

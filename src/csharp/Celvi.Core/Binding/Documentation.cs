@@ -172,6 +172,8 @@ public sealed partial class Documentation
 			
 			nodes.Remove(key.Start, out var node);
 			_entries[key] = new(declared, declaration, owner, symbol, node, isBroken);
+			if (declared is FunctionSymbol { Refines: { } parent })
+				_requirements.GetOrAdd(declared).Add(parent);
 		}
 		
 		if (nodes.Remove(file.SourceLocation.Range.Start, out var description))

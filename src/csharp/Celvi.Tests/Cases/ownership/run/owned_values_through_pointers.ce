@@ -1,0 +1,38 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+File: own rec
+{
+	id: i32
+
+	drop: op => printf("free %d\n", self.id)
+}
+
+swap: fun(a: ptr[File], b: ptr[File])
+{
+	val kept = own *a
+	own *a = own *b
+	own *b = kept
+}
+
+refill: fun(a: ptr[File])
+{
+	val kept = own *a
+	printf("kept %d\n", kept.id)
+	*a = File(9)
+	printf("stored\n")
+}
+
+main: fun
+{
+	var first = File(1)
+	var second = File(2)
+	swap(@first, @second)
+	printf("%d %d\n", first.id, second.id)
+	refill(@first)
+	printf("end\n")
+}

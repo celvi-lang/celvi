@@ -1,0 +1,36 @@
+Error at owning_records_in_themselves.ce:6:8
+5 │ id: i32
+6 │ next: Item
+          ╘══╛ Field 'next' of type 'Item' causes a cycle in the memory layout
+
+Error at owning_records_in_themselves.ce:16:10
+15 │ id: i32
+16 │ second: Second
+             ╘════╛ Field 'second' of type 'Second' causes a cycle in the memory layout
+
+Error at owning_records_in_themselves.ce:26:9
+25 │ id: i32
+26 │ first: First
+            ╘═══╛ Field 'first' of type 'First' causes a cycle in the memory layout
+
+Error at owning_records_in_themselves.ce:36:8
+35 │ value: T
+36 │ next: Link[T]
+           ╘═════╛ Field 'next' of type 'Link[T]' causes a cycle in the memory layout
+
+Hint at owning_records_in_themselves.ce:43:1
+42 │ 
+43 │ take: fun(item: Item) -> i32
+     ╘══╛ 'take' is never used
+
+Error at owning_records_in_themselves.ce:47:18
+46 │ other.id = 1
+47 │ val moved = own item.next
+                     ╘═══════╛ Cannot move fields out of values with destructors
+
+Hint at owning_records_in_themselves.ce:51:1
+50 │ 
+51 │ read: fun(link: Link[i32]) -> i32 => link.value
+     ╘══╛ 'read' is never used
+
+[compilation failed]

@@ -1,0 +1,9 @@
+Hint at derived_constructor_constraints.ce:37:17
+36 │ 
+37 │ Maker: rec impl Make[Num] + Other[Num] + Again[Num]
+                     ╘═══════╛ Redundant 'Make[Num]'
+                             | Required by 'Again[Num]'
+
+1 15 3
+4
+[exit code 0]

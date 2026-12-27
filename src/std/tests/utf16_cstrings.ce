@@ -1,0 +1,54 @@
+﻿mod test
+
+use std.View
+use std.io.printLine
+use std.text.[CString, Encoding, StringBuffer, Utf16, Utf16Be, Utf16Le]
+use std.cmp.Eq
+
+check[E: Encoding[T: copy + Eq + default]]: fun(name: str, text: str, terminator: usize)
+{
+	match CString[E].from(text)
+	{
+		err(val error) => printLine("{name}: zero at {error.position}")
+		ok(val string) =>
+		{
+			val units: View[T] = string
+			var isTerminated = true
+			for i in 0..terminator
+			{
+				if units.data[units.length + i] != T()
+					isTerminated = false
+			}
+			
+			printLine("{name}: {string.length} {isTerminated}")
+		}
+	}
+}
+
+main: fun
+{
+	check[Utf16Le]("little", "AĀ", 2)
+	check[Utf16Be]("big", "AĀ", 2)
+	check[Utf16]("units", "AĀ", 1)
+	check[Utf16Le]("little", "AĀ\0B", 2)
+	check[Utf16Be]("big", "AĀ\0B", 2)
+	check[Utf16]("units", "AĀ\0B", 1)
+	check[Utf16Le]("little", "", 2)
+	
+	var buffer = StringBuffer[Utf16Le]()
+	buffer.add('A')
+	match CString[Utf16Le].from(buffer)
+	{
+		err(_) => printLine("failed")
+		ok(val string) => printLine("buffer: {string.length}")
+	}
+	
+	var broken = StringBuffer[Utf16Be]()
+	broken.add('A')
+	broken.add('\0')
+	match CString[Utf16Be].from(broken)
+	{
+		err(val error) => printLine("buffer: zero at {error.position}")
+		ok(_) => printLine("not found")
+	}
+}

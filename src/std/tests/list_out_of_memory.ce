@@ -1,0 +1,33 @@
+﻿mod test
+
+use std.containers.List
+use std.io.printLine
+use std.mem.[Allocator, Layout]
+
+Failing: rec impl Allocator
+{
+	allocate: fun(mut self, layout: Layout) -> ptr => null
+	release: fun(mut self, memory: ptr, layout: Layout)
+	{
+	}
+	
+	resize: fun(mut self, memory: ptr, layout: Layout, newSize: usize) -> ptr => null
+}
+
+Empty: rec
+
+main: fun
+{
+	var empty = List[Empty]()
+	for _ in 0..100
+		empty.add(Empty())
+	
+	empty.reserve(1000)
+	printLine("{empty.count}")
+	
+	var failing = Failing()
+	var list = List[i32](@failing)
+	printLine("{list.count}")
+	list.add(1)
+	printLine("not reached")
+}

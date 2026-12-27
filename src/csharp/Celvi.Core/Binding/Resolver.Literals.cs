@@ -158,8 +158,11 @@ public sealed partial class Resolver
 			return GetFallback(caseName);
 		
 		if (node is ResolvedMatchExpressionNode { Type: UntypedType } match)
+		{
+			survey?.MarkDefaulted(match);
 			return ResolveMatchOnce(match, null, false, () => CoerceToType(match,
 				UnifyTypes([..match.Arms.Select(static arm => arm.Value)]) ?? GetDefaultType(match)));
+		}
 		
 		switch (node.Type)
 		{
@@ -324,7 +327,7 @@ public sealed partial class Resolver
 		? AskOnce(activeSurvey.Matches, (match, target, isCoerced), resolve)
 		: resolve();
 	
-	private static List<IResolvedExpressionNode> FindResults(IResolvedExpressionNode value)
+	internal static List<IResolvedExpressionNode> FindResults(IResolvedExpressionNode value)
 	{
 		var results = new List<IResolvedExpressionNode> { value };
 		var seen = new HashSet<IResolvedExpressionNode>(ReferenceEqualityComparer.Instance);

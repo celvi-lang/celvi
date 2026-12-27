@@ -1,4 +1,5 @@
-﻿using System.Numerics;
+﻿using System.Collections.Immutable;
+using System.Numerics;
 using Celvi.Core.Symbols;
 using Celvi.Core.Text;
 
@@ -49,6 +50,13 @@ public sealed class LocalVarInstruction
 	public LocalVariableSymbol Symbol { get; } = symbol;
 	public Value Initializer { get; } = initializer;
 	public int ScopeId { get; } = scopeId;
+	public SourceLocation SourceLocation { get; } = sourceLocation;
+}
+
+public sealed class SkippedInstruction(IEnumerable<VariableSymbol> variables, SourceLocation sourceLocation)
+	: IInstruction
+{
+	public ImmutableArray<VariableSymbol> Variables { get; } = [..variables];
 	public SourceLocation SourceLocation { get; } = sourceLocation;
 }
 

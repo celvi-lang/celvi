@@ -140,7 +140,7 @@ public sealed class LocalSurvey
 	[UnsafeAccessor(UnsafeAccessorKind.Method, Name = nameof(MemberwiseClone))]
 	private static extern object MemberwiseClone(object node);
 	
-	public void MarkDefaulted(IResolvedExpressionNode node) => _defaulted.Add(node);
+	public void MarkDefaulted(IResolvedExpressionNode node) => _defaulted.UnionWith(Resolver.FindResults(node));
 	
 	public bool IsDefaulted(IResolvedExpressionNode node) => _defaulted.Contains(node);
 	

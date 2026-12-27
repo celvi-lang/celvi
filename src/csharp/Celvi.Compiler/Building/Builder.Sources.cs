@@ -2,6 +2,7 @@
 using System.Collections.Immutable;
 using System.Text;
 using Celvi.Compiler.Projects;
+using Celvi.Core.Binding;
 using Celvi.Core.Syntax;
 using Celvi.Core.Syntax.Nodes;
 using Celvi.Core.Text;
@@ -11,7 +12,12 @@ namespace Celvi.Compiler.Building;
 
 public sealed partial class Builder
 {
-	private sealed record ParsedFile(string Stamp, FileNode? Ast, List<Diagnostic> Diagnostics);
+	private sealed record ParsedFile(string Stamp, FileNode? Ast, List<Diagnostic> Diagnostics)
+	{
+		// A build adds the declarations it generates to the file
+		public bool GeneratesDeclarations { get; } = Ast is { } file &&
+		                                             file.WrittenDeclarations.Prepend(file).Any(Resolver.HasTemplates);
+	}
 	
 	private readonly Dictionary<string, Dictionary<string, ParsedFile>> _parsedFiles = [];
 	
@@ -36,7 +42,8 @@ public sealed partial class Builder
 		foreach (var path in CelviProject.FindSourceFiles(project.Directory))
 		{
 			var stamp = $"{projectStamp}|{GetStamp(path)}";
-			var file = known.GetValueOrDefault(path) is { } previous && previous.Stamp == stamp
+			var file = known.GetValueOrDefault(path) is { GeneratesDeclarations: false } previous &&
+			           previous.Stamp == stamp
 				? previous
 				: await ParseFile(project, flags, path, stamp, ct);
 			

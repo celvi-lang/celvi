@@ -150,10 +150,15 @@ public sealed class ExportSurface
 		foreach (var constant in info.Signature.Defaults)
 			ReachConstant(constant);
 		
-		if (!_bodies.TryGetValue(info.Symbol, out var body))
-			return;
-		
-		foreach (var value in body.Blocks.SelectMany(Operands.In))
+		if (_bodies.GetValueOrDefault(info.Symbol) is { } body)
+			ReachValues(body);
+		else if (info.Symbol.IsConstant && _typePool.GetLoweredBody(info.Symbol) is { } steps)
+			ReachValues(steps);
+	}
+	
+	private void ReachValues(LoweredFunction function)
+	{
+		foreach (var value in function.Blocks.SelectMany(Operands.In))
 			ReachValue(value);
 	}
 	
@@ -281,6 +286,8 @@ public sealed class ExportSurface
 		ReachType(constant.Type);
 		if (constant is FunctionConstant function)
 			ReachFunction(function.Function);
+		else if (constant is ParametricConstant parametric)
+			ReachValues(_typePool.LowerConstant(parametric));
 		
 		foreach (var child in constant.Children)
 			ReachConstant(child);

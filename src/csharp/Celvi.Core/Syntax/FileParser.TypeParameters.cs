@@ -325,7 +325,7 @@ public sealed partial class FileParser
 		var enumTags = new List<ITypeNode>();
 		var constantTraits = new List<ITypeNode>();
 		var declared = new List<TypeParameterNode>();
-		var reported = Diagnostics.Count;
+		var reported = Diagnostics.Mark;
 		if (ParseConstraints(ref index, keywords, traits, constructors, enumTags, true, declared, constantTraits))
 			return new(colon, keywords, traits, constructors)
 			{
@@ -334,10 +334,10 @@ public sealed partial class FileParser
 				ConstantTraits = [..constantTraits]
 			};
 		
-		if (Diagnostics.Count == reported)
+		if (Diagnostics.Mark == reported)
 			ReportExpected(index, "a constraint");
 		
-		throw new ParseException(Diagnostics.Last());
+		throw new ParseException(Diagnostics.AddedSince(reported).Last());
 	}
 	
 	private TypeParameterNode ParseQuietDeclaredParameter(ref int index)
@@ -370,7 +370,7 @@ public sealed partial class FileParser
 		var declared = new List<TypeParameterNode>();
 		var enumTags = new List<ITypeNode>();
 		var constantTraits = new List<ITypeNode>();
-		var reported = Diagnostics.Count;
+		var reported = Diagnostics.Mark;
 		if (ParseConstraints(ref index, keywords, traits, constructors, enumTags, false, declared, constantTraits))
 			return new(name, keywords, traits, constructors)
 			{
@@ -379,10 +379,10 @@ public sealed partial class FileParser
 				ConstantTraits = [..constantTraits]
 			};
 		
-		if (Diagnostics.Count == reported)
+		if (Diagnostics.Mark == reported)
 			ReportExpected(index, "a constraint");
 		
-		throw new ParseException(Diagnostics.Last());
+		throw new ParseException(Diagnostics.AddedSince(reported).Last());
 	}
 	
 	private IExpressionNode? ParseDefaultValue(ref int index)

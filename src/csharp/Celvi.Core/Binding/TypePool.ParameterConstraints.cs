@@ -1,6 +1,7 @@
 ﻿using System.Collections.Immutable;
 using Celvi.Core.Collections;
 using Celvi.Core.Symbols;
+using Celvi.Core.Syntax.Nodes;
 using Celvi.Core.Text;
 
 namespace Celvi.Core.Binding;
@@ -46,6 +47,9 @@ public sealed partial class TypePool
 	public void SetEnumTag(TypeParameterSymbol parameter, TypeSymbol tag) =>
 		Constrain(parameter, written => written with { EnumTag = tag });
 	
+	public void SetConstructorBounds(TypeParameterSymbol parameter, ImmutableArray<FunctionInfo> constructors) =>
+		Constrain(parameter, written => written with { Constructors = constructors });
+	
 	public void AddConstantBound(TypeParameterSymbol parameter, TraitType trait) =>
 		Constrain(parameter, written => written.With(new() { ConstantTraits = [trait] }));
 	
@@ -60,14 +64,6 @@ public sealed partial class TypePool
 	{
 		var copied = Substitute(GetConstraints(source) with { Traits = GetBounds(source) }, map);
 		Constrain(target, written => written.With(copied));
-		if (GetConstructorBounds(source) is { IsEmpty: false } constructors)
-			SetConstructorBounds(target,
-			[
-				..GetConstructorBounds(target),
-				..constructors.Select(constructor =>
-					constructor with { Signature = SubstituteSignature(constructor.Signature, map) })
-			]);
-		
 		target.Shapes = [..target.Shapes, ..source.Shapes.Select(shape => Substitute(shape, map))];
 	}
 	
@@ -143,8 +139,28 @@ public sealed partial class TypePool
 			ConstantTraits = [..constraints.ConstantTraits.Select(bound => SubstituteTrait(bound, map))],
 			Parameters = [..parameters.OfType<TypeParameterSymbol>()],
 			Functions = [..constraints.Functions.Select(function => SubstituteFunctionType(function, map))],
+			Constructors = [..constraints.Constructors.Select(bound => SubstituteConstructorBound(bound, map))],
 			EnumTag = constraints.EnumTag is { } tag ? Substitute(tag, map) : null
 		};
+	}
+	
+	private FunctionInfo SubstituteConstructorBound(FunctionInfo bound,
+		IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol> map)
+	{
+		var signature = SubstituteSignature(bound.Signature, map);
+		return signature.GetDeclaredType(0) is TypeParameterSymbol parameter
+			? CreateConstructorBound(parameter, bound.Symbol.Syntax, bound.Symbol.Parameters, signature, bound.File)
+			: bound with { Signature = signature };
+	}
+	
+	public static FunctionInfo CreateConstructorBound(TypeParameterSymbol parameter, IDeclarationNode syntax,
+		IEnumerable<ParameterSymbol> parameters, FunctionSignature signature, FileSymbol? file)
+	{
+		var others = signature.ParameterTypes.SelectMany(FindTypeParameters).Where(found => found != parameter);
+		var symbol = new FunctionSymbol($"{parameter.Name}.new", syntax, Visibility.Public, null, parameters,
+			FunctionKind.Constructor) { TypeParameters = [parameter, ..others.ToOrderedSet()] };
+		
+		return new FunctionInfo(null, symbol, signature, null, null, file);
 	}
 	
 	public ImmutableArray<TraitType> GetDeclaredBounds(TypeParameterSymbol parameter) =>
@@ -160,6 +176,9 @@ public sealed partial class TypePool
 	public ImmutableArray<FunctionType> GetFunctionBounds(TypeParameterSymbol parameter) =>
 		GetConstraints(parameter).Functions;
 	
+	public ImmutableArray<FunctionInfo> GetConstructorBounds(TypeParameterSymbol parameter) =>
+		GetConstraints(parameter).Constructors;
+	
 	public TypeSymbol? GetEnumTag(TypeParameterSymbol parameter) => GetConstraints(parameter).EnumTag;
 	
 	private ImmutableArray<TokenType> FindKeywords(TypeParameterSymbol parameter) => GetConstraints(parameter).Keywords;
@@ -174,38 +193,6 @@ public sealed partial class TypePool
 	public IEnumerable<TokenType> GetSelfConstraints(TraitType trait, TypeParameterSymbol parameter) =>
 		AddRequiredTraits([trait], parameter).SelectMany(static required => required.Trait.Self.DeclaredConstraints)
 			.ToOrderedSet();
-	
-	public void InheritSelfConstructors(TypeParameterSymbol parameter)
-	{
-		var constructors = GetConstructorBounds(parameter).ToList();
-		var count = constructors.Count;
-		foreach (var trait in GetConstraints(parameter).Traits.Where(trait => trait.Trait.Self != parameter))
-		{
-			var map = CreateTraitMap(trait, parameter);
-			foreach (var bound in GetConstructorBounds(trait.Trait.Self))
-			{
-				var signature = SubstituteSignature(bound.Signature, map);
-				if (constructors.Any(existing => MatchesConstructor(existing.Signature, signature)))
-					continue;
-				
-				var symbol = new FunctionSymbol($"{parameter.Name}.new", bound.Symbol.Syntax, Visibility.Public, null,
-					bound.Symbol.Parameters, FunctionKind.Constructor)
-				{
-					TypeParameters =
-					[
-						parameter,
-						..signature.ParameterTypes.SelectMany(FindTypeParameters).Where(found => found != parameter)
-							.ToOrderedSet()
-					]
-				};
-				
-				constructors.Add(new FunctionInfo(null, symbol, signature, null, null, bound.File));
-			}
-		}
-		
-		if (constructors.Count > count)
-			SetConstructorBounds(parameter, [..constructors]);
-	}
 	
 	public void ResetFacts()
 	{

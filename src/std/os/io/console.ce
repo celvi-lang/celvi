@@ -206,11 +206,19 @@ readLine: pub fun(alloc: Alloc) -> Result[Option[String], IoError] =>
 printTo: pvt fun(stream: Stream, text: fstr[Display], isLine: bool) -> Result[IoError]
 {
 	var writer = ConsoleWriter(stream)
-	format(@writer, text)?
+	val written = writeText(@writer, text, isLine)
+	val flushed = writer.flush()
+	written?
+	ret flushed
+}
+
+writeText: pvt fun(writer: ptr[ConsoleWriter], text: fstr[Display], isLine: bool) -> Result[IoError]
+{
+	format(writer, text)?
 	if isLine
 		writer.write("\n")?
 	
-	ret writer.flush()
+	ret ok
 }
 
 fillInput: pvt fun -> Result[usize, IoError]

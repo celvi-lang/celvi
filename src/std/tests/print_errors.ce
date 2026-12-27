@@ -1,0 +1,19 @@
+﻿mod test
+
+use std.Result
+use std.fmt.[Display, Formatter]
+use std.io.[IoError, print, printLine]
+
+Broken: rec impl Display
+{
+	display: fun(self, out: ptr[Formatter]) -> Result[IoError] => err(IoError(storageFull, 0))
+}
+
+main: fun
+{
+	val line = printLine("before {Broken()} after")
+	printLine("")
+	val text = print("again {Broken()}")
+	printLine("")
+	printLine("{line is err(_)} {text is err(_)}")
+}

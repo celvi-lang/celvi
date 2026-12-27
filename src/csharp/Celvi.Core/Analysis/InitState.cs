@@ -12,7 +12,8 @@ public enum PathState : byte
 	Unassigned = 2,
 	Undef = 4,
 	Moved = 8,
-	Mixed = 16
+	Mixed = 16,
+	Skipped = 32
 }
 
 public readonly record struct PathSummary(PathState State, ImmutableHashSet<MoveSite> Moves)
@@ -253,6 +254,13 @@ public sealed class InitState
 		var changed = false;
 		foreach (var index in shapes.Keys.Union(other.shapes.Keys).ToList())
 		{
+			if (IsSkipped(index) || other.IsSkipped(index))
+			{
+				changed |= shapes.ContainsKey(index);
+				shapes = shapes.Remove(index);
+				continue;
+			}
+			
 			var mine = GetElementsAt(index);
 			var joined = Shape.Join(mine, other.GetElementsAt(index));
 			if (joined.Equals(mine))
@@ -280,7 +288,10 @@ public sealed class InitState
 	
 	private Chunk GetChunk(int index) => _chunks[index / ChunkSize];
 	
-	private PathState GetState(int index) => GetChunk(index).States[index % ChunkSize];
+	private bool IsSkipped(int index) => GetChunk(index).States[index % ChunkSize].HasFlag(PathState.Skipped);
+	
+	private PathState GetState(int index) =>
+		IsSkipped(index) ? PathState.None : GetChunk(index).States[index % ChunkSize];
 	
 	private int GetChunkLength(int chunk) => Math.Min(ChunkSize, _count - chunk * ChunkSize);
 	

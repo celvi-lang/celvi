@@ -217,8 +217,12 @@ public sealed partial class Resolver
 	}
 	
 	private ResolutionSet ResolveCallable(IEnumerable<ICallable> candidates,
-		IReadOnlyList<IResolvedExpressionNode> args, TypeSymbol? target = null) =>
-		Rank(candidates.Select(candidate => Rate(candidate, args, target)));
+		IReadOnlyList<IResolvedExpressionNode> args, TypeSymbol? target = null)
+	{
+		// Rating can add operators to the list the candidates come from
+		var current = candidates.ToList();
+		return Rank(current.Select(candidate => Rate(candidate, args, target)));
+	}
 	
 	private static ResolutionSet Rank(IEnumerable<CallableResolution?> options) =>
 		new(FindCheapest(options.OfType<CallableResolution>(), static option => option.Cost));

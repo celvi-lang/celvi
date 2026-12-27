@@ -1,0 +1,11 @@
+Error at ever_larger_constants.ce:16:2
+15 │ {
+16 │     bits: const u32 = Box[T].twice + 1
+         ╘══╛ 'bits' depends on its own value
+
+Hint at ever_larger_constants.ce:24:6
+23 │ {
+24 │     var text: array[u8, usize(u8.bits)]
+             ╘══╛ 'text' is never used
+
+[compilation failed]

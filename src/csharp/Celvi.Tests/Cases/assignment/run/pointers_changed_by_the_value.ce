@@ -1,0 +1,57 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+advance: fun(p: ptr[ptr[i32]]) -> i32
+{
+	*p = *p + 1
+	ret 9
+}
+
+Node: rec
+{
+	value: i32
+	next: ptr[Node]
+}
+
+step: fun(p: ptr[ptr[Node]]) -> i32
+{
+	*p = (*p).next
+	ret 7
+}
+
+next: fun(i: ptr[usize]) -> i32
+{
+	*i += 1
+	ret 5
+}
+
+main: fun
+{
+	var values = [0, 0]
+	var p = @values[0]
+	*p = advance(@p)
+	printf("%d %d\n", values[0], values[1])
+
+	var b = Node(0, null)
+	var a = Node(0, @b)
+	var n = @a
+	n.value = step(@n)
+	printf("%d %d\n", a.value, b.value)
+
+	var slots = [0, 0]
+	var i: usize = 0
+	slots[i] = next(@i)
+	printf("%d %d\n", slots[0], slots[1])
+
+	var q = @values[0]
+	*q += advance(@q)
+	printf("%d %d\n", values[0], values[1])
+
+	var r = @values[0]
+	r[0] = advance(@r)
+	printf("%d %d\n", values[0], values[1])
+}

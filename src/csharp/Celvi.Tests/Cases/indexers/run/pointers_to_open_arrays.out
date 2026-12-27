@@ -1,0 +1,19 @@
+wide 8
+show 24
+byte 1
+show 2
+show 2
+show 2
+show 4
+wide 8
+show 32
+9
+drop 1
+3 2
+2
+drop 2
+drop 4
+drop 3
+2 5 8 -1
+23
+[exit code 0]

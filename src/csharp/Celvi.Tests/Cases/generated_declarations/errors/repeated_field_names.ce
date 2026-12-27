@@ -1,0 +1,26 @@
+mod test
+
+Repeated: rec
+{
+	first: i32
+	
+	for field in typeOf(Repeated).fields
+		"{field.name}": i32
+}
+
+Fixed: rec
+{
+	first: i32
+	second: i32
+	
+	for field in typeOf(Fixed).fields
+		"first": i32
+}
+
+Empty: rec
+{
+	for field in typeOf(Empty).fields
+		"{field.name}": i32
+}
+
+main: fun -> i32 => 0

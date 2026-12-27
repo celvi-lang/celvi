@@ -1,0 +1,29 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+Shot: enum { miss, hit }
+
+count: fun -> i32
+{
+	match Shot.hit { }
+	ret 3
+}
+
+main: fun
+{
+	printf("before\n")
+	match 1 { }
+	printf("after %d\n", count())
+	match count()
+	{
+		when linux && windows
+		{
+			1 => printf("no\n")
+		}
+	}
+	printf("end\n")
+}

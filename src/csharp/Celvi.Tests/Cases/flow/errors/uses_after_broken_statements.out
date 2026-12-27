@@ -1,0 +1,76 @@
+Error at uses_after_broken_statements.ce:29:12
+28 │ for i in 0..4
+29 │     buf[i] = missing(1)
+                  ╘════════╛ Symbol 'missing' not found in this scope
+
+Error at uses_after_broken_statements.ce:37:11
+36 │ var buf: array[u8, 4] = undef
+37 │ buf[1] = missing(1)
+              ╘════════╛ Symbol 'missing' not found in this scope
+
+Hint at uses_after_broken_statements.ce:44:7
+43 │ var pair = Pair([give(), give()], give(), 3)
+44 │ take(own pair.first)
+          ╘═╛ Redundant 'own'
+
+Error at uses_after_broken_statements.ce:45:15
+44 │ take(own pair.first)
+45 │ pair.first = missing(1)
+                  ╘════════╛ Symbol 'missing' not found in this scope
+
+Error at uses_after_broken_statements.ce:52:2
+51 │ var pair = Pair([give(), give()], give(), 3)
+52 │ missing(pair.size)
+     ╘════════════════╛ Symbol 'missing' not found in this scope
+
+Hint at uses_after_broken_statements.ce:53:7
+52 │ missing(pair.size)
+53 │ take(own pair.first)
+          ╘═╛ Redundant 'own'
+
+Hint at uses_after_broken_statements.ce:61:7
+60 │ var pair = Pair([give(), give()], give(), 3)
+61 │ take(own pair.first)
+          ╘═╛ Redundant 'own'
+
+Error at uses_after_broken_statements.ce:62:2
+61 │ take(own pair.first)
+62 │ missing(pair)
+     ╘═══════════╛ Symbol 'missing' not found in this scope
+
+Error at uses_after_broken_statements.ce:70:7
+69 │ if flag
+70 │     x = missing(1)
+             ╘════════╛ Symbol 'missing' not found in this scope
+
+Error at uses_after_broken_statements.ce:80:2
+79 │ val item = give()
+80 │ missing(own item)
+     ╘═══════════════╛ Symbol 'missing' not found in this scope
+
+Error at uses_after_broken_statements.ce:91:12
+90 │ {
+91 │     self.a = missing(1)
+                  ╘════════╛ Symbol 'missing' not found in this scope
+
+Error at uses_after_broken_statements.ce:97:3
+96 │ {
+97 │     missing(@self)
+         ╘════════════╛ Symbol 'missing' not found in this scope
+
+Error at uses_after_broken_statements.ce:116:2
+115 │ var party = Party([Enemy(Item(1), 5), Enemy(Item(2), 8)], 0)
+116 │ missing(party)
+      ╘════════════╛ Symbol 'missing' not found in this scope
+
+Error at uses_after_broken_statements.ce:123:2
+122 │ var party = Party([Enemy(Item(1), 5), Enemy(Item(2), 8)], 0)
+123 │ missing(@party)
+      ╘═════════════╛ Symbol 'missing' not found in this scope
+
+Error at uses_after_broken_statements.ce:131:2
+130 │ var members = [Enemy(Item(1), 5), Enemy(Item(2), 8)]
+131 │ missing(members)
+      ╘══════════════╛ Symbol 'missing' not found in this scope
+
+[compilation failed]

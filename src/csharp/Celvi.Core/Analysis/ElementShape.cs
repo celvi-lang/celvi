@@ -28,7 +28,8 @@ public abstract class Shape : IEquatable<Shape>
 		_ => false
 	};
 	
-	public static bool IsWhollyInitialized(Shape shape) => Summarize(shape) == PathState.Initialized;
+	public static bool IsWhollyInitialized(Shape shape) =>
+		Summarize(shape) is PathState.Initialized or PathState.None;
 	
 	public static bool IsUninitialized(Shape shape) => !Summarize(shape).HasFlag(PathState.Initialized);
 	

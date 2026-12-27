@@ -11,6 +11,7 @@ namespace Celvi.Tests;
 public sealed class GoldenTests
 {
 	private const string UpdateVariable = "CELVI_UPDATE_GOLDEN";
+	private const string CompilationFailed = "[compilation failed]\n";
 	private const string ClangVariable = "CELVI_TEST_CLANG";
 	private const string OlderReleaseVariable = "CELVI_OLDER_RELEASE";
 	
@@ -130,6 +131,17 @@ public sealed class GoldenTests
 			.Select(static path => Path.GetRelativePath(_casesDirectory, path));
 		
 		Assert.Empty(misplaced);
+	}
+	
+	[Fact]
+	public void RunCasesRecordAProgramsOutput()
+	{
+		var broken = Directory.EnumerateFiles(_casesDirectory, "*.out", SearchOption.AllDirectories)
+			.Where(IsRun)
+			.Where(static path => File.ReadAllText(path).EndsWith(CompilationFailed))
+			.Select(static path => Path.GetRelativePath(_casesDirectory, path));
+		
+		Assert.Empty(broken);
 	}
 	
 	private static IEnumerable<string> FindCases(string directory) => Directory.Exists(directory)
@@ -269,7 +281,7 @@ public sealed class GoldenTests
 				compileOutput = _displayedPath.Replace(compileOutput, static match => match.Value.Replace('/', '\\'));
 			
 			if (compileExitCode != 0)
-				return (compileOutput, "[compilation failed]\n");
+				return (compileOutput, CompilationFailed);
 			
 			var argumentsPath = Path.ChangeExtension(sourcePath, ".args");
 			string[] arguments = File.Exists(argumentsPath)

@@ -1,0 +1,30 @@
+mod test
+
+Bag: rec
+{
+	items: array[i32, 3]
+	[]: op(self, index: usize) -> imm[i32] => @self.items[index]
+}
+
+ReadOnly: rec
+{
+	items: array[i32, 3]
+	[]: pvt op(self, index: usize) -> imm[i32] => @self.items[index]
+}
+
+Plain: rec { x: i32 }
+
+bad: fun(bag: ptr[Bag], cells: imm[array[i32, 2]], plain: ptr[Plain], hidden: ptr[ReadOnly], raw: ptr)
+{
+	bag[0] = 1
+	cells[0] = 1
+	val a = cells[2]
+	val b = cells[-1]
+	val c = bag[-1]
+	val d = bag[0, 1]
+	val e = plain[0].x
+	val f = hidden[0]
+	val g = raw[0]
+}
+
+main: fun { }

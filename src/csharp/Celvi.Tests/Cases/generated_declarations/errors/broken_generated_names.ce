@@ -1,0 +1,28 @@
+mod test
+
+Foo: rec
+{
+	x: i32
+}
+
+Other: rec
+{
+	for field in typeOf(Foo).fields
+		"{}Report": i32
+}
+
+for field in typeOf(Foo).fields
+	"{field.fun}Report": fun -> i32 => 1
+
+for field in typeOf(Foo).fields
+	"{field.name Report": fun -> i32 => 1
+
+for field in typeOf(Foo).fields
+{
+	"{field.}Report": rec
+	{
+		value: i32
+	}
+}
+
+main: fun -> i32 => Missing()

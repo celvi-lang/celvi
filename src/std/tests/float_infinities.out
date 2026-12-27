@@ -1,0 +1,27 @@
+false false false false
+true true false
+greater less
+greater less
+equal equal
+less greater
+equal equal
+nan nan nan
+1 inf inf -inf
+inf inf 1 -inf
+inf -inf inf inf
+inf nan
+2 0 -1
+false false false false
+true true false
+greater less
+greater less
+equal equal
+less greater
+equal equal
+nan nan nan
+1 inf inf -inf
+inf inf 1 -inf
+inf -inf inf inf
+inf nan
+2 0 -1
+[exit code 0]

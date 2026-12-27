@@ -40,8 +40,7 @@ public sealed partial class TypePool
 		bool requiresConstant)
 	{
 		var source = loop.Pairing?.Source ?? loop;
-		if (source.CaseLoop is not null || source.FunctionLoop is not null || source.SplicedParameters is not null ||
-		    source.PositionLoop is not null || ContainsTypeParameters(source.Described))
+		if (DependsOnItem(source) || ContainsTypeParameters(source.Described))
 			return null;
 		
 		var active = new Dictionary<MetadataLoop, MetadataItem>();
@@ -61,6 +60,9 @@ public sealed partial class TypePool
 		
 		return results is [var only] ? only : null;
 	}
+	
+	public static bool DependsOnItem(MetadataLoop loop) =>
+		loop is not { CaseLoop: null, FunctionLoop: null, SplicedParameters: null, PositionLoop: null };
 	
 	public (ImmutableArray<(FieldSymbol Field, FieldSymbol? Form)> Copies, bool IsCovered) GetPairedCopies(
 		RecordSymbol record, LocalMember? local, MetadataLoop source) => local is null

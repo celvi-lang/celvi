@@ -1,0 +1,33 @@
+mod test
+
+describe[T]: fun(value: T) -> i32 => 0
+
+many: fun(value: i32) -> i32 => 0
+many: fun(value: i64) -> i32 => 0
+
+single: fun(value: i32) -> i32 => 0
+
+count: const fun -> i32
+{
+	describe
+	many
+	single
+	5
+	"text"
+	ret 3
+}
+
+three: const i32 = count()
+
+MathTests: rec
+{
+}
+
+countTests[T]: const fun -> usize
+{
+	for method in typeOf(T)..
+}
+
+mathTests: const usize = countTests[MathTests]()
+
+main: fun -> i32 => three

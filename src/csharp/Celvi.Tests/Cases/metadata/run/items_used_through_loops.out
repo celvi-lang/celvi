@@ -1,0 +1,19 @@
+Hint at items_used_through_loops.ce:8:1
+7 │ 
+8 │ same: fun(value: i32) -> i32 => value
+    ╘══╛ 'same' is never used
+
+Hint at items_used_through_loops.ce:11:1
+10 │ total: val i32 = 5
+11 │ other: fun => printf("other\n")
+     ╘═══╛ 'other' is never used
+
+Hint at items_used_through_loops.ce:12:1
+11 │ other: fun => printf("other\n")
+12 │ lonely: fun -> i32 => 1
+     ╘════╛ 'lonely' is never used
+
+4
+4
+3
+[exit code 0]

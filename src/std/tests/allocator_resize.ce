@@ -1,0 +1,42 @@
+﻿mod test
+
+use std.io.printLine
+use std.mem.[Alloc, Allocator, Layout]
+
+Guarded: rec impl Allocator
+{
+	allocate: fun(mut self, layout: Layout) -> ptr
+	{
+		val memory = ptr[u8](Alloc().allocate(Layout(layout.size + 8, 16)))
+		for i in 0..8
+			memory[layout.size + i] = 7
+		
+		ret memory
+	}
+	
+	release: fun(mut self, memory: ptr, layout: Layout)
+	{
+		val bytes = ptr[u8](memory)
+		for i in 0..8
+		{
+			if bytes[layout.size + i] != 7
+				printLine("overwritten")
+		}
+		
+		Alloc().release(memory, Layout(layout.size + 8, 16))
+	}
+}
+
+main: fun
+{
+	var guarded = Guarded()
+	val memory = ptr[u8](guarded.allocate(Layout(8, 1)))
+	for i in 0..8
+		memory[i] = u8(i)
+	
+	val smaller = ptr[u8](guarded.resize(memory, Layout(8, 1), 2))
+	printLine("{smaller[0]} {smaller[1]}")
+	val larger = ptr[u8](guarded.resize(smaller, Layout(2, 1), 32))
+	printLine("{larger[0]} {larger[1]}")
+	guarded.release(larger, Layout(32, 1))
+}

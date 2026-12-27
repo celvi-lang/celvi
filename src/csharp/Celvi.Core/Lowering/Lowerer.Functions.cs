@@ -165,9 +165,34 @@ public sealed partial class Lowerer
 		private void VisitNode(IResolvedStatementNode node)
 		{
 			if (_containment.IsBroken(node.Syntax))
-				_function.SkippedCode.Add(node.Syntax.SourceLocation);
+				Skip(node.Syntax.SourceLocation);
 			else
 				((IResolvedStatementNodeVisitor)this).Visit(node);
+		}
+		
+		private void Skip(SourceLocation code)
+		{
+			var variables = FindActiveVariables();
+			var used = WrittenNames.Find(code).Distinct()
+				.Select(name => variables.Find(variable => variable.Name == name))
+				.OfType<VariableSymbol>();
+			
+			Append(new SkippedInstruction(used, code));
+		}
+		
+		private List<VariableSymbol> FindActiveVariables()
+		{
+			var locals = _function.Blocks.SelectMany(static block => block.Instructions)
+				.OfType<LocalVarInstruction>()
+				.ToLookup(static local => local.ScopeId, static local => local.Symbol);
+			
+			var variables = new List<VariableSymbol>();
+			foreach (var scope in _activeScopes)
+				variables.AddRange(locals[scope.Id].Reverse());
+			
+			variables.AddRange(locals[0]);
+			variables.AddRange(_function.Info.Symbol.Parameters);
+			return variables;
 		}
 		
 		private Value VisitNode(IResolvedExpressionNode node) =>
@@ -255,7 +280,9 @@ public sealed partial class Lowerer
 		public void Visit(ResolvedInvalidStatementNode node) =>
 			throw new InvalidOperationException();
 		
-		public Value Visit(ResolvedInvalidExpressionNode node) =>
+		public Value Visit(ResolvedInvalidExpressionNode node) => LowerUndecided(node);
+		
+		private UndefValue LowerUndecided(IResolvedExpressionNode node) =>
 			KeepsNames ? new UndefValue(node.Type) : throw new InvalidOperationException();
 	}
 }

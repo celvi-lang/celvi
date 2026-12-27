@@ -9,6 +9,8 @@ public readonly record struct FollowedVisit(BasicBlock Block, KnownValues Known,
 
 public sealed class LoopFollower
 {
+	private const int StepLimit = 50_000;
+	
 	private readonly EventLinearizer _linearizer;
 	private readonly ValueEvaluator _values;
 	private readonly HashSet<LocalVariableSymbol> _tracked;
@@ -73,10 +75,10 @@ public sealed class LoopFollower
 		
 		var root = new Context(null, null, 0);
 		Merge(order[0], Enter(root, order[0], KnownValues.Empty), KnownValues.Empty, entryState);
-		while (_queue.TryDequeue(out var key, out _))
+		for (var steps = 0; _queue.TryDequeue(out var key, out _); steps++)
 		{
 			_queued.Remove(key);
-			if (!Step(key.Block, key.Context))
+			if (steps == StepLimit || !Step(key.Block, key.Context))
 				return null;
 		}
 		
@@ -237,6 +239,8 @@ public sealed class LoopFollower
 		}),
 		AssignInstruction { Target: VariableValue { Variable.Symbol: LocalVariableSymbol local } } i
 			when _tracked.Contains(local) => values.With(local, _values.Evaluate(i.Value, values)),
+		SkippedInstruction i => i.Variables.OfType<LocalVariableSymbol>().Where(_tracked.Contains)
+			.Aggregate(values, static (known, local) => known.With(local, null)),
 		_ => values
 	};
 	

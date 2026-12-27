@@ -1,0 +1,23 @@
+mod test
+
+Outcome[E]: enum
+{
+	ok
+	err(error: E)
+
+	?: op(own self)
+	{
+		if self is err(val error)
+			ret err(missing)
+	}
+}
+
+flush: fun -> Outcome[i32] => ok
+
+load: fun -> Outcome[i32]
+{
+	flush()?
+	ret ok
+}
+
+main: fun -> i32 => 0

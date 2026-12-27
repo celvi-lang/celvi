@@ -1,0 +1,5 @@
+drop 1
+5 2 2
+drop 2
+drop 5
+[exit code 0]

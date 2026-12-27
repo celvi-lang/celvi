@@ -1,0 +1,30 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+wide: fun(x: i128) => printf("%d\n", i32(sizeOf(x)))
+
+plain: fun(flag: bool)
+{
+	val a = 255
+	wide(a)
+	val b = a
+	val c = 2.0 + b
+}
+
+matched: fun(flag: bool)
+{
+	val a = 255
+	wide(a)
+	val b = match flag { true => a, else => 7 }
+	val c = 2.0 + b
+}
+
+main: fun
+{
+	plain(true)
+	matched(true)
+}

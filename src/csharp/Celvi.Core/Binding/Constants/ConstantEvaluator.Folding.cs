@@ -227,7 +227,7 @@ public sealed partial class ConstantEvaluator
 		switch (node.Member)
 		{
 			case PropertySymbol { Getter: NativeAccessor { Intrinsic: NativeMemberIntrinsic.ArrayLength } }
-				when node.Target.Type is ArrayType { Length.Sign: >= 0 } array:
+				when node.Target.Type is ArrayType { Length.Sign: >= 0 } array && !MustRun(node.Target):
 				return new IntegerConstant(node.Type, array.Length);
 			
 			case PropertySymbol { Getter: NativeAccessor { Intrinsic: NativeMemberIntrinsic.StrByteLength } }:

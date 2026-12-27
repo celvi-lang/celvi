@@ -98,8 +98,8 @@ public sealed partial class ConstantEvaluator
 	private Constant? GetField(Constant value, FieldSymbol field) => value switch
 	{
 		RecordConstant record => record.Fields[typePool.GetFieldIndex(value.Type, field)],
-		UnionConstant union => ReadUnion(union, typePool.GetTypeOfMember(field)),
-		ZeroConstant => Constant.Zero(typePool.GetTypeOfMember(field)),
+		UnionConstant union => ReadUnion(union, typePool.GetFieldType(value.Type, field)),
+		ZeroConstant => Constant.Zero(typePool.GetFieldType(value.Type, field)),
 		_ => null
 	};
 	
@@ -124,7 +124,7 @@ public sealed partial class ConstantEvaluator
 		switch (path[depth])
 		{
 			case FieldStep { Field: var field } when current is { Type: RecordSymbol { IsUnion: true } }:
-				return WriteUnion(current, typePool.GetTypeOfMember(field), path[(depth + 1)..], value);
+				return WriteUnion(current, typePool.GetFieldType(current.Type, field), path[(depth + 1)..], value);
 			
 			case FieldStep { Field: var field } when current is RecordConstant or ZeroConstant:
 				return ReplacePart(GetFields(current), typePool.GetFieldIndex(current.Type, field), path, depth,

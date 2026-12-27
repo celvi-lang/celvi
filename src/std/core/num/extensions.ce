@@ -221,6 +221,21 @@ Float: pub trait req SignedNumber
 	/// e, the base of the natural logarithm.
 	e: const Self
 	
+	/// Compares @[left] with @[right]. NaN is equal to NaN and greater than every other value.
+	compare: fun(left: imm[Self], right: imm[Self]) -> Ordering
+	{
+		if Self.isNan(*left) && Self.isNan(*right)
+			ret equal
+		
+		if *left == *right
+			ret equal
+		
+		if *left < *right || Self.isNan(*right)
+			ret less
+		
+		ret greater
+	}
+	
 	/// Checks whether @[a] and @[b] are equal or differ by at most @[epsilon] times the larger of their absolute values.
 	approxEq: fun(a: Self, b: Self) -> bool
 	/// Interpolates linearly from @[a] to @[b] by @[t], and extrapolates when @[t] is less than 0 or greater than 1.

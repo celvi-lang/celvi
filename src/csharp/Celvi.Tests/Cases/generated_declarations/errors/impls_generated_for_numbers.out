@@ -1,0 +1,17 @@
+Error at impls_generated_for_numbers.ce:44:34
+43 │ {
+44 │     show: fun(self) -> i32 => self.b * 10
+                                        ^ Type 'i32' has no member 'b'
+
+Error at impls_generated_for_numbers.ce:48:34
+47 │ if first.a == 5
+48 │     useBar: fun(bar: Bar) -> i32 => twice(bar)
+                                         ╘═══╛ 'twice' requires 'T: Shows'
+                                             | 'Bar' doesn't implement 'Shows'
+
+Error at impls_generated_for_numbers.ce:91:27
+90 │ printf("%d %d\n", foo.show(), useFoo(foo))
+91 │ printf("%d %d\n", Bar(2).show(), useBar(Bar(2)))
+                              ╘══╛ Type 'Bar' has no member 'show'
+
+[compilation failed]

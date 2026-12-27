@@ -1,5 +1,4 @@
 ﻿using System.Collections.Immutable;
-using Celvi.Core.Collections;
 using Celvi.Core.Symbols;
 using Celvi.Core.Syntax.Nodes;
 using Celvi.Core.Text;
@@ -64,18 +63,8 @@ internal sealed class ConstraintLists(TypePool typePool, DiagnosticList diagnost
 			parameters.Add(new($"${i + 1}", typeNode.SourceLocation) { IsNamed = false });
 		}
 		
-		var symbol = new FunctionSymbol($"{parameter.Name}.new", node, Visibility.Public, null, parameters,
-			FunctionKind.Constructor)
-		{
-			TypeParameters =
-			[
-				parameter,
-				..types.SelectMany(TypePool.FindTypeParameters).Where(found => found != parameter).ToOrderedSet()
-			]
-		};
-		
 		var signature = new FunctionSignature(types, NativeSymbols.Void, false, [ParameterMode.Mut]);
-		return new FunctionInfo(null, symbol, signature, null, null, context.File);
+		return TypePool.CreateConstructorBound(parameter, node, parameters, signature, context.File);
 	}
 	
 	public void ReportRepeatedConstructors(ImmutableArray<ConstructorConstraintNode> nodes,

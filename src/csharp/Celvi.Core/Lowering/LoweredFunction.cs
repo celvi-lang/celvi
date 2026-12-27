@@ -1,5 +1,4 @@
-﻿using System.Text.RegularExpressions;
-using Celvi.Core.Binding;
+﻿using Celvi.Core.Binding;
 using Celvi.Core.Symbols;
 using Celvi.Core.Text;
 
@@ -32,10 +31,11 @@ public sealed class LoweredFunction(FunctionInfo info)
 	public SourceLocation ExitLocation { get; set; } = SourceLocation.None;
 	public bool IsCheckOnly { get; init; }
 	public GeneratedKind Generated { get; init; }
-	public List<SourceLocation> SkippedCode { get; } = [];
 	public List<SourceLocation> InlinedBodies { get; } = [];
 	public List<SourceLocation> InlineReturns { get; } = [];
 	public List<MetadataLoopRegion> MetadataLoops { get; } = [];
+	
+	public bool SkipsCode => Blocks.Any(static block => block.Instructions.Any(static i => i is SkippedInstruction));
 	
 	public BasicBlock AddBlock(string label) => Blocks.Add(new(label, Blocks));
 	
@@ -46,9 +46,6 @@ public sealed class LoweredFunction(FunctionInfo info)
 	
 	private static bool Contains(SourceLocation outer, SourceLocation inner) =>
 		outer.Source == inner.Source && outer.Range.Contains(inner.Range);
-	
-	public bool SkipsName(string name) =>
-		SkippedCode.Any(code => Regex.IsMatch(code.GetText(), $@"\b{Regex.Escape(name)}\b"));
 	
 	public void Normalize()
 	{

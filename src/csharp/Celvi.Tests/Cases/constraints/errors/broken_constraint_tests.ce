@@ -1,0 +1,15 @@
+mod test
+
+test[T]: fun
+{
+	if T: fun[i32 > i32]
+		ret
+	
+	if T: Box[Q[ ]
+		ret
+	
+	if T is Box[K: if]
+		ret
+}
+
+main: fun -> i32 => 0

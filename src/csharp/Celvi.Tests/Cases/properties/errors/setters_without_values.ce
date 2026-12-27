@@ -1,0 +1,36 @@
+mod test
+
+Registry: rec
+{
+	count: var i32 = 1
+	held: i32
+	
+	token: prop i32
+	{
+		get => count
+		set
+		{
+			count = 2
+		}
+	}
+	
+	mine: prop i32
+	{
+		get(self) => self.held
+		set(mut self)
+		{
+			self.held = 2
+		}
+	}
+	
+	lone: set i32 => count = 3
+}
+
+main: fun -> i32
+{
+	var registry = Registry()
+	registry.mine = 4
+	registry.mine += 4
+	Registry.token = 5
+	ret Registry.token
+}

@@ -1,0 +1,10 @@
+little: 4 true
+big: 4 true
+units: 2 true
+little: zero at 4
+big: zero at 4
+units: zero at 2
+little: 0 true
+buffer: 2
+buffer: zero at 2
+[exit code 0]

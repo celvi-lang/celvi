@@ -1,0 +1,17 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+same: fun(value: i32) -> i32 => value
+limit: const i32 = 4
+total: val i32 = 5
+lonely: fun -> i32 => 1
+
+for f in modOf(test).functions
+	if f.hasResult
+		"plain{f.name}": fun(...f.parameters args) -> f.result => f.value(...args)
+
+main: fun => printf("%d\n", plainsame(4))

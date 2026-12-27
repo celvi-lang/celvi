@@ -1,0 +1,46 @@
+Hint at loops_that_never_end.ce:6:6
+5 │ var buf: array[u8, 100] = undef
+6 │ var i: usize = 0
+        ^ 'i' is never changed
+
+Error at loops_that_never_end.ce:10:3
+ 9 │ {
+10 │     buf[i] = 1
+         ╘════╛ Cannot assign elements of uninitialized arrays at computed indices
+
+Error at loops_that_never_end.ce:14:10
+13 │ 
+14 │ ret i32(buf[99]) + count
+             ╘═════╛ Cannot use uninitialized values
+
+Hint at loops_that_never_end.ce:20:6
+19 │ var buf: array[u8, 100] = undef
+20 │ var i: usize = 0
+         ^ 'i' is never changed
+
+Error at loops_that_never_end.ce:24:3
+23 │ {
+24 │     buf[i] = 1
+         ╘════╛ Cannot assign elements of uninitialized arrays at computed indices
+
+Error at loops_that_never_end.ce:30:10
+29 │ 
+30 │ ret i32(buf[99]) + count
+             ╘═════╛ Cannot use uninitialized values
+
+Hint at loops_that_never_end.ce:36:6
+35 │ var buf: array[u8, 100] = undef
+36 │ var i: usize = 0
+         ^ 'i' is never changed
+
+Error at loops_that_never_end.ce:40:3
+39 │ {
+40 │     buf[i] = 1
+         ╘════╛ Cannot assign elements of uninitialized arrays at computed indices
+
+Error at loops_that_never_end.ce:46:10
+45 │ 
+46 │ ret i32(buf[99]) + count
+             ╘═════╛ Cannot use uninitialized values
+
+[compilation failed]

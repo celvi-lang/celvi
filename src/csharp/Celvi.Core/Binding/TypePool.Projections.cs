@@ -7,7 +7,20 @@ public sealed partial class TypePool
 {
 	private readonly Dictionary<MetadataProjection, TypeParameterSymbol> _metadataProjections = [];
 	
-	public TypeParameterSymbol? FindMetadataProjection(IResolvedExpressionNode node) => node switch
+	public TypeParameterSymbol? FindProjection(IResolvedExpressionNode node) =>
+		FindConstantUse(node) is { } use ? GetConstantProjection(use) : FindMetadataProjection(node);
+	
+	public static TypeConstantUse? FindConstantUse(IResolvedExpressionNode node) => node switch
+	{
+		ResolvedTypeConstantExpressionNode { Use: var use } when ContainsTypeParameters(use) => use,
+		ResolvedGlobalExpressionNode
+		{
+			Symbol: { IsConstant: true, Impl: null, ContainingType: NamedTypeSymbol owner } constant
+		} when ContainsTypeParameters(owner) => new(owner, null, constant.Definition ?? constant),
+		_ => null
+	};
+	
+	private TypeParameterSymbol? FindMetadataProjection(IResolvedExpressionNode node) => node switch
 	{
 		ResolvedSizeOfExpressionNode { Target: var target } when ContainsTypeParameters(target) =>
 			GetMetadataProjection(new(ProjectionKind.Size, target, null)),
@@ -17,6 +30,12 @@ public sealed partial class TypePool
 			GetMetadataProjection(new(ProjectionKind.Length, list, view)),
 		_ => null
 	};
+	
+	public static TypeParameterSymbol FindProjectedParameter(TypeParameterSymbol projection)
+	{
+		var subject = projection.ConstantOwner ?? projection.Projection!.Subject;
+		return FindTypeParameters(subject is MetadataListType list ? list.Described : subject).First();
+	}
 	
 	private TypeParameterSymbol GetMetadataProjection(MetadataProjection projection)
 	{

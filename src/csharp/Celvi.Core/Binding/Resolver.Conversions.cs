@@ -200,7 +200,7 @@ public sealed partial class Resolver
 	
 	private IResolvedExpressionNode ReportMismatch(IResolvedExpressionNode value, TypeSymbol target)
 	{
-		if (value.Type is UntypedType && MaterializeExpression(value, target) is var settled && settled != value)
+		if (value.Type is UntypedType && MaterializeExpression(value, target) is { Type: not UntypedType } settled)
 			return CoerceToType(settled, target);
 		
 		value = AsPlace(value);

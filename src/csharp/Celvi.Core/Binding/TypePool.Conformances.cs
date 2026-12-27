@@ -285,15 +285,6 @@ public sealed partial class TypePool
 		                                                                    FunctionType.SignatureStandsIn(signature,
 			                                                                    function));
 	
-	public void SetConstructorBounds(TypeParameterSymbol parameter, ImmutableArray<FunctionInfo> constructors)
-	{
-		ClearTraitAnswers();
-		_constructorBounds[parameter] = constructors;
-	}
-	
-	public ImmutableArray<FunctionInfo> GetConstructorBounds(TypeParameterSymbol parameter) =>
-		_constructorBounds.GetValueOrDefault(parameter, []);
-	
 	public void SetRequiredTraits(TraitSymbol trait, ImmutableArray<TraitType> required)
 	{
 		ClearConstraints();

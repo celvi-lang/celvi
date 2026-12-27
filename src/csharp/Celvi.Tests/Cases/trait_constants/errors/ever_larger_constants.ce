@@ -1,0 +1,26 @@
+mod test
+
+Sized: trait
+{
+	bits: const u32
+	twice: const u32
+}
+
+Box[T]: rec
+{
+	value: T
+}
+
+[T]: impl Sized
+{
+	bits: const u32 = Box[T].twice + 1
+	twice: const u32 = Box[T].bits + Box[T].bits
+}
+
+read[T]: fun -> u32 => T.bits
+
+main: fun -> i32
+{
+	var text: array[u8, usize(u8.bits)]
+	ret i32(i32.bits) + i32(read[i64]())
+}

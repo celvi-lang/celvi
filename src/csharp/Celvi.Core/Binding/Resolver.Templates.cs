@@ -128,7 +128,7 @@ public sealed partial class Resolver
 	
 	public static bool HasTemplates(IDeclarationNode owner) => GetWrittenTemplates(owner).Any();
 	
-	public static void ResetTemplates(IDeclarationNode owner)
+	private static void ResetTemplates(IDeclarationNode owner)
 	{
 		switch (owner)
 		{
@@ -365,7 +365,7 @@ public sealed partial class Resolver
 			: CheckHeader(identity, () => ParseCopy(template, output, name => ComputeName(name, context),
 				source => DescribeSplice(context, source), source => DescribeTypeSplice(context, source)), null);
 		
-		if (parsed is not var (copy, locals))
+		if (parsed is not var (copy, locals) || !MatchesSource(copy, identity))
 			return;
 		
 		AddLocalNames(copy, locals, choices);
@@ -418,6 +418,11 @@ public sealed partial class Resolver
 	
 	private static SpliceExpansion SkipSplice(IExpressionNode source) => new([], null, true);
 	
+	// After a syntax error, a copy can parse differently
+	private static bool MatchesSource(TemplateNode copy, TemplateNode source) =>
+		copy.Members.Select(static member => member is TemplateNode)
+			.SequenceEqual(source.Members.Select(static member => member is TemplateNode));
+	
 	private void ExpandForm(TemplateNode template, TemplateNode identity, ResolutionContext context,
 		TemplateBinding names, ImmutableArray<TemplateChoice> outer, TemplateOutput output)
 	{
@@ -436,7 +441,8 @@ public sealed partial class Resolver
 		TemplateBinding names, ImmutableArray<TemplateChoice> outer, TemplateOutput output)
 	{
 		var originals = new Dictionary<SourceLocation, Token>();
-		if (ParseCopy(template, output, TakeName, RejectSplices, RejectSplices) is not var (copy, locals))
+		if (ParseCopy(template, output, TakeName, RejectSplices, RejectSplices) is not var (copy, locals) ||
+		    !MatchesSource(copy, identity))
 			return;
 		
 		var choice = new TemplateChoice(identity, null, null);

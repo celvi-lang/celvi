@@ -1,0 +1,50 @@
+mod test
+
+Tag: rec
+{
+	id: i32
+}
+
+#Tag(1 2)
+Marked: rec
+{
+	#Tag(
+	first: i32
+	#: i32
+	second: i32
+	
+	#Tag(3)
+	third: i32
+}
+
+#
+plain: fun
+{
+}
+
+Kind: enum
+{
+	#Tag(1 2)
+	one
+	two
+}
+
+take: fun(#Tag(1 2) x: i32)
+{
+}
+
+#Tag(
+Opened: rec
+{
+	first: i32
+}
+
+#Tag(1)
+#Tag(1 +)
+next: fun -> i32 => 1
+
+main: fun -> i32
+{
+	plain()
+	ret Opened().first + next()
+}

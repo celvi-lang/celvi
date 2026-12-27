@@ -448,36 +448,45 @@ public sealed partial class FileParser
 		};
 	}
 	
-	private bool ParseTopLevelDeclaration(ref int index, List<IDeclarationNode> declarations, Token? block,
-		bool insideBraces = false)
+	private List<AttributeNode> ParseTopLevelAttributes(ref int index)
 	{
-		var attributes = ParseAttributes(ref index);
-		var count = declarations.Count;
-		var parsed = ParseTopLevelDeclarationBody(ref index, declarations, block, insideBraces);
-		if (attributes.Count == 0)
-			return parsed;
-		
-		var target = declarations.Count == count + 1 ? declarations[count] : null;
-		if (target is RecordNode record)
-			record.Attributes = [..attributes];
-		else if (target is EnumNode enumNode)
-			enumNode.Attributes = [..attributes];
-		else if (target is TraitNode traitNode)
-			traitNode.Attributes = [..attributes];
-		else if (target is FunctionNode function && IsName(function.Identifier))
-			function.Attributes = [..attributes];
-		else if (target is GlobalNode { IsExternal: false } global)
-			global.Attributes = [..attributes];
-		else
-			_misplacedAttributes[attributes[0].Hash.SourceLocation] = declarations.Count > count
-				? $"Cannot give attributes to {DescribeAttributeTarget(declarations[count])}"
-				: "Cannot give attributes to these declarations";
-		
-		return parsed;
+		var start = index;
+		try
+		{
+			return ParseAttributes(ref index);
+		}
+		catch (ParseException e)
+		{
+			AddParseError(e);
+			index = start + 1;
+			SkipToLineEnd(ref index);
+			return [];
+		}
 	}
 	
-	private bool ParseTopLevelDeclarationBody(ref int index, List<IDeclarationNode> declarations, Token? block,
-		bool insideBraces)
+	private void AttachAttributes(List<AttributeNode> attributes, ReadOnlySpan<IDeclarationNode> declared)
+	{
+		if (attributes.Count == 0)
+			return;
+		
+		if (declared is [RecordNode record])
+			record.Attributes = [..attributes];
+		else if (declared is [EnumNode enumNode])
+			enumNode.Attributes = [..attributes];
+		else if (declared is [TraitNode traitNode])
+			traitNode.Attributes = [..attributes];
+		else if (declared is [FunctionNode function] && IsName(function.Identifier))
+			function.Attributes = [..attributes];
+		else if (declared is [GlobalNode { IsExternal: false } global])
+			global.Attributes = [..attributes];
+		else
+			_misplacedAttributes[attributes[0].Hash.SourceLocation] = declared is [var first, ..]
+				? $"Cannot give attributes to {DescribeAttributeTarget(first)}"
+				: "Cannot give attributes to these declarations";
+	}
+	
+	private bool ParseTopLevelDeclaration(ref int index, List<IDeclarationNode> declarations, Token? block,
+		bool insideBraces = false)
 	{
 		var window = OpenErrorWindow(index);
 		var first = declarations.Count;

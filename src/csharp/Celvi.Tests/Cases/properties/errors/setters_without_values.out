@@ -1,0 +1,16 @@
+Error at setters_without_values.ce:11:3
+10 │ get => count
+11 │ set
+     ╘═╛ Setters must take one parameter
+
+Error at setters_without_values.ce:20:3
+19 │ get(self) => self.held
+20 │ set(mut self)
+     ╘═╛ Setters must take one parameter
+
+Error at setters_without_values.ce:26:8
+25 │ 
+26 │ lone: set i32 => count = 3
+           ╘═╛ Expected 'pvt' or 'mod' before 'set'
+
+[compilation failed]

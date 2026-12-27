@@ -103,7 +103,6 @@ public sealed partial class SignatureCollector
 		foreach (var parameter in _openParameters.ToList())
 		{
 			_typePool.RegisterEnumOperations(parameter);
-			_typePool.InheritSelfConstructors(parameter);
 			if (!_typePool.Open.IsInHeader)
 				_openParameters.Remove(parameter);
 		}

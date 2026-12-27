@@ -1,0 +1,46 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+Buffer[T]: rec
+{
+	size: const usize = sizeOf(T) * 2
+	inline: array[u8, size]
+	value: T
+}
+
+Slots[T, const n: usize]: rec
+{
+	total: const usize = n * sizeOf(T)
+	bytes: array[u8, Slots[T, n].total]
+}
+
+View[const n: usize]: rec
+{
+	items: array[i32, n]
+}
+
+read[T: default]: fun(view: View[Buffer[T].size]) -> i32 => i32(view.items.length)
+
+show[T: default]: fun
+{
+	var text: array[u8, Buffer[T].size]
+	const size = Buffer[T].size
+	const again = size
+	var other: array[u8, again]
+	text = other
+	var view: View[size]
+	printf("%d %d %d\n", i32(sizeOf(text)), i32(other.length), read[T](view))
+}
+
+main: fun
+{
+	show[u8]()
+	show[i64]()
+	var buffer: Buffer[i32]
+	var slots: Slots[i32, 3]
+	printf("%d %d\n", i32(buffer.inline.length), i32(slots.bytes.length))
+}

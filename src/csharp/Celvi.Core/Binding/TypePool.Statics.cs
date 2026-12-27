@@ -62,6 +62,12 @@ public sealed partial class TypePool
 	
 	private InstanceValue FindTypeConstant(TypeConstantUse use)
 	{
+		if (Open.Count(use.Constant) > InstanceNestingLimit)
+		{
+			Open.ReportCycle(AnswerKind.TypeConstant, use);
+			return new(InvalidConstant.Instance);
+		}
+		
 		if (FindTypeConstantSource(use) is not var (declared, map))
 			return default;
 		
@@ -75,7 +81,7 @@ public sealed partial class TypePool
 	{
 		var (type, trait, constant) = use;
 		if (trait is null)
-			return (constant, GetTypeConstantMap(use));
+			return (constant.Impl is null ? FindInstanceStatic(type, constant) : constant, GetTypeConstantMap(use));
 		
 		if (FindConformance(type, trait) is not { } conformance)
 			return null;
@@ -130,7 +136,9 @@ public sealed partial class TypePool
 			return global;
 		
 		var declared = global.Definition ?? global;
-		return FindFormCopy(instance, declared, items) as GlobalSymbol ??
-		       instance.StaticFields.First(field => field.Definition == declared);
+		return FindFormCopy(instance, declared, items) as GlobalSymbol ?? FindInstanceStatic(instance, declared);
 	}
+	
+	private static GlobalSymbol FindInstanceStatic(TypeSymbol instance, GlobalSymbol declared) =>
+		((NamedTypeSymbol)instance).StaticFields.First(field => field == declared || field.Definition == declared);
 }

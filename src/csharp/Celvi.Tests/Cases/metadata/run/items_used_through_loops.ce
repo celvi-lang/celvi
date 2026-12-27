@@ -1,0 +1,40 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+same: fun(value: i32) -> i32 => value
+limit: const i32 = 4
+total: val i32 = 5
+other: fun => printf("other\n")
+lonely: fun -> i32 => 1
+
+main: fun
+{
+	for c in modOf(test).constants
+		if c.type: ext
+			printf("%d\n", i32(sizeOf(c.value)))
+	
+	for v in modOf(test).variables
+		printf("%d\n", i32(sizeOf(v.value)))
+	
+	printf("%d\n", sumAll())
+}
+
+Kinds: rec
+{
+	one: fun -> i32 => 1
+	two: fun -> i32 => 2
+}
+
+sumAll: fun -> i32
+{
+	var total = 0
+	for f in typeOf(Kinds).functions
+		if f.type: fun[-> i32]
+			total += f.value()
+	
+	ret total
+}

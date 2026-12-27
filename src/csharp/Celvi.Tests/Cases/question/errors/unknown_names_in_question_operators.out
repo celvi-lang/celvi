@@ -1,0 +1,11 @@
+Error at unknown_names_in_question_operators.ce:11:12
+10 │ if self is err(val error)
+11 │     ret err(missing)
+                 ╘═════╛ Symbol 'missing' not found in this scope
+
+Hint at unknown_names_in_question_operators.ce:17:1
+16 │ 
+17 │ load: fun -> Outcome[i32]
+     ╘══╛ 'load' is never used
+
+[compilation failed]

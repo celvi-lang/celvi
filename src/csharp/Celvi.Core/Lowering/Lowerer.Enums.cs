@@ -10,6 +10,6 @@ public sealed partial class Lowerer
 		public Value Visit(ResolvedEnumCaseExpressionNode node) => new EnumValue((EnumSymbol)node.Type, node.Case,
 			LowerOperands(node.Payload, static _ => Passing.Consume), node.Syntax.SourceLocation);
 		
-		public Value Visit(ResolvedCaseNameExpressionNode node) => throw new InvalidOperationException();
+		public Value Visit(ResolvedCaseNameExpressionNode node) => LowerUndecided(node);
 	}
 }

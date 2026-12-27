@@ -1,0 +1,11 @@
+Error at match_result_types.ce:15:10
+14 │ val b = a
+15 │ val c = 2.0 + b
+             ╘═════╛ No operation defined for '+' between 'float literal' and 'i128'
+
+Error at match_result_types.ce:23:10
+22 │ val b = match flag { true => a, else => 7 }
+23 │ val c = 2.0 + b
+             ╘═════╛ No operation defined for '+' between 'float literal' and 'i128'
+
+[compilation failed]

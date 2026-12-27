@@ -119,15 +119,18 @@ public sealed unsafe partial class CodeGenerator : IDisposable
 		_arithmetic = new ConstantArithmetic(typePool, _pointerSize * 8);
 		_targetData = LLVMTargetDataRef.FromStringRepresentation(_dataLayoutStr);
 		_cAbi = new CAbi(_targetData, config.TargetConfig);
-		_sharedFunctions = assemblySymbol.SignatureTable.Globals.Values
+		
+		var sharedConstants = assemblySymbol.SignatureTable.Globals.Values
 			.Where(static global => global.Symbol.Visibility is Visibility.Project or Visibility.Public)
 			.Select(static global => global.Value)
 			.Concat(assemblySymbol.SignatureTable.Functions.Values
-				.SelectMany(static function => function.Signature.Defaults))
-			.SelectMany(static constant => constant?.FindFunctions() ?? [])
-			.Select(static reference => reference.Function.Symbol)
-			.Concat(typePool.GetWitnessFunctions())
-			.ToHashSet();
+				.SelectMany(static function => function.Signature.Defaults));
+		
+		var references = new ConstantReferences(typePool);
+		foreach (var constant in sharedConstants.OfType<Constant>())
+			references.Add(constant);
+		
+		_sharedFunctions = [..references.Functions, ..typePool.GetWitnessFunctions()];
 	}
 	
 	public bool HasStaticDrops { get; private set; }

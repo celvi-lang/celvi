@@ -94,6 +94,7 @@ seekCurrent: pvt const i32 = 1
 seekEnd: pvt const i32 = 2
 currentDirectory: pvt const i32 = -100
 noReplace: pvt const u32 = 1
+exchange: pvt const u32 = 2
 notPermitted: pvt const u32 = 1
 noEntry: pvt const u32 = 2
 interrupted: pvt const u32 = 4
@@ -489,10 +490,30 @@ moveBytes: pvt fun(source: ptr[u8], target: ptr[u8], replace: bool) -> Result[Io
 	if !replace && (code == invalidArgument || code == notImplemented)
 		ret moveWithoutReplacing(source, target)
 	
+	if replace && code == notDirectory
+		ret replaceWithDirectory(source, target)
+	
 	if code == fileExists && sameFile(source, target)
 		ret ok
 	
 	ret err(errorFrom(code))
+}
+
+replaceWithDirectory: pvt fun(source: ptr[u8], target: ptr[u8]) -> Result[IoError]
+{
+	// Leaves the replaced file at source
+	if renameat2(currentDirectory, source, currentDirectory, target, exchange) == 0
+		ret removeBytes(source)
+	
+	val code = lastError()
+	if code != invalidArgument && code != notImplemented
+		ret err(errorFrom(code))
+	
+	removeBytes(target)?
+	if renameFile(source, target) != 0
+		ret err(errorFrom(lastError()))
+	
+	ret ok
 }
 
 sameFile: pvt fun(first: ptr[u8], second: ptr[u8]) -> bool

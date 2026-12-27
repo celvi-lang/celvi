@@ -10,7 +10,7 @@ Seq[T]: rec
 	data: imm[T]
 	length: usize
 
-	as[const count: usize]: const op(items: imm[array[T, count]]) -> Seq[T] => Seq[T](@items[0], count)
+	as[const count: usize]: const op(items: imm[array[T, count]]) -> Seq[T] => Seq[T](items, count)
 }
 
 Cases[C]: rec

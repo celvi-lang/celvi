@@ -27,6 +27,11 @@ public sealed partial class TypePool
 	
 	internal LoweredFunction? GetConstantSteps(FunctionInfo function) => _constantSteps.Ask(function);
 	
+	internal LoweredFunction? GetLoweredBody(FunctionSymbol function) => _loweredBodies.Ask(function.Body);
+	
+	internal LoweredFunction LowerConstant(ParametricConstant constant) =>
+		RunnableSteps.Lower(constant.Value, Declarations!.Evaluator, this);
+	
 	private LoweredFunction? LowerBody(FunctionSymbol function) =>
 		GetConstantBody(function) is { } body ? RunnableSteps.Lower(body.Node, Declarations!.Evaluator, this) : null;
 	

@@ -63,8 +63,8 @@ public sealed partial class Documentation
 			.Concat(modules.Order(StringComparer.Ordinal).SelectMany(module => ListModule(module, rootOf)));
 	}
 	
-	private bool IsListed(Entry entry) =>
-		entry is { IsBroken: false, Declaration: not ImplSymbol { Node.Traits.IsEmpty: false } } && IsPublic(entry);
+	private static bool IsListed(Entry entry) =>
+		entry is { IsBroken: false, Owner: not TypeParameterSymbol } && IsPublic(entry);
 	
 	private static bool IsPublic(Entry entry) => GetVisibility(entry.Symbol) == Visibility.Public &&
 	                                             (entry.Owner is null ||
@@ -104,7 +104,10 @@ public sealed partial class Documentation
 			yield break;
 		}
 		
-		if (entry.Owner is { } owner && _signatures.Modules.FindModule(owner)?.ModuleName.Text != module)
+		var isExtension = entry.Owner is { } owner &&
+		                  _signatures.Modules.FindModule(owner)?.ModuleName.Text != page.Module;
+		
+		if (isExtension)
 			yield return new(index, ReferenceKind.Extensions, page.Title) { Link = LinkPage(index, page) };
 		
 		yield return new(page, KindOf(entry), NameOf(entry.Symbol))
@@ -201,13 +204,20 @@ public sealed partial class Documentation
 	private Entry? FindListed(Symbol symbol) =>
 		FindKey(symbol) is { } key && _entries.GetValueOrDefault(key) is { } entry && IsListed(entry) ? entry : null;
 	
-	private static ReferencePage PageOf(Entry entry) => new(entry.File.Module.ModuleName.Text, entry switch
+	private ReferencePage PageOf(Entry entry)
 	{
-		{ Declaration: ImplSymbol { Node.Target: GenericTypeNode target } } => target.Identifier.Text,
-		{ Declaration: ImplSymbol { Node.Target: IdentifierTypeNode target } } => target.Token.Text,
-		{ Owner: { } owner } => NameOf(owner),
-		_ => null
-	});
+		var implementsTrait = entry.Declaration is ImplSymbol { Node.Traits.IsEmpty: false };
+		if (implementsTrait && entry.Owner is { } implementer && FindListed(implementer) is { } type)
+			return PageOf(type);
+		
+		return new(entry.File.Module.ModuleName.Text, entry switch
+		{
+			{ Declaration: ImplSymbol { Node.Target: GenericTypeNode target } } => target.Identifier.Text,
+			{ Declaration: ImplSymbol { Node.Target: IdentifierTypeNode target } } => target.Token.Text,
+			{ Owner: { } owner } => NameOf(owner),
+			_ => null
+		});
+	}
 	
 	private static string LinkPage(ReferencePage from, ReferencePage to)
 	{
@@ -232,7 +242,7 @@ public sealed partial class Documentation
 	private (Documentation Project, ReferencePage Page, string? Anchor)? FindTarget(Symbol symbol)
 	{
 		if (symbol is ModulePathSymbol module)
-			return _projects.FirstOrDefault(project => project._entries.Values.Where(project.IsListed)
+			return _projects.FirstOrDefault(project => project._entries.Values.Where(IsListed)
 					.Concat(project._modules).Any(entry => entry.File.Module.ModuleName.Text == module.Path)) is
 				{ } home
 				? (home, new ReferencePage(module.Path), null)
@@ -240,7 +250,7 @@ public sealed partial class Documentation
 		
 		foreach (var project in _projects)
 			if (project.FindListed(symbol) is { } entry)
-				return (project, PageOf(entry), entry.Owner == entry.Symbol ? null : NameOf(symbol));
+				return (project, project.PageOf(entry), entry.Owner == entry.Symbol ? null : NameOf(symbol));
 		
 		return _requirements.GetValueOrDefault(symbol)?.FirstOrDefault() is { } requirement
 			? FindTarget(requirement)

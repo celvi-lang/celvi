@@ -1,0 +1,63 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+Make[T: new(i32)]: trait
+{
+	get: fun(self) -> T
+}
+
+Other[T: new(i32, i32)]: trait
+{
+	other: fun(self) -> T
+}
+
+Again[T: new(i32)]: trait req Make[T]
+{
+}
+
+Num: rec
+{
+	x: i32
+
+	new: op(x: i32)
+	{
+		self.x = x
+	}
+
+	new: op(x: i32, y: i32)
+	{
+		self.x = x + y
+	}
+}
+
+Maker: rec impl Make[Num] + Other[Num] + Again[Num]
+{
+	get: fun(self) -> Num => Num(4)
+	other: fun(self) -> Num => Num(4, 5)
+}
+
+build[W: Make[U]]: fun(maker: W) -> i32
+{
+	val made = U(7)
+	ret 1
+}
+
+both[W: Make[U] + Other[U]]: fun(maker: W) -> U
+{
+	val one = U(7)
+	ret U(7, 8)
+}
+
+again[W: Again[U]]: fun(maker: W) -> U => U(3)
+
+wrong[W: Make[U]]: fun(maker: W) -> U => maker.get()
+
+main: fun
+{
+	printf("%d %d %d\n", build(Maker()), both(Maker()).x, again(Maker()).x)
+	printf("%d\n", wrong(Maker()).x)
+}

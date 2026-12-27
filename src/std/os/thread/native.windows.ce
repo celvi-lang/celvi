@@ -9,6 +9,8 @@ pvt ext
 	WaitForSingleObject: fun(handle: ptr, milliseconds: u32) -> u32
 	CloseHandle: fun(handle: ptr) -> i32
 	GetActiveProcessorCount: fun(group: u16) -> u32
+	GetCurrentProcess: fun -> ptr
+	GetProcessAffinityMask: fun(process: ptr, available: ptr[usize], system: ptr[usize]) -> i32
 }
 
 forever: pvt const u32 = 0xFFFFFFFF
@@ -48,6 +50,26 @@ NativeThread: mod rec
 /// Counts the logical processors the program can run on.
 /// @ret The count, or 1 if it cannot be found.
 processorCount: pub fun -> usize
+{
+	var available: usize
+	var system: usize
+	val hasMasks = GetProcessAffinityMask(GetCurrentProcess(), @available, @system) != 0
+	
+	// The masks only cover one group of up to 64 processors
+	if !hasMasks || available == system
+		ret systemProcessorCount()
+	
+	var count: usize = 0
+	while available != 0
+	{
+		available &= available - 1
+		count += 1
+	}
+	
+	ret count
+}
+
+systemProcessorCount: pvt fun -> usize
 {
 	val count = GetActiveProcessorCount(allGroups)
 	if count == 0

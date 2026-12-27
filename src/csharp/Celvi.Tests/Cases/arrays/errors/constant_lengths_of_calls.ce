@@ -1,0 +1,9 @@
+mod test
+
+make: fun -> array[i32, 3] => [1, 2, 3]
+
+main: fun
+{
+	const a = make().length
+	var b: array[i32, make().length]
+}

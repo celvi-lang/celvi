@@ -106,9 +106,11 @@ end of main
 
 `.` looks through one pointer, like C's `->`, so `p.x` and `p.area()` reach the target's members. A pointer to a pointer needs a `*` first, as in `(*pp).x`.
 
+`[]` looks through one pointer too, when the target is an array or its type declares [`[]`](op.md#indexers). `p[i]` is then an element of the target.
+
 ## Arithmetic and comparison
 
-Adding an integer to a pointer moves it by that many elements, and `p[i]` is `*(p + i)`. Subtracting two pointers counts the elements between them, as [Raw memory](../raw-memory.md#pointer-arithmetic) shows.
+Adding an integer to a pointer moves it by that many elements. Where `[]` does not look through the pointer, `p[i]` is `*(p + i)`. Subtracting two pointers counts the elements between them, as [Raw memory](../raw-memory.md#pointer-arithmetic) shows.
 
 `==` and `!=` compare addresses, not the values they point to.
 

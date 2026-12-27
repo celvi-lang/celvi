@@ -62,6 +62,8 @@ main: fun
 
 The address of a whole array, `@values`, is a pointer to the array. It converts to a pointer to the first element where one is expected, as in `val p: ptr[i32] = @values`.
 
+On a pointer to a whole array, `p[i]` is an element of the array, and so it is for a type with [an indexer](operators.md#indexers) of its own, as [Pointers](pointers.md#members-through-pointers) shows. `*(p + 1)` is the next array.
+
 The offset can be any integer type that converts to `isize` or `usize` without loss on every target: the integer types up to 32 bits, `isize` and `usize`. An `i64` or `u64` offset needs a conversion, as in `p + isize(n)`.
 
 Subtracting two pointers of the same type gives the number of elements between them, as an `isize`:

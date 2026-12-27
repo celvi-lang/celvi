@@ -8,6 +8,11 @@ Error at deferred_val_restrictions.ce:17:2
 17 │ pair.left = 1
      ╘═══════╛ Cannot assign parts of values
 
+Error at deferred_val_restrictions.ce:23:2
+22 │ val later: i32
+23 │ later += 1
+     ╘═══╛ Cannot use uninitialized values
+
 Error at deferred_val_restrictions.ce:24:7
 23 │ later += 1
 24 │ bump(@later)

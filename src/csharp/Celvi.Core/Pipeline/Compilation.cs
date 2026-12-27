@@ -28,13 +28,6 @@ public sealed class Compilation
 		_naming = naming;
 		_diagnostics = [input.ParseDiagnostics, new(input.Files.SelectMany(naming.Check))];
 		_recordName = input.ModelPath is null ? null : RecordName;
-		foreach (var file in input.Files)
-			file.UnusedBranches.Clear();
-		
-		foreach (var owner in input.Files.SelectMany(static file => file.WrittenDeclarations.Prepend(file))
-			         .Where(Resolver.HasTemplates))
-			Resolver.ResetTemplates(owner);
-		
 		_phases = new(input, _templates, _recordName, input.Probe);
 	}
 	

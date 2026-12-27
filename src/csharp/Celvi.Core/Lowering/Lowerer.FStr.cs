@@ -32,6 +32,6 @@ public sealed partial class Lowerer
 			return new FStrPartValue(node.Type, target, node.Part, VisitNode(node.Index), node.Syntax.SourceLocation);
 		}
 		
-		public Value Visit(ResolvedInterpolatedStringExpressionNode node) => throw new InvalidOperationException();
+		public Value Visit(ResolvedInterpolatedStringExpressionNode node) => LowerUndecided(node);
 	}
 }

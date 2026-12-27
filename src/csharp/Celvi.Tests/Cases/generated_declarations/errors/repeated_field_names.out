@@ -1,0 +1,21 @@
+Error at repeated_field_names.ce:5:2
+4 │ {
+5 │     first: i32
+        ╘═══╛ Field 'first' is declared more than once in 'Repeated'
+
+Error at repeated_field_names.ce:8:3
+7 │ for field in typeOf(Repeated).fields
+8 │     "{field.name}": i32
+        ╘════════════╛ Field 'first' is declared more than once in 'Repeated'
+
+Error at repeated_field_names.ce:13:2
+12 │ {
+13 │     first: i32
+         ╘═══╛ Field 'first' is declared more than once in 'Fixed'
+
+Error at repeated_field_names.ce:17:3
+16 │ for field in typeOf(Fixed).fields
+17 │     "first": i32
+         ╘═════╛ Field 'first' is declared more than once in 'Fixed'
+
+[compilation failed]

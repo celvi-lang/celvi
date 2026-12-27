@@ -1,6 +1,6 @@
 ﻿mod std.text
 
-use std.[Hash, HashBuilder, Result, Span, View]
+use std.[Hash, HashBuilder, Option, Result, Span, View]
 use std.cmp.Eq
 use std.mem.[Alloc, Layout]
 
@@ -49,18 +49,15 @@ CString[E: Encoding[T: copy + Eq + default] = Utf8]: pub own rec
 	from[F: Encoding[U]]: fun(source: Text[F], alloc: Alloc) -> Result[CString[E], NulError]
 	{
 		val length = measure[F, E](source)
-		val data = allocateUnits(alloc, length + 1)
+		val data = allocateUnits(alloc, length + zeroLength())
 		transcode[F, E](source, Span[T](data, length))
-		data[length] = T()
-		for i in 0..length
+		if findZero(View[T](data, length)) is some(val position)
 		{
-			if data[i] == T()
-			{
-				alloc.release(data, Layout.arrayOf[T](length + 1))
-				ret err(NulError(i))
-			}
+			alloc.release(data, Layout.arrayOf[T](length + zeroLength()))
+			ret err(NulError(position))
 		}
 		
+		terminate(data + length)
 		ret ok(CString[E](data, length, alloc))
 	}
 	
@@ -68,12 +65,8 @@ CString[E: Encoding[T: copy + Eq + default] = Utf8]: pub own rec
 	/// @ret Fails with a @[NulError] if @[buffer] has a zero code unit.
 	from: fun(buffer: StringBuffer[E]) -> Result[CString[E], NulError]
 	{
-		val units: View[T] = buffer
-		for i in 0..units.length
-		{
-			if units[i] == T()
-				ret err(NulError(i))
-		}
+		if findZero(buffer) is some(val position)
+			ret err(NulError(position))
 		
 		ret ok(buffer.terminated())
 	}
@@ -83,7 +76,7 @@ CString[E: Encoding[T: copy + Eq + default] = Utf8]: pub own rec
 		if self.data == null
 			ret
 		
-		self.alloc.release(self.data, Layout.arrayOf[T](self.length + 1))
+		self.alloc.release(self.data, Layout.arrayOf[T](self.length + zeroLength()))
 	}
 	
 	/// Converts to a @[Text] of the string's code units, without the zero at the end. Only valid until the string is dropped.
@@ -101,6 +94,40 @@ CString[E: Encoding[T: copy + Eq + default] = Utf8]: pub own rec
 			panic "out of memory"
 		
 		ret ptr[T](memory)
+	}
+	
+	// 2 for encodings that split each unit into bytes
+	zeroLength: mod fun -> usize => E.lengthOf('\0')
+	
+	terminate: mod fun(end: ptr[T])
+	{
+		for i in 0..zeroLength()
+			end[i] = T()
+	}
+	
+	findZero: pvt fun(units: View[T]) -> Option[usize]
+	{
+		var position: usize = 0
+		while position < units.length
+		{
+			if isZero(units.slice(position, position + zeroLength()))
+				ret some(position)
+			
+			position += zeroLength()
+		}
+		
+		ret none
+	}
+	
+	isZero: pvt fun(units: View[T]) -> bool
+	{
+		for unit in units
+		{
+			if unit != T()
+				ret false
+		}
+		
+		ret true
 	}
 }
 

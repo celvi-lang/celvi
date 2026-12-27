@@ -1,0 +1,32 @@
+mod test
+
+lists: fun(flag: bool)
+{
+	const first = match flag { true => [red, blue], else => [red, red] }
+	const second = [blue, green]
+	const third = match flag { true => second, else => second }
+}
+
+texts: fun(flag: bool)
+{
+	val first = match flag { true => "{z}x{2}", else => "{z}x{2}" }
+	val second = match flag { true => "{first}x{first}", else => null }
+	var third = "{z}x{z}"
+	var fourth = match flag { true => third, else => third } + "a" + third
+}
+
+chained: fun -> i32
+{
+	val first = second
+	val second = first
+	val third = third
+	val fourth: i32 = third
+	ret first
+}
+
+main: fun -> i32
+{
+	lists(true)
+	texts(true)
+	ret chained()
+}

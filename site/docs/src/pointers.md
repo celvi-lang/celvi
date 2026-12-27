@@ -378,6 +378,37 @@ main: fun
 7
 ```
 
+`[]` looks through a pointer the same way when the target is an array or its type has [an indexer](operators.md#indexers):
+
+```celvi
+~ mod example
+~
+~ ext
+~ {
+~ 	printf: fun(format: cstr, ...) -> i32
+~ }
+~
+raise: fun(scores: ptr[array[i32, 3]])
+{
+	scores[1] += 5
+	printf("%d of %d\n", scores[1], i32(scores.length))
+}
+
+main: fun
+{
+	var scores = [10, 20, 30]
+	raise(@scores)
+	printf("%d\n", scores[1])
+}
+```
+
+```output
+25 of 3
+25
+```
+
+On any other pointer, `p[i]` steps over the values that follow the first one, as [Raw memory](raw-memory.md#pointer-arithmetic) shows. A `ptr[str]` or `ptr[cstr]` is such a pointer, so `names[1]` is the second string.
+
 `.` looks through exactly one pointer. A `ptr[ptr[Point]]` needs a `*` first, as in `(*pp).x`:
 
 ```celvi error
@@ -565,7 +596,7 @@ Size: rec
 
 area: fun(size: imm[Size]) -> i32 => size.width * size.height
 
-first: fun(values: imm[array[u8, 3]]) -> i32 => i32((*values)[0])
+first: fun(values: imm[array[u8, 3]]) -> i32 => i32(values[0])
 
 main: fun
 {

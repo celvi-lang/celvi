@@ -1,0 +1,16 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+main: fun
+{
+	val handler = lib.Buffer[u8].handler
+	val picked = lib.Buffer[u8].picked
+	printf("%d %d\n", i32(handler.run(4)), i32(picked.run(4)))
+	const direct = lib.chosen()
+	val outer = lib.Outer[u8].handler
+	printf("%d %d %d %d\n", i32(direct(4)), i32(outer.run(4)), i32(lib.Outer[u8].sized), i32(lib.runDefault()))
+}

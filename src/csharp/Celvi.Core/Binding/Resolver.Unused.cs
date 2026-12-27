@@ -1,5 +1,4 @@
-﻿using System.Text.RegularExpressions;
-using Celvi.Core.Binding.Nodes;
+﻿using Celvi.Core.Binding.Nodes;
 using Celvi.Core.Symbols;
 using Celvi.Core.Syntax.Nodes;
 using Celvi.Core.Text;
@@ -46,10 +45,11 @@ public sealed partial class Resolver
 	{
 		foreach (var file in files)
 		{
-			var unread = GetUnreadCode(file.Symbol.Syntax);
+			var unread = FindUnreadNames(file.Symbol.Syntax);
 			foreach (var (node, name) in FindDeclarations(file.Declarations))
 			{
-				if (_usedDeclarations.Contains(node.Syntax) || containment.IsBroken(node) || Mentions(unread, name))
+				if (_usedDeclarations.Contains(node.Syntax) || containment.IsBroken(node) ||
+				    unread.Contains(name.Text))
 					continue;
 				
 				yield return new Diagnostic(DiagnosticSeverity.Hint, name.SourceLocation,
@@ -61,15 +61,12 @@ public sealed partial class Resolver
 		}
 	}
 	
-	private static List<string> GetUnreadCode(FileNode file) =>
+	private static HashSet<string> FindUnreadNames(FileNode file) =>
 	[
 		..file.InactiveCode.Concat(file.UnusedBranches)
 			.Concat(file.BrokenStatements.Select(static statement => statement.SourceLocation))
-			.Select(static location => location.GetText().ToString())
+			.SelectMany(WrittenNames.Find)
 	];
-	
-	private static bool Mentions(List<string> code, Token name) =>
-		code.Any(text => Regex.IsMatch(text, $@"\b{Regex.Escape(name.Text)}\b"));
 	
 	public IEnumerable<Diagnostic> FindUnusedImports(IEnumerable<ResolvedFileNode> files)
 	{
@@ -77,7 +74,7 @@ public sealed partial class Resolver
 		foreach (var file in files)
 		{
 			var syntax = file.Symbol.Syntax;
-			var unread = GetUnreadCode(syntax);
+			var unread = FindUnreadNames(syntax);
 			var errors = _signatures.Diagnostics.Concat(Diagnostics)
 				.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error &&
 				                     diagnostic.SourceLocation.Source == syntax.SourceLocation.Source)
@@ -95,7 +92,7 @@ public sealed partial class Resolver
 					error.Start >= use.Import.SourceLocation.Range.Start &&
 					error.Start < use.Import.SourceLocation.Range.End))
 				.Where(use => use.Name is { } name
-					? !_signatures.IsRedundantImport(name) && !Mentions(unread, name)
+					? !_signatures.IsRedundantImport(name) && !unread.Contains(name.Text)
 					: unread.Count == 0);
 			
 			foreach (var group in unused.GroupBy(static use => use.Import.SourceLocation))

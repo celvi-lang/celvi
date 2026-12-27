@@ -1,0 +1,47 @@
+﻿mod test
+
+use std.cmp.Ordering
+use std.fmt.Display
+use std.io.printLine
+use std.num.Float
+
+name: fun(ordering: Ordering) -> str => match ordering
+{
+	less => "less"
+	equal => "equal"
+	greater => "greater"
+}
+
+compare[T: Float]: fun(a: T, b: T) => printLine("{name(T.compare(@a, @b))} {name(T.compare(@b, @a))}")
+
+check[T: Float + Display]: fun(two: T)
+{
+	val one = T.one
+	val half = one / two
+	val three = one + two
+	val inf = T.posInf
+	val negInf = T.negInf
+	val nan = T.nan
+	
+	printLine("{T.approxEq(inf, one)} {T.approxEq(inf, negInf)} {T.approxEq(nan, nan)} {T.approxEq(nan, inf)}")
+	printLine("{T.approxEq(inf, inf)} {T.approxEq(one, one + T.epsilon)} {T.approxEq(one, two)}")
+	
+	compare(nan, one)
+	compare(nan, inf)
+	compare(nan, nan)
+	compare(one, two)
+	compare(T.zero, -T.zero)
+	
+	printLine("{T.lerp(one, three, nan)} {T.lerp(nan, one, half)} {T.lerp(one, nan, half)}")
+	printLine("{T.lerp(one, inf, T.zero)} {T.lerp(one, inf, half)} {T.lerp(one, inf, one)} {T.lerp(one, inf, -one)}")
+	printLine("{T.lerp(inf, one, T.zero)} {T.lerp(inf, one, half)} {T.lerp(inf, one, one)} {T.lerp(inf, one, two)}")
+	printLine("{T.lerp(one, three, inf)} {T.lerp(one, three, negInf)} {T.lerp(T.zero, one, inf)} {T.lerp(-one, one, inf)}")
+	printLine("{T.lerp(inf, inf, half)} {T.lerp(negInf, inf, half)}")
+	printLine("{T.lerp(one, three, half)} {T.lerp(-one, one, half)} {T.lerp(three, one, two)}")
+}
+
+main: fun
+{
+	check[f32](2)
+	check[f64](2)
+}

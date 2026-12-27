@@ -347,13 +347,61 @@ LinkCopy: pub enum
 /// - @[ErrorKind.notFound] if @[from] or the directory of @[to] does not exist, or @[links] is @[LinkCopy.follow] and a link points to nothing
 /// - @[ErrorKind.notADirectory] if @[from] is not a directory
 /// - @[ErrorKind.alreadyExists] if @[to] exists and either @[replace] is @[$false] or @[to] is not a directory
-/// - @[ErrorKind.linkLoop] if @[links] is @[LinkCopy.follow] and a link leads back to a directory that contains it
-/// - @[ErrorKind.invalidInput] if something in @[from] is not a file, directory, or symbolic link
+/// - @[ErrorKind.linkLoop] if @[links] is @[LinkCopy.follow] and a link leads to a directory that contains it or @[to]
+/// - @[ErrorKind.invalidInput] if @[to] is @[from] or inside it, or something in @[from] is not a file, directory, or symbolic link
 /// - @[ErrorKind.permissionDenied] on Windows if a symbolic link is recreated without Developer Mode or administrator rights
 copyDirectory: pub fun(from: Path, to: Path, replace: bool = false, links: LinkCopy = recreate) -> Result[IoError]
 {
-	var chain = List[Metadata]()
+	val source = metadata(from)?
+	var chain = directoriesAbove(to)?
+	if containsEntry(@chain, source)
+		ret err(IoError(invalidInput, 0))
+	
 	ret copyTree(from, to, replace, links, @chain)
+}
+
+// Includes the directory at the path if there is one
+directoriesAbove: pvt fun(path: Path) -> Result[List[Metadata], IoError]
+{
+	var resolved = canonical(path)
+	if resolved is err(_)
+		resolved = canonical(containingDirectory(path))
+	
+	val start = resolved?
+	var directory: Path = start
+	var directories = List[Metadata]()
+	loop
+	{
+		if metadata(directory) is ok(val found)
+			directories.add(found)
+		
+		if directory.parent is some(val above)
+			directory = above
+		else
+			break
+	}
+	
+	ret ok(own directories)
+}
+
+containingDirectory: pvt fun(path: Path) -> Path
+{
+	val above = path.parent.valueOr(Path(""))
+	if above.isEmpty
+		ret Path(".")
+	
+	ret above
+}
+
+containsEntry: pvt fun(directories: ptr[List[Metadata]], entry: Metadata) -> bool
+{
+	for directory in *directories
+	{
+		if directory.sameEntry(entry)
+			ret true
+	}
+	
+	ret false
 }
 
 copyTree: pvt fun(from: Path, to: Path, replace: bool, links: LinkCopy, chain: ptr[List[Metadata]]) -> Result[IoError]
@@ -366,9 +414,11 @@ copyTree: pvt fun(from: Path, to: Path, replace: bool, links: LinkCopy, chain: p
 	if created is err(_) && !(replace && isDirectoryAt(to))
 		ret created
 	
+	val target = metadata(to)?
 	chain.add(source)
+	chain.add(target)
 	val result = copyContents(from, to, replace, links, chain)
-	chain.truncate(chain.count - 1)
+	chain.truncate(chain.count - 2)
 	ret result
 }
 
@@ -408,11 +458,8 @@ copyLinkEntry: pvt fun(source: Path, target: Path, replace: bool, links: LinkCop
 	if !(resolved.kind is directory)
 		ret copyReplacing(source, target, replace)
 	
-	for ancestor in *chain
-	{
-		if ancestor.sameEntry(resolved)
-			ret err(IoError(linkLoop, 0))
-	}
+	if containsEntry(chain, resolved)
+		ret err(IoError(linkLoop, 0))
 	
 	ret copyTree(source, target, replace, links, chain)
 }

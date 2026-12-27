@@ -1,0 +1,11 @@
+Error at constant_lengths_of_calls.ce:7:12
+6 │ {
+7 │     const a = make().length
+                  ╘═══════════╛ The initial value of 'a' must be a constant
+
+Error at constant_lengths_of_calls.ce:8:20
+7 │ const a = make().length
+8 │ var b: array[i32, make().length]
+                      ╘═══════════╛ 'make().length' is not a constant
+
+[compilation failed]

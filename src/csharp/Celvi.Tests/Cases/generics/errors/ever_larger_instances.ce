@@ -1,0 +1,59 @@
+mod test
+
+Pair[T]: rec
+{
+	left: T
+	right: T
+}
+
+Direct[T]: rec
+{
+	next: Direct[Pair[T]]
+}
+
+Generated[T]: rec
+{
+	for field in typeOf(T).fields
+		"{field.name}Next": Generated[Pair[T]]
+}
+
+Counted[const n: usize]: rec
+{
+	next: Counted[n + 1]
+}
+
+Pointing[T]: rec
+{
+	next: ptr[Pointing[Pair[T]]]
+}
+
+Start: rec
+{
+	x: i32
+}
+
+direct[T]: fun -> i32
+{
+	var value: Direct[T]
+	ret 1
+}
+
+generated[T]: fun -> i32
+{
+	var value: Generated[T]
+	ret 1
+}
+
+counted[const n: usize]: fun -> i32
+{
+	var value: Counted[n]
+	ret 1
+}
+
+pointing[T]: fun -> i32
+{
+	var value: Pointing[T]
+	ret 1
+}
+
+main: fun -> i32 => direct[u8]() + generated[Start]() + counted[1]() + pointing[u8]()

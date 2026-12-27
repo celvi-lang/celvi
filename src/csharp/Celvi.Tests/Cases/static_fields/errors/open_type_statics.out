@@ -34,11 +34,6 @@ Error at open_type_statics.ce:42:13
 42 │     val none = Slots[T, 0].per
                     ╘═════════════╛ 'Slots[T, 0].per' has no constant value
 
-Error at open_type_statics.ce:43:22
-42 │ val none = Slots[T, 0].per
-43 │ var text: array[u8, Slots[T, 1].size]
-                         ╘══════════════╛ 'Slots[T, 1].size' is not a constant
-
 Error at open_type_statics.ce:44:2
 43 │ var text: array[u8, Slots[T, 1].size]
 44 │ Slots[T, 1].size = 2

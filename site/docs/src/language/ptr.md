@@ -102,7 +102,7 @@ An untyped pointer cannot be read through, indexed, or used to reach members.
 
 ## Arithmetic
 
-Adding an integer to a pointer moves it by that many elements, and so do subtracting one, `+=`, and `-=`. `p[i]` is `*(p + i)`, and `i` can be negative. The integer can be of any type up to 32 bits, `isize`, or `usize`. Other types need a conversion. On an untyped pointer, the steps are bytes.
+Adding an integer to a pointer moves it by that many elements, and so do subtracting one, `+=`, and `-=`. `p[i]` is `*(p + i)`, and `i` can be negative. When `p` points to an array or to a value whose type declares [`[]`](op.md#indexers), `p[i]` is an element of that target instead, and the next target is `*(p + 1)`. In generic code, `p[i]` on a `ptr[T]` steps over values whatever type `T` is, unless a constraint on `T` declares `[]`. The integer can be of any type up to 32 bits, `isize`, or `usize`. Other types need a conversion. On an untyped pointer, the steps are bytes.
 
 Subtracting two pointers of the same type gives the number of elements between them, as an `isize`. For a type of size zero it is an error, and in generic code where the type turns out to have size zero, it stops the program.
 

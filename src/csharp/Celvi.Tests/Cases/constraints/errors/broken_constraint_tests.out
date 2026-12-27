@@ -1,0 +1,18 @@
+Error at broken_constraint_tests.ce:5:16
+4 │ {
+5 │     if T: fun[i32 > i32]
+                      ^ Expected ']'
+
+Error at broken_constraint_tests.ce:8:15
+7 │ 
+8 │ if T: Box[Q[ ]
+                 ^ Expected ']'
+                 | To match the '[' on line 8
+
+Error at broken_constraint_tests.ce:11:15
+10 │ 
+11 │ if T is Box[K: if]
+                  ^ Expected ',' or ']'
+                  | To match the '[' on line 11
+
+[compilation failed]

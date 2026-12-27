@@ -1543,10 +1543,8 @@ public readonly record struct ResolutionContext
 		(local.ConstantValue as ParametricConstant)?.Value switch
 		{
 			ResolvedValueParameterExpressionNode value => value.Parameter,
-			ResolvedTypeConstantExpressionNode { Use: { Owner: TypeParameterSymbol, Trait: not null } use } =>
-				TypePool.GetConstantProjection(use),
 			ResolvedVarExpressionNode { Symbol: LocalVariableSymbol source } => FindParametricArgument(source),
-			{ } value => TypePool.FindMetadataProjection(value),
+			{ } value => TypePool.FindProjection(value),
 			_ => null
 		};
 	

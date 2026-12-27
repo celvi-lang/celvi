@@ -1,0 +1,21 @@
+Error at unknown_values_with_cases.ce:10:27
+ 9 │ 
+10 │ pick: fun -> i32 => match missing
+                               ╘═════╛ Symbol 'missing' not found in this scope
+
+Error at unknown_values_with_cases.ce:19:13
+18 │ {
+19 │     match Kind.absent
+                    ╘════╛ 'Kind' has no case 'absent'
+
+Error at unknown_values_with_cases.ce:21:3
+20 │ {
+21 │     Kind.one => { }
+         ╘══════╛ 'one' is matched more than once
+
+Error at unknown_values_with_cases.ce:22:3
+21 │ Kind.one => { }
+22 │ Kind.one => { }
+     ╘══════╛ 'one' is matched more than once
+
+[compilation failed]

@@ -1,0 +1,118 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+Bag: own rec
+{
+	items: array[i32, 3]
+	reads: i32
+	
+	[]: op(self, index: usize) -> imm[i32] => @self.items[index]
+	
+	[]: op(mut self, index: usize) -> ptr[i32]
+	{
+		self.reads += 1
+		ret @self.items[index]
+	}
+}
+
+Grid: rec
+{
+	cells: array[i32, 6]
+	
+	[]: op(self, x: usize, y: usize) -> imm[i32] => @self.cells[y * 3 + x]
+	[]: op(mut self, x: usize, y: usize) -> ptr[i32] => @self.cells[y * 3 + x]
+}
+
+Pair[T]: rec
+{
+	first: T
+	second: T
+	
+	[]: op(self, index: usize) -> imm[T] => match index { 0 => @self.first, else => @self.second }
+}
+
+Holder: rec
+{
+	bag: ptr[Bag]
+}
+
+fill: fun(bag: ptr[Bag])
+{
+	bag[0] = 5
+	bag[1] += 7
+	val at = @bag[2]
+	*at = 9
+}
+
+show: fun(bag: imm[Bag]) => printf("%d %d %d\n", bag[0], bag[1], bag[2])
+
+sum[T: copy]: fun(pair: imm[Pair[T]]) -> T => pair[1]
+
+row: fun(cells: ptr[array[i32, 4]]) -> i32
+{
+	cells[1] = 20
+	cells[2] += 1
+	var total = 0
+	for i in 0..cells.length
+		total += cells[i]
+	
+	ret total
+}
+
+nested: fun(rows: imm[array[array[i32, 2], 2]]) -> i32 => rows[1][0]
+
+raw: fun(values: ptr[i32], count: usize) -> i32 => values[count - 1] + values[0]
+
+texts: fun(names: imm[cstr], count: usize)
+{
+	for i in 0..count
+		printf("%s ", names[i])
+	
+	printf("\n")
+}
+
+second[T: copy]: fun(data: imm[T]) -> T => data[1]
+
+through: fun(bags: ptr[ptr[Bag]]) -> i32 => bags[0][1]
+
+main: fun
+{
+	var bag = Bag([1, 2, 3], 0)
+	fill(@bag)
+	show(@bag)
+	printf("%d %d\n", (*@bag)[0], bag.reads)
+	
+	var grid = Grid([1, 2, 3, 4, 5, 6])
+	val gridAt = @grid
+	gridAt[2, 1] = 60
+	printf("%d %d\n", gridAt[2, 1], gridAt[0, 0])
+	
+	val pair = Pair[i64](3, 4)
+	printf("%lld\n", sum(@pair))
+	
+	var cells = [1, 2, 3, 4]
+	printf("%d %d\n", row(@cells), cells[1])
+	val rows = [[1, 2], [3, 4]]
+	printf("%d %d\n", nested(@rows), raw(@cells, 4))
+	
+	val names: array[cstr, 2] = ["a", "b"]
+	texts(@names, 2)
+	
+	val several = [Bag([1, 1, 1], 0), Bag([2, 2, 2], 0)]
+	val bags: imm[Bag] = @several
+	printf("%d %d\n", bags[0], (*(bags + 1))[0])
+	
+	val pairs = [Pair[i32](1, 2), Pair[i32](3, 4)]
+	val firstPair: imm[Pair[i32]] = @pairs
+	printf("%d %d\n", second(firstPair).first, firstPair[1])
+	
+	var pointer = @bag
+	printf("%d\n", through(@pointer))
+	val holder = Holder(@bag)
+	holder.bag[1] = 70
+	printf("%d %d\n", holder.bag[1], bag[1])
+}

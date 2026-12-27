@@ -1,0 +1,16 @@
+Error at type_constant_lengths.ce:12:19
+11 │ {
+12 │     var a: array[u8, Buffer[T].size + 1]
+                          ╘════════════════╛ Cannot use arithmetic on value parameters in generic arguments
+
+Error at type_constant_lengths.ce:13:19
+12 │ var a: array[u8, Buffer[T].size + 1]
+13 │ var b: array[u8, Buffer[T].name]
+                      ╘════════════╛ Cannot convert type 'cstr' to 'usize'
+
+Error at type_constant_lengths.ce:15:19
+14 │ const wide = Buffer[T].size * 2
+15 │ var c: array[u8, wide]
+                      ╘══╛ Cannot use arithmetic on value parameters in generic arguments
+
+[compilation failed]

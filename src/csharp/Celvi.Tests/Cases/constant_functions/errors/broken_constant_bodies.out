@@ -1,0 +1,36 @@
+Error at broken_constant_bodies.ce:12:2
+11 │ {
+12 │     describe
+         ╘══════╛ Cannot use values as statements
+
+Error at broken_constant_bodies.ce:13:2
+12 │ describe
+13 │ many
+     ╘══╛ Cannot use values as statements
+
+Error at broken_constant_bodies.ce:14:2
+13 │ many
+14 │ single
+     ╘════╛ Cannot use values as statements
+
+Error at broken_constant_bodies.ce:15:2
+14 │ single
+15 │ 5
+     ^ Cannot use values as statements
+
+Error at broken_constant_bodies.ce:16:2
+15 │ 5
+16 │ "text"
+     ╘════╛ Cannot use values as statements
+
+Error at broken_constant_bodies.ce:28:25
+27 │ {
+28 │     for method in typeOf(T)..
+                                ╘╛ Expected an expression
+
+Hint at broken_constant_bodies.ce:31:1
+30 │ 
+31 │ mathTests: const usize = countTests[MathTests]()
+     ╘═══════╛ 'mathTests' is never used
+
+[compilation failed]

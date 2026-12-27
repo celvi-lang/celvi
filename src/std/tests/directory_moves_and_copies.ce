@@ -1,0 +1,65 @@
+﻿mod test
+
+use std.[Result, View]
+use std.fs.[copyDirectory, createDirectories, createDirectory, metadata, move, removeDirectory, tempDirectory, writeBytes]
+use std.fmt.format
+use std.io.[IoError, printLine]
+use std.path.Path
+use std.random.SysRng
+
+report: fun(name: str, result: Result[IoError])
+{
+	match result
+	{
+		ok => printLine("{name}: ok")
+		err(val error) => match error.kind
+		{
+			invalidInput => printLine("{name}: invalidInput")
+			notFound => printLine("{name}: notFound")
+			alreadyExists => printLine("{name}: alreadyExists")
+			notADirectory => printLine("{name}: notADirectory")
+			else => printLine("{name}: other {error.code}")
+		}
+	}
+}
+
+exists: fun(path: Path) -> bool => metadata(path) is ok(_)
+
+run: fun(root: Path) -> Result[IoError]
+{
+	createDirectories(root.join("dir/inside"))?
+	writeBytes(root.join("file.txt"), View[u8]("x".data, 1))?
+	report("directory onto file", move(root.join("dir"), root.join("file.txt")))
+	report("directory onto file, replacing", move(root.join("dir"), root.join("file.txt"), true))
+	printLine("{exists(root.join("dir"))} {exists(root.join("file.txt/inside"))}")
+	
+	val source = root.join("source")
+	createDirectories(root.join("source/nested"))?
+	writeBytes(root.join("source/a.txt"), View[u8]("abc".data, 3))?
+	report("into itself", copyDirectory(source, root.join("source/inner")))
+	report("into a nested directory", copyDirectory(source, root.join("source/nested/inner")))
+	report("onto itself", copyDirectory(source, source, true))
+	printLine("{exists(root.join("source/inner"))} {exists(root.join("source/nested/inner"))} {exists(root.join("source/a.txt"))}")
+	
+	report("beside itself", copyDirectory(source, root.join("source2")))
+	report("out of a directory", copyDirectory(root.join("source/nested"), root.join("source/other")))
+	report("missing parent", copyDirectory(source, root.join("missing/target")))
+	report("missing source", copyDirectory(root.join("missing"), root.join("target")))
+	report("file as source", copyDirectory(root.join("source/a.txt"), root.join("target")))
+	printLine("{exists(root.join("source2/a.txt"))} {exists(root.join("source/other"))} {exists(root.join("target"))}")
+	ret ok
+}
+
+main: fun
+{
+	val base = tempDirectory()
+	if base is ok(val temp)
+	{
+		var random = SysRng()
+		val name: str = format("celvi-{random.nextU64()}")
+		val root = Path(temp).join(name)
+		report("created", createDirectory(root))
+		report("finished", run(root))
+		report("removed", removeDirectory(root, true))
+	}
+}

@@ -216,9 +216,7 @@ public sealed class ConstantBodyChecker(TypePool typePool, DiagnosticList diagno
 	
 	public void Visit(ResolvedLoopStatementNode node) => VisitNode(node.Body);
 	
-	public void Visit(ResolvedInvalidStatementNode node)
-	{
-	}
+	public void Visit(ResolvedInvalidStatementNode node) => errors++;
 	
 	public void Visit(ResolvedAccessExpressionNode node) => VisitNode(node.Target);
 	

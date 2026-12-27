@@ -113,7 +113,7 @@ public sealed partial class Resolver
 			(NativeMemberIntrinsic.FieldIsWritable, LoopItemType info) =>
 				DescribeItem(MetadataKind.FieldIsWritable, NativeSymbols.Bool, node, info.Loop),
 			(NativeMemberIntrinsic.FunctionValue, LoopItemType info) =>
-				DescribeItem(MetadataKind.FunctionValue, GetItemValueType(info.Loop), node, info.Loop),
+				UseItem(MetadataKind.FunctionValue, GetItemValueType(info.Loop), node, info.Loop),
 			(NativeMemberIntrinsic.MethodIsMut, LoopItemType info) =>
 				DescribeItem(MetadataKind.MethodIsMut, NativeSymbols.Bool, node, info.Loop),
 			(NativeMemberIntrinsic.ArgumentIsValue or NativeMemberIntrinsic.ArgumentValue
@@ -121,7 +121,7 @@ public sealed partial class Resolver
 				_fieldTypeLoops.TryGetValue(parameter, out var arguments) =>
 				ResolveArgumentMember(node, intrinsic, arguments, property),
 			(NativeMemberIntrinsic.ConstantValue, LoopItemType info) =>
-				DescribeItem(MetadataKind.ConstantValue, GetItemValueType(info.Loop), node, info.Loop),
+				UseItem(MetadataKind.ConstantValue, GetItemValueType(info.Loop), node, info.Loop),
 			(NativeMemberIntrinsic.FunctionHasResult, LoopItemType info) =>
 				DescribeItem(MetadataKind.FunctionHasResult, NativeSymbols.Bool, node, info.Loop),
 			(NativeMemberIntrinsic.FunctionIsGeneric, LoopItemType info) =>
@@ -140,7 +140,7 @@ public sealed partial class Resolver
 	private ResolvedUnaryOpExpressionNode ResolveVariableValue(AccessExpressionNode node, MetadataLoop loop)
 	{
 		var type = GetItemValueType(loop);
-		var address = DescribeItem(MetadataKind.VariableAddress,
+		var address = UseItem(MetadataKind.VariableAddress,
 			_typePool.GetPointerType(type, !_writableLoops.Contains(loop)), node, loop);
 		
 		return new ResolvedUnaryOpExpressionNode(address, new NativeImpl(TokenType.OpStar, type), node);
@@ -158,6 +158,33 @@ public sealed partial class Resolver
 		return intrinsic == NativeMemberIntrinsic.ArgumentValue
 			? DescribeItem(MetadataKind.ArgumentValue, NativeSymbols.UntypedInteger, node, loop)
 			: new ResolvedTypeOfExpressionNode(loop.ValueType, _typePool.GetTypeOfMember(property), node);
+	}
+	
+	private ResolvedMetadataExpressionNode UseItem(MetadataKind kind, TypeSymbol type, IExpressionNode node,
+		MetadataLoop loop)
+	{
+		MarkItemsUsed(loop);
+		return DescribeItem(kind, type, node, loop);
+	}
+	
+	private void MarkItemsUsed(MetadataLoop loop)
+	{
+		foreach (var item in FindReadItems(loop, CurrentResolutionContext.Template?.Binding ?? new(_typePool)))
+		{
+			MarkUsed(item.Symbol);
+			MarkUsed(item.Global?.Symbol);
+		}
+	}
+	
+	private List<MetadataItem> FindReadItems(MetadataLoop loop, TemplateBinding binding)
+	{
+		if (binding.Items.TryGetValue(loop, out var copied))
+			return [copied];
+		
+		var described = _typePool.Substitute(loop.Described, binding.Substitution);
+		return TypePool.DependsOnItem(loop) || TypePool.ContainsTypeParameters(described)
+			? []
+			: _typePool.FindItems(loop, described, binding.Items);
 	}
 	
 	private static ResolvedMetadataExpressionNode DescribeItem(MetadataKind kind, TypeSymbol type, IExpressionNode node,

@@ -14,6 +14,7 @@ public sealed partial class TypePool
 	
 	private ISize? MeasureSize(TypeSymbol type, bool isSmallest) => type switch
 	{
+		_ when IsEndless(isSmallest ? AnswerKind.SmallestSize : AnswerKind.Size, type) => null,
 		InvalidType or UntypedIntegerType or UntypedFloatType => StorageSize.Const(0),
 		PrimitiveType primitive => GetPrimitiveSize(primitive.Kind),
 		PointerType pointer => IsFatPointer(pointer) ? FatPointerSize : StorageSize.Ptr,

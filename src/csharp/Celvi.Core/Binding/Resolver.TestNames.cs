@@ -26,11 +26,11 @@ public sealed partial class Resolver
 		ErrorContainment containment)
 	{
 		var unread = files.Select(static file => file.Symbol.Syntax)
-			.ToDictionary(static file => file.SourceLocation.Source, GetUnreadCode);
+			.ToDictionary(static file => file.SourceLocation.Source, FindUnreadNames);
 		
 		return _testNames
 			.Where(pair => !_signatures.UsedTestNames.Contains(pair.Key) && !containment.IsBrokenAt(pair.Key) &&
-			               !Mentions(unread.GetValueOrDefault(pair.Key.Source, []), pair.Value.Name))
+			               !unread.GetValueOrDefault(pair.Key.Source, []).Contains(pair.Value.Name.Text))
 			.Select(static pair => DiagnosticReporter.WithSuggestion(
 				new Diagnostic(DiagnosticSeverity.Warning, pair.Key, $"'{pair.Value.Name.Text}' is never used")
 				{

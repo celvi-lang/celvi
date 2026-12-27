@@ -1,0 +1,26 @@
+mod test
+
+Kind: enum
+{
+	one
+	two
+	many(count: i32)
+}
+
+pick: fun -> i32 => match missing
+{
+	Kind.one => 1
+	Kind.two => 2
+	Kind.many(val count) => count
+}
+
+run: fun
+{
+	match Kind.absent
+	{
+		Kind.one => { }
+		Kind.one => { }
+	}
+}
+
+main: fun -> i32 => pick()

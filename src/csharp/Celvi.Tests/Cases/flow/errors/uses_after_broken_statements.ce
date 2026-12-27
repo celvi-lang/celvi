@@ -1,0 +1,138 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+Item: own rec
+{
+	id: i32
+	
+	drop: op => printf("drop %d\n", self.id)
+}
+
+Pair: own rec
+{
+	items: array[Item, 2]
+	first: Item
+	size: i32
+}
+
+give: fun -> Item => Item(1)
+take: fun(item: Item) { }
+
+elements: fun -> i32
+{
+	var buf: array[u8, 4] = undef
+	for i in 0..4
+		buf[i] = missing(1)
+	
+	ret i32(buf[3])
+}
+
+element: fun -> i32
+{
+	var buf: array[u8, 4] = undef
+	buf[1] = missing(1)
+	ret i32(buf[1])
+}
+
+field: fun -> i32
+{
+	var pair = Pair([give(), give()], give(), 3)
+	take(own pair.first)
+	pair.first = missing(1)
+	ret pair.first.id
+}
+
+nested: fun -> i32
+{
+	var pair = Pair([give(), give()], give(), 3)
+	missing(pair.size)
+	take(own pair.first)
+	pair.first = give()
+	ret pair.items[1].id + pair.first.id
+}
+
+whole: fun -> Pair
+{
+	var pair = Pair([give(), give()], give(), 3)
+	take(own pair.first)
+	missing(pair)
+	ret pair
+}
+
+deferred: fun(flag: bool) -> i32
+{
+	val x: i32
+	if flag
+		x = missing(1)
+	else
+		x = 2
+	
+	ret x
+}
+
+moved: fun
+{
+	val item = give()
+	missing(own item)
+	take(item)
+}
+
+Made: own rec
+{
+	a: Item
+	b: Item
+	
+	new: op
+	{
+		self.a = missing(1)
+		self.b = give()
+	}
+	
+	new: op(id: i32)
+	{
+		missing(@self)
+	}
+}
+
+Enemy: own rec
+{
+	name: Item
+	hp: i32
+}
+
+Party: own rec
+{
+	members: array[Enemy, 2]
+	count: i32
+}
+
+otherElement: fun -> i32
+{
+	var party = Party([Enemy(Item(1), 5), Enemy(Item(2), 8)], 0)
+	missing(party)
+	ret party.members[1].hp
+}
+
+changedElement: fun -> i32
+{
+	var party = Party([Enemy(Item(1), 5), Enemy(Item(2), 8)], 0)
+	missing(@party)
+	party.members[0].hp += 1
+	ret party.members[1].hp
+}
+
+localElement: fun -> i32
+{
+	var members = [Enemy(Item(1), 5), Enemy(Item(2), 8)]
+	missing(members)
+	members[0].hp += 1
+	ret members[1].hp
+}
+
+main: fun
+{
+}

@@ -72,7 +72,9 @@ public sealed partial class Lowerer
 			var armBlocks = arms.Select(_ => CreateBlock("match_arm")).ToList();
 			var nextBlocks = new BasicBlock?[arms.Count];
 			GetOrMakeBlock();
-			if (!LowerSwitch(scrutinee, arms, armBlocks, fallthrough, location))
+			if (arms.Count == 0)
+				End(new BranchTerminator(fallthrough, location));
+			else if (!LowerSwitch(scrutinee, arms, armBlocks, fallthrough, location))
 			{
 				for (var i = 0; i < arms.Count; i++)
 				{

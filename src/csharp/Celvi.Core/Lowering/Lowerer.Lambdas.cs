@@ -20,7 +20,7 @@ public sealed partial class Lowerer
 			return binding.FirstWrite is { } write ? new MoveValue(value) { CopyWrite = write } : value;
 		}
 		
-		public Value Visit(ResolvedFunctionGroupExpressionNode node) => throw new InvalidOperationException();
+		public Value Visit(ResolvedFunctionGroupExpressionNode node) => LowerUndecided(node);
 		
 		public Value Visit(ResolvedFunctionReferenceExpressionNode node) =>
 			new FunctionReferenceValue(node.Function, node.Type, node.Syntax.SourceLocation);

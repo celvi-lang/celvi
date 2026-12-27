@@ -30,7 +30,7 @@ array[Type, length](make)
 
 ## Length and layout
 
-The length is part of the type, a constant `usize` that can be 0. It can be a literal, a named constant, or any constant expression, such as `sizeOf(u32)`. A variable is not a constant, and a constant of another type needs a conversion. `a.length` is the length, a constant `usize`.
+The length is part of the type, a constant `usize` that can be 0. It can be a literal, a named constant, or any constant expression, such as `sizeOf(u32)`. A variable is not a constant, and a constant of another type needs a conversion. `a.length` is the length as a `usize`. It is a constant unless `a` runs code that is not constant, as in `make().length`.
 
 An array's size is its length times the size of `T`, with no padding between elements. Its alignment is that of `T`. An array lives wherever its variable does, and never allocates.
 

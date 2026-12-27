@@ -14,14 +14,19 @@ internal static class RunnableSteps
 	public static LoweredFunction OfExpression(IResolvedExpressionNode node, CopyScope scope,
 		ConstantEvaluator evaluator, TypePool typePool)
 	{
+		var function = Lower(node, evaluator, typePool);
+		return FunctionCopier.CopyToInterpret(function, function.Info, scope, typePool);
+	}
+	
+	public static LoweredFunction Lower(IResolvedExpressionNode node, ConstantEvaluator evaluator, TypePool typePool)
+	{
 		var syntax = new GeneratedNode(node.Syntax.SourceLocation);
 		var symbol = new FunctionSymbol("constant$", syntax, Visibility.Module, null, [], FunctionKind.Free);
 		var info = new FunctionInfo(null, symbol, new([], node.Type), null, null, null);
 		var body = new ResolvedExpressionStatementNode(new ResolvedReturnExpressionNode(node, node.Syntax),
 			new ExpressionStatementNode(node.Syntax));
 		
-		return FunctionCopier.CopyToInterpret(Lower(new(info, body, syntax), evaluator, typePool), info, scope,
-			typePool);
+		return Lower(new ResolvedFunctionNode(info, body, syntax), evaluator, typePool);
 	}
 	
 	public static LoweredFunction Lower(ResolvedFunctionNode node, ConstantEvaluator evaluator, TypePool typePool)

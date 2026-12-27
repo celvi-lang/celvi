@@ -52,9 +52,18 @@ List[T]: pub own rec
 			else => self.capacity * 2
 		}
 		
+		self.resize(newCapacity)
+	}
+	
+	resize: pvt fun(mut self, newCapacity: usize)
+	{
 		val oldLayout = Layout.arrayOf[T](self.capacity)
 		val newLayout = Layout.arrayOf[T](newCapacity)
-		self.data = ptr[T](self.alloc.resize(self.data, oldLayout, newLayout.size))
+		val memory = self.alloc.resize(self.data, oldLayout, newLayout.size)
+		if memory == null && newLayout.size != 0
+			panic "out of memory"
+		
+		self.data = ptr[T](memory)
 		self.capacity = newCapacity
 	}
 	
@@ -75,10 +84,7 @@ List[T]: pub own rec
 		if newCapacity < needed
 			newCapacity = needed
 		
-		val oldLayout = Layout.arrayOf[T](self.capacity)
-		val newLayout = Layout.arrayOf[T](newCapacity)
-		self.data = ptr[T](self.alloc.resize(self.data, oldLayout, newLayout.size))
-		self.capacity = newCapacity
+		self.resize(newCapacity)
 	}
 	
 	/// Adds an element to the end of the list.
