@@ -1,0 +1,30 @@
+parents first
+  one directory 1
+  two directory 2
+  deep.txt file 3
+children first
+  deep.txt file 3
+  two directory 2
+  one directory 1
+path 1 true
+path 2 true
+path 3 true
+slash 1 true
+slash 2 true
+slash 3 true
+slashes 1 true
+slashes 2 true
+slashes 3 true
+without two
+  one
+without two, children first
+  one
+kept
+  one 1
+  two 2
+  deep.txt 3
+empty
+removed while walking
+  gone
+bare drive true
+[exit code 0]

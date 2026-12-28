@@ -1,0 +1,188 @@
+﻿mod std.fs
+
+use std.[Option, Result, ValueCursor]
+use std.containers.List
+use std.io.IoError
+use std.mem.Alloc
+use std.path.[Path, PathBuffer]
+
+/// The order in which @[walk] gives a directory and its contents.
+WalkOrder: pub enum
+{
+	/// Each directory comes before its contents.
+	parentsFirst
+	/// Each directory comes after its contents.
+	childrenFirst
+}
+
+/// An entry found by @[walk].
+WalkEntry: pub own rec
+{
+	buffer: pvt PathBuffer
+	nameLength: pvt usize
+	/// The kind of the entry, without following symbolic links.
+	kind: pvt set EntryKind
+	/// How far the entry is below the starting directory, from 1 for the entries directly in it.
+	depth: pvt set usize
+	
+	new: mod op(path: PathBuffer, nameLength: usize, kind: EntryKind, depth: usize)
+	{
+		self.buffer = path
+		self.nameLength = nameLength
+		self.kind = kind
+		self.depth = depth
+	}
+	
+	/// The path given to @[walk] without trailing separators, followed by the names down to the entry, joined by `\` on Windows or `/` on Linux. Only valid until the entry is dropped.
+	path: get(self) -> Path => self.buffer
+	
+	/// The name of the entry, the last component of @[path]. Only valid until the entry is dropped.
+	name: get(self) -> Path
+	{
+		val bytes = self.path.bytes
+		ret Path(bytes.slice(bytes.length - self.nameLength, bytes.length))
+	}
+	
+	copy: mod fun(self, alloc: Alloc) -> WalkEntry =>
+		WalkEntry(PathBuffer(self.path, alloc), self.nameLength, self.kind, self.depth)
+}
+
+/// A directory that @[walk] could not read.
+WalkError: pub own rec
+{
+	/// The directory. Its depth is 0 if it is the starting directory.
+	directory: pvt set WalkEntry
+	/// Why it could not be read.
+	error: pvt set IoError
+	
+	new: mod op(directory: WalkEntry, error: IoError)
+	{
+		self.directory = directory
+		self.error = error
+	}
+	
+	/// Converts to the error alone, without the directory.
+	as: op(self) -> IoError => self.error
+}
+
+WalkFolder: mod own rec
+{
+	entry: WalkEntry
+	listing: NativeListing
+	
+	current: fun(self, alloc: Alloc) -> WalkEntry
+	{
+		val name = self.listing.name
+		val path = self.entry.path.join(name, alloc)
+		ret WalkEntry(path, name.length, self.listing.kind, self.entry.depth + 1)
+	}
+}
+
+/// Reads every entry below a directory in a @[$for] loop, in no particular order within each directory.
+///
+/// Does not follow symbolic links inside it. Gives an error for each directory it cannot read and goes on with the rest. Closes every open directory on drop.
+/// @F The type of the function that picks the entries to give.
+Walk[F: fun[imm[WalkEntry] -> bool]]: pub own rec impl ValueCursor[Result[WalkEntry, WalkError]]
+{
+	folders: pvt List[WalkFolder]
+	keep: pvt F
+	order: pvt WalkOrder
+	
+	new: mod op(root: WalkFolder, keep: F, order: WalkOrder, alloc: Alloc)
+	{
+		self.folders = List[WalkFolder](alloc)
+		self.keep = keep
+		self.order = order
+		self.folders.add(root)
+	}
+	
+	for: op(mut self, item: ptr[Result[WalkEntry, WalkError]]) -> bool
+	{
+		while !self.folders.isEmpty
+		{
+			if self.step() is some(val found)
+			{
+				own *item = found
+				ret true
+			}
+		}
+		
+		ret false
+	}
+	
+	step: pvt fun(mut self) -> Option[Result[WalkEntry, WalkError]]
+	{
+		val folder = @self.folders[self.folders.count - 1]
+		val next = folder.listing.next()
+		if next is err(val error)
+			ret some(err(WalkError(self.leave(), error)))
+		
+		if !next.unwrap()
+			ret self.finish()
+		
+		val entry = folder.current(self.folders.alloc)
+		if !self.keep(@entry)
+			ret none
+		
+		if entry.kind is directory
+			ret self.enter(entry)
+		
+		ret some(ok(entry))
+	}
+	
+	enter: pvt fun(mut self, directory: WalkEntry) -> Option[Result[WalkEntry, WalkError]]
+	{
+		val parent = @self.folders[self.folders.count - 1]
+		val opened = parent.listing.openChild()
+		if opened is err(val error)
+			ret some(err(WalkError(directory, error)))
+		
+		val listing = opened.unwrap()
+		if self.order is childrenFirst
+		{
+			self.folders.add(WalkFolder(directory, listing))
+			ret none
+		}
+		
+		val copy = directory.copy(self.folders.alloc)
+		self.folders.add(WalkFolder(copy, listing))
+		ret some(ok(directory))
+	}
+	
+	finish: pvt fun(mut self) -> Option[Result[WalkEntry, WalkError]]
+	{
+		val directory = self.leave()
+		if self.order is parentsFirst || self.folders.isEmpty
+			ret none
+		
+		ret some(ok(directory))
+	}
+	
+	leave: pvt fun(mut self) -> WalkEntry
+	{
+		val folder = self.folders.removeAt(self.folders.count - 1)
+		ret folder.entry
+	}
+}
+
+/// Lists every entry in the directory at @[path] and in every directory below it. Follows a symbolic link at @[path].
+/// @ret Fails with:
+/// - @[ErrorKind.notFound] if nothing is at @[path]
+/// - @[ErrorKind.notADirectory] if @[path] is not a directory
+walk: pub fun(path: Path, order: WalkOrder = parentsFirst, alloc: Alloc = Alloc())
+	-> Result[Walk[fun[imm[WalkEntry] -> bool]], IoError] =>
+	walk[fun[imm[WalkEntry] -> bool]](path, keepEveryEntry, order, alloc)
+
+/// @use [walk(Path, WalkOrder, Alloc)]
+/// @F The type of @[keep].
+/// @keep Called with each entry. Entries it returns @[$false] for are skipped, along with everything in them.
+walk[F: fun[imm[WalkEntry] -> bool]]: pub fun(path: Path, keep: F, order: WalkOrder = parentsFirst,
+	alloc: Alloc = Alloc()) -> Result[Walk[F], IoError]
+{
+	val listing = NativeListing.open(path)?
+	val start = withoutTrailingSeparator(path, alloc)
+	val root = WalkFolder(WalkEntry(start, 0, directory, 0), listing)
+	ret ok(Walk[F](root, keep, order, alloc))
+}
+
+keepEveryEntry: pvt fun(entry: imm[WalkEntry]) -> bool => true

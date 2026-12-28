@@ -141,7 +141,7 @@ executablePath: pub fun(alloc: Alloc) -> Result[PathBuffer, IoError]
 	ret ok(PathBuffer(found, alloc))
 }
 
-withoutTrailingSeparator: pvt fun(path: Path, alloc: Alloc) -> PathBuffer
+withoutTrailingSeparator: mod fun(path: Path, alloc: Alloc) -> PathBuffer
 {
 	var bytes = path.bytes
 	while bytes.length > 1 && isSeparator(bytes[bytes.length - 1]) && Path(bytes).parent is some(_)

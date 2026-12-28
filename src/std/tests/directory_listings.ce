@@ -105,7 +105,7 @@ showWalk: fun(root: Path, order: WalkOrder) -> Result[IoError]
 	ret ok
 }
 
-keepShallow: fun(entry: WalkEntry) -> bool => entry.name != Path("inner")
+keepShallow: fun(entry: imm[WalkEntry]) -> bool => entry.name != Path("inner")
 
 run: fun(root: Path) -> Result[IoError]
 {

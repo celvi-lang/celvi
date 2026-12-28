@@ -1,0 +1,190 @@
+mod test
+
+use std.Result
+use std.containers.List
+use std.fmt.format
+use std.fs.[EntryKind, WalkEntry, WalkOrder, createDirectories, createDirectory, createLink, entries, exists, metadata, removeDirectory, setAttributes, tempDirectory, walk, writeText]
+use std.io.[IoError, printLine]
+use std.path.Path
+use std.random.SysRng
+
+nameOfKind: fun(kind: EntryKind) -> str => match kind
+{
+	file => "file"
+	directory => "directory"
+	symbolicLink => "link"
+	other => "other"
+}
+
+describe: fun(error: IoError) -> str => match error.kind
+{
+	notFound => "notFound"
+	permissionDenied => "permissionDenied"
+	else => "other"
+}
+
+show: fun(what: str, root: Path, order: WalkOrder) -> Result[IoError]
+{
+	printLine("{what}")
+	for item in walk(root, order)?
+	{
+		match item
+		{
+			ok(val entry) => printLine("  {entry.name} {nameOfKind(entry.kind)} {entry.depth}")
+			err(val problem) => printLine("  {problem.directory.name} {problem.directory.depth}: {describe(problem.error)}")
+		}
+	}
+	
+	ret ok
+}
+
+isSame: fun(left: Path, right: Path) -> bool => left == right
+
+showPaths: fun(what: str, root: Path, chain: Path) -> Result[IoError]
+{
+	var expected = chain.join("one")
+	for item in walk(root)?
+	{
+		val entry = item?
+		if entry.depth > 1
+			expected.add(entry.name)
+		
+		printLine("{what} {entry.depth} {isSame(entry.path, expected)}")
+	}
+	
+	ret ok
+}
+
+showKept: fun(root: Path) -> Result[IoError]
+{
+	var kept = List[WalkEntry]()
+	for item in walk(root)?
+		kept.add(item?)
+	
+	printLine("kept")
+	for @entry in kept
+		printLine("  {entry.name} {entry.depth}")
+	
+	ret ok
+}
+
+removeWhileWalking: fun(root: Path) -> Result[IoError]
+{
+	printLine("removed while walking")
+	createDirectories(root.join("gone/inside"))?
+	for item in walk(root)?
+	{
+		match item
+		{
+			ok(val entry) =>
+			{
+				printLine("  {entry.name}")
+				removeDirectory(entry.path, true)?
+			}
+			
+			err(val problem) => printLine("  {problem.directory.name} {problem.directory.depth}: {describe(problem.error)}")
+		}
+	}
+	
+	ret ok
+}
+
+when linux
+{
+	openFiles: fun -> Result[usize, IoError]
+	{
+		var count: usize = 0
+		for _ in entries("/proc/self/fd")?
+			count += 1
+		
+		ret ok(count)
+	}
+	
+	setOwnerRead: fun(path: Path, value: bool) -> Result[IoError]
+	{
+		var attributes = metadata(path)?.attributes
+		attributes.ownerRead = value
+		ret setAttributes(path, attributes)
+	}
+	
+	leaveEarly: fun(root: Path) -> Result[IoError]
+	{
+		for item in walk(root)?
+		{
+			val entry = item?
+			if entry.depth == 2
+				break
+		}
+		
+		ret ok
+	}
+	
+	runOnSystem: fun(root: Path) -> Result[IoError]
+	{
+		createDirectory(root.join("linked"))?
+		createLink("..", root.join("linked/up"))?
+		show("link inside", root.join("linked"), parentsFirst)?
+		
+		val before = openFiles()?
+		leaveEarly(root)?
+		printLine("closed after leaving early {openFiles()? == before}")
+		
+		createDirectories(root.join("closed/unreadable/inside"))?
+		setOwnerRead(root.join("closed/unreadable"), false)?
+		show("unreadable, parents first", root.join("closed"), parentsFirst)?
+		show("unreadable, children first", root.join("closed"), childrenFirst)?
+		ret setOwnerRead(root.join("closed/unreadable"), true)
+	}
+}
+else
+{
+	runOnSystem: fun(root: Path) -> Result[IoError]
+	{
+		for item in walk("C:")?
+		{
+			printLine("bare drive {exists(item?.path)}")
+			break
+		}
+		
+		ret ok
+	}
+}
+
+run: fun(root: Path) -> Result[IoError]
+{
+	createDirectories(root.join("chain/one/two"))?
+	writeText(root.join("chain/one/two/deep.txt"), str("deep"))?
+	show("parents first", root.join("chain"), parentsFirst)?
+	show("children first", root.join("chain"), childrenFirst)?
+	
+	showPaths("path", root.join("chain"), root.join("chain"))?
+	showPaths("slash", root.join("chain/"), root.join("chain"))?
+	showPaths("slashes", root.join("chain///"), root.join("chain"))?
+	
+	printLine("without two")
+	for item in walk(root.join("chain"), fun(entry) => entry.name != Path("two"))?
+		printLine("  {item?.name}")
+	
+	printLine("without two, children first")
+	for item in walk(root.join("chain"), fun(entry) => entry.name != Path("two"), childrenFirst)?
+		printLine("  {item?.name}")
+	
+	showKept(root.join("chain"))?
+	createDirectory(root.join("empty"))?
+	show("empty", root.join("empty"), childrenFirst)?
+	removeWhileWalking(root.join("empty"))?
+	ret runOnSystem(root)
+}
+
+main: fun
+{
+	var random = SysRng()
+	val temp = tempDirectory().unwrap()
+	val name = format("celvi-walk-{random.nextU64()}")
+	val root = Path(temp).join(str(name))
+	createDirectory(root).unwrap()
+	if run(root) is err(val error)
+		printLine("failed: {describe(error)}")
+	
+	removeDirectory(root, true).unwrap()
+}
