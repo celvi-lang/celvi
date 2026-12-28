@@ -1,0 +1,63 @@
+﻿mod std.fs
+
+use when windows
+
+use std.[Result, View]
+use std.io.IoError
+
+pvt ext("ntdll")
+{
+	NtOpenFile: fun(handle: ptr[ptr], access: Access, attributes: ptr[ObjectAttributes], status: ptr[IoStatus],
+		share: Share, options: u32) -> i32
+	
+	RtlNtStatusToDosError: fun(status: i32) -> u32
+}
+
+UnicodeName: pvt rec
+{
+	length: u16
+	capacity: u16
+	buffer: imm[u16]
+}
+
+ObjectAttributes: pvt rec
+{
+	length: u32
+	root: ptr
+	name: ptr[UnicodeName]
+	attributes: u32
+	security: ptr
+	quality: ptr
+}
+
+IoStatus: pvt rec
+{
+	status: ptr
+	information: usize
+}
+
+directoryOption: pvt const u32 = 0x1
+synchronousOption: pvt const u32 = 0x20
+backupIntentOption: pvt const u32 = 0x4000
+reparsePointOption: pvt const u32 = 0x200000
+
+openEntryIn: mod fun(directory: ptr, name: View[u16], access: Access) -> Result[FileHandle, IoError] =>
+	openWith(directory, name, access, synchronousOption | backupIntentOption | reparsePointOption)
+
+openDirectoryIn: mod fun(directory: ptr, name: View[u16], access: Access) -> Result[FileHandle, IoError] =>
+	openWith(directory, name, access, directoryOption | synchronousOption | backupIntentOption | reparsePointOption)
+
+openWith: pvt fun(directory: ptr, name: View[u16], access: Access, options: u32) -> Result[FileHandle, IoError]
+{
+	val size = u16(name.length * 2)
+	val share = Share.read | Share.write | Share.delete
+	var text = UnicodeName(size, size, name.data)
+	var attributes = ObjectAttributes(u32(sizeOf(ObjectAttributes)), directory, @text, 0, null, null)
+	var status: IoStatus
+	var handle: ptr
+	val result = NtOpenFile(@handle, access | Access.synchronize, @attributes, @status, share, options)
+	if result != 0
+		ret err(errorFrom(RtlNtStatusToDosError(result)))
+	
+	ret ok(FileHandle(handle))
+}

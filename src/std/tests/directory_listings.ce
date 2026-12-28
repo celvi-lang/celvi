@@ -1,0 +1,196 @@
+﻿mod test
+
+use std.Result
+use std.containers.List
+use std.fmt.format
+use std.fs.[EntryKind, WalkEntry, WalkOrder, createDirectories, createDirectory, entries, removeDirectory, tempDirectory, walk, writeText]
+use std.io.[IoError, printLine]
+use std.path.Path
+use std.random.SysRng
+use std.text.[String, StringBuffer]
+
+describe: fun(error: IoError) -> str => match error.kind
+{
+	other => "other"
+	notFound => "notFound"
+	permissionDenied => "permissionDenied"
+	isDirectory => "isDirectory"
+	invalidInput => "invalidInput"
+	invalidData => "invalidData"
+	alreadyExists => "alreadyExists"
+	storageFull => "storageFull"
+	unexpectedEnd => "unexpectedEnd"
+	crossesDevices => "crossesDevices"
+	directoryNotEmpty => "directoryNotEmpty"
+	notADirectory => "notADirectory"
+	linkLoop => "linkLoop"
+	closedPipe => "closedPipe"
+}
+
+show: fun(what: str, result: Result[IoError])
+{
+	if result is err(val error)
+		printLine("{what}: {describe(error)}")
+	else
+		printLine("{what}: ok")
+}
+
+show[T]: fun(what: str, result: Result[T, IoError])
+{
+	if result is err(val error)
+		printLine("{what}: {describe(error)}")
+	else
+		printLine("{what}: ok")
+}
+
+Lines: own rec
+{
+	items: List[String]
+
+	add: fun(mut self, line: String)
+	{
+		var index = self.items.count
+		while index > 0 && comesBefore(line, self.items[index - 1])
+			index -= 1
+
+		self.items.insert(line, index)
+	}
+
+	print: fun(self)
+	{
+		for @line in self.items
+			printLine("  {*line}")
+	}
+}
+
+comesBefore: fun(left: str, right: str) -> bool
+{
+	var index: usize = 0
+	while index < left.byteLength && index < right.byteLength && left[index] == right[index]
+		index += 1
+
+	if index == right.byteLength
+		ret false
+
+	ret index == left.byteLength || left[index] < right[index]
+}
+
+nameOfKind: fun(kind: EntryKind) -> str => match kind
+{
+	file => "file"
+	directory => "directory"
+	symbolicLink => "link"
+	other => "other"
+}
+
+showWalk: fun(root: Path, order: WalkOrder) -> Result[IoError]
+{
+	var skipped: usize = 0
+	for _ in root.components
+		skipped += 1
+
+	var lines = Lines(List[String]())
+	for item in walk(root, order)?
+	{
+		val entry = item?
+		var relative = StringBuffer()
+		for part, i in entry.path.components
+			if i >= skipped && part is normal(val name)
+				relative.add("/{name}")
+
+		lines.add(format("{str(String(relative))} {entry.name} {nameOfKind(entry.kind)} {entry.depth}"))
+	}
+
+	lines.print()
+	ret ok
+}
+
+keepShallow: fun(entry: WalkEntry) -> bool => entry.name != Path("inner")
+
+run: fun(root: Path) -> Result[IoError]
+{
+	createDirectories(root.join("outer/inner/empty"))?
+	writeText(root.join("top.txt"), str("top"))?
+	writeText(root.join("outer/middle.txt"), str("middle"))?
+	writeText(root.join("outer/inner/ünï 🦄.txt"), str("deep"))?
+
+	printLine("entries")
+	var lines = Lines(List[String]())
+	for item in entries(root)?
+	{
+		val entry = item?
+		lines.add(format("{entry.name} {nameOfKind(entry.kind)}"))
+	}
+
+	lines.print()
+
+	printLine("empty")
+	for _ in entries(root.join("outer/inner/empty"))?
+		printLine("  unexpected")
+
+	printLine("walk")
+	showWalk(root, parentsFirst)?
+
+	var position: usize = 0
+	var parentsBefore = true
+	var outerAt: usize = 0
+	for item in walk(root)?
+	{
+		val entry = item?
+		position += 1
+		if entry.name == Path("outer")
+			outerAt = position
+		else if entry.depth > 1 && outerAt == 0
+			parentsBefore = false
+	}
+
+	printLine("parents first {parentsBefore}, {position} entries")
+
+	position = 0
+	outerAt = 0
+	var last: usize = 0
+	for item in walk(root, childrenFirst)?
+	{
+		val entry = item?
+		position += 1
+		if entry.name == Path("outer")
+			outerAt = position
+		else if entry.depth > 1
+			last = position
+	}
+
+	printLine("children first {outerAt > last}, {position} entries")
+
+	var kept: usize = 0
+	for _ in walk(root, keepShallow)?
+		kept += 1
+
+	printLine("without inner {kept}")
+
+	val many = root.join("many")
+	createDirectory(many)?
+	for i in 0..700
+		writeText(Path(many).join(str(format("file with a longer name {i}"))), str(""))?
+
+	var count: usize = 0
+	for _ in entries(many)?
+		count += 1
+
+	printLine("many {count}")
+
+	show("missing", entries(root.join("missing")))
+	show("file", entries(root.join("top.txt")))
+	show("walk missing", walk(root.join("missing")))
+	ret ok
+}
+
+main: fun
+{
+	var random = SysRng()
+	val temp = tempDirectory().unwrap()
+	val name = format("celvi-listings-{random.nextU64()}")
+	val root = Path(temp).join(str(name))
+	createDirectory(root).unwrap()
+	show("finished", run(root))
+	show("removed", removeDirectory(root, true))
+}

@@ -1,0 +1,113 @@
+﻿mod std.fs
+
+use when windows
+
+use std.Result
+use std.containers.List
+use std.io.IoError
+use std.mem.Alloc
+use std.path.[Path, PathBuffer]
+use std.process.environmentValue
+
+pvt ext
+{
+	GetFinalPathNameByHandleW: fun(file: ptr, path: ptr[u16], length: u32, flags: u32) -> u32
+	GetTempPath2W: fun(length: u32, buffer: ptr[u16]) -> u32
+	GetModuleFileNameW: fun(module: ptr, path: ptr[u16], size: u32) -> u32
+}
+
+pvt ext("userenv")
+{
+	GetUserProfileDirectoryW: fun(token: ptr, directory: ptr[u16], size: ptr[u32]) -> i32
+}
+
+startLength: pvt const usize = 512
+longestTempPath: pvt const usize = 261
+currentUser: pvt const usize = ~3
+volumeNameDos: pvt const u32 = 0x0
+volumeNameGuid: pvt const u32 = 0x1
+
+nativeCanonical: mod fun(path: Path, alloc: Alloc) -> Result[PathBuffer, IoError]
+{
+	val handle = openExisting(path, Access.readAttributes)?
+	var found = finalPath(handle.value, volumeNameDos)
+	val hasNoDrive = found is err(val error) && error.code == pathNotFound
+	if hasNoDrive
+		found = finalPath(handle.value, volumeNameGuid)
+	
+	var units = found?
+	ret ok(pathFromWide(shortened(units), alloc))
+}
+
+finalPath: pvt fun(handle: ptr, flags: u32) -> Result[List[u16], IoError]
+{
+	var capacity = startLength
+	loop
+	{
+		var units = wideBuffer(capacity)
+		val length = usize(GetFinalPathNameByHandleW(handle, @units[0], u32(capacity), flags))
+		if length == 0
+			ret err(lastError())
+		
+		if length < capacity
+		{
+			units.truncate(length)
+			ret ok(units)
+		}
+		
+		capacity = length
+	}
+}
+
+nativeTempDirectory: mod fun -> Result[PathBuffer, IoError]
+{
+	var units = wideBuffer(longestTempPath + 1)
+	val length = usize(GetTempPath2W(u32(units.count), @units[0]))
+	if length == 0
+		ret err(lastError())
+	
+	units.truncate(length)
+	ret ok(pathFromWide(units, Alloc()))
+}
+
+nativeHomeDirectory: mod fun -> Result[PathBuffer, IoError]
+{
+	val profile = environmentValue("USERPROFILE").valueOr(PathBuffer())
+	if !Path(profile).isEmpty
+		ret ok(profile)
+	
+	var size = u32(startLength)
+	loop
+	{
+		var units = wideBuffer(usize(size))
+		if GetUserProfileDirectoryW(ptr(currentUser), @units[0], @size) != 0
+		{
+			units.truncate(usize(size) - 1)
+			ret ok(pathFromWide(units, Alloc()))
+		}
+		
+		val error = lastError()
+		if error.code != insufficientBuffer
+			ret err(error)
+	}
+}
+
+nativeExecutablePath: mod fun -> Result[PathBuffer, IoError]
+{
+	var capacity = startLength
+	loop
+	{
+		var units = wideBuffer(capacity)
+		val length = usize(GetModuleFileNameW(null, @units[0], u32(capacity)))
+		if length == 0
+			ret err(lastError())
+		
+		if length < capacity
+		{
+			units.truncate(length)
+			ret ok(pathFromWide(units, Alloc()))
+		}
+		
+		capacity *= 2
+	}
+}

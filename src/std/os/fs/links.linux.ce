@@ -1,0 +1,75 @@
+﻿mod std.fs
+
+use when linux
+
+use std.[Result, View]
+use std.containers.List
+use std.io.IoError
+use std.mem.Alloc
+use std.path.[Path, PathBuffer]
+
+pvt ext
+{
+	symlink: fun(target: imm[u8], link: imm[u8]) -> i32
+	createSecondName: ext("link") fun(target: imm[u8], link: imm[u8]) -> i32
+	readlink: fun(path: imm[u8], buffer: ptr[u8], size: usize) -> isize
+}
+
+startLength: pvt const usize = 256
+
+nativeCreateLink: mod fun(target: Path, link: Path) -> Result[IoError]
+{
+	val targetText = zeroTerminated(target)?
+	val linkText = zeroTerminated(link)?
+	if symlink(@targetText[0], @linkText[0]) != 0
+		ret err(lastError())
+	
+	ret ok
+}
+
+nativeCreateHardLink: mod fun(target: Path, link: Path) -> Result[IoError]
+{
+	val targetText = zeroTerminated(target)?
+	val linkText = zeroTerminated(link)?
+	if createSecondName(@targetText[0], @linkText[0]) == 0
+		ret ok
+	
+	val error = lastError()
+	if error.code == notPermitted && linkStatusOf(target) is ok(val status) && status.isDirectory
+		ret err(IoError(isDirectory, error.code))
+	
+	ret err(error)
+}
+
+nativeReadLink: mod fun(path: Path, alloc: Alloc) -> Result[PathBuffer, IoError]
+{
+	val target = linkTarget(path)?
+	ret ok(PathBuffer(Path(View[u8](target)), alloc))
+}
+
+nativeCopyLink: mod fun(from: Path, to: Path) -> Result[IoError]
+{
+	val target = linkTarget(from)?
+	ret nativeCreateLink(Path(View[u8](target)), to)
+}
+
+linkTarget: mod fun(path: Path) -> Result[List[u8], IoError]
+{
+	val text = zeroTerminated(path)?
+	var capacity = startLength
+	loop
+	{
+		var bytes = byteBuffer(capacity)
+		val length = readlink(@text[0], @bytes[0], capacity)
+		if length < 0
+			ret err(lastError())
+		
+		if usize(length) < capacity
+		{
+			bytes.truncate(usize(length))
+			ret ok(bytes)
+		}
+		
+		capacity *= 2
+	}
+}

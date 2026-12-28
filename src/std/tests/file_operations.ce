@@ -1,0 +1,132 @@
+﻿mod test
+
+use std.Result
+use std.fmt.format
+use std.fs.[copy, createDirectories, createDirectory, exists, metadata, move, remove, removeDirectory, setAttributes, tempDirectory, writeText]
+use std.io.[IoError, printLine]
+use std.path.Path
+use std.random.SysRng
+
+describe: fun(error: IoError) -> str => match error.kind
+{
+	other => "other"
+	notFound => "notFound"
+	permissionDenied => "permissionDenied"
+	isDirectory => "isDirectory"
+	invalidInput => "invalidInput"
+	invalidData => "invalidData"
+	alreadyExists => "alreadyExists"
+	storageFull => "storageFull"
+	unexpectedEnd => "unexpectedEnd"
+	crossesDevices => "crossesDevices"
+	directoryNotEmpty => "directoryNotEmpty"
+	notADirectory => "notADirectory"
+	linkLoop => "linkLoop"
+	closedPipe => "closedPipe"
+}
+
+show: fun(what: str, result: Result[IoError])
+{
+	if result is err(val error)
+		printLine("{what}: {describe(error)}")
+	else
+		printLine("{what}: ok")
+}
+
+show[T]: fun(what: str, result: Result[T, IoError])
+{
+	if result is err(val error)
+		printLine("{what}: {describe(error)}")
+	else
+		printLine("{what}: ok")
+}
+
+setReadOnly: fun(path: Path, value: bool) -> Result[IoError]
+{
+	var attributes = metadata(path)?.attributes
+	attributes.readOnly = value
+	ret setAttributes(path, attributes)
+}
+
+run: fun(root: Path) -> Result[IoError]
+{
+	val a = root.join("a")
+	val b = root.join("b")
+	val c = root.join("c")
+	val directory = root.join("directory")
+	val missing = root.join("missing")
+	val inMissing = root.join("missing/file")
+	writeText(a, str("abc"))?
+	writeText(b, str("b"))?
+	createDirectory(directory)?
+
+	val found = metadata(a)?
+	printLine("file {found.kind is file} {found.size}, directory {metadata(directory)?.kind is directory} {metadata(directory)?.size}")
+	show("metadata missing", metadata(missing))
+	show("metadata in file", metadata(root.join("a/inside")))
+	show("empty path", metadata(""))
+	show("zero in path", metadata("a\0b"))
+	show("attributes missing", setAttributes(missing, found.attributes))
+
+	show("copy", copy(a, c))
+	printLine("copied {metadata(c)?.size}")
+	show("copy onto existing", copy(a, b))
+	show("copy replacing", copy(a, b, true))
+	printLine("replaced {metadata(b)?.size}")
+	show("copy onto itself", copy(a, a, true))
+	show("copy missing", copy(missing, c, true))
+	show("copy into missing", copy(a, inMissing))
+	show("copy directory", copy(directory, missing))
+	show("copy onto directory", copy(a, directory, true))
+	setReadOnly(a, true)?
+	copy(a, root.join("read-only"))?
+	printLine("copied read-only {metadata(root.join("read-only"))?.attributes.readOnly}")
+	setReadOnly(a, false)?
+
+	show("move onto existing", move(a, b))
+	setReadOnly(b, true)?
+	show("move onto read-only", move(a, b, true))
+	printLine("moved {exists(a)} {metadata(b)?.size}")
+	show("move onto itself", move(c, c))
+	show("move onto itself, replacing", move(c, c, true))
+	show("move missing", move(missing, a))
+	show("move into missing", move(c, inMissing))
+	show("move onto directory", move(c, directory, true))
+	show("move directory", move(directory, root.join("moved")))
+	show("move into itself", move(root.join("moved"), root.join("moved/inner")))
+	printLine("directory moved {exists(directory)} {exists(root.join("moved"))}")
+
+	show("remove directory as file", remove(root.join("moved")))
+	show("remove file as directory", removeDirectory(c))
+	show("remove missing", remove(missing))
+	show("remove missing directory", removeDirectory(missing))
+	setReadOnly(c, true)?
+	show("remove read-only", remove(c))
+	printLine("still there {exists(c)}")
+
+	show("create existing directory", createDirectory(root.join("moved")))
+	show("create onto file", createDirectory(b))
+	show("create in missing", createDirectory(inMissing))
+	show("create all", createDirectories(root.join("moved/x/y/z")))
+	show("create all again", createDirectories(root.join("moved/x/y/z")))
+	show("create all below a file", createDirectories(root.join("read-only/x")))
+	show("remove full directory", removeDirectory(root.join("moved")))
+	setReadOnly(root.join("read-only"), false)?
+	move(root.join("read-only"), root.join("moved/x/file"))?
+	setReadOnly(root.join("moved/x/file"), true)?
+	show("remove everything", removeDirectory(root.join("moved"), true))
+	show("remove everything of a file", removeDirectory(b, true))
+	show("remove everything missing", removeDirectory(missing, true))
+	ret ok
+}
+
+main: fun
+{
+	var random = SysRng()
+	val temp = tempDirectory().unwrap()
+	val name = format("celvi-operations-{random.nextU64()}")
+	val root = Path(temp).join(str(name))
+	createDirectory(root).unwrap()
+	show("finished", run(root))
+	show("removed", removeDirectory(root, true))
+}

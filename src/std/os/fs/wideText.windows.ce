@@ -1,0 +1,167 @@
+﻿mod std.fs
+
+use when windows
+
+use std.[Result, View]
+use std.containers.List
+use std.io.IoError
+use std.mem.Alloc
+use std.path.[Path, PathBuffer]
+
+wideText: fun(path: Path) -> Result[List[u16], IoError]
+{
+	val bytes = path.bytes
+	var units = List[u16]()
+	units.reserve(bytes.length + 1)
+	
+	var index: usize = 0
+	while index < bytes.length
+	{
+		val decoded = decodeAt(bytes, index)
+		if decoded.length == 0
+			ret err(IoError(invalidInput, invalidName))
+		
+		index += decoded.length
+		if decoded.code < 0x10000
+		{
+			units.add(u16(decoded.code))
+			cont
+		}
+		
+		val value = decoded.code - 0x10000
+		units.add(u16(0xD800 | (value >> 10)))
+		units.add(u16(0xDC00 | (value & 0x3FF)))
+	}
+	
+	units.add(0)
+	ret ok(units)
+}
+
+wideBuffer: mod fun(length: usize) -> List[u16]
+{
+	var units = List[u16]()
+	units.reserve(length)
+	for _ in 0..length
+		units.add(0)
+	
+	ret units
+}
+
+pathFromWide: fun(units: View[u16], alloc: Alloc) -> PathBuffer
+{
+	val bytes = bytesFrom(units)
+	ret PathBuffer(Path(View[u8](bytes)), alloc)
+}
+
+bytesFrom: mod fun(units: View[u16]) -> List[u8]
+{
+	var bytes = List[u8]()
+	var index: usize = 0
+	while index < units.length
+	{
+		var code = u32(units[index])
+		index += 1
+		if 0xD800 <= code <= 0xDBFF && index < units.length && 0xDC00 <= units[index] <= 0xDFFF
+		{
+			code = 0x10000 + ((code - 0xD800) << 10) + (u32(units[index]) - 0xDC00)
+			index += 1
+		}
+		
+		match code
+		{
+			<= 0x7F => bytes.add(u8(code))
+			<= 0x7FF =>
+			{
+				bytes.add(u8(0xC0 | (code >> 6)))
+				bytes.add(u8(0x80 | (code & 0x3F)))
+			}
+			<= 0xFFFF =>
+			{
+				bytes.add(u8(0xE0 | (code >> 12)))
+				bytes.add(u8(0x80 | ((code >> 6) & 0x3F)))
+				bytes.add(u8(0x80 | (code & 0x3F)))
+			}
+			else =>
+			{
+				bytes.add(u8(0xF0 | (code >> 18)))
+				bytes.add(u8(0x80 | ((code >> 12) & 0x3F)))
+				bytes.add(u8(0x80 | ((code >> 6) & 0x3F)))
+				bytes.add(u8(0x80 | (code & 0x3F)))
+			}
+		}
+	}
+	
+	ret bytes
+}
+
+Decoded: pvt rec
+{
+	code: u32
+	length: usize
+}
+
+decodeAt: pvt fun(bytes: View[u8], index: usize) -> Decoded
+{
+	val first = bytes[index]
+	if first == 0
+		ret Decoded(0, 0)
+	
+	if first <= 0x7F
+		ret Decoded(u32(first), 1)
+	
+	var length: usize = 0
+	var code: u32 = 0
+	var lowest: u8 = 0x80
+	var highest: u8 = 0xBF
+	match first
+	{
+		0xC2..=0xDF =>
+		{
+			length = 2
+			code = u32(first & 0x1F)
+		}
+		0xE0 =>
+		{
+			length = 3
+			lowest = 0xA0
+		}
+		0xE1..=0xEF =>
+		{
+			length = 3
+			code = u32(first & 0x0F)
+		}
+		0xF0 =>
+		{
+			length = 4
+			lowest = 0x90
+		}
+		0xF1..=0xF3 =>
+		{
+			length = 4
+			code = u32(first & 0x07)
+		}
+		0xF4 =>
+		{
+			length = 4
+			code = 0x4
+			highest = 0x8F
+		}
+		else => ret Decoded(0, 0)
+	}
+	
+	if index + length > bytes.length
+		ret Decoded(0, 0)
+	
+	for i in 1..length
+	{
+		val next = bytes[index + i]
+		if !(lowest <= next <= highest)
+			ret Decoded(0, 0)
+		
+		code = (code << 6) | u32(next & 0x3F)
+		lowest = 0x80
+		highest = 0xBF
+	}
+	
+	ret Decoded(code, length)
+}

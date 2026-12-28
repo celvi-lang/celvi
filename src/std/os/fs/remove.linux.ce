@@ -1,0 +1,35 @@
+﻿mod std.fs
+
+use when linux
+
+use std.Result
+use std.io.IoError
+use std.path.Path
+
+pvt ext
+{
+	unlink: fun(path: imm[u8]) -> i32
+	rmdir: fun(path: imm[u8]) -> i32
+}
+
+nativeRemove: mod fun(path: Path) -> Result[IoError]
+{
+	val text = zeroTerminated(path)?
+	if unlink(@text[0]) != 0
+		ret err(lastError())
+	
+	ret ok
+}
+
+nativeRemoveDirectory: mod fun(path: Path) -> Result[IoError]
+{
+	val text = zeroTerminated(path)?
+	if rmdir(@text[0]) == 0
+		ret ok
+	
+	val error = lastError()
+	if error.code == notDirectory && linkStatusOf(path) is ok(_)
+		ret err(IoError(notADirectory, error.code))
+	
+	ret err(error)
+}

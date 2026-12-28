@@ -1,0 +1,176 @@
+﻿mod std.fs
+
+use when linux
+
+use std.Result
+use std.io.IoError
+use std.path.Path
+use std.text.untilZero
+
+pvt ext
+{
+	openat: fun(directory: i32, name: imm[u8], flags: i32, ...) -> i32
+	unlinkat: fun(directory: i32, name: imm[u8], flags: i32) -> i32
+	fdopendir: fun(file: i32) -> ptr
+	readdir: fun(stream: ptr) -> ptr[DirectoryEntry]
+	dirfd: fun(stream: ptr) -> i32
+	closedir: fun(stream: ptr) -> i32
+	close: fun(file: i32) -> i32
+}
+
+DirectoryEntry: pvt rec
+{
+	inode: u64
+	offset: i64
+	length: u16
+	kind: u8
+	name: array[u8, 256]
+}
+
+currentDirectory: pvt const i32 = -100
+directoryFlag: pvt const i32 = 0x10000
+noFollowFlag: pvt const i32 = 0x20000
+removeDirectoryFlag: pvt const i32 = 0x200
+unknownEntry: pvt const u8 = 0
+directoryEntry: pvt const u8 = 4
+regularEntry: pvt const u8 = 8
+linkEntry: pvt const u8 = 10
+
+NativeListing: mod own rec
+{
+	stream: pvt ptr
+	current: pvt ptr[DirectoryEntry]
+	kind: EntryKind
+	
+	new: op(stream: ptr)
+	{
+		self.stream = stream
+		self.current = null
+		self.kind = EntryKind.other
+	}
+	
+	drop: op
+	{
+		closedir(self.stream)
+	}
+	
+	name: get(self) -> Path => Path(untilZero(self.nameStart()))
+	nameStart: pvt fun(self) -> ptr[u8] => @self.current.name[0]
+	
+	open: fun(path: Path) -> Result[NativeListing, IoError]
+	{
+		val text = zeroTerminated(path)?
+		val opened = openDirectory(currentDirectory, @text[0], readOnly | directoryFlag | closeOnExec)
+		if opened is err(val error) && error.code == notDirectory && statusIn(currentDirectory, @text[0]) is ok(_)
+			ret err(IoError(notADirectory, error.code))
+		
+		val descriptor = opened?
+		ret listingOf(descriptor)
+	}
+	
+	openUnlessLink: fun(path: Path) -> Result[NativeListing, IoError]
+	{
+		val text = zeroTerminated(path)?
+		ret openWithoutFollowing(currentDirectory, @text[0])
+	}
+	
+	openChild: fun(self) -> Result[NativeListing, IoError] =>
+		openWithoutFollowing(dirfd(self.stream), self.nameStart())
+	
+	next: fun(mut self) -> Result[bool, IoError]
+	{
+		loop
+		{
+			clearError()
+			val entry = readdir(self.stream)
+			if entry == null
+				ret atEnd()
+			
+			self.current = entry
+			if isDots(self.name)
+				cont
+			
+			self.kind = self.kindOfCurrent()
+			ret ok(true)
+		}
+	}
+	
+	kindOfCurrent: pvt fun(self) -> EntryKind
+	{
+		if self.current.kind != unknownEntry
+			ret kindFrom(self.current.kind)
+		
+		if statusIn(dirfd(self.stream), self.nameStart()) is ok(val status)
+			ret kindOf(status)
+		
+		ret other
+	}
+	
+	removeCurrent: fun(self) -> Result[IoError]
+	{
+		var flags: i32 = 0
+		if self.kind is directory
+			flags = removeDirectoryFlag
+		
+		if unlinkat(dirfd(self.stream), self.nameStart(), flags) != 0
+			ret err(lastError())
+		
+		ret ok
+	}
+}
+
+atEnd: pvt fun -> Result[bool, IoError]
+{
+	val error = lastError()
+	if error.code != 0
+		ret err(error)
+	
+	ret ok(false)
+}
+
+isDots: pvt fun(name: Path) -> bool => name == Path(".") || name == Path("..")
+
+kindFrom: pvt fun(kind: u8) -> EntryKind => match kind
+{
+	regularEntry => EntryKind.file
+	directoryEntry => EntryKind.directory
+	linkEntry => EntryKind.symbolicLink
+	else => EntryKind.other
+}
+
+openWithoutFollowing: pvt fun(directory: i32, name: imm[u8]) -> Result[NativeListing, IoError]
+{
+	val opened = openDirectory(directory, name, readOnly | directoryFlag | noFollowFlag | closeOnExec)
+	if opened is err(val error) && isLinkOrFile(error.code) && statusIn(directory, name) is ok(_)
+		ret err(IoError(notADirectory, error.code))
+	
+	val descriptor = opened?
+	ret listingOf(descriptor)
+}
+
+isLinkOrFile: pvt fun(code: u32) -> bool => code == notDirectory || code == tooManyLinks
+
+openDirectory: pvt fun(directory: i32, name: imm[u8], flags: i32) -> Result[i32, IoError]
+{
+	loop
+	{
+		val descriptor = openat(directory, name, flags)
+		if descriptor >= 0
+			ret ok(descriptor)
+		
+		val error = lastError()
+		if error.code != interrupted
+			ret err(error)
+	}
+}
+
+listingOf: pvt fun(descriptor: i32) -> Result[NativeListing, IoError]
+{
+	val stream = fdopendir(descriptor)
+	if stream != null
+		ret ok(NativeListing(stream))
+	
+	val error = lastError()
+	close(descriptor)
+	ret err(error)
+}

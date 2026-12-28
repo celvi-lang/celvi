@@ -1,0 +1,111 @@
+﻿mod test
+
+use std.[Result, View]
+use std.fmt.format
+use std.fs.[File, FileAccess, FileMode, appendBytes, createDirectory, readBytes, removeDirectory, tempDirectory, writeText]
+use std.io.[IoError, SeekFrom, printLine]
+use std.path.Path
+use std.random.SysRng
+
+describe: fun(error: IoError) -> str => match error.kind
+{
+	other => "other"
+	notFound => "notFound"
+	permissionDenied => "permissionDenied"
+	isDirectory => "isDirectory"
+	invalidInput => "invalidInput"
+	invalidData => "invalidData"
+	alreadyExists => "alreadyExists"
+	storageFull => "storageFull"
+	unexpectedEnd => "unexpectedEnd"
+	crossesDevices => "crossesDevices"
+	directoryNotEmpty => "directoryNotEmpty"
+	notADirectory => "notADirectory"
+	linkLoop => "linkLoop"
+	closedPipe => "closedPipe"
+}
+
+show: fun(what: str, result: Result[IoError])
+{
+	if result is err(val error)
+		printLine("{what}: {describe(error)}")
+	else
+		printLine("{what}: ok")
+}
+
+show[T]: fun(what: str, result: Result[T, IoError])
+{
+	if result is err(val error)
+		printLine("{what}: {describe(error)}")
+	else
+		printLine("{what}: ok")
+}
+
+showFile: fun(what: str, path: Path)
+{
+	val bytes = readBytes(path).unwrap()
+	val view: View[u8] = bytes
+	printLine("{what}: [{str(view.data, view.length)}]")
+}
+
+run: fun(root: Path) -> Result[IoError]
+{
+	val file = root.join("file")
+	val missing = root.join("missing")
+	val inMissing = root.join("missing/file")
+	writeText(file, str("0123456789"))?
+
+	show("open missing", File.open(missing))
+	show("open in missing", File.open(inMissing, FileMode.create, FileAccess.write))
+	show("open directory", File.open(root))
+	show("write directory", File.open(root, FileMode.open, FileAccess.write))
+	show("create without writing", File.open(missing, FileMode.create))
+	show("createNew existing", File.open(file, FileMode.createNew, FileAccess.write))
+	show("truncate missing", File.open(missing, FileMode.truncate, FileAccess.write))
+	show("empty path", File.open(""))
+	show("zero in path", File.open("a\0b"))
+
+	var both = File.open(file, FileMode.open, FileAccess.readWrite)?
+	printLine("size {both.size()?}, metadata size {both.metadata()?.size}")
+	printLine("start {both.seek(SeekFrom.start(8))?}, back {both.seek(SeekFrom.current(-3))?}, end {both.seek(SeekFrom.end(-1))?}")
+	show("before the start", both.seek(SeekFrom.current(-100)))
+	both.seek(SeekFrom.start(2))?
+	both.writeAll(View[u8]("ab".data, 2))?
+	var buffer: array[u8, 4]
+	val count = both.read(buffer)?
+	printLine("read {count} [{str(@buffer, count)}]")
+	both.resize(6)?
+	both.sync()?
+	showFile("shortened", file)
+	both.resize(8)?
+	printLine("size {both.size()?}")
+
+	var reader = File.open(file)?
+	show("write to reader", reader.write(View[u8]("x".data, 1)))
+	show("resize reader", reader.resize(1))
+	var writer = File.open(file, FileMode.create, FileAccess.write)?
+	show("read from writer", writer.read(buffer))
+	printLine("emptied {writer.size()?}")
+
+	val log = root.join("log")
+	appendBytes(log, View[u8]("one".data, 3))?
+	appendBytes(log, View[u8]("two".data, 3))?
+	showFile("appended", log)
+	var appending = File.open(log, FileMode.append, FileAccess.readWrite)?
+	appending.seek(SeekFrom.start(0))?
+	appending.writeAll(View[u8]("three".data, 5))?
+	showFile("still at the end", log)
+	show("resize appending", appending.resize(1))
+	ret ok
+}
+
+main: fun
+{
+	var random = SysRng()
+	val temp = tempDirectory().unwrap()
+	val name = format("celvi-access-{random.nextU64()}")
+	val root = Path(temp).join(str(name))
+	createDirectory(root).unwrap()
+	show("finished", run(root))
+	show("removed", removeDirectory(root, true))
+}

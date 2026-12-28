@@ -1,0 +1,59 @@
+﻿mod std.fs
+
+use when windows
+
+use std.Result
+use std.io.IoError
+use std.path.Path
+
+pvt ext
+{
+	GetFileInformationByHandleEx: fun(file: ptr, kind: u32, information: ptr, size: u32) -> i32
+}
+
+AttributeTag: pvt rec
+{
+	attributes: u32
+	tag: u32
+}
+
+attributeTagInfo: pvt const u32 = 9
+nameSurrogateTag: mod const u32 = 0x20000000
+
+nativeMetadata: mod fun(path: Path) -> Result[Metadata, IoError]
+{
+	val handle = openExisting(path, Access.readAttributes)?
+	ret metadataOf(handle.value)
+}
+
+nativeLinkMetadata: mod fun(path: Path) -> Result[Metadata, IoError]
+{
+	val handle = openWithoutFollowing(path, Access.readAttributes)?
+	val found = metadataOf(handle.value)?
+	if !found.attributes.isReparsePoint || !isLink(handle.value)?
+		ret ok(found)
+	
+	ret ok(Metadata(symbolicLink, 0, found.attributes, found.device, found.node))
+}
+
+metadataOf: mod fun(handle: ptr) -> Result[Metadata, IoError]
+{
+	val information = informationOf(handle)?
+	val attributes = Attributes(information.attributes)
+	val device = u64(information.volumeSerial)
+	val node = u64(information.indexHigh) << 32 | u64(information.indexLow)
+	if attributes.isDirectory
+		ret ok(Metadata(directory, 0, attributes, device, node))
+	
+	val size = u64(information.sizeHigh) << 32 | u64(information.sizeLow)
+	ret ok(Metadata(file, size, attributes, device, node))
+}
+
+isLink: pvt fun(handle: ptr) -> Result[bool, IoError]
+{
+	var found: AttributeTag
+	if GetFileInformationByHandleEx(handle, attributeTagInfo, @found, u32(sizeOf(found))) == 0
+		ret err(lastError())
+	
+	ret ok((found.tag & nameSurrogateTag) != 0)
+}

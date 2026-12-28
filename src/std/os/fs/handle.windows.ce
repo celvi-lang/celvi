@@ -1,0 +1,127 @@
+﻿mod std.fs
+
+use when windows
+
+use std.Result
+use std.io.IoError
+use std.mem.BitSet
+use std.path.Path
+
+pvt ext
+{
+	// https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew
+	CreateFileW: fun(path: imm[u16], access: Access, share: Share, security: ptr, disposition: Disposition,
+		flags: Flags, template: ptr) -> ptr
+	
+	GetFileInformationByHandle: fun(file: ptr, information: ptr[FileInformation]) -> i32
+	CloseHandle: fun(handle: ptr) -> i32
+}
+
+Access: mod ext enum(u32) impl BitSet
+{
+	listDirectory = 0x00000001
+	appendData = 0x00000004
+	writeExtendedAttributes = 0x00000010
+	readAttributes = 0x00000080
+	writeAttributes = 0x00000100
+	delete = 0x00010000
+	readControl = 0x00020000
+	synchronize = 0x00100000
+	genericAll = 0x10000000
+	genericExecute = 0x20000000
+	genericWrite = 0x40000000
+	genericRead = 0x80000000
+}
+
+Share: mod ext enum(u32) impl BitSet
+{
+	none = 0x00000000
+	read = 0x00000001
+	write = 0x00000002
+	delete = 0x00000004
+}
+
+Disposition: mod ext enum(u32)
+{
+	createNew = 1
+	createAlways = 2
+	openExisting = 3
+	openAlways = 4
+	truncateExisting = 5
+}
+
+Flags: mod ext enum(u32) impl BitSet
+{
+	// Attributes
+	readonly = 0x0001
+	hidden = 0x0002
+	system = 0x0004
+	archive = 0x0020
+	normal = 0x0080
+	temporary = 0x0100
+	offline = 0x1000
+	encrypted = 0x4000
+	
+	// Flags
+	openNoRecall = 0x00100000
+	openReparsePoint = 0x00200000
+	sessionAware = 0x00800000
+	posixSemantics = 0x01000000
+	backupSemantics = 0x02000000
+	deleteOnClose = 0x04000000
+	sequentialScan = 0x08000000
+	randomAccess = 0x10000000
+	noBuffering = 0x20000000
+	overlapped = 0x40000000
+	writeThrough = 0x80000000
+}
+
+FileInformation: mod rec
+{
+	attributes: u32
+	created: array[u32, 2]
+	accessed: array[u32, 2]
+	written: array[u32, 2]
+	volumeSerial: u32
+	sizeHigh: u32
+	sizeLow: u32
+	links: u32
+	indexHigh: u32
+	indexLow: u32
+}
+
+FileHandle: own rec
+{
+	value: ptr
+	
+	drop: op
+	{
+		CloseHandle(self.value)
+	}
+}
+
+openHandle: mod fun(path: Path, access: Access, disposition: Disposition, flags: Flags) -> Result[FileHandle, IoError]
+{
+	val text = wideText(path)?
+	val share = Share.read | Share.write | Share.delete
+	val handle = CreateFileW(@text[0], access, share, null, disposition, flags, null)
+	if handle == ptr(usize.maxValue)
+		ret err(lastError())
+	
+	ret ok(FileHandle(handle))
+}
+
+openExisting: mod fun(path: Path, access: Access) -> Result[FileHandle, IoError] =>
+	openHandle(path, access, Disposition.openExisting, Flags.backupSemantics)
+
+openWithoutFollowing: mod fun(path: Path, access: Access) -> Result[FileHandle, IoError] =>
+	openHandle(path, access, Disposition.openExisting, Flags.backupSemantics | Flags.openReparsePoint)
+
+informationOf: mod fun(handle: ptr) -> Result[FileInformation, IoError]
+{
+	var information: FileInformation
+	if GetFileInformationByHandle(handle, @information) == 0
+		ret err(lastError())
+	
+	ret ok(information)
+}

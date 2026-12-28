@@ -1,0 +1,49 @@
+﻿mod test
+
+use std.View
+use std.fs.[canonical, executablePath, exists, homeDirectory, tempDirectory]
+use std.io.printLine
+use std.path.Path
+use std.process.Command
+
+show: fun
+{
+	printLine("temp {tempDirectory().unwrap()}")
+	printLine("home {homeDirectory().unwrap()}")
+}
+
+main: fun(args: View[str])
+{
+	if args.length > 1
+	{
+		show()
+		ret
+	}
+
+	val program = executablePath().unwrap()
+	printLine("program {exists(program)} {Path(program).isAbsolute} {canonical(program).unwrap() == program}")
+	printLine("exist {exists(tempDirectory().unwrap())} {exists(homeDirectory().unwrap())}")
+
+	var changed = Command(program)
+	changed.add("show")
+	when windows
+	{
+		changed.setVariable("TMP", "C:\\some folder\\")
+		changed.setVariable("USERPROFILE", "C:\\Users\\ünï")
+	}
+	else
+	{
+		changed.setVariable("TMPDIR", "/some folder/")
+		changed.setVariable("HOME", "/home/ünï")
+	}
+
+	changed.run().unwrap()
+
+	var unset = Command(program)
+	unset.add("show")
+	unset.removeVariable("TMPDIR")
+	unset.setVariable("USERPROFILE", "")
+	unset.setVariable("HOME", "")
+	val result = unset.capture().unwrap()
+	printLine("without variables {result.exitCode}")
+}

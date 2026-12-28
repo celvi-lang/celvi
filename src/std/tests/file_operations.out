@@ -1,0 +1,47 @@
+file true 3, directory true 0
+metadata missing: notFound
+metadata in file: notFound
+empty path: notFound
+zero in path: invalidInput
+attributes missing: notFound
+copy: ok
+copied 3
+copy onto existing: alreadyExists
+copy replacing: ok
+replaced 3
+copy onto itself: invalidInput
+copy missing: notFound
+copy into missing: notFound
+copy directory: isDirectory
+copy onto directory: isDirectory
+copied read-only true
+move onto existing: alreadyExists
+move onto read-only: ok
+moved false 3
+move onto itself: ok
+move onto itself, replacing: ok
+move missing: notFound
+move into missing: notFound
+move onto directory: isDirectory
+move directory: ok
+move into itself: invalidInput
+directory moved false true
+remove directory as file: isDirectory
+remove file as directory: notADirectory
+remove missing: notFound
+remove missing directory: notFound
+remove read-only: ok
+still there false
+create existing directory: alreadyExists
+create onto file: alreadyExists
+create in missing: notFound
+create all: ok
+create all again: ok
+create all below a file: alreadyExists
+remove full directory: directoryNotEmpty
+remove everything: ok
+remove everything of a file: notADirectory
+remove everything missing: notFound
+finished: ok
+removed: ok
+[exit code 0]

@@ -1,0 +1,198 @@
+﻿mod std.fs
+
+use when linux
+
+use std.[Result, Span, View]
+use std.io.[IoError, SeekFrom]
+use std.path.Path
+
+pvt ext
+{
+	open: fun(path: imm[u8], flags: i32, ...) -> i32
+	readBytes: ext("read") fun(file: i32, buffer: ptr, count: usize) -> isize
+	writeBytes: ext("write") fun(file: i32, buffer: imm, count: usize) -> isize
+	lseek: fun(file: i32, offset: i64, origin: i32) -> i64
+	ftruncate: fun(file: i32, length: i64) -> i32
+	fsync: fun(file: i32) -> i32
+	close: fun(file: i32) -> i32
+}
+
+readOnly: mod const i32 = 0x0
+writeOnly: pvt const i32 = 0x1
+readWriteFlag: pvt const i32 = 0x2
+createFlag: pvt const i32 = 0x40
+exclusiveFlag: pvt const i32 = 0x80
+truncateFlag: pvt const i32 = 0x200
+appendFlag: pvt const i32 = 0x400
+closeOnExec: mod const i32 = 0x80000
+seekStart: pvt const i32 = 0
+seekCurrent: pvt const i32 = 1
+seekEnd: pvt const i32 = 2
+createPermissions: pvt const i32 = 0x1B6
+ownerFilePermissions: pvt const i32 = 0x180
+noPermissions: pvt const i32 = 0
+largestTransfer: pvt const usize = 0x7FFFF000
+
+NativeFile: own rec
+{
+	descriptor: i32
+	
+	drop: op
+	{
+		close(self.descriptor)
+	}
+	
+	open: fun(path: Path, mode: FileMode, access: FileAccess) -> Result[NativeFile, IoError]
+	{
+		val text = zeroTerminated(path)?
+		ret openFile(@text[0], flagsOf(mode, access), createPermissions)
+	}
+	
+	read: fun(self, buffer: Span[u8]) -> Result[usize, IoError]
+	{
+		var count = buffer.length
+		if count > largestTransfer
+			count = largestTransfer
+		
+		loop
+		{
+			val result = readBytes(self.descriptor, buffer.data, count)
+			if result >= 0
+				ret ok(usize(result))
+			
+			val error = lastError()
+			if error.code != interrupted
+				ret err(error)
+		}
+	}
+	
+	write: fun(self, data: View[u8]) -> Result[usize, IoError]
+	{
+		var count = data.length
+		if count > largestTransfer
+			count = largestTransfer
+		
+		loop
+		{
+			val result = writeBytes(self.descriptor, data.data, count)
+			if result >= 0
+				ret ok(usize(result))
+			
+			val error = lastError()
+			if error.code != interrupted
+				ret err(error)
+		}
+	}
+	
+	seek: fun(self, target: SeekFrom) -> Result[u64, IoError]
+	{
+		val distance = match target
+		{
+			start(val offset) => i64(offset)
+			current(val offset) => offset
+			end(val offset) => offset
+		}
+		
+		val origin = match target
+		{
+			start(_) => seekStart
+			current(_) => seekCurrent
+			end(_) => seekEnd
+		}
+		
+		val position = lseek(self.descriptor, distance, origin)
+		if position < 0
+			ret err(lastError())
+		
+		ret ok(u64(position))
+	}
+	
+	size: fun(self) -> Result[u64, IoError]
+	{
+		val status = openedStatus(self.descriptor)?
+		ret ok(u64(status.size))
+	}
+	
+	metadata: fun(self) -> Result[Metadata, IoError]
+	{
+		val status = openedStatus(self.descriptor)?
+		ret ok(metadataFrom(status))
+	}
+	
+	resize: fun(self, size: u64) -> Result[IoError]
+	{
+		while ftruncate(self.descriptor, i64(size)) != 0
+		{
+			val error = lastError()
+			if error.code != interrupted
+				ret err(error)
+		}
+		
+		ret ok
+	}
+	
+	sync: fun(self) -> Result[IoError]
+	{
+		while fsync(self.descriptor) != 0
+		{
+			val error = lastError()
+			if error.code != interrupted
+				ret err(error)
+		}
+		
+		ret ok
+	}
+}
+
+openToRead: mod fun(path: imm[u8]) -> Result[NativeFile, IoError] =>
+	openFile(path, readOnly | closeOnExec, noPermissions)
+
+createPrivate: mod fun(path: imm[u8]) -> Result[NativeFile, IoError] =>
+	openFile(path, writeOnly | createFlag | exclusiveFlag | closeOnExec, ownerFilePermissions)
+
+openOrCreatePrivate: mod fun(path: imm[u8]) -> Result[NativeFile, IoError] =>
+	openFile(path, writeOnly | createFlag | closeOnExec, ownerFilePermissions)
+
+openFile: pvt fun(path: imm[u8], flags: i32, permissions: i32) -> Result[NativeFile, IoError]
+{
+	loop
+	{
+		val descriptor = open(path, flags, permissions)
+		if descriptor >= 0
+			ret refuseDirectory(NativeFile(descriptor))
+		
+		val error = lastError()
+		if error.code != interrupted
+			ret err(error)
+	}
+}
+
+refuseDirectory: pvt fun(file: NativeFile) -> Result[NativeFile, IoError]
+{
+	if openedStatus(file.descriptor) is ok(val status) && status.isDirectory
+		ret err(IoError(isDirectory, isDirectoryError))
+	
+	ret ok(file)
+}
+
+flagsOf: pvt fun(mode: FileMode, access: FileAccess) -> i32
+{
+	var flags = closeOnExec | match access
+	{
+		read => readOnly
+		write => writeOnly
+		readWrite => readWriteFlag
+	}
+	
+	flags |= match mode
+	{
+		open => 0
+		openOrCreate => createFlag
+		create => createFlag | truncateFlag
+		createNew => createFlag | exclusiveFlag
+		truncate => truncateFlag
+		append => createFlag | appendFlag
+	}
+	
+	ret flags
+}

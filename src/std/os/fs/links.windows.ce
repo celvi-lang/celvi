@@ -1,0 +1,160 @@
+﻿mod std.fs
+
+use when windows
+
+use std.[Result, View]
+use std.containers.List
+use std.io.IoError
+use std.mem.Alloc
+use std.path.[Path, PathBuffer]
+
+pvt ext
+{
+	CreateHardLinkW: fun(link: imm[u16], existing: imm[u16], security: ptr) -> i32
+	CreateSymbolicLinkW: fun(link: imm[u16], target: imm[u16], flags: u32) -> u8
+	DeviceIoControl: fun(device: ptr, code: u32, input: imm, inputSize: u32, output: ptr, outputSize: u32,
+		returned: ptr[u32], overlapped: ptr) -> i32
+}
+
+LinkData: pvt rec
+{
+	tag: u32
+	length: u16
+	reserved: u16
+	targetOffset: u16
+	targetLength: u16
+	shownOffset: u16
+	shownLength: u16
+	text: array[u16, 8184]
+	
+	isSymbolicLink: get(self) -> bool => self.tag == symlinkTag
+	isJunction: get(self) -> bool => self.tag == junctionTag
+	isRelative: get(self) -> bool => self.isSymbolicLink && (self.text[0] & relativeLink) != 0
+	
+	target: get(self) -> View[u16] => self.textAt(self.targetOffset, self.targetLength)
+	shown: get(self) -> View[u16] => self.textAt(self.shownOffset, self.shownLength)
+	
+	textAt: pvt fun(self, offset: u16, length: u16) -> View[u16]
+	{
+		var start = usize(offset) / 2
+		if self.isSymbolicLink
+			start += symlinkFlagUnits
+		
+		ret View[u16](@self.text[start], usize(length) / 2)
+	}
+}
+
+getReparsePoint: pvt const u32 = 0x900A8
+setReparsePoint: pvt const u32 = 0x900A4
+junctionTag: pvt const u32 = 0xA0000003
+symlinkTag: pvt const u32 = 0xA000000C
+symlinkFlagUnits: pvt const usize = 2
+relativeLink: pvt const u16 = 0x1
+linkHeaderSize: pvt const u32 = 8
+directoryLink: pvt const u32 = 0x1
+allowUnprivilegedLink: pvt const u32 = 0x2
+
+nativeCreateLink: mod fun(target: Path, link: Path) -> Result[IoError]
+{
+	val targetText = wideText(target)?
+	val linkText = wideText(link)?
+	val base = link.parent.valueOr(Path(""))
+	var flags = allowUnprivilegedLink
+	if isDirectoryAt(base.join(target))
+		flags |= directoryLink
+	
+	if CreateSymbolicLinkW(@linkText[0], @targetText[0], flags) == 0
+		ret err(lastError())
+	
+	ret ok
+}
+
+nativeCreateHardLink: mod fun(target: Path, link: Path) -> Result[IoError]
+{
+	val targetText = wideText(target)?
+	val linkText = wideText(link)?
+	if CreateHardLinkW(@linkText[0], @targetText[0], null) != 0
+		ret ok
+	
+	val error = lastError()
+	if error.code == accessDenied && isDirectoryAt(target)
+		ret err(IoError(isDirectory, error.code))
+	
+	ret err(error)
+}
+
+nativeReadLink: mod fun(path: Path, alloc: Alloc) -> Result[PathBuffer, IoError]
+{
+	val data = readLinkData(path)?
+	if data.isRelative
+		ret ok(pathFromWide(data.target, alloc))
+	
+	var target = List[u16]()
+	target.addAll(data.target)
+	val hasNativePrefix = target.count >= 4 && target[0] == '\\'u16 && target[1] == '?'u16 && target[2] == '?'u16 &&
+		target[3] == '\\'u16
+	
+	if !hasNativePrefix
+		ret ok(pathFromWide(target, alloc))
+	
+	target[1] = '\\'u16
+	ret ok(pathFromWide(shortened(target), alloc))
+}
+
+nativeCopyLink: mod fun(from: Path, to: Path) -> Result[IoError]
+{
+	val data = readLinkData(from)?
+	if data.isJunction
+		ret createJunction(to, @data)
+	
+	var target = List[u16]()
+	target.addAll(data.shown)
+	if target.isEmpty
+		target.addAll(data.target)
+	
+	target.add(0)
+	var flags = allowUnprivilegedLink
+	if nativeLinkMetadata(from)?.attributes.isDirectory
+		flags |= directoryLink
+	
+	val link = wideText(to)?
+	if CreateSymbolicLinkW(@link[0], @target[0], flags) == 0
+		ret err(lastError())
+	
+	ret ok
+}
+
+createJunction: pvt fun(path: Path, data: imm[LinkData]) -> Result[IoError]
+{
+	nativeCreateDirectory(path)?
+	val result = writeLinkData(path, data)
+	if result is err(_)
+		nativeRemoveDirectory(path)
+	
+	ret result
+}
+
+readLinkData: pvt fun(path: Path) -> Result[LinkData, IoError]
+{
+	val handle = openWithoutFollowing(path, Access.readAttributes)?
+	var data: LinkData
+	var returned: u32
+	if DeviceIoControl(handle.value, getReparsePoint, null, 0, @data, u32(sizeOf(data)), @returned, null) == 0
+		ret err(lastError())
+	
+	if !data.isSymbolicLink && !data.isJunction
+		ret err(IoError(invalidInput, 0))
+	
+	ret ok(data)
+}
+
+writeLinkData: pvt fun(path: Path, data: imm[LinkData]) -> Result[IoError]
+{
+	val handle = openWithoutFollowing(path, Access.genericWrite)?
+	val size = u32(data.length) + linkHeaderSize
+	var returned: u32
+	if DeviceIoControl(handle.value, setReparsePoint, data, size, null, 0, @returned, null) == 0
+		ret err(lastError())
+	
+	ret ok
+}

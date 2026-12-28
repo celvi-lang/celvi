@@ -1,0 +1,169 @@
+﻿mod std.fs
+
+use when windows
+
+use std.[Result, View]
+use std.containers.List
+use std.io.IoError
+use std.path.Path
+
+pvt ext
+{
+	GetFileInformationByHandleEx: fun(file: ptr, kind: u32, information: ptr, size: u32) -> i32
+}
+
+DirectoryEntry: pvt rec
+{
+	next: u32
+	index: u32
+	created: i64
+	accessed: i64
+	written: i64
+	changed: i64
+	size: i64
+	allocated: i64
+	attributes: u32
+	nameSize: u32
+	tag: u32
+	name: array[u16, 1]
+	
+	units: get(self) -> View[u16] => View[u16](@self.name[0], usize(self.nameSize) / 2)
+}
+
+noMoreFiles: pvt const u32 = 18
+fullDirectoryInfo: pvt const u32 = 14
+bufferSize: pvt const usize = 16384
+
+NativeListing: mod own rec
+{
+	directory: FileHandle
+	buffer: List[u64]
+	offset: usize
+	hasEntry: bool
+	nameBytes: List[u8]
+	
+	new: op(directory: FileHandle)
+	{
+		self.directory = directory
+		self.buffer = List[u64]()
+		self.offset = 0
+		self.hasEntry = false
+		self.nameBytes = List[u8]()
+		
+		for _ in 0..bufferSize / 8
+			self.buffer.add(0)
+	}
+	
+	name: get(self) -> Path => Path(View[u8](self.nameBytes))
+	kind: get(self) -> EntryKind => kindOf(self.entry())
+	
+	open: fun(path: Path) -> Result[NativeListing, IoError]
+	{
+		val handle = openExisting(path, listingAccess())?
+		val information = informationOf(handle.value)?
+		if !Attributes(information.attributes).isDirectory
+			ret err(IoError(notADirectory, 0))
+		
+		ret ok(NativeListing(handle))
+	}
+	
+	openUnlessLink: fun(path: Path) -> Result[NativeListing, IoError]
+	{
+		val handle = openWithoutFollowing(path, listingAccess())?
+		ret listingOf(handle)
+	}
+	
+	openChild: fun(self) -> Result[NativeListing, IoError]
+	{
+		val handle = openDirectoryIn(self.directory.value, self.entry().units, listingAccess())?
+		ret listingOf(handle)
+	}
+	
+	next: fun(mut self) -> Result[bool, IoError]
+	{
+		while self.advance()?
+		{
+			val entry = self.entry()
+			if isDots(entry.units)
+				cont
+			
+			self.nameBytes = bytesFrom(entry.units)
+			ret ok(true)
+		}
+		
+		ret ok(false)
+	}
+	
+	advance: pvt fun(mut self) -> Result[bool, IoError]
+	{
+		if self.hasEntry && self.entry().next != 0
+		{
+			self.offset += usize(self.entry().next)
+			ret ok(true)
+		}
+		
+		self.offset = 0
+		self.hasEntry = self.fill()?
+		ret ok(self.hasEntry)
+	}
+	
+	fill: pvt fun(mut self) -> Result[bool, IoError]
+	{
+		if GetFileInformationByHandleEx(self.directory.value, fullDirectoryInfo, @self.buffer[0], u32(bufferSize)) != 0
+			ret ok(true)
+		
+		val error = lastError()
+		if error.code == noMoreFiles
+			ret ok(false)
+		
+		ret err(error)
+	}
+	
+	entry: pvt fun(self) -> imm[DirectoryEntry]
+	{
+		val start = imm[u8](@self.buffer[0])
+		ret imm[DirectoryEntry](start + self.offset)
+	}
+	
+	removeCurrent: fun(self) -> Result[IoError]
+	{
+		val handle = openEntryIn(self.directory.value, self.entry().units, deletingAccess())?
+		val information = informationOf(handle.value)?
+		ret deleteOpened(handle.value, Attributes(information.attributes))
+	}
+}
+
+listingAccess: pvt fun -> Access => Access.listDirectory | Access.readAttributes | Access.synchronize
+
+listingOf: pvt fun(handle: FileHandle) -> Result[NativeListing, IoError]
+{
+	val information = informationOf(handle.value)?
+	val attributes = Attributes(information.attributes)
+	if !attributes.isDirectory || attributes.isReparsePoint
+		ret err(IoError(notADirectory, 0))
+	
+	ret ok(NativeListing(handle))
+}
+
+isDots: pvt fun(name: View[u16]) -> bool
+{
+	for unit in name
+	{
+		if unit != '.'u16
+			ret false
+	}
+	
+	ret name.length <= 2
+}
+
+kindOf: pvt fun(entry: imm[DirectoryEntry]) -> EntryKind
+{
+	val attributes = Attributes(entry.attributes)
+	if attributes.isReparsePoint && (entry.tag & nameSurrogateTag) != 0
+		ret symbolicLink
+	
+	if attributes.isDirectory
+		ret directory
+	
+	ret file
+}

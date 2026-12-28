@@ -1,0 +1,21 @@
+entries
+  outer directory
+  top.txt file
+empty
+walk
+  /outer outer directory 1
+  /outer/inner inner directory 2
+  /outer/inner/empty empty directory 3
+  /outer/inner/ünï 🦄.txt ünï 🦄.txt file 3
+  /outer/middle.txt middle.txt file 2
+  /top.txt top.txt file 1
+parents first true, 6 entries
+children first true, 6 entries
+without inner 3
+many 700
+missing: notFound
+file: notADirectory
+walk missing: notFound
+finished: ok
+removed: ok
+[exit code 0]

@@ -1,0 +1,153 @@
+﻿mod std.fs
+
+use when linux
+
+use std.Result
+use std.io.IoError
+use std.path.Path
+
+pvt ext
+{
+	chmod: fun(path: imm[u8], mode: u32) -> i32
+}
+
+permissionBits: pvt const u32 = 0xFFF
+writePermissions: pvt const u32 = 0x92
+ownerReadBit: pvt const u32 = 0x100
+ownerWriteBit: pvt const u32 = 0x80
+ownerExecuteBit: pvt const u32 = 0x40
+groupReadBit: pvt const u32 = 0x20
+groupWriteBit: pvt const u32 = 0x10
+groupExecuteBit: pvt const u32 = 0x8
+othersReadBit: pvt const u32 = 0x4
+othersWriteBit: pvt const u32 = 0x2
+othersExecuteBit: pvt const u32 = 0x1
+setUserIdBit: pvt const u32 = 0x800
+setGroupIdBit: pvt const u32 = 0x400
+stickyBit: pvt const u32 = 0x200
+
+Attributes: pub rec
+{
+	mode: mod u32
+	
+	new: mod op(mode: u32)
+	{
+		self.mode = mode & permissionBits
+	}
+	
+	/// Whether the entry is read-only. On Linux, whether nobody has permission to write to it, and setting it to @[$false] gives the owner that permission.
+	readOnly: prop bool
+	{
+		get(self) => (self.mode & writePermissions) == 0
+		set(mut self, value)
+		{
+			if value
+				self.mode &= ~writePermissions
+			else
+				self.mode |= ownerWriteBit
+		}
+	}
+	
+	/// Whether the owner can read the entry.
+	ownerRead: prop bool
+	{
+		get(self) => self.has(ownerReadBit)
+		set(mut self, value) => self.change(ownerReadBit, value)
+	}
+	
+	/// Whether the owner can write to the entry.
+	ownerWrite: prop bool
+	{
+		get(self) => self.has(ownerWriteBit)
+		set(mut self, value) => self.change(ownerWriteBit, value)
+	}
+	
+	/// Whether the owner can run the file or search the directory.
+	ownerExecute: prop bool
+	{
+		get(self) => self.has(ownerExecuteBit)
+		set(mut self, value) => self.change(ownerExecuteBit, value)
+	}
+	
+	/// Whether the entry's group can read it.
+	groupRead: prop bool
+	{
+		get(self) => self.has(groupReadBit)
+		set(mut self, value) => self.change(groupReadBit, value)
+	}
+	
+	/// Whether the entry's group can write to it.
+	groupWrite: prop bool
+	{
+		get(self) => self.has(groupWriteBit)
+		set(mut self, value) => self.change(groupWriteBit, value)
+	}
+	
+	/// Whether the entry's group can run the file or search the directory.
+	groupExecute: prop bool
+	{
+		get(self) => self.has(groupExecuteBit)
+		set(mut self, value) => self.change(groupExecuteBit, value)
+	}
+	
+	/// Whether users other than the owner and group can read the entry.
+	othersRead: prop bool
+	{
+		get(self) => self.has(othersReadBit)
+		set(mut self, value) => self.change(othersReadBit, value)
+	}
+	
+	/// Whether users other than the owner and group can write to the entry.
+	othersWrite: prop bool
+	{
+		get(self) => self.has(othersWriteBit)
+		set(mut self, value) => self.change(othersWriteBit, value)
+	}
+	
+	/// Whether users other than the owner and group can run the file or search the directory.
+	othersExecute: prop bool
+	{
+		get(self) => self.has(othersExecuteBit)
+		set(mut self, value) => self.change(othersExecuteBit, value)
+	}
+	
+	/// Whether the file runs with the permissions of its owner instead of the user who starts it.
+	setUserId: prop bool
+	{
+		get(self) => self.has(setUserIdBit)
+		set(mut self, value) => self.change(setUserIdBit, value)
+	}
+	
+	/// Whether the file runs with the permissions of its group instead of the user's group. On a directory, whether new entries in it get its group.
+	setGroupId: prop bool
+	{
+		get(self) => self.has(setGroupIdBit)
+		set(mut self, value) => self.change(setGroupIdBit, value)
+	}
+	
+	/// Whether entries in the directory can be removed or renamed only by their owners or the directory's owner.
+	sticky: prop bool
+	{
+		get(self) => self.has(stickyBit)
+		set(mut self, value) => self.change(stickyBit, value)
+	}
+	
+	has: pvt fun(self, bit: u32) -> bool => (self.mode & bit) != 0
+	
+	change: pvt fun(mut self, bit: u32, value: bool)
+	{
+		if value
+			self.mode |= bit
+		else
+			self.mode &= ~bit
+	}
+}
+
+nativeSetAttributes: mod fun(path: Path, attributes: Attributes) -> Result[IoError]
+{
+	val text = zeroTerminated(path)?
+	if chmod(@text[0], attributes.mode) != 0
+		ret err(lastError())
+	
+	ret ok
+}

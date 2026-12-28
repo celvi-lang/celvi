@@ -1,0 +1,100 @@
+﻿mod std.fs
+
+use when windows
+
+use std.Result
+use std.io.IoError
+use std.path.Path
+
+pvt ext
+{
+	SetFileInformationByHandle: fun(file: ptr, kind: u32, information: ptr, size: u32) -> i32
+}
+
+BasicInformation: pvt rec
+{
+	created: i64
+	accessed: i64
+	written: i64
+	changed: i64
+	attributes: u32
+}
+
+basicInfo: pvt const u32 = 0
+dispositionInfo: pvt const u32 = 4
+dispositionInfoEx: pvt const u32 = 21
+deleteDisposition: pvt const u32 = 0x1
+posixSemantics: pvt const u32 = 0x2
+ignoreReadOnly: pvt const u32 = 0x10
+
+nativeRemove: mod fun(path: Path) -> Result[IoError]
+{
+	val handle = openWithoutFollowing(path, deletingAccess())?
+	val information = informationOf(handle.value)?
+	val attributes = Attributes(information.attributes)
+	if attributes.isDirectory && !attributes.isReparsePoint
+		ret err(IoError(isDirectory, 0))
+	
+	ret deleteOpened(handle.value, attributes)
+}
+
+nativeRemoveDirectory: mod fun(path: Path) -> Result[IoError]
+{
+	val handle = openWithoutFollowing(path, deletingAccess())?
+	val information = informationOf(handle.value)?
+	val attributes = Attributes(information.attributes)
+	if !attributes.isDirectory || attributes.isReparsePoint
+		ret err(IoError(notADirectory, 0))
+	
+	ret deleteOpened(handle.value, attributes)
+}
+
+deletingAccess: mod fun -> Access => Access.delete | Access.readAttributes | Access.writeAttributes
+
+deleteOpened: mod fun(handle: ptr, attributes: Attributes) -> Result[IoError]
+{
+	var flags = deleteDisposition | posixSemantics | ignoreReadOnly
+	if SetFileInformationByHandle(handle, dispositionInfoEx, @flags, 4) != 0
+		ret ok
+	
+	val error = lastError()
+	val isUnsupported = error.code == invalidParameter || error.code == notSupported || error.code == invalidFunction
+	if !isUnsupported
+		ret err(error)
+	
+	if attributes.readOnly
+		ret deleteReadOnly(handle, attributes)
+	
+	ret deleteOnClose(handle)
+}
+
+deleteReadOnly: pvt fun(handle: ptr, attributes: Attributes) -> Result[IoError]
+{
+	var writable = attributes
+	writable.readOnly = false
+	setOpenedAttributes(handle, writable)?
+	
+	val result = deleteOnClose(handle)
+	if result is err(_)
+		setOpenedAttributes(handle, attributes)
+	
+	ret result
+}
+
+deleteOnClose: pvt fun(handle: ptr) -> Result[IoError]
+{
+	var deleting: u8 = 1
+	if SetFileInformationByHandle(handle, dispositionInfo, @deleting, 1) == 0
+		ret err(lastError())
+	
+	ret ok
+}
+
+setOpenedAttributes: pvt fun(handle: ptr, attributes: Attributes) -> Result[IoError]
+{
+	var basic = BasicInformation(0, 0, 0, 0, attributes.settable)
+	if SetFileInformationByHandle(handle, basicInfo, @basic, u32(sizeOf(basic))) == 0
+		ret err(lastError())
+	
+	ret ok
+}

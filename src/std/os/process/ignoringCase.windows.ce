@@ -2,10 +2,8 @@
 
 use when windows
 
-use std.Result
 use std.containers.List
-use std.fs.[bytesToWide, wideLength]
-use std.io.IoError
+use std.fs.wideText
 use std.path.Path
 
 pvt ext
@@ -15,23 +13,6 @@ pvt ext
 }
 
 compareEqual: mod const i32 = 2
-invalidName: pvt const u32 = 123
-
-// Converts to UTF-16 with a final zero
-wideText: mod fun(text: Path) -> Result[List[u16], IoError]
-{
-	if wideLength(text.bytes) is some(val length)
-	{
-		var units = List[u16]()
-		for _ in 0..=length
-			units.add(0)
-		
-		bytesToWide(text.bytes, @units[0])
-		ret ok(units)
-	}
-	
-	ret err(IoError(invalidInput, invalidName))
-}
 
 // Gives 1, 2, or 3 if the left text comes before, equals, or comes after the right one
 compareIgnoringCase: mod fun(left: imm[List[u16]], right: imm[List[u16]]) -> i32 =>

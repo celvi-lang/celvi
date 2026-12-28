@@ -47,11 +47,6 @@ File: pub own rec impl Read + Write + Seek
 		self.appending = appending
 	}
 	
-	drop: op
-	{
-		self.native.close()
-	}
-	
 	/// Opens the file at @[path].
 	/// @ret Fails with:
 	/// - @[ErrorKind.invalidInput] if @[access] is @[FileAccess.read] and @[mode] is not @[FileMode.open] or @[FileMode.openOrCreate]

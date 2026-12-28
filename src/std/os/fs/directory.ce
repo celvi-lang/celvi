@@ -42,11 +42,6 @@ Entries[F: fun[Entry -> bool]]: pub own rec impl ValueCursor[Result[Entry, IoErr
 		self.finished = false
 	}
 	
-	drop: op
-	{
-		self.listing.close()
-	}
-	
 	for: op(mut self, item: ptr[Result[Entry, IoError]]) -> bool
 	{
 		if !self.advance()
@@ -99,7 +94,7 @@ entries: pub fun(path: Path) -> Result[Entries[fun[Entry -> bool]], IoError] =>
 /// @keep Called with each entry. Entries it returns @[$false] for are skipped.
 entries[F: fun[Entry -> bool]]: pub fun(path: Path, keep: F) -> Result[Entries[F], IoError]
 {
-	val listing = NativeListing.open(path, true)?
+	val listing = NativeListing.open(path)?
 	ret ok(Entries[F](listing, keep))
 }
 
@@ -137,7 +132,7 @@ WalkEntry: pub rec
 	}
 }
 
-WalkFrame: pvt rec
+WalkFrame: pvt own rec
 {
 	listing: NativeListing
 	pathLength: usize
@@ -182,12 +177,6 @@ Walk[F: fun[WalkEntry -> bool]]: pub own rec impl ValueCursor[Result[WalkEntry, 
 		
 		self.path.addAll(bytes.slice(0, length))
 		self.frames.add(WalkFrame(listing, length, 0, 0))
-	}
-	
-	drop: op
-	{
-		for frame in self.frames
-			frame.listing.close()
 	}
 	
 	for: op(mut self, item: ptr[Result[WalkEntry, IoError]]) -> bool
@@ -279,9 +268,7 @@ Walk[F: fun[WalkEntry -> bool]]: pub own rec impl ValueCursor[Result[WalkEntry, 
 	
 	leave: pvt fun(mut self) -> WalkFrame
 	{
-		val frame = self.frames.removeAt(self.frames.count - 1)
-		frame.listing.close()
-		ret frame
+		ret self.frames.removeAt(self.frames.count - 1)
 	}
 	
 	fail: pvt fun(mut self, error: IoError)
@@ -323,7 +310,7 @@ walk[F: fun[WalkEntry -> bool]]: pub fun(path: Path, keep: F, order: WalkOrder =
 walk[F: fun[WalkEntry -> bool]]: pub fun(path: Path, keep: F, alloc: Alloc,
 	order: WalkOrder = parentsFirst) -> Result[Walk[F], IoError]
 {
-	val listing = NativeListing.open(path, true)?
+	val listing = NativeListing.open(path)?
 	ret ok(Walk[F](path, listing, keep, order, alloc))
 }
 
@@ -381,7 +368,7 @@ directoriesAbove: pvt fun(path: Path) -> Result[List[Metadata], IoError]
 			break
 	}
 	
-	ret ok(own directories)
+	ret ok(directories)
 }
 
 containingDirectory: pvt fun(path: Path) -> Path
@@ -410,7 +397,7 @@ copyTree: pvt fun(from: Path, to: Path, replace: bool, links: LinkCopy, chain: p
 	if !(source.kind is directory)
 		ret err(IoError(notADirectory, 0))
 	
-	val created = createDirectoryLike(to, source.attributes)
+	val created = nativeCreateDirectoryLike(to, source.attributes)
 	if created is err(_) && !(replace && isDirectoryAt(to))
 		ret created
 	
@@ -454,7 +441,7 @@ copyLinkEntry: pvt fun(source: Path, target: Path, replace: bool, links: LinkCop
 	if links is recreate
 	{
 		clearTarget(target, replace)?
-		ret copyLink(source, target)
+		ret nativeCopyLink(source, target)
 	}
 	
 	val resolved = metadata(source)?
@@ -487,11 +474,7 @@ clearTarget: pvt fun(target: Path, replace: bool) -> Result[IoError]
 /// - @[ErrorKind.notFound] if the directory of @[link] does not exist
 /// - @[ErrorKind.alreadyExists] if anything is at @[link]
 /// - @[ErrorKind.permissionDenied] on Windows without Developer Mode or administrator rights
-createLink: pub fun(target: Path, link: Path) -> Result[IoError]
-{
-	val base = link.parent.valueOr(Path(""))
-	ret createLinkPath(target, link, isDirectoryAt(base.join(target)))
-}
+createLink: pub fun(target: Path, link: Path) -> Result[IoError] => nativeCreateLink(target, link)
 
 /// Creates a hard link at @[link] to the file at @[target], so both paths name the same file.
 /// @ret Fails with:
@@ -499,7 +482,7 @@ createLink: pub fun(target: Path, link: Path) -> Result[IoError]
 /// - @[ErrorKind.alreadyExists] if anything is at @[link]
 /// - @[ErrorKind.isDirectory] if @[target] is a directory
 /// - @[ErrorKind.crossesDevices] if @[target] and @[link] are on different devices
-createHardLink: pub fun(target: Path, link: Path) -> Result[IoError] => createHardLinkPath(target, link)
+createHardLink: pub fun(target: Path, link: Path) -> Result[IoError] => nativeCreateHardLink(target, link)
 
 /// Reads the target of the symbolic link at @[path] as written in the link, so a relative target stays relative.
 ///
@@ -507,12 +490,12 @@ createHardLink: pub fun(target: Path, link: Path) -> Result[IoError] => createHa
 /// @ret Fails with:
 /// - @[ErrorKind.notFound] if nothing is at @[path]
 /// - @[ErrorKind.invalidInput] if @[path] is not a symbolic link
-readLink: pub fun(path: Path) -> Result[PathBuffer, IoError] => readLinkPath(path, Alloc())
+readLink: pub fun(path: Path) -> Result[PathBuffer, IoError] => nativeReadLink(path, Alloc())
 
 /// @use [readLink(Path)]
 /// @alloc Where the memory for the result comes from.
 readLink: pub fun(path: Path, alloc: Alloc) -> Result[PathBuffer, IoError] =>
-	readLinkPath(path, alloc)
+	nativeReadLink(path, alloc)
 
 removeContents: mod fun(listing: ptr[NativeListing]) -> Result[IoError]
 {
@@ -521,9 +504,7 @@ removeContents: mod fun(listing: ptr[NativeListing]) -> Result[IoError]
 		if listing.kind is directory
 		{
 			var child = listing.openChild()?
-			val result = removeContents(@child)
-			child.close()
-			result?
+			removeContents(@child)?
 		}
 		
 		listing.removeCurrent()?

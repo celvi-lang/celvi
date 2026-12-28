@@ -9,7 +9,7 @@ use std.path.[Path, PathBuffer]
 /// @ret Fails with:
 /// - @[ErrorKind.notFound] if nothing is at @[path]
 /// - @[ErrorKind.isDirectory] if @[path] is a directory
-remove: pub fun(path: Path) -> Result[IoError] => removePath(path)
+remove: pub fun(path: Path) -> Result[IoError] => nativeRemove(path)
 
 /// Copies the file at @[from] to @[to], along with its attributes.
 /// @replace Whether a file already at @[to] is replaced.
@@ -24,7 +24,10 @@ copy: pub fun(from: Path, to: Path, replace: bool = false) -> Result[IoError]
 	if isDirectoryAt(from) || isDirectoryAt(to)
 		ret err(IoError(isDirectory, 0))
 	
-	ret copyPath(from, to, replace)
+	if replace
+		ret nativeCopyReplacing(from, to)
+	
+	ret nativeCopy(from, to)
 }
 
 /// Moves or renames the file or directory at @[from] to @[to]. Moves a file to another device by copying it.
@@ -39,14 +42,17 @@ move: pub fun(from: Path, to: Path, replace: bool = false) -> Result[IoError]
 	if replace && isDirectoryAt(to)
 		ret err(IoError(isDirectory, 0))
 	
-	ret movePath(from, to, replace)
+	if replace
+		ret nativeMoveReplacing(from, to)
+	
+	ret nativeMove(from, to)
 }
 
 /// Creates a directory at @[path].
 /// @ret Fails with:
 /// - @[ErrorKind.notFound] if the directory of @[path] does not exist
 /// - @[ErrorKind.alreadyExists] if anything is at @[path]
-createDirectory: pub fun(path: Path) -> Result[IoError] => createPath(path)
+createDirectory: pub fun(path: Path) -> Result[IoError] => nativeCreateDirectory(path)
 
 /// Creates a directory at @[path] and every missing directory above it. If the directory exists, has no effect.
 /// @ret Fails with @[ErrorKind.alreadyExists] if @[path] or a path above it exists and is not a directory.
@@ -81,23 +87,21 @@ removeDirectory: pub fun(path: Path, recursive: bool = false) -> Result[IoError]
 {
 	if recursive
 	{
-		var listing = NativeListing.open(path, false)?
-		val result = removeContents(@listing)
-		listing.close()
-		result?
+		var listing = NativeListing.openUnlessLink(path)?
+		removeContents(@listing)?
 	}
 	
-	ret removeDirectoryPath(path)
+	ret nativeRemoveDirectory(path)
 }
 
 /// Finds the absolute path of @[path], with links resolved. On Windows, the result starts with `\\?\` only if the path cannot be written without it.
 /// @ret Fails with @[ErrorKind.notFound] if nothing is at @[path].
-canonical: pub fun(path: Path) -> Result[PathBuffer, IoError] => canonicalPath(path, Alloc())
+canonical: pub fun(path: Path) -> Result[PathBuffer, IoError] => nativeCanonical(path, Alloc())
 
 /// @use [canonical(Path)]
 /// @alloc Where the memory for the result comes from.
 canonical: pub fun(path: Path, alloc: Alloc) -> Result[PathBuffer, IoError] =>
-	canonicalPath(path, alloc)
+	nativeCanonical(path, alloc)
 
 /// Finds the directory for temporary files, without a trailing separator unless it is a root.
 ///
@@ -108,7 +112,7 @@ tempDirectory: pub fun -> Result[PathBuffer, IoError] => tempDirectory(Alloc())
 /// @alloc Where the memory for the result comes from.
 tempDirectory: pub fun(alloc: Alloc) -> Result[PathBuffer, IoError]
 {
-	val found = tempDirectoryPath()?
+	val found = nativeTempDirectory()?
 	ret ok(withoutTrailingSeparator(found, alloc))
 }
 
@@ -122,7 +126,7 @@ homeDirectory: pub fun -> Result[PathBuffer, IoError] => homeDirectory(Alloc())
 /// @alloc Where the memory for the result comes from.
 homeDirectory: pub fun(alloc: Alloc) -> Result[PathBuffer, IoError]
 {
-	val found = homeDirectoryPath()?
+	val found = nativeHomeDirectory()?
 	ret ok(withoutTrailingSeparator(found, alloc))
 }
 
@@ -133,7 +137,7 @@ executablePath: pub fun -> Result[PathBuffer, IoError] => executablePath(Alloc()
 /// @alloc Where the memory for the result comes from.
 executablePath: pub fun(alloc: Alloc) -> Result[PathBuffer, IoError]
 {
-	val found = executableFilePath()?
+	val found = nativeExecutablePath()?
 	ret ok(PathBuffer(found, alloc))
 }
 
@@ -146,15 +150,15 @@ withoutTrailingSeparator: pvt fun(path: Path, alloc: Alloc) -> PathBuffer
 	ret PathBuffer(Path(bytes), alloc)
 }
 
-isSeparator: mod fun(byte: u8) -> bool
+when windows
 {
-	when windows
-	{
-		if byte == 0x5C
-			ret true
-	}
-	
-	ret byte == 0x2F
+	separator: mod const u8 = '\\'u8
+	isSeparator: mod fun(byte: u8) -> bool => byte == '\\'u8 || byte == '/'u8
+}
+else
+{
+	separator: mod const u8 = '/'u8
+	isSeparator: mod fun(byte: u8) -> bool => byte == '/'u8
 }
 
 isDirectoryAt: mod fun(path: Path) -> bool => metadata(path) is ok(val data) && data.kind is directory

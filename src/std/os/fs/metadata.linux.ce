@@ -1,0 +1,42 @@
+﻿mod std.fs
+
+use when linux
+
+use std.Result
+use std.io.IoError
+use std.path.Path
+
+nativeMetadata: mod fun(path: Path) -> Result[Metadata, IoError]
+{
+	val status = statusOf(path)?
+	ret ok(metadataFrom(status))
+}
+
+nativeLinkMetadata: mod fun(path: Path) -> Result[Metadata, IoError]
+{
+	val status = linkStatusOf(path)?
+	ret ok(metadataFrom(status))
+}
+
+metadataFrom: mod fun(status: Status) -> Metadata
+{
+	var size: u64 = 0
+	if status.isFile
+		size = u64(status.size)
+	
+	ret Metadata(kindOf(status), size, Attributes(status.mode), status.device, status.inode)
+}
+
+kindOf: mod fun(status: Status) -> EntryKind
+{
+	if status.isFile
+		ret file
+	
+	if status.isDirectory
+		ret directory
+	
+	if status.isLink
+		ret symbolicLink
+	
+	ret other
+}

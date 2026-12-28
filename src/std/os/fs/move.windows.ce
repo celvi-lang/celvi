@@ -1,0 +1,54 @@
+﻿mod std.fs
+
+use when windows
+
+use std.Result
+use std.io.IoError
+use std.path.Path
+
+pvt ext
+{
+	MoveFileExW: fun(from: imm[u16], to: imm[u16], flags: u32) -> i32
+}
+
+replaceExisting: pvt const u32 = 0x1
+copyAllowed: pvt const u32 = 0x2
+
+nativeMove: mod fun(from: Path, to: Path) -> Result[IoError] => moveWith(from, to, copyAllowed)
+
+nativeMoveReplacing: mod fun(from: Path, to: Path) -> Result[IoError]
+{
+	val result = moveWith(from, to, copyAllowed | replaceExisting)
+	val isDenied = result is err(val error) && error.code == accessDenied
+	if isDenied && isReadOnlyFile(to)
+		ret moveOntoReadOnly(from, to)
+	
+	ret result
+}
+
+isReadOnlyFile: pvt fun(path: Path) -> bool =>
+	nativeLinkMetadata(path) is ok(val found) && found.attributes.readOnly && !found.attributes.isDirectory
+
+moveOntoReadOnly: pvt fun(from: Path, to: Path) -> Result[IoError]
+{
+	val attributes = nativeLinkMetadata(to)?.attributes
+	var writable = attributes
+	writable.readOnly = false
+	nativeSetAttributes(to, writable)?
+	
+	val result = moveWith(from, to, copyAllowed | replaceExisting)
+	if result is err(_)
+		nativeSetAttributes(to, attributes)
+	
+	ret result
+}
+
+moveWith: pvt fun(from: Path, to: Path, flags: u32) -> Result[IoError]
+{
+	val source = wideText(from)?
+	val target = wideText(to)?
+	if MoveFileExW(@source[0], @target[0], flags) == 0
+		ret err(lastError())
+	
+	ret ok
+}

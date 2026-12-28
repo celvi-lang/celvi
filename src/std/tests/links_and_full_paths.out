@@ -1,0 +1,36 @@
+hard link: ok
+same file changed, link false
+hard link again: alreadyExists
+hard link missing: notFound
+hard link in missing: notFound
+hard link directory: isDirectory
+read link of file: invalidInput
+read link of missing: notFound
+link true, followed true, file through it true
+target true, resolved true
+walked 5
+entries through link 2
+recreated true true
+followed false true
+skipped false
+loop: linkLoop
+move link: ok
+still a link true
+remove link as directory: notADirectory
+remove tree with link: ok
+remove link: ok
+target still there true
+broken true false
+resolve broken: notFound
+canonical missing: notFound
+dots true
+again true
+long true, read deep, size 4
+resolved true
+long missing: notFound
+long missing link: notFound
+long missing resolved: notFound
+long remove: ok
+finished: ok
+removed: ok
+[exit code 0]

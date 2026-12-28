@@ -1,0 +1,136 @@
+﻿mod std.fs
+
+use when linux
+
+use std.Result
+use std.io.IoError
+use std.path.Path
+
+pvt ext
+{
+	rename: fun(from: imm[u8], to: imm[u8]) -> i32
+	renameat2: fun(fromDirectory: i32, from: imm[u8], toDirectory: i32, to: imm[u8], flags: u32) -> i32
+}
+
+currentDirectory: pvt const i32 = -100
+noReplace: pvt const u32 = 1
+exchange: pvt const u32 = 2
+
+nativeMove: mod fun(from: Path, to: Path) -> Result[IoError]
+{
+	val result = renameWith(from, to, noReplace)
+	if !(result is err(val error))
+		ret ok
+	
+	if error.code == crossDevice
+		ret copyAndRemove(from, to)
+	
+	if error.code == invalidArgument || error.code == notImplemented
+		ret moveByLinking(from, to)
+	
+	if error.code == fileExists && isSameFile(from, to)
+		ret ok
+	
+	ret result
+}
+
+nativeMoveReplacing: mod fun(from: Path, to: Path) -> Result[IoError]
+{
+	val result = renameReplacing(from, to)
+	if !(result is err(val error))
+		ret ok
+	
+	if error.code == crossDevice
+		ret copyReplacingAndRemove(from, to)
+	
+	if error.code == notDirectory
+		ret replaceWithDirectory(from, to)
+	
+	if error.code == fileExists && isSameFile(from, to)
+		ret ok
+	
+	ret result
+}
+
+moveByLinking: pvt fun(from: Path, to: Path) -> Result[IoError]
+{
+	val linked = nativeCreateHardLink(from, to)
+	if !(linked is err(val error))
+		ret nativeRemove(from)
+	
+	if error.code == fileExists && isSameFile(from, to)
+		ret ok
+	
+	if error.code == fileExists
+		ret linked
+	
+	if error.code == crossDevice
+		ret copyAndRemove(from, to)
+	
+	if linkStatusOf(to) is ok(_)
+		ret err(IoError(alreadyExists, fileExists))
+	
+	ret renameReplacing(from, to)
+}
+
+replaceWithDirectory: pvt fun(from: Path, to: Path) -> Result[IoError]
+{
+	// Leaves the replaced file at source
+	val result = renameWith(from, to, exchange)
+	if !(result is err(val error))
+		ret nativeRemove(from)
+	
+	if error.code != invalidArgument && error.code != notImplemented
+		ret result
+	
+	nativeRemove(to)?
+	ret renameReplacing(from, to)
+}
+
+copyAndRemove: pvt fun(from: Path, to: Path) -> Result[IoError]
+{
+	checkIsFile(from)?
+	nativeCopy(from, to)?
+	nativeRemove(from)
+	ret ok
+}
+
+copyReplacingAndRemove: pvt fun(from: Path, to: Path) -> Result[IoError]
+{
+	checkIsFile(from)?
+	nativeCopyReplacing(from, to)?
+	nativeRemove(from)
+	ret ok
+}
+
+checkIsFile: pvt fun(path: Path) -> Result[IoError]
+{
+	val status = linkStatusOf(path)?
+	if !status.isFile
+		ret err(IoError(crossesDevices, crossDevice))
+	
+	ret ok
+}
+
+isSameFile: pvt fun(first: Path, second: Path) -> bool =>
+	linkStatusOf(first) is ok(val a) && linkStatusOf(second) is ok(val b) && a.isSameEntry(b)
+
+renameWith: pvt fun(from: Path, to: Path, flags: u32) -> Result[IoError]
+{
+	val source = zeroTerminated(from)?
+	val target = zeroTerminated(to)?
+	if renameat2(currentDirectory, @source[0], currentDirectory, @target[0], flags) != 0
+		ret err(lastError())
+	
+	ret ok
+}
+
+renameReplacing: pvt fun(from: Path, to: Path) -> Result[IoError]
+{
+	val source = zeroTerminated(from)?
+	val target = zeroTerminated(to)?
+	if rename(@source[0], @target[0]) != 0
+		ret err(lastError())
+	
+	ret ok
+}

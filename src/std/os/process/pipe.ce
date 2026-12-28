@@ -17,24 +17,18 @@ Pipe: pub own rec impl Read + TextWrite + Write
 		self.native = native
 	}
 	
-	drop: op => self.close()
-	
 	/// Closes the pipe. A program that reads from it finds the end of its input.
-	close: fun(mut self)
-	{
-		if self.native is some(val native)
-			native.close()
-		
-		self.native = none
-	}
+	close: fun(mut self) => self.native = none
 	
 	/// @use [Read.read]
 	/// @ret The number of bytes read, or 0 if the program closed its end.
 	/// @panic If this end is closed, or the stream is not set to @[StreamMode.pipe].
 	read: fun(mut self, destination: Span[u8]) -> Result[usize, IoError]
 	{
-		val file = self.native.expect(notOpen)
-		ret file.read(destination)
+		if self.native is some(@file)
+			ret file.read(destination)
+		
+		panic notOpen
 	}
 	
 	/// Writes all of @[text] in UTF-8.
@@ -47,7 +41,9 @@ Pipe: pub own rec impl Read + TextWrite + Write
 	/// @panic If this end is closed, or the stream is not set to @[StreamMode.pipe].
 	write: fun(mut self, data: View[u8]) -> Result[usize, IoError]
 	{
-		val file = self.native.expect(notOpen)
-		ret writeToPipe(file, data)
+		if self.native is some(@file)
+			ret writeToPipe(file, data)
+		
+		panic notOpen
 	}
 }

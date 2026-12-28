@@ -1,0 +1,53 @@
+﻿mod std.fs
+
+use when linux
+
+use std.io.IoError
+
+pvt ext
+{
+	errorLocation: ext("__errno_location") fun -> ptr[i32]
+}
+
+notPermitted: mod const u32 = 1
+noEntry: pvt const u32 = 2
+interrupted: mod const u32 = 4
+accessDenied: pvt const u32 = 13
+fileExists: mod const u32 = 17
+crossDevice: mod const u32 = 18
+notDirectory: mod const u32 = 20
+isDirectoryError: mod const u32 = 21
+invalidArgument: mod const u32 = 22
+noSpace: pvt const u32 = 28
+readOnlyFileSystem: pvt const u32 = 30
+outOfRange: mod const u32 = 34
+nameTooLong: pvt const u32 = 36
+notImplemented: mod const u32 = 38
+directoryNotEmptyError: pvt const u32 = 39
+tooManyLinks: mod const u32 = 40
+quotaExceeded: pvt const u32 = 122
+
+lastError: mod fun -> IoError
+{
+	val code = *errorLocation()
+	ret errorFrom(u32(code))
+}
+
+clearError: mod fun
+{
+	*errorLocation() = 0
+}
+
+errorFrom: fun(code: u32) -> IoError => match code
+{
+	noEntry, notDirectory => IoError(notFound, code)
+	accessDenied, notPermitted, readOnlyFileSystem => IoError(permissionDenied, code)
+	fileExists => IoError(alreadyExists, code)
+	noSpace, quotaExceeded => IoError(storageFull, code)
+	isDirectoryError => IoError(isDirectory, code)
+	crossDevice => IoError(crossesDevices, code)
+	directoryNotEmptyError => IoError(directoryNotEmpty, code)
+	tooManyLinks => IoError(linkLoop, code)
+	invalidArgument, nameTooLong => IoError(invalidInput, code)
+	else => IoError(other, code)
+}

@@ -1,0 +1,168 @@
+﻿mod std.fs
+
+use when windows
+
+use std.[Result, Span, View]
+use std.io.[IoError, SeekFrom]
+use std.path.Path
+
+pvt ext
+{
+	CreateFileW: fun(path: imm[u16], access: Access, share: Share, security: ptr, disposition: Disposition,
+		flags: Flags, template: ptr) -> ptr
+	
+	ReadFile: fun(file: ptr, buffer: ptr, count: u32, read: ptr[u32], overlapped: ptr) -> i32
+	WriteFile: fun(file: ptr, buffer: imm, count: u32, written: ptr[u32], overlapped: ptr) -> i32
+	GetFileSizeEx: fun(file: ptr, size: ptr[i64]) -> i32
+	SetFilePointerEx: fun(file: ptr, distance: i64, position: ptr[i64], method: MoveMethod) -> i32
+	SetFileInformationByHandle: fun(file: ptr, kind: u32, information: ptr, size: u32) -> i32
+	FlushFileBuffers: fun(file: ptr) -> i32
+	CloseHandle: fun(handle: ptr) -> i32
+}
+
+MoveMethod: pvt ext enum(u32)
+{
+	begin = 0
+	current = 1
+	end = 2
+}
+
+handleEndOfFile: pvt const u32 = 38
+brokenPipe: pvt const u32 = 109
+endOfFileInfo: pvt const u32 = 6
+largestTransfer: pvt const usize = 0xFFFFFFFF
+
+NativeFile: own rec
+{
+	handle: ptr
+	
+	drop: op
+	{
+		CloseHandle(self.handle)
+	}
+	
+	open: fun(path: Path, mode: FileMode, access: FileAccess) -> Result[NativeFile, IoError]
+	{
+		val text = wideText(path)?
+		val share = Share.read | Share.write | Share.delete
+		val handle = CreateFileW(@text[0], desiredAccess(mode, access), share, null, dispositionOf(mode), Flags.normal, null)
+		if handle != ptr(usize.maxValue)
+			ret ok(NativeFile(handle))
+		
+		val error = lastError()
+		if error.code == accessDenied && isDirectoryAt(path)
+			ret err(IoError(isDirectory, error.code))
+		
+		ret err(error)
+	}
+	
+	read: fun(self, buffer: Span[u8]) -> Result[usize, IoError]
+	{
+		var count = buffer.length
+		if count > largestTransfer
+			count = largestTransfer
+		
+		var read: u32 = 0
+		if ReadFile(self.handle, buffer.data, u32(count), @read, null) == 0
+		{
+			val error = lastError()
+			if error.code == handleEndOfFile || error.code == brokenPipe
+				ret ok(0)
+			
+			ret err(error)
+		}
+		
+		ret ok(usize(read))
+	}
+	
+	write: fun(self, data: View[u8]) -> Result[usize, IoError]
+	{
+		var count = data.length
+		if count > largestTransfer
+			count = largestTransfer
+		
+		var written: u32 = 0
+		if WriteFile(self.handle, data.data, u32(count), @written, null) == 0
+			ret err(lastError())
+		
+		ret ok(usize(written))
+	}
+	
+	seek: fun(self, target: SeekFrom) -> Result[u64, IoError]
+	{
+		val distance = match target
+		{
+			start(val offset) => i64(offset)
+			current(val offset) => offset
+			end(val offset) => offset
+		}
+		
+		val method = match target
+		{
+			start(_) => MoveMethod.begin
+			current(_) => MoveMethod.current
+			end(_) => MoveMethod.end
+		}
+		
+		var position: i64 = 0
+		if SetFilePointerEx(self.handle, distance, @position, method) == 0
+			ret err(lastError())
+		
+		ret ok(u64(position))
+	}
+	
+	size: fun(self) -> Result[u64, IoError]
+	{
+		var size: i64 = 0
+		if GetFileSizeEx(self.handle, @size) == 0
+			ret err(lastError())
+		
+		ret ok(u64(size))
+	}
+	
+	metadata: fun(self) -> Result[Metadata, IoError] => metadataOf(self.handle)
+	
+	resize: fun(self, size: u64) -> Result[IoError]
+	{
+		var end = i64(size)
+		if SetFileInformationByHandle(self.handle, endOfFileInfo, @end, u32(sizeOf(i64))) == 0
+			ret err(lastError())
+		
+		ret ok
+	}
+	
+	sync: fun(self) -> Result[IoError]
+	{
+		if FlushFileBuffers(self.handle) == 0
+			ret err(lastError())
+		
+		ret ok
+	}
+}
+
+desiredAccess: pvt fun(mode: FileMode, access: FileAccess) -> Access
+{
+	val appending = Access.appendData | Access.writeAttributes | Access.writeExtendedAttributes | Access.readControl |
+		Access.synchronize | Access.readAttributes
+	
+	if access is read
+		ret Access.genericRead
+	
+	var result = Access.genericWrite
+	if mode is append
+		result = appending
+	
+	if access is readWrite
+		result |= Access.genericRead
+	
+	ret result
+}
+
+dispositionOf: pvt fun(mode: FileMode) -> Disposition => match mode
+{
+	open => Disposition.openExisting
+	openOrCreate, append => Disposition.openAlways
+	create => Disposition.createAlways
+	createNew => Disposition.createNew
+	truncate => Disposition.truncateExisting
+}

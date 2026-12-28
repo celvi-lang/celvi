@@ -1,0 +1,38 @@
+﻿mod std.fs
+
+use when windows
+
+use std.Result
+use std.io.IoError
+use std.path.Path
+
+pvt ext
+{
+	CopyFileW: fun(from: imm[u16], to: imm[u16], failIfExists: i32) -> i32
+}
+
+nativeCopy: mod fun(from: Path, to: Path) -> Result[IoError]
+{
+	val source = wideText(from)?
+	val target = wideText(to)?
+	if CopyFileW(@source[0], @target[0], 1) == 0
+		ret err(lastError())
+	
+	ret ok
+}
+
+nativeCopyReplacing: mod fun(from: Path, to: Path) -> Result[IoError]
+{
+	val source = wideText(from)?
+	val target = wideText(to)?
+	if isSameFile(from, to)
+		ret err(IoError(invalidInput, 0))
+	
+	if CopyFileW(@source[0], @target[0], 0) == 0
+		ret err(lastError())
+	
+	ret ok
+}
+
+isSameFile: pvt fun(first: Path, second: Path) -> bool =>
+	nativeMetadata(first) is ok(val a) && nativeMetadata(second) is ok(val b) && a.sameEntry(b)

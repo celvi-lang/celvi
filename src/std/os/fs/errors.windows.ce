@@ -1,0 +1,48 @@
+﻿mod std.fs
+
+use when windows
+
+use std.io.IoError
+
+pvt ext
+{
+	GetLastError: fun -> u32
+}
+
+invalidFunction: mod const u32 = 1
+fileNotFound: pvt const u32 = 2
+pathNotFound: mod const u32 = 3
+writeProtect: pvt const u32 = 19
+accessDenied: mod const u32 = 5
+notSameDevice: pvt const u32 = 17
+handleDiskFull: pvt const u32 = 39
+notSupported: mod const u32 = 50
+fileExists: pvt const u32 = 80
+diskFull: pvt const u32 = 112
+alreadyExistsError: pvt const u32 = 183
+invalidParameter: mod const u32 = 87
+insufficientBuffer: mod const u32 = 122
+invalidName: mod const u32 = 123
+negativeSeek: pvt const u32 = 131
+directoryNotEmptyError: pvt const u32 = 145
+badPathName: pvt const u32 = 161
+fileNameTooLong: pvt const u32 = 206
+invalidDirectory: pvt const u32 = 267
+privilegeNotHeld: pvt const u32 = 1314
+cantResolveFilename: pvt const u32 = 1921
+notAReparsePoint: pvt const u32 = 4390
+
+lastError: mod fun -> IoError => errorFrom(GetLastError())
+
+errorFrom: fun(code: u32) -> IoError => match code
+{
+	fileNotFound, pathNotFound, invalidDirectory => IoError(notFound, code)
+	accessDenied, writeProtect, privilegeNotHeld => IoError(permissionDenied, code)
+	fileExists, alreadyExistsError => IoError(alreadyExists, code)
+	diskFull, handleDiskFull => IoError(storageFull, code)
+	notSameDevice => IoError(crossesDevices, code)
+	directoryNotEmptyError => IoError(directoryNotEmpty, code)
+	cantResolveFilename => IoError(linkLoop, code)
+	invalidName, badPathName, fileNameTooLong, invalidParameter, negativeSeek, notAReparsePoint => IoError(invalidInput, code)
+	else => IoError(other, code)
+}

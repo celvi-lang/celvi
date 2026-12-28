@@ -1,0 +1,34 @@
+﻿mod std.fs
+
+use when linux
+
+use std.Result
+use std.containers.List
+use std.io.IoError
+use std.path.Path
+
+zeroTerminated: fun(text: Path) -> Result[List[u8], IoError]
+{
+	var bytes = List[u8]()
+	bytes.reserve(text.length + 1)
+	for byte in text.bytes
+	{
+		if byte == 0
+			ret err(IoError(invalidInput, invalidArgument))
+		
+		bytes.add(byte)
+	}
+	
+	bytes.add(0)
+	ret ok(bytes)
+}
+
+byteBuffer: mod fun(length: usize) -> List[u8]
+{
+	var bytes = List[u8]()
+	bytes.reserve(length)
+	for _ in 0..length
+		bytes.add(0)
+	
+	ret bytes
+}

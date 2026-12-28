@@ -1,0 +1,25 @@
+open missing: notFound
+open in missing: notFound
+open directory: isDirectory
+write directory: isDirectory
+create without writing: invalidInput
+createNew existing: alreadyExists
+truncate missing: notFound
+empty path: notFound
+zero in path: invalidInput
+size 10, metadata size 10
+start 8, back 5, end 9
+before the start: invalidInput
+read 4 [4567]
+shortened: [01ab45]
+size 8
+write to reader: permissionDenied
+resize reader: permissionDenied
+read from writer: permissionDenied
+emptied 0
+appended: [onetwo]
+still at the end: [onetwothree]
+resize appending: permissionDenied
+finished: ok
+removed: ok
+[exit code 0]

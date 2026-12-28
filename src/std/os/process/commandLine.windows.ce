@@ -4,6 +4,7 @@ use when windows
 
 use std.[Result, View]
 use std.containers.List
+use std.fs.wideText
 use std.io.IoError
 use std.path.Path
 

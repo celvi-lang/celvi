@@ -1,0 +1,93 @@
+﻿mod std.fs
+
+use when linux
+
+use std.[Result, View]
+use std.io.IoError
+use std.mem.Alloc
+use std.path.[Path, PathBuffer]
+use std.process.environmentValue
+use std.text.untilZero
+
+pvt ext
+{
+	realpath: fun(path: imm[u8], resolved: ptr[u8]) -> ptr[u8]
+	getuid: fun -> u32
+	getpwuid_r: fun(user: u32, entry: ptr[PasswordEntry], buffer: ptr[u8], size: usize, result: ptr[ptr[PasswordEntry]]) -> i32
+	freeMemory: ext("free") fun(memory: ptr)
+}
+
+PasswordEntry: pvt rec
+{
+	name: ptr[u8]
+	password: ptr[u8]
+	user: u32
+	group: u32
+	information: ptr[u8]
+	directory: ptr[u8]
+	shell: ptr[u8]
+}
+
+startLength: pvt const usize = 1024
+
+nativeCanonical: mod fun(path: Path, alloc: Alloc) -> Result[PathBuffer, IoError]
+{
+	val text = zeroTerminated(path)?
+	val resolved = realpath(@text[0], null)
+	if resolved == null
+		ret err(lastError())
+	
+	defer freeMemory(resolved)
+	ret ok(PathBuffer(Path(untilZero(resolved)), alloc))
+}
+
+nativeTempDirectory: mod fun -> Result[PathBuffer, IoError]
+{
+	val chosen = environmentValue("TMPDIR").valueOr(PathBuffer())
+	if !Path(chosen).isEmpty
+		ret ok(chosen)
+	
+	ret ok(PathBuffer("/tmp"))
+}
+
+nativeHomeDirectory: mod fun -> Result[PathBuffer, IoError]
+{
+	val chosen = environmentValue("HOME").valueOr(PathBuffer())
+	if !Path(chosen).isEmpty
+		ret ok(chosen)
+	
+	ret accountDirectory()
+}
+
+accountDirectory: pvt fun -> Result[PathBuffer, IoError]
+{
+	var capacity = startLength
+	loop
+	{
+		var buffer = byteBuffer(capacity)
+		var entry: PasswordEntry
+		var found: ptr[PasswordEntry] = null
+		val code = u32(getpwuid_r(getuid(), @entry, @buffer[0], capacity, @found))
+		if code == 0
+			ret directoryOf(found)
+		
+		if code == outOfRange
+			capacity *= 2
+		else if code != interrupted
+			ret err(errorFrom(code))
+	}
+}
+
+directoryOf: pvt fun(entry: ptr[PasswordEntry]) -> Result[PathBuffer, IoError]
+{
+	if entry == null || entry.directory == null || *entry.directory == 0
+		ret err(IoError(notFound, 0))
+	
+	ret ok(PathBuffer(Path(untilZero(entry.directory))))
+}
+
+nativeExecutablePath: mod fun -> Result[PathBuffer, IoError]
+{
+	val target = linkTarget("/proc/self/exe")?
+	ret ok(PathBuffer(Path(View[u8](target))))
+}

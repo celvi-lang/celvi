@@ -1,0 +1,84 @@
+﻿mod std.fs
+
+use when linux
+
+use std.Result
+use std.io.IoError
+use std.path.Path
+
+pvt ext
+{
+	stat: fun(path: imm[u8], status: ptr[Status]) -> i32
+	lstat: fun(path: imm[u8], status: ptr[Status]) -> i32
+	fstat: fun(file: i32, status: ptr[Status]) -> i32
+	fstatat: fun(directory: i32, name: imm[u8], status: ptr[Status], flags: i32) -> i32
+}
+
+Status: mod rec
+{
+	device: u64
+	inode: u64
+	links: u64
+	mode: u32
+	user: u32
+	group: u32
+	padding: i32
+	specialDevice: u64
+	size: i64
+	blockSize: i64
+	blocks: i64
+	accessed: array[i64, 2]
+	modified: array[i64, 2]
+	changed: array[i64, 2]
+	reserved: array[i64, 3]
+	
+	isFile: get(self) -> bool => (self.mode & typeMask) == regularType
+	isDirectory: get(self) -> bool => (self.mode & typeMask) == directoryType
+	isLink: get(self) -> bool => (self.mode & typeMask) == linkType
+	
+	isSameEntry: fun(self, other: Status) -> bool => self.device == other.device && self.inode == other.inode
+}
+
+typeMask: pvt const u32 = 0xF000
+regularType: pvt const u32 = 0x8000
+directoryType: pvt const u32 = 0x4000
+linkType: pvt const u32 = 0xA000
+withoutFollowing: pvt const i32 = 0x100
+
+statusOf: mod fun(path: Path) -> Result[Status, IoError]
+{
+	val text = zeroTerminated(path)?
+	var status: Status
+	if stat(@text[0], @status) != 0
+		ret err(lastError())
+	
+	ret ok(status)
+}
+
+linkStatusOf: mod fun(path: Path) -> Result[Status, IoError]
+{
+	val text = zeroTerminated(path)?
+	var status: Status
+	if lstat(@text[0], @status) != 0
+		ret err(lastError())
+	
+	ret ok(status)
+}
+
+openedStatus: mod fun(descriptor: i32) -> Result[Status, IoError]
+{
+	var status: Status
+	if fstat(descriptor, @status) != 0
+		ret err(lastError())
+	
+	ret ok(status)
+}
+
+statusIn: mod fun(directory: i32, name: imm[u8]) -> Result[Status, IoError]
+{
+	var status: Status
+	if fstatat(directory, name, @status, withoutFollowing) != 0
+		ret err(lastError())
+	
+	ret ok(status)
+}

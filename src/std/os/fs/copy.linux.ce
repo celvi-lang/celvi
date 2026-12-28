@@ -1,0 +1,75 @@
+﻿mod std.fs
+
+use when linux
+
+use std.[Result, View]
+use std.io.IoError
+use std.path.Path
+
+pvt ext
+{
+	fchmod: fun(file: i32, mode: u32) -> i32
+}
+
+nativeCopy: mod fun(from: Path, to: Path) -> Result[IoError]
+{
+	val source = zeroTerminated(from)?
+	val target = zeroTerminated(to)?
+	val input = openToRead(@source[0])?
+	val output = createPrivate(@target[0])?
+	ret copyContent(@input, @output)
+}
+
+nativeCopyReplacing: mod fun(from: Path, to: Path) -> Result[IoError]
+{
+	val source = zeroTerminated(from)?
+	val target = zeroTerminated(to)?
+	val input = openToRead(@source[0])?
+	val output = openOrCreatePrivate(@target[0])?
+	ret copyContent(@input, @output)
+}
+
+copyContent: pvt fun(input: imm[NativeFile], output: imm[NativeFile]) -> Result[IoError]
+{
+	val source = openedStatus(input.descriptor)?
+	val target = openedStatus(output.descriptor)?
+	if source.isSameEntry(target)
+		ret err(IoError(invalidInput, 0))
+	
+	output.resize(0)?
+	copyBytes(input, output)?
+	
+	val permissions = Attributes(source.mode).mode
+	if fchmod(output.descriptor, permissions) != 0
+		ret err(lastError())
+	
+	ret ok
+}
+
+copyBytes: pvt fun(input: imm[NativeFile], output: imm[NativeFile]) -> Result[IoError]
+{
+	var chunk: array[u8, 65536]
+	loop
+	{
+		val count = input.read(chunk)?
+		if count == 0
+			ret ok
+		
+		writeAll(output, View[u8](@chunk, count))?
+	}
+}
+
+writeAll: pvt fun(output: imm[NativeFile], data: View[u8]) -> Result[IoError]
+{
+	var rest = data
+	while !rest.isEmpty
+	{
+		val written = output.write(rest)?
+		if written == 0
+			ret err(IoError(other, 0))
+		
+		rest = rest.slice(written, rest.length)
+	}
+	
+	ret ok
+}

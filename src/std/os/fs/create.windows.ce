@@ -1,0 +1,23 @@
+﻿mod std.fs
+
+use when windows
+
+use std.Result
+use std.io.IoError
+use std.path.Path
+
+pvt ext
+{
+	CreateDirectoryW: fun(path: imm[u16], security: ptr) -> i32
+}
+
+nativeCreateDirectory: mod fun(path: Path) -> Result[IoError]
+{
+	val text = wideText(path)?
+	if CreateDirectoryW(@text[0], null) == 0
+		ret err(lastError())
+	
+	ret ok
+}
+
+nativeCreateDirectoryLike: mod fun(path: Path, _: Attributes) -> Result[IoError] => nativeCreateDirectory(path)

@@ -1,0 +1,29 @@
+﻿mod std.fs
+
+use when linux
+
+use std.Result
+use std.io.IoError
+use std.path.Path
+
+pvt ext
+{
+	mkdir: fun(path: imm[u8], mode: u32) -> i32
+}
+
+everyPermission: pvt const u32 = 0x1FF
+ownerPermissions: pvt const u32 = 0x1C0
+
+nativeCreateDirectory: mod fun(path: Path) -> Result[IoError] => createWith(path, everyPermission)
+
+nativeCreateDirectoryLike: mod fun(path: Path, source: Attributes) -> Result[IoError] =>
+	createWith(path, source.mode | ownerPermissions)
+
+createWith: pvt fun(path: Path, permissions: u32) -> Result[IoError]
+{
+	val text = zeroTerminated(path)?
+	if mkdir(@text[0], permissions) != 0
+		ret err(lastError())
+	
+	ret ok
+}

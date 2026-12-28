@@ -3,7 +3,7 @@
 use when windows
 
 use std.Result
-use std.fs.[FileAccess, FileMode, NativeFile, errorFrom]
+use std.fs.[FileAccess, FileHandle, FileMode, NativeFile, errorFrom, wideText]
 use std.io.IoError
 use std.path.Path
 
@@ -58,22 +58,11 @@ ProcessInformation: pvt rec
 // One stream of the program, and this program's end of it
 Connection: pvt own rec
 {
-	handle: ChildHandle
+	handle: FileHandle
 	pipe: Pipe
 }
 
-// A handle that a started program can receive
-ChildHandle: pvt own rec
-{
-	value: ptr
-	
-	drop: op
-	{
-		CloseHandle(self.value)
-	}
-}
-
-PipeEnds: pvt rec
+PipeEnds: pvt own rec
 {
 	reading: NativeFile
 	writing: NativeFile
@@ -133,7 +122,7 @@ startProgram: mod fun(command: imm[Command], modes: StreamModes) -> Result[Proce
 	
 	CloseHandle(information.thread)
 	val native = NativeProcess(information.process, information.processId)
-	ret ok(Process(native, own input.pipe, own output.pipe, own errors.pipe))
+	ret ok(Process(native, input.pipe, output.pipe, errors.pipe))
 }
 
 connectInput: pvt fun(mode: StreamMode) -> Result[Connection, IoError]
@@ -142,9 +131,8 @@ connectInput: pvt fun(mode: StreamMode) -> Result[Connection, IoError]
 		ret connectDirectly(mode, standardInput)
 	
 	val ends = createPipe()?
-	val writing = Pipe(ends.writing)
-	val handle = moveToChild(ends.reading)?
-	ret ok(Connection(handle, writing))
+	val handle = copyForChild(ends.reading.handle)?
+	ret ok(Connection(handle, Pipe(ends.writing)))
 }
 
 connectOutput: pvt fun(mode: StreamMode, stream: u32) -> Result[Connection, IoError]
@@ -153,9 +141,8 @@ connectOutput: pvt fun(mode: StreamMode, stream: u32) -> Result[Connection, IoEr
 		ret connectDirectly(mode, stream)
 	
 	val ends = createPipe()?
-	val reading = Pipe(ends.reading)
-	val handle = moveToChild(ends.writing)?
-	ret ok(Connection(handle, reading))
+	val handle = copyForChild(ends.writing.handle)?
+	ret ok(Connection(handle, Pipe(ends.reading)))
 }
 
 connectDirectly: pvt fun(mode: StreamMode, stream: u32) -> Result[Connection, IoError]
@@ -172,7 +159,7 @@ connectDirectly: pvt fun(mode: StreamMode, stream: u32) -> Result[Connection, Io
 connectToNothing: pvt fun -> Result[Connection, IoError]
 {
 	val nothing = NativeFile.open("NUL", FileMode.open, FileAccess.readWrite)?
-	val handle = moveToChild(nothing)?
+	val handle = copyForChild(nothing.handle)?
 	ret ok(Connection(handle, Pipe(none)))
 }
 
@@ -186,19 +173,12 @@ createPipe: pvt fun -> Result[PipeEnds, IoError]
 	ret ok(PipeEnds(NativeFile(reading), NativeFile(writing)))
 }
 
-moveToChild: pvt fun(file: NativeFile) -> Result[ChildHandle, IoError]
-{
-	val handle = copyForChild(file.handle)
-	file.close()
-	ret handle
-}
-
-copyForChild: pvt fun(source: ptr) -> Result[ChildHandle, IoError]
+copyForChild: pvt fun(source: ptr) -> Result[FileHandle, IoError]
 {
 	val process = GetCurrentProcess()
 	var target: ptr
 	if DuplicateHandle(process, source, process, @target, 0, 1, sameAccess) == 0
 		ret err(errorFrom(GetLastError()))
 	
-	ret ok(ChildHandle(target))
+	ret ok(FileHandle(target))
 }

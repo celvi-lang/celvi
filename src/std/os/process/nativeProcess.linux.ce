@@ -53,9 +53,7 @@ NativeProcess: mod rec
 			ret err(errorFrom(lastError()))
 		
 		val process = NativeFile(i32(descriptor))
-		val result = isReadableWithin(process.descriptor, limit)
-		process.close()
-		ret result
+		ret isReadableWithin(process.descriptor, limit)
 	}
 	
 	kill: fun(self) -> Result[IoError]

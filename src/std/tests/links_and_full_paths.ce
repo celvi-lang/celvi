@@ -1,0 +1,171 @@
+﻿mod test
+
+use std.Result
+use std.fmt.format
+use std.fs.[LinkCopy, canonical, copyDirectory, createDirectories, createDirectory, createHardLink, createLink, entries, exists, metadata, move, readLink, readText, remove, removeDirectory, tempDirectory, walk, writeText]
+use std.io.[IoError, printLine]
+use std.path.[Path, PathBuffer]
+use std.process.Command
+use std.random.SysRng
+use std.text.[String, StringBuffer]
+
+describe: fun(error: IoError) -> str => match error.kind
+{
+	other => "other"
+	notFound => "notFound"
+	permissionDenied => "permissionDenied"
+	isDirectory => "isDirectory"
+	invalidInput => "invalidInput"
+	invalidData => "invalidData"
+	alreadyExists => "alreadyExists"
+	storageFull => "storageFull"
+	unexpectedEnd => "unexpectedEnd"
+	crossesDevices => "crossesDevices"
+	directoryNotEmpty => "directoryNotEmpty"
+	notADirectory => "notADirectory"
+	linkLoop => "linkLoop"
+	closedPipe => "closedPipe"
+}
+
+show: fun(what: str, result: Result[IoError])
+{
+	if result is err(val error)
+		printLine("{what}: {describe(error)}")
+	else
+		printLine("{what}: ok")
+}
+
+show[T]: fun(what: str, result: Result[T, IoError])
+{
+	if result is err(val error)
+		printLine("{what}: {describe(error)}")
+	else
+		printLine("{what}: ok")
+}
+
+createDirectoryLink: fun(target: Path, link: Path) -> Result[IoError]
+{
+	when windows
+	{
+		var shell = Command("cmd")
+		shell.add("/c")
+		shell.add("mklink")
+		shell.add("/J")
+		shell.add(link)
+		shell.add(target)
+		shell.output = discard
+		shell.run()?
+		ret ok
+	}
+	else
+	{
+		ret createLink(target, link)
+	}
+}
+
+isLink: fun(path: Path) -> bool => metadata(path, false) is ok(val found) && found.kind is symbolicLink
+
+at: fun(root: Path, name: str) -> PathBuffer
+{
+	val joined = root.join(name)
+	ret Path(joined).normalized()
+}
+
+run: fun(temp: Path) -> Result[IoError]
+{
+	val full = canonical(temp)?
+	val root = Path(full)
+	createDirectories(at(root, "real/inner"))?
+	writeText(at(root, "real/file"), str("text"))?
+
+	val file = at(root, "real/file")
+	val hard = at(root, "hard")
+	show("hard link", createHardLink(file, hard))
+	writeText(file, str("changed"))?
+	printLine("same file {readText(hard)?}, link {isLink(hard)}")
+	show("hard link again", createHardLink(file, hard))
+	show("hard link missing", createHardLink(at(root, "missing"), at(root, "hard2")))
+	show("hard link in missing", createHardLink(file, at(root, "missing/hard")))
+	show("hard link directory", createHardLink(at(root, "real"), at(root, "hard2")))
+	show("read link of file", readLink(file))
+	show("read link of missing", readLink(at(root, "missing")))
+
+	val link = at(root, "link")
+	createDirectoryLink(at(root, "real"), link)?
+	printLine("link {isLink(link)}, followed {metadata(link)?.kind is directory}, file through it {exists(at(root, "link/file"))}")
+	printLine("target {readLink(link)? == at(root, "real")}, resolved {canonical(at(root, "link/file"))? == file}")
+	var count: usize = 0
+	for _ in walk(root)?
+		count += 1
+
+	printLine("walked {count}")
+	count = 0
+	for _ in entries(link)?
+		count += 1
+
+	printLine("entries through link {count}")
+
+	createDirectory(at(root, "tree"))?
+	createDirectoryLink(at(root, "real"), at(root, "tree/link"))?
+	copyDirectory(at(root, "tree"), at(root, "recreated"))?
+	copyDirectory(at(root, "tree"), at(root, "followed"), false, LinkCopy.follow)?
+	copyDirectory(at(root, "tree"), at(root, "skipped"), false, LinkCopy.skip)?
+	printLine("recreated {isLink(at(root, "recreated/link"))} {readLink(at(root, "recreated/link"))? == at(root, "real")}")
+	printLine("followed {isLink(at(root, "followed/link"))} {exists(at(root, "followed/link/file"))}")
+	printLine("skipped {exists(at(root, "skipped/link"))}")
+	createDirectoryLink(at(root, "real"), at(root, "real/loop"))?
+	show("loop", copyDirectory(at(root, "tree"), at(root, "endless"), false, LinkCopy.follow))
+	remove(at(root, "real/loop"))?
+
+	show("move link", move(link, at(root, "moved")))
+	printLine("still a link {isLink(at(root, "moved"))}")
+	show("remove link as directory", removeDirectory(at(root, "moved")))
+	show("remove tree with link", removeDirectory(at(root, "tree"), true))
+	show("remove link", remove(at(root, "moved")))
+	printLine("target still there {exists(file)}")
+	move(at(root, "real"), at(root, "elsewhere"))?
+	printLine("broken {isLink(at(root, "recreated/link"))} {exists(at(root, "recreated/link"))}")
+	show("resolve broken", canonical(at(root, "recreated/link")))
+
+	show("canonical missing", canonical(at(root, "missing")))
+	printLine("dots {canonical(at(root, "elsewhere/inner/../inner/."))? == at(root, "elsewhere/inner")}")
+	printLine("again {canonical(root)? == full}")
+
+	var long = PathBuffer(root)
+	var name = StringBuffer()
+	for _ in 0..60
+		name.add('n')
+
+	val part = String(name)
+	for _ in 0..12
+		long.add(str(part))
+
+	when windows
+	{
+		long = PathBuffer(str(format("\\\\?\\{long}")))
+	}
+
+	createDirectories(long)?
+	val deep = Path(long).join("file")
+	writeText(deep, str("deep"))?
+	printLine("long {Path(deep).length > 700}, read {readText(deep)?}, size {metadata(deep)?.size}")
+	printLine("resolved {canonical(deep)? == deep}")
+	val copied = Path(long).join("copy")
+	move(deep, copied)?
+	show("long missing", metadata(deep))
+	show("long missing link", readLink(deep))
+	show("long missing resolved", canonical(deep))
+	show("long remove", remove(copied))
+	ret ok
+}
+
+main: fun
+{
+	var random = SysRng()
+	val temp = tempDirectory().unwrap()
+	val name = format("celvi-links-{random.nextU64()}")
+	val root = Path(temp).join(str(name))
+	createDirectory(root).unwrap()
+	show("finished", run(root))
+	show("removed", removeDirectory(root, true))
+}

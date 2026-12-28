@@ -32,7 +32,7 @@ brokenPipeSignal: pvt const u64 = 0x1000
 brokenPipe: pvt const u32 = 32
 
 // Holds back the signal that ends this program when nothing reads the pipe
-writeToPipe: mod fun(file: NativeFile, data: View[u8]) -> Result[usize, IoError]
+writeToPipe: mod fun(file: imm[NativeFile], data: View[u8]) -> Result[usize, IoError]
 {
 	var signals = SignalSet()
 	signals.bits[0] = brokenPipeSignal

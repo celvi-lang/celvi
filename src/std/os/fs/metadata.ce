@@ -26,8 +26,8 @@ Metadata: pub rec
 	size: pvt set u64
 	/// The attributes of the entry.
 	attributes: pvt set Attributes
-	device: pvt u64
-	node: pvt u64
+	device: mod u64
+	node: mod u64
 	// TODO: creation, modification and access times, once std has a date-time type
 	
 	new: mod op(kind: EntryKind, size: u64, attributes: Attributes, device: u64, node: u64)
@@ -45,11 +45,18 @@ Metadata: pub rec
 /// Gets the metadata of the entry at @[path].
 /// @followLinks Whether a symbolic link at @[path] is followed.
 /// @ret Fails with @[ErrorKind.notFound] if nothing is at @[path] or a followed link points to nothing.
-metadata: pub fun(path: Path, followLinks: bool = true) -> Result[Metadata, IoError] => pathMetadata(path, followLinks)
+metadata: pub fun(path: Path, followLinks: bool = true) -> Result[Metadata, IoError]
+{
+	if followLinks
+		ret nativeMetadata(path)
+	
+	ret nativeLinkMetadata(path)
+}
 
 /// Changes the attributes of the entry at @[path].
 /// @ret Fails with @[ErrorKind.notFound] if nothing is at @[path].
-setAttributes: pub fun(path: Path, attributes: Attributes) -> Result[IoError] => setPathAttributes(path, attributes)
+setAttributes: pub fun(path: Path, attributes: Attributes) -> Result[IoError] =>
+	nativeSetAttributes(path, attributes)
 
 /// Checks whether anything is at @[path], following symbolic links.
 ///

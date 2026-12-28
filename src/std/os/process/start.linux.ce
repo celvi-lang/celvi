@@ -3,7 +3,7 @@
 use when linux
 
 use std.Result
-use std.fs.[NativeFile, canonical, errorFrom]
+use std.fs.[NativeFile, canonical, errorFrom, zeroTerminated]
 use std.io.IoError
 use std.path.[Path, PathBuffer]
 
@@ -32,7 +32,7 @@ Connection: pvt own rec
 	other: Pipe
 }
 
-PipeEnds: pvt rec
+PipeEnds: pvt own rec
 {
 	reading: NativeFile
 	writing: NativeFile
@@ -67,7 +67,7 @@ startProgram: mod fun(command: imm[Command], modes: StreamModes) -> Result[Proce
 	check(code)?
 	
 	val native = NativeProcess(u32(id))
-	ret ok(Process(native, own input.pipe, own output.pipe, own errors.pipe))
+	ret ok(Process(native, input.pipe, output.pipe, errors.pipe))
 }
 
 check: pvt fun(code: i32) -> Result[IoError]
@@ -107,10 +107,8 @@ connectInput: pvt fun(actions: ptr[FileActions], mode: StreamMode) -> Result[Con
 		ret connectDirectly(actions, mode, standardInput)
 	
 	val ends = createPipe()?
-	val reading = Pipe(ends.reading)
-	val writing = Pipe(ends.writing)
 	check(posix_spawn_file_actions_adddup2(actions, ends.reading.descriptor, standardInput))?
-	ret ok(Connection(writing, reading))
+	ret ok(Connection(Pipe(ends.writing), Pipe(ends.reading)))
 }
 
 connectOutput: pvt fun(actions: ptr[FileActions], mode: StreamMode, stream: i32) -> Result[Connection, IoError]
@@ -119,10 +117,8 @@ connectOutput: pvt fun(actions: ptr[FileActions], mode: StreamMode, stream: i32)
 		ret connectDirectly(actions, mode, stream)
 	
 	val ends = createPipe()?
-	val reading = Pipe(ends.reading)
-	val writing = Pipe(ends.writing)
 	check(posix_spawn_file_actions_adddup2(actions, ends.writing.descriptor, stream))?
-	ret ok(Connection(reading, writing))
+	ret ok(Connection(Pipe(ends.reading), Pipe(ends.writing)))
 }
 
 connectDirectly: pvt fun(actions: ptr[FileActions], mode: StreamMode, stream: i32) -> Result[Connection, IoError]
