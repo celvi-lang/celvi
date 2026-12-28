@@ -73,7 +73,7 @@ Buffer: rec
 
 Every value is camelCase: variables, parameters, fields, constants, trait constants and enum cases.
 
-- **Boolean variables and fields take the same prefixes as boolean methods:** `isVisible`, `hasFocus`.
+- **Boolean variables and fields take the same prefixes as boolean methods:** `isVisible`, `hasFocus`. An option is named after what it turns on: `replace`, `followLinks`, `recursive`.
 - **No prefixes or suffixes for members or privacy** (`_count`, `mCount`, `count_`). Fields are always reached through `self.`, and visibility comes from `pub`, `mod` and `pvt`.
 - **Single letters only for loop indices and tiny lambdas:** `for i in 0..count`, `fun(x) => x * 2`.
 - **Constants are camelCase too,** not SCREAMING\_CASE or PascalCase: `maxPlayers: const i32 = 4`, and in a type `array[Item, slotCount]`.
@@ -118,9 +118,12 @@ Ring[T, const capacity: usize]: rec
 
 - **Indent with tabs.**
 - **Braces go on their own line,** for declarations and statements alike.
-- **A single-statement body drops its braces** and sits on the next line, indented.
-- **A body that takes more than one line gets braces,** including one statement wrapped over two lines.
+- **The body of an `if` or a loop gets braces once two of its lines start at the same indentation,** and has none otherwise. It sits on the next line, indented. So a single line has no braces, and neither has a statement that wraps onto one more line, or a loop that only holds another loop with a one-line body. A statement over three lines or more gets them.
 - **If one branch of an `if` / `else if` / `else` chain needs braces, every branch gets them.**
+- **A blank line follows everything that takes more than one line,** before a `ret` too. Single lines that belong to one step stay together, and a local stays with the `if` or loop that uses it first.
+- **A blank line goes before a comment.**
+- **Fields sit together,** and a blank line separates functions. Short `=>` functions that belong together may sit together.
+- **Lines end by column 120,** with a tab counted as four columns.
 - **A body that is a single expression is written `=> expr`,** for functions, methods, operators, getters, setters and lambdas, actions included. A `match` can be the whole body: `=> match e` with its arms below.
 - **A long expression wraps after an operator or after `=>`,** never before: a line can't start with a binary operator, `=` or `=>`.
 
@@ -129,7 +132,8 @@ clamp: fun(value: i32, low: i32, high: i32) -> i32
 {
 	if value < low
 		ret low
-	else if value > high
+
+	if value > high
 		ret high
 
 	ret value
@@ -145,6 +149,182 @@ area: fun(shape: Shape) -> f64 => match shape
 }
 
 grow: fun(counter: ptr[Counter]) => counter.value += 10
+
+Grid: own rec
+{
+	width: usize
+	height: usize
+	cells: List[i32]
+
+	clear: fun(mut self)
+	{
+		for row in 0..self.height
+			for column in 0..self.width
+				self.cells[row * self.width + column] = 0
+	}
+
+	raise: fun(mut self, amount: i32) -> i32
+	{
+		var highest = 0
+		for row in 0..self.height
+		{
+			for column in 0..self.width
+			{
+				val index = row * self.width + column
+				self.cells[index] += amount
+				if self.cells[index] > highest
+					highest = self.cells[index]
+			}
+		}
+
+		ret highest
+	}
+}
+```
+
+## Function bodies
+
+1. **Checks come first.** A function leaves as soon as something is missing, and ends with the real work, not indented. A branch that leaves has no `else`.
+2. **With one line left, put it in an `if`. With several lines left, leave early instead.**
+3. **A number that means something gets a name.** When only one function uses it, it's a `const` inside that function.
+4. **A condition has one part, sometimes two.** A longer one becomes separate checks that return early. The cheap check comes first, so the costly one doesn't run when the answer is already known.
+5. **An `if` has at most one `else if`.** More cases become a `match`.
+6. **A loop that removes items runs backwards** when it can, so fewer items have to move.
+7. **A function is short, or it's one sequence that reads from top to bottom.** More than 100 lines needs a really good reason.
+8. **A function takes few parameters,** mostly one or two. Optional ones are fine, and so is a `bool` that changes one step.
+
+In `hit`, several lines are left after the check. In `poison`, only one is:
+
+```celvi
+Enemy: rec
+{
+	health: i32
+	armor: i32
+	isInvincible: bool
+
+	hit: fun(mut self, damage: i32)
+	{
+		if self.isInvincible || damage <= self.armor
+			ret
+
+		self.health -= damage - self.armor
+		self.armor -= 1
+	}
+
+	poison: fun(mut self)
+	{
+		const damage = 2
+		if !self.isInvincible
+			self.health -= damage
+	}
+}
+```
+
+Checking the owner is cheap, and looking for space isn't:
+
+```celvi
+canBuild: fun(map: Map, site: Site, player: i32) -> bool
+{
+	if site.owner != player
+		ret false
+
+	ret map.hasSpace(site.width, site.height)
+}
+```
+
+Three cases, so it's a `match`:
+
+```celvi
+pace: fun(speed: i32) -> str => match speed
+{
+	0 => "standing"
+	1..=5 => "walking"
+	else => "running"
+}
+```
+
+The loop runs backwards, because it removes items:
+
+```celvi
+Effects: own rec
+{
+	active: List[Effect]
+
+	removeExpired: fun(mut self)
+	{
+		var i = self.active.count
+		while i > 0
+		{
+			i -= 1
+			if self.active[i].isExpired
+				self.active.removeAt(i)
+		}
+	}
+}
+```
+
+## Failure
+
+A panic can't be caught. It ends the whole program at once, whatever thread it happens in, and runs no `drop`.
+
+1. **"There is none" is an `Option`:** a key that isn't in the map, or the weakest enemy when there are none. It's never a null pointer, -1 or an empty string.
+2. **What the program can't control returns a `Result`:** files, the network, what a user types. The error says why it failed.
+3. **Only a mistake in the calling code panics,** and only one the caller could have avoided by checking first. The `@panic` label says when. A state that should be impossible panics too.
+4. **A value from outside is checked before it's used,** so a file, a user or another computer can never cause a panic.
+5. **Running out of memory panics,** and so does a system that has no random numbers. Those are the only exceptions. Code that has to go on without memory calls an allocator itself, which returns `null`.
+6. **An action that may have nothing to do returns a `bool`:** `HashSet.add` returns `false` when the value is already there.
+7. **`try` goes in a name only when a version without it waits or panics,** like `lock` and `tryLock`.
+8. **A panic message starts in lowercase and has no period,** because it follows the location: `Panic at arena.ce:36:4: damage is negative`.
+
+An arena without enemies has no weakest one, a caller can check the amount and the index, and a disk can be full whatever the caller does:
+
+```celvi
+Arena: own rec
+{
+	enemies: List[Enemy]
+	score: i32
+
+	findWeakest: fun(self) -> Option[Enemy]
+	{
+		if self.enemies.count == 0
+			ret none
+
+		var weakest = self.enemies[0]
+		for enemy in self.enemies
+			if enemy.health < weakest.health
+				weakest = enemy
+
+		ret some(weakest)
+	}
+
+	/// Lowers an enemy's health by @[amount].
+	/// @panic If @[amount] is negative or no enemy is at @[index].
+	damage: fun(mut self, index: usize, amount: i32)
+	{
+		if amount < 0
+			panic "damage is negative"
+
+		self.enemies[index].health -= amount
+	}
+
+	saveScore: fun(self, path: Path) -> Result[IoError] => writeText(path, format("{self.score}"))
+}
+```
+
+This hit comes from another player's computer, so it's checked before `damage` could panic:
+
+```celvi
+applyHit: fun(arena: ptr[Arena], hit: Hit) -> Result[HitError]
+{
+	if hit.amount < 0
+		ret err(negativeDamage)
+
+	if hit.target >= arena.enemies.count
+		ret err(unknownEnemy)
+
+	arena.damage(hit.target, hit.amount)
+	ret ok
+}
 ```
 
 ## Local bindings
@@ -191,7 +371,7 @@ strike: fun(target: Point) -> i32 => area(target.x, target.y)
 1. **Use the narrowest level that works.** `pub` only for a library's API. Helpers used in one file are `pvt`. Everything else keeps the default, and `mod` is only for what a module's files share and the rest of the project shouldn't touch.
 2. **Fields are open unless the type keeps an invariant on them.** Use `pvt set` when outside code should read a field but not write it, and `pvt` when outside code shouldn't see it. Don't write a property that only returns a private field.
 3. **Write the visibility on each declaration.** Use a block (`pvt { … }`) only when about four or more neighboring declarations share it.
-4. **Most visible first, least visible last:** `pub`, no mark, `pvt set`, `mod`, `pvt`. The next section applies this inside each group.
+4. **Most visible first, least visible last:** `pub`, no mark, `pvt set`, `mod`, `pvt`. The next section applies this inside each group, except to private functions.
 
 ## Ordering
 
@@ -221,6 +401,8 @@ Group by kind first, then put the most visible first within each group, then bre
 11. operators and conversions
 
 A trait's members go in the group of their kind.
+
+**A `pvt` function comes right after the function that uses it,** in a file and in a type, whatever its group. Each feature then reads from top to bottom. When several functions use it, it comes after all of them.
 
 ```celvi
 Buffer: pub own rec
@@ -253,6 +435,10 @@ Buffer: pub own rec
 
 	empty: fun -> Buffer => Buffer(0)
 
+	valueAt: fun(self, index: i32) -> i32 => self.data[self.wrap(index)]
+
+	wrap: pvt fun(self, index: i32) -> i32 => index % self.capacity
+
 	fill: fun(mut self, value: i32)
 	{
 		for i in 0..self.capacity
@@ -260,8 +446,6 @@ Buffer: pub own rec
 
 		self.length = self.capacity
 	}
-
-	clampIndex: pvt fun(self, index: i32) -> i32 => index % self.capacity
 
 	==: op(a: Buffer, b: Buffer) -> bool => a.length == b.length
 }
@@ -303,6 +487,17 @@ Inventory: rec
 		self.count += 1
 	}
 }
+```
+
+## Comments
+
+1. **A comment is one short line above the code it's about.** It starts with a capital and has no period.
+2. **There are four reasons to write one:** to label a step in a long function, to say what the caller did or must do, to explain something surprising, and to note what's missing.
+3. **`// TODO` marks something missing, and `// TEMP` something that must be replaced.** Neither takes a colon.
+
+```celvi
+// Caller ensures the name isn't empty
+firstByte: fun(name: str) -> u8 => name[0]
 ```
 
 ## Documentation comments
