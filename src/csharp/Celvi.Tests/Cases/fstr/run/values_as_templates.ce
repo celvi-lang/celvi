@@ -1,0 +1,164 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+Display: trait
+{
+	print: fun(self)
+}
+
+str: impl Display
+{
+	print: fun(self) => printf("%.*s", i32(self.byteLength), self.data)
+}
+
+i32: impl Display
+{
+	print: fun(self) => printf("%d", self)
+}
+
+i64: impl Display
+{
+	print: fun(self) => printf("%lld", self)
+}
+
+f64: impl Display
+{
+	print: fun(self) => printf("%.1f", self)
+}
+
+File: own rec impl Display
+{
+	id: i32
+
+	print: fun(self) => printf("<file %d>", self.id)
+
+	as: op(self) -> str => "file"
+
+	drop: op
+	{
+		printf("close %d\n", self.id)
+	}
+}
+
+Shelf: own rec
+{
+	files: array[File, 2]
+
+	[]: op(mut self, index: usize) -> ptr[File] => @self.files[index]
+}
+
+Title: rec impl Display
+{
+	text: str
+
+	print: fun(self) => printf("unused")
+
+	as: op(self) -> fstr[Display] => self.text
+}
+
+Message: rec
+{
+	text: fstr[Display]
+}
+
+say: fun(text: fstr[Display])
+{
+	for i in 0..text.holes
+	{
+		text.piece(i).print()
+		printf("%d:", i32(text.spec(i).byteLength))
+		text.value(i).print()
+	}
+
+	text.piece(text.holes).print()
+	printf("\n")
+}
+
+check: fun(text: fstr[Display]) -> bool
+{
+	say(text)
+	ret text.holes == 1
+}
+
+open: fun(id: i32) -> File => File(id)
+
+relay: fun(value: dyn[Display]) => say(*value)
+
+sayAny[T: Display]: fun(value: imm[T]) => say(*value)
+
+named: fun(text: str) => printf("str\n")
+named: fun(text: fstr[Display]) => printf("fstr\n")
+
+wide: fun(value: i64) => printf("i64\n")
+wide: fun(value: fstr[Display]) => printf("fstr\n")
+
+erased: fun(value: dyn[Display]) => printf("dyn\n")
+erased: fun(value: fstr[Display]) => printf("fstr\n")
+
+generic[T: Display]: fun(value: T) => printf("generic\n")
+generic: fun(value: fstr[Display]) => printf("fstr\n")
+
+several: fun(a: str, b: str, c: str) => printf("strs\n")
+several: fun(a: fstr[Display], b: File, c: File) => printf("mixed\n")
+
+values: fun
+{
+	val file = open(1)
+	say(file)
+	say(5)
+	say(2 + 3)
+	say(1.5)
+	val count = 2
+	say(count)
+	say(Title("title"))
+	say(fstr[Display](file))
+	relay(@file)
+	sayAny(@file)
+	val message = Message(count)
+	say(message.text)
+	say(match count { 2 => 20, else => 30 })
+	val chosen: fstr[Display] = match count { 1 => 10, else => "other" }
+	say(chosen)
+}
+
+lifetimes: fun
+{
+	val kept: fstr[Display] = open(2)
+	say(kept)
+	for i in 0..2
+		say(open(10 + i))
+
+	var n = 0
+	while check(open(20 + n)) && n < 1
+		n += 1
+
+	var shelf = Shelf([File(30), File(31)])
+	say(shelf[1])
+	printf("end\n")
+}
+
+overloads: fun
+{
+	val file = open(3)
+	val number = 4
+	named(file)
+	named(number)
+	wide(number)
+	wide(1.5)
+	erased(@file)
+	erased(number)
+	generic(number)
+	several(file, file, file)
+}
+
+main: fun -> i32
+{
+	values()
+	lifetimes()
+	overloads()
+	ret 0
+}

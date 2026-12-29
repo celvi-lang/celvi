@@ -38,9 +38,11 @@ fstr[Trait]("text {value}")
 
 A string literal with holes becomes a template where an `fstr[K]` is expected. Each hole is an expression, and its type must implement `K`. The holes are evaluated left to right when the template is made.
 
-A string without holes, or a `str` value, becomes a template with no holes and one piece. Nothing else converts.
+A string without holes, or a `str` value, becomes a template with no holes and one piece.
 
-When a function is overloaded for `str` and for a template, a string without holes goes to the `str` overload, and a string with holes to the template.
+Any other value whose type implements `K` becomes a template with the value as its only hole, so `log(count)` means `log("{count}")`. A conversion the type declares with [`as`](as.md) comes first.
+
+When a function is overloaded for `str` and for a template, a string without holes goes to the `str` overload, and a string with holes to the template. Another value goes to a template only when no other overload takes it.
 
 ```celvi
 ~ mod example
@@ -157,12 +159,12 @@ Outside a template, a string with holes is a constant string, and every hole mus
 | Message | Cause |
 | --- | --- |
 | 'f64' doesn't implement 'Show' | A hole's type does not implement the template's trait. |
-| Cannot convert type 'cstr' to 'fstr[Show]' | A value other than a string or a `str` is used as a template. |
+| Cannot convert type 'cstr' to 'fstr[Show]' | A value whose type does not implement the template's trait is used as a template. |
 | 'i32' is not a trait | `K` is not a trait. |
 | 'fstr' takes one generic argument | `fstr` does not have exactly one argument. |
 | Cannot use uninitialized values | A variable of an `fstr` type is used before it is given a value. |
-| Cannot return templates with holes | A template with holes is returned. |
-| Cannot keep templates with holes | A template with holes is kept in `self` by the constructor that made it. |
+| Cannot return templates with holes | A template with holes, or a value that becomes one, is returned. |
+| Cannot keep templates with holes | A template with holes, or a value that becomes one, is kept in `self` by the constructor that made it. |
 | Cannot use 'fstr[Show]' in 'ext' signatures | An `ext` signature has an `fstr`. |
 | Cannot reassign read-only properties | A member of a template is assigned to. |
 | index out of bounds | A member is given an index past the end. This panic stops the program. |

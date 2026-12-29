@@ -10,11 +10,11 @@ Error at template_holes.ce:30:6
 
 Error at template_holes.ce:31:6
 30 │ say(c)
-31 │ say(5)
-         ^ Cannot convert type 'integer literal' to 'fstr[Display]'
+31 │ say(1.5)
+         ╘═╛ Cannot convert type 'float literal' to 'fstr[Display]'
 
 Error at template_holes.ce:32:15
-31 │ say(5)
+31 │ say(1.5)
 32 │ val a = fstr[Point]("x")
                   ╘═══╛ 'Point' is not a trait
 

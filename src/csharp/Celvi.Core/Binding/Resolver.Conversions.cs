@@ -20,6 +20,7 @@ public sealed partial class Resolver
 		Call,
 		Erase,
 		Template,
+		Hole,
 		Arms,
 		Pass
 	}
@@ -78,9 +79,10 @@ public sealed partial class Resolver
 		if (target is FStrType && source == NativeSymbols.Str)
 			return new(Route.Template, 1);
 		
-		return FindUserConversion(source, null, ParameterMode.Value, target) is { } declared
-			? new(Route.Call, declared.Cost, declared)
-			: Fit.None;
+		if (FindUserConversion(source, null, ParameterMode.Value, target) is { } declared)
+			return new(Route.Call, declared.Cost, declared);
+		
+		return CanFillHole(source, target) ? new(Route.Hole, HoleCost) : Fit.None;
 	}
 	
 	private Fit FindCaseConversion(ResolvedCaseNameExpressionNode caseName, TypeSymbol target)
@@ -112,8 +114,11 @@ public sealed partial class Resolver
 		if (FindUserConversion(value, target) is { } declared)
 			return new(Route.Call, declared.Cost, declared) { Settled = declared.From };
 		
-		return value is ResolvedMatchExpressionNode match
-			? new(Route.Arms, match.Arms.Max(arm => FindConversion(arm.Value, target).Cost))
+		if (value is ResolvedMatchExpressionNode match)
+			return new(Route.Arms, match.Arms.Max(arm => FindConversion(arm.Value, target).Cost));
+		
+		return value is not ResolvedInterpolatedStringExpressionNode && CanFillHole(type, target)
+			? new(Route.Hole, HoleCost)
 			: Fit.None;
 	}
 	
@@ -177,6 +182,7 @@ public sealed partial class Resolver
 			Route.Call => ApplyUserConversion(value, (FunctionConversion)fit.Conversion!),
 			Route.Erase => ConvertToDyn(value, target),
 			Route.Template => CreateTextTemplate(value, (FStrType)target),
+			Route.Hole => CreateHoleTemplate(value, (FStrType)target),
 			Route.Arms => CoerceMatch((ResolvedMatchExpressionNode)value, target),
 			Route.Pass => ApplyMutArgument(AsMutArgument(value)!, target),
 			_ => value

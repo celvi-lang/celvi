@@ -1,0 +1,37 @@
+0:<file 1>
+0:5
+0:5
+0:1.5
+0:2
+title
+0:<file 1>
+0:<file 1>
+0:<file 1>
+0:2
+0:20
+other
+close 1
+0:<file 2>
+0:<file 10>
+close 10
+0:<file 11>
+close 11
+0:<file 20>
+close 20
+0:<file 21>
+close 21
+0:<file 31>
+end
+close 31
+close 30
+close 2
+str
+fstr
+i64
+fstr
+dyn
+fstr
+generic
+strs
+close 3
+[exit code 0]

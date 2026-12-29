@@ -28,7 +28,7 @@ main: fun -> i32
 	val c: cstr = "x"
 	say("{p} {count}")
 	say(c)
-	say(5)
+	say(1.5)
 	val a = fstr[Point]("x")
 	val b = fstr[Display](p)
 	val d = fstr[Display]()

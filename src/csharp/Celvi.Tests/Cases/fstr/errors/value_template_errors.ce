@@ -1,0 +1,63 @@
+mod test
+
+Display: trait
+{
+	print: fun(self)
+}
+
+i32: impl Display
+{
+	print: fun(self)
+	{
+	}
+}
+
+Point: rec
+{
+	x: i32
+}
+
+Shade: enum
+{
+	red
+	blue
+}
+
+Holder: rec
+{
+	text: fstr[Display]
+
+	new: op(value: i32)
+	{
+		self.text = value
+	}
+}
+
+Count: rec
+{
+	value: i32
+
+	as: op(self) -> fstr[Display] => self.value
+}
+
+say: fun(text: fstr[Display])
+{
+}
+
+convert: fun(value: i32) -> fstr[Display] => value
+
+main: fun -> i32
+{
+	val point = Point(1)
+	val number = 2
+	say(convert(number))
+	say(point)
+	say(@number)
+	say(red)
+	say([1, 2])
+	say(main)
+	say(match number { 1 => point, else => point })
+	say(99999999999999999999999999999999999999999999)
+	say("{99999999999999999999999999999999999999999999}")
+	ret 0
+}

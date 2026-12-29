@@ -12,6 +12,7 @@ namespace Celvi.Core.Binding;
 public sealed partial class Resolver
 {
 	private const int UserConversionCost = 100;
+	private const int HoleCost = 100 * UserConversionCost;
 	
 	private FunctionConversion? FindUserConversion(IResolvedExpressionNode source, TypeSymbol target,
 		bool isExplicit = false)

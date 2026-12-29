@@ -44,6 +44,7 @@ A conversion happens on its own wherever a value is used as another type: a decl
 | `null` | any pointer |
 | an `ext fun` | the matching `fun` |
 | `str` | a [template](templates.md) |
+| a value | a [template](templates.md) of a trait its type implements |
 
 [`dyn`](dyn.md) covers the trait object conversions.
 

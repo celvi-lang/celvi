@@ -31,7 +31,7 @@ public sealed partial class Resolver
 				continue;
 			
 			if (CanConvertToDyn(AsPlace(value).Type, type.Value))
-				values.Add(TakeErasedAddress(ConvertToDyn(AsPlace(value), type.Value)));
+				values.Add(CreateHole(AsPlace(value), type));
 			else
 				Diagnostics.Error(hole.Syntax.SourceLocation,
 					$"'{AsPlace(value).Type.Name}' doesn't implement '{type.Value.TraitName}'");
@@ -47,6 +47,24 @@ public sealed partial class Resolver
 		return values.Count == node.Values.Length
 			? new ResolvedFStrExpressionNode(type, texts, values, null, syntax)
 			: new ResolvedInvalidExpressionNode(syntax, type);
+	}
+	
+	private bool CanFillHole(TypeSymbol type, TypeSymbol target) =>
+		target is FStrType template && CanConvertToDyn(type, template.Value);
+	
+	private IResolvedExpressionNode CreateHole(IResolvedExpressionNode value, FStrType type) =>
+		TakeErasedAddress(ConvertToDyn(value, type.Value));
+	
+	private IResolvedExpressionNode CreateHoleTemplate(IResolvedExpressionNode value, FStrType type)
+	{
+		if (value.Type is UntypedType)
+			value = MaterializeAsDefault(value);
+		
+		if (IsInvalid(value))
+			return new ResolvedInvalidExpressionNode(value.Syntax, type);
+		
+		string[] texts = [string.Empty, string.Empty, string.Empty];
+		return new ResolvedFStrExpressionNode(type, texts, [CreateHole(value, type)], null, value.Syntax);
 	}
 	
 	private ResolvedFStrExpressionNode CreateTextTemplate(IResolvedExpressionNode text, FStrType type) =>

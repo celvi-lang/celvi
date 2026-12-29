@@ -367,33 +367,6 @@ Ada
 Celvi
 ```
 
-Nothing else converts to a template, not even a `cstr`:
-
-```celvi error
-~ mod example
-~
-~ Display: trait
-~ {
-~ 	print: fun(self)
-~ }
-~
-say: fun(text: fstr[Display])
-{
-}
-
-main: fun
-{
-	val c: cstr = "x"
-	say(c)
-	say(5)
-}
-```
-
-```errors
-Cannot convert type 'cstr' to 'fstr[Display]'
-Cannot convert type 'integer literal' to 'fstr[Display]'
-```
-
 Outside a template, a string with holes is a constant: every hole must be a constant string, integer, `bool` or `char`, and the compiler joins the pieces into one string (see [Interpolated strings](text.md#interpolated-strings)).
 
 When a function is overloaded for `str` and for a template, a string without holes goes to the `str` overload, and a string with holes goes to the template, even when its holes are constants:
@@ -439,6 +412,95 @@ main: fun
 str
 template, holes: 1
 template, holes: 2
+```
+
+## Values as templates
+
+Any other value whose type implements the template's trait becomes a template with that value as its only hole. `say(count)` means `say("{count}")`:
+
+```celvi
+~ mod example
+~
+~ ext
+~ {
+~ 	printf: fun(format: cstr, ...) -> i32
+~ }
+~
+~ Display: trait
+~ {
+~ 	print: fun(self)
+~ }
+~
+~ str: impl Display
+~ {
+~ 	print: fun(self) => printf("%.*s", i32(self.byteLength), self.data)
+~ }
+~
+~ i32: impl Display
+~ {
+~ 	print: fun(self) => printf("%d", self)
+~ }
+~
+~ say: fun(text: fstr[Display])
+~ {
+~ 	for i in 0..text.holes
+~ 	{
+~ 		text.piece(i).print()
+~ 		text.value(i).print()
+~ 	}
+~
+~ 	text.piece(text.holes).print()
+~ }
+~
+Point: rec impl Display
+{
+	x: i32
+	y: i32
+
+	print: fun(self) => say("({self.x}, {self.y})\n")
+}
+
+main: fun
+{
+	val count = 3
+	say(count)
+	say("\n")
+	say(Point(1, 2))
+}
+```
+
+```output
+3
+(1, 2)
+```
+
+When a function has another overload that takes the value, that one is called instead.
+
+A value whose type doesn't implement the trait can't become a template:
+
+```celvi error
+~ mod example
+~
+~ Display: trait
+~ {
+~ 	print: fun(self)
+~ }
+~
+say: fun(text: fstr[Display])
+{
+}
+
+main: fun
+{
+	val c: cstr = "x"
+	say(c)
+	say(5)
+}
+```
+
+```errors
+Cannot convert type 'cstr' to 'fstr[Display]'
+Cannot convert type 'integer literal' to 'fstr[Display]'
 ```
 
 ## Templates and traits

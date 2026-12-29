@@ -1,0 +1,56 @@
+Error at value_template_errors.ce:32:15
+31 │ {
+32 │     self.text = value
+                     ╘═══╛ Cannot keep templates with holes
+
+Error at value_template_errors.ce:40:35
+39 │ 
+40 │ as: op(self) -> fstr[Display] => self.value
+                                      ╘════════╛ Cannot return templates with holes
+
+Error at value_template_errors.ce:47:46
+46 │ 
+47 │ convert: fun(value: i32) -> fstr[Display] => value
+                                                  ╘═══╛ Cannot return templates with holes
+
+Error at value_template_errors.ce:54:6
+53 │ say(convert(number))
+54 │ say(point)
+         ╘═══╛ Cannot convert type 'Point' to 'fstr[Display]'
+
+Error at value_template_errors.ce:55:6
+54 │ say(point)
+55 │ say(@number)
+         ╘═════╛ Cannot convert type 'imm[i32]' to 'fstr[Display]'
+
+Error at value_template_errors.ce:56:6
+55 │ say(@number)
+56 │ say(red)
+         ╘═╛ Cannot infer the type of 'red'
+
+Error at value_template_errors.ce:57:6
+56 │ say(red)
+57 │ say([1, 2])
+         ╘════╛ Cannot convert type 'array[i32, 2]' to 'fstr[Display]'
+
+Error at value_template_errors.ce:58:6
+57 │ say([1, 2])
+58 │ say(main)
+         ╘══╛ Cannot convert type 'fun[-> i32]' to 'fstr[Display]'
+
+Error at value_template_errors.ce:59:6
+58 │ say(main)
+59 │ say(match number { 1 => point, else => point })
+         ╘════════════════════════════════════════╛ Cannot convert type 'Point' to 'fstr[Display]'
+
+Error at value_template_errors.ce:60:6
+59 │ say(match number { 1 => point, else => point })
+60 │ say(99999999999999999999999999999999999999999999)
+         ╘══════════════════════════════════════════╛ Integer literal too large to fit any type
+
+Error at value_template_errors.ce:61:8
+60 │ say(99999999999999999999999999999999999999999999)
+61 │ say("{99999999999999999999999999999999999999999999}")
+           ╘══════════════════════════════════════════╛ Integer literal too large to fit any type
+
+[compilation failed]

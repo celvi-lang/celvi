@@ -41,7 +41,7 @@ Where an [`fstr[K]`](fstr.md) is expected, the string is a template. Every hole'
 
 Holes are evaluated left to right when the template is made, before the receiving function runs. That function reads the template through `holes`, `piece`, `spec`, and `value`.
 
-A string without holes and a `str` value also become templates, with no holes. Nothing else does.
+A string without holes and a `str` value also become templates, with no holes. Any other value whose type implements `K` becomes a template with the value as its only hole.
 
 When a function has overloads for `str` and for a template, a string without holes goes to the `str` one. A string with holes goes to the template one, even when its holes are constants.
 
@@ -117,7 +117,7 @@ main: fun
 | Expected an expression | A hole is empty, or its expression is incomplete. |
 | Expected '}' to close this '{' | A hole does not close in the same string. |
 | 'Point' doesn't implement 'Display' | A hole's value does not implement the template's trait. |
-| Cannot convert type 'cstr' to 'fstr[Display]' | A value other than a string literal or a `str` is used as a template. |
+| Cannot convert type 'cstr' to 'fstr[Display]' | A value whose type does not implement the template's trait is used as a template. |
 | Cannot return templates with holes | A function returns a template with holes. |
 | Cannot keep templates with holes | A constructor keeps a template with holes in `self`. |
 | 'f64' is not a string | A constant string's hole holds a value other than a string, an integer, a `bool` or a `char`. |
