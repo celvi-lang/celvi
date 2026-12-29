@@ -1,0 +1,102 @@
+'':
+  normalized ''
+'.': current
+  parent ''
+  normalized '.'
+'..': parent
+  parent ''
+  normalized '..'
+'/': root
+  normalized '/'
+'a': a
+  parent ''
+  name 'a'
+  normalized 'a'
+'a/b/c': a b c
+  parent 'a/b'
+  name 'c'
+  normalized 'a/b/c'
+'/a/b/': root a b
+  parent '/a'
+  name 'b'
+  normalized '/a/b'
+'a//b': a b
+  parent 'a'
+  name 'b'
+  normalized 'a/b'
+'./a/./b/.': current a b
+  parent './a'
+  name 'b'
+  normalized 'a/b'
+'a/../b': a parent b
+  parent 'a/..'
+  name 'b'
+  normalized 'b'
+'../../a': parent parent a
+  parent '../..'
+  name 'a'
+  normalized '../../a'
+'a/../..': a parent parent
+  parent 'a/..'
+  normalized '..'
+'/../a': root parent a
+  parent '/..'
+  name 'a'
+  normalized '/a'
+'C:': C:
+  parent ''
+  name 'C:'
+  normalized 'C:'
+'C:a': C:a
+  parent ''
+  name 'C:a'
+  normalized 'C:a'
+'C:.': C:.
+  parent ''
+  name 'C:.'
+  normalized 'C:.'
+'C:\': C:\
+  parent ''
+  name 'C:\'
+  normalized 'C:\'
+'C:\a/b': C:\a b
+  parent 'C:\a'
+  name 'b'
+  normalized 'C:\a/b'
+'C:\..\a': C:\..\a
+  parent ''
+  name 'C:\..\a'
+  normalized 'C:\..\a'
+'\\server\share': \\server\share
+  parent ''
+  name '\\server\share'
+  normalized '\\server\share'
+'\\server\share\a\..': \\server\share\a\..
+  parent ''
+  name '\\server\share\a\..'
+  normalized '\\server\share\a\..'
+'\\server': \\server
+  parent ''
+  name '\\server'
+  normalized '\\server'
+'\\.\COM1': \\.\COM1
+  parent ''
+  name '\\.\COM1'
+  normalized '\\.\COM1'
+'\\?\C:\a\.\b': \\?\C:\a\.\b
+  parent ''
+  name '\\?\C:\a\.\b'
+  normalized '\\?\C:\a\.\b'
+'\\?\C:\a/b': \\?\C:\a b
+  parent '\\?\C:\a'
+  name 'b'
+  normalized '\\?\C:\a/b'
+'\\?\UNC\server\share\a': \\?\UNC\server\share\a
+  parent ''
+  name '\\?\UNC\server\share\a'
+  normalized '\\?\UNC\server\share\a'
+'\\?\name\a': \\?\name\a
+  parent ''
+  name '\\?\name\a'
+  normalized '\\?\name\a'
+[exit code 0]

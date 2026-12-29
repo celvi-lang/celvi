@@ -35,10 +35,12 @@ else
 		clock_gettime: pvt fun(clock: i32, time: ptr[TimeSpec]) -> i32
 	}
 	
+	monotonicClock: pvt const i32 = 1
+	
 	readClock: pvt fun -> u64
 	{
 		var time: TimeSpec
-		clock_gettime(1, @time)
+		clock_gettime(monotonicClock, @time)
 		ret u64(time.seconds) * 1_000_000_000 + u64(time.nanoseconds)
 	}
 }
@@ -76,11 +78,4 @@ Instant: impl Ord
 		
 		ret greater
 	}
-	
-	==: op(left: Instant, right: Instant) -> bool => left.nanoseconds == right.nanoseconds
-	!=: op(left: Instant, right: Instant) -> bool => left.nanoseconds != right.nanoseconds
-	>: op(left: Instant, right: Instant) -> bool => left.nanoseconds > right.nanoseconds
-	>=: op(left: Instant, right: Instant) -> bool => left.nanoseconds >= right.nanoseconds
-	<: op(left: Instant, right: Instant) -> bool => left.nanoseconds < right.nanoseconds
-	<=: op(left: Instant, right: Instant) -> bool => left.nanoseconds <= right.nanoseconds
 }

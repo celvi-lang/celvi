@@ -43,40 +43,50 @@ decodeFile[E: Encoding[T: copy + Eq + default]]: pvt fun(path: Path, alloc: Allo
 {
 	val bytes = readBytes(path)?
 	val all: View[u8] = bytes
-	val hasUtf8Mark = all.length >= 3 && all[0] == 0xEF && all[1] == 0xBB && all[2] == 0xBF
-	val hasLittleMark = all.length >= 2 && all[0] == 0xFF && all[1] == 0xFE
-	val hasBigMark = all.length >= 2 && all[0] == 0xFE && all[1] == 0xFF
-	
 	var encoding = source
 	if encoding is detect
 		encoding = markedEncoding(all)
 	
+	val content = withoutMark(all, encoding)
 	ret match encoding
 	{
-		utf16LittleEndian => decodeAs[Utf16Le, E](all.slice(skipOf(hasLittleMark, 2), all.length), alloc, malformed)
-		utf16BigEndian => decodeAs[Utf16Be, E](all.slice(skipOf(hasBigMark, 2), all.length), alloc, malformed)
-		else => decodeAs[Utf8, E](all.slice(skipOf(hasUtf8Mark, 3), all.length), alloc, malformed)
+		utf16LittleEndian => decodeAs[Utf16Le, E](content, alloc, malformed)
+		utf16BigEndian => decodeAs[Utf16Be, E](content, alloc, malformed)
+		else => decodeAs[Utf8, E](content, alloc, malformed)
 	}
 }
 
 markedEncoding: pvt fun(start: View[u8]) -> FileEncoding
 {
-	if start.length >= 2 && start[0] == 0xFF && start[1] == 0xFE
+	if hasLittleEndianMark(start)
 		ret utf16LittleEndian
 	
-	if start.length >= 2 && start[0] == 0xFE && start[1] == 0xFF
+	if hasBigEndianMark(start)
 		ret utf16BigEndian
 	
 	ret utf8
 }
 
-skipOf: pvt fun(hasMark: bool, markLength: usize) -> usize
+withoutMark: pvt fun(bytes: View[u8], encoding: FileEncoding) -> View[u8]
 {
-	if hasMark
-		ret markLength
+	if encoding is utf16LittleEndian && hasLittleEndianMark(bytes)
+		ret bytes.slice(2, bytes.length)
 	
-	ret 0
+	if encoding is utf16BigEndian && hasBigEndianMark(bytes)
+		ret bytes.slice(2, bytes.length)
+	
+	if encoding is utf8 && hasUtf8Mark(bytes)
+		ret bytes.slice(3, bytes.length)
+	
+	ret bytes
 }
+
+hasUtf8Mark: pvt fun(bytes: View[u8]) -> bool =>
+	bytes.length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF
+
+hasLittleEndianMark: pvt fun(bytes: View[u8]) -> bool => bytes.length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE
+
+hasBigEndianMark: pvt fun(bytes: View[u8]) -> bool => bytes.length >= 2 && bytes[0] == 0xFE && bytes[1] == 0xFF
 
 decodeAs[F: Encoding[u8], E: Encoding[T: copy + Eq + default]]: pvt fun(bytes: View[u8], alloc: Alloc,
 	malformed: Malformed) -> Result[String[E], IoError]

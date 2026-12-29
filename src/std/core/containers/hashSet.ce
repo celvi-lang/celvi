@@ -94,7 +94,13 @@ HashSet[T: Hash + Eq]: pub own rec
 		{
 			match self.data[index]
 			{
-				empty => ret SetSearch(match reusable == self.capacity { true => index, else => reusable }, false)
+				empty =>
+				{
+					if reusable < self.capacity
+						ret SetSearch(reusable, false)
+					
+					ret SetSearch(index, false)
+				}
 				deleted =>
 				{
 					if reusable == self.capacity

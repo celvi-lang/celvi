@@ -86,18 +86,10 @@ Pool[T]: pub own rec
 		}
 		
 		val index = self.firstFree
-		val generation = match self.slots.data[index]
-		{
-			free(val generation, _) => generation
-			live(_, _) => panic "free slot list is broken"
-		}
+		if !(self.slots.data[index] is free(val generation, val next))
+			panic "free slot list is broken"
 		
-		self.firstFree = match self.slots.data[index]
-		{
-			free(_, val next) => next
-			live(_, _) => noSlot
-		}
-		
+		self.firstFree = next
 		own self.slots.data[index] = live(generation, value)
 		ret Handle[T](index, generation)
 	}

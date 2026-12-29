@@ -1,0 +1,168 @@
+﻿mod std.fs
+
+use std.[Result, View]
+use std.containers.List
+use std.io.IoError
+use std.path.Path
+
+/// What @[copyDirectory] does with symbolic links.
+LinkCopy: pub enum
+{
+	/// Creates a link with the same target.
+	recreate
+	/// Copies what the link points to.
+	follow
+	/// Leaves the link out.
+	skip
+}
+
+/// Copies the directory at @[from] and everything in it to @[to], along with their attributes. Stops at the first error and leaves what was copied.
+/// @replace Whether @[to] can already exist. Files already there are replaced and directories are merged.
+/// @links What to do with symbolic links inside @[from].
+/// @ret Fails with:
+/// - @[ErrorKind.notFound] if @[from] or the directory of @[to] does not exist, or @[links] is @[LinkCopy.follow] and a link points to nothing
+/// - @[ErrorKind.notADirectory] if @[from] is not a directory
+/// - @[ErrorKind.alreadyExists] if @[to] exists and either @[replace] is @[$false] or @[to] is not a directory
+/// - @[ErrorKind.linkLoop] if @[links] is @[LinkCopy.follow] and a link leads to a directory that contains it or @[to]
+/// - @[ErrorKind.invalidInput] if @[to] is @[from] or inside it, or something in @[from] is not a file, directory, or symbolic link
+/// - @[ErrorKind.permissionDenied] on Windows if a symbolic link is recreated without Developer Mode or administrator rights
+copyDirectory: pub fun(from: Path, to: Path, replace: bool = false, links: LinkCopy = recreate) -> Result[IoError]
+{
+	val source = metadata(from)?
+	val directories = directoriesAbove(to)?
+	if containsEntry(directories, source)
+		ret err(IoError(invalidInput, 0))
+	
+	var copy = DirectoryCopy(replace, links, directories)
+	ret copy.copyTree(from, to)
+}
+
+DirectoryCopy: pvt own rec
+{
+	replace: bool
+	links: LinkCopy
+	directories: List[Metadata]
+	
+	copyTree: fun(mut self, from: Path, to: Path) -> Result[IoError]
+	{
+		val source = metadata(from)?
+		if !(source.kind is directory)
+			ret err(IoError(notADirectory, 0))
+		
+		val created = nativeCreateDirectoryLike(to, source.attributes)
+		val isNew = created is ok
+		if !isNew && !(self.replace && isDirectoryAt(to))
+			ret created
+		
+		val target = metadata(to)?
+		self.directories.add(source)
+		self.directories.add(target)
+		val result = self.copyContents(from, to)
+		self.directories.truncate(self.directories.count - 2)
+		
+		if result is err(_) || !isNew
+			ret result
+		
+		ret setAttributes(to, source.attributes)
+	}
+	
+	copyContents: pvt fun(mut self, from: Path, to: Path) -> Result[IoError]
+	{
+		for item in entries(from)?
+		{
+			val entry = item?
+			val source = from.join(entry.name)
+			val target = to.join(entry.name)
+			self.copyEntry(entry.kind, source, target)?
+		}
+		
+		ret ok
+	}
+	
+	copyEntry: pvt fun(mut self, kind: EntryKind, source: Path, target: Path) -> Result[IoError] => match kind
+	{
+		file => self.copyFile(source, target)
+		directory => self.copyTree(source, target)
+		symbolicLink => self.copyLink(source, target)
+		other => err(IoError(invalidInput, 0))
+	}
+	
+	copyFile: pvt fun(self, source: Path, target: Path) -> Result[IoError]
+	{
+		self.clearTarget(target)?
+		ret copy(source, target)
+	}
+	
+	copyLink: pvt fun(mut self, source: Path, target: Path) -> Result[IoError]
+	{
+		if self.links is skip
+			ret ok
+		
+		if self.links is recreate
+		{
+			self.clearTarget(target)?
+			ret nativeCopyLink(source, target)
+		}
+		
+		val resolved = metadata(source)?
+		if !(resolved.kind is directory)
+			ret self.copyFile(source, target)
+		
+		if containsEntry(self.directories, resolved)
+			ret err(IoError(linkLoop, 0))
+		
+		ret self.copyTree(source, target)
+	}
+	
+	clearTarget: pvt fun(self, target: Path) -> Result[IoError]
+	{
+		if self.replace && metadata(target, false) is ok(val existing) && !(existing.kind is directory)
+			ret remove(target)
+		
+		ret ok
+	}
+}
+
+// Includes the directory at the path if there is one
+directoriesAbove: pvt fun(path: Path) -> Result[List[Metadata], IoError]
+{
+	var resolved = canonical(path)
+	if resolved is err(_)
+		resolved = canonical(containingDirectory(path))
+	
+	val start = resolved?
+	var directory: Path = start
+	var directories = List[Metadata]()
+	loop
+	{
+		if metadata(directory) is ok(val found)
+			directories.add(found)
+		
+		if directory.parent is some(val above)
+			directory = above
+		else
+			break
+	}
+	
+	ret ok(directories)
+}
+
+containingDirectory: pvt fun(path: Path) -> Path
+{
+	val above = path.parent.valueOr(Path(""))
+	if above.isEmpty
+		ret Path(".")
+	
+	ret above
+}
+
+containsEntry: pvt fun(directories: View[Metadata], entry: Metadata) -> bool
+{
+	for directory in directories
+	{
+		if directory.sameEntry(entry)
+			ret true
+	}
+	
+	ret false
+}

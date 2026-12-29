@@ -117,14 +117,25 @@ Decimal: rec
 		val isTensInside = lower <= 40 * tens
 		val isNextTensInside = 40 * tens + 40 <= upper
 		if target >= 40 && isTensInside != isNextTensInside
-			ret Decimal(u128(match isTensInside { true => tens, else => tens + 1 }), scale + 1)
+		{
+			if isTensInside
+				ret Decimal(u128(tens), scale + 1)
+			
+			ret Decimal(u128(tens + 1), scale + 1)
+		}
 		
 		val units = target / 4
 		val isUnitsInside = lower <= 4 * units
 		val isNextUnitsInside = 4 * units + 4 <= upper
 		val isNearerNext = target > 4 * units + 2 || target == 4 * units + 2 && units & 1 == 1
-		val takesNext = match isUnitsInside == isNextUnitsInside { true => isNearerNext, else => isNextUnitsInside }
-		ret Decimal(u128(match takesNext { true => units + 1, else => units }), scale)
+		var takesNext = isNextUnitsInside
+		if isUnitsInside == isNextUnitsInside
+			takesNext = isNearerNext
+		
+		if takesNext
+			ret Decimal(u128(units + 1), scale)
+		
+		ret Decimal(u128(units), scale)
 	}
 	
 	exact: fun(value: FloatParts) -> Decimal
@@ -145,16 +156,21 @@ Decimal: rec
 		ret decimal
 	}
 	
-	fractionLength: fun(self, hasExponent: bool) -> usize
+	lengthAfter: fun(self, position: isize) -> usize
 	{
-		val length = isize(self.count) - match hasExponent { true => 1, else => self.point }
-		ret match length > 0 { true => usize(length), else => 0 }
+		val length = isize(self.count) - position
+		if length < 0
+			ret 0
+		
+		ret usize(length)
 	}
 	
-	digitAt: fun(self, position: usize) -> u8 => match position < self.count
+	digitAt: fun(self, position: usize) -> u8
 	{
-		true => '0'u8 + self.digits[position]
-		else => '0'u8
+		if position >= self.count
+			ret '0'u8
+		
+		ret '0'u8 + self.digits[position]
 	}
 	
 	round: fun(mut self, kept: isize)
@@ -243,7 +259,10 @@ Decimal: rec
 	
 	addFraction: pvt fun(mut self, value: u64, bits: usize)
 	{
-		val fraction = match bits < 64 { true => value & ((1u64 << u64(bits)) - 1), else => value }
+		var fraction = value
+		if bits < 64
+			fraction = value & ((1u64 << u64(bits)) - 1)
+		
 		var limbs: array[u32, 34]
 		var length = (bits + 31) / 32
 		val shifted = u128(fraction) << u128(length * 32 - bits)

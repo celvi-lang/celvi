@@ -28,6 +28,11 @@ PathBuffer: pub own rec
 		self = PathBuffer(path, Alloc())
 	}
 	
+	new: mod op(bytes: List[u8])
+	{
+		self.bytes = bytes
+	}
+	
 	/// Creates a copy of @[path] whose memory comes from @[alloc].
 	new: op(path: Path, alloc: Alloc)
 	{
@@ -71,27 +76,6 @@ PathBuffer: pub own rec
 		
 		joined.addAll(other.bytes)
 		self.bytes = joined
-	}
-	
-	addPiece: mod fun(mut self, piece: Path, base: usize)
-	{
-		if self.bytes.count > base
-			self.bytes.add(separator)
-		
-		self.bytes.addAll(piece.bytes)
-	}
-	
-	removePiece: mod fun(mut self, base: usize)
-	{
-		val current = View[u8](self.bytes)
-		var end = current.length
-		while end > base && current[end - 1] != separator
-			end -= 1
-		
-		if end > base
-			end -= 1
-		
-		self.bytes.truncate(end)
 	}
 }
 

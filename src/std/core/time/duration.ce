@@ -69,11 +69,4 @@ Duration: impl Ord
 		
 		ret greater
 	}
-	
-	==: op(left: Duration, right: Duration) -> bool => left.nanoseconds == right.nanoseconds
-	!=: op(left: Duration, right: Duration) -> bool => left.nanoseconds != right.nanoseconds
-	>: op(left: Duration, right: Duration) -> bool => left.nanoseconds > right.nanoseconds
-	>=: op(left: Duration, right: Duration) -> bool => left.nanoseconds >= right.nanoseconds
-	<: op(left: Duration, right: Duration) -> bool => left.nanoseconds < right.nanoseconds
-	<=: op(left: Duration, right: Duration) -> bool => left.nanoseconds <= right.nanoseconds
 }

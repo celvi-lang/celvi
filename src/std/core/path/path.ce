@@ -2,6 +2,7 @@
 
 use std.[Hash, HashBuilder, Option, View]
 use std.cmp.Eq
+use std.containers.List
 use std.mem.Alloc
 use std.text.[Utf8, findMalformed]
 
@@ -66,29 +67,20 @@ Path: pub rec
 	/// Empty if the last component is the only one.
 	parent: get(self) -> Option[Path]
 	{
-		var before: usize = 0
-		var lastEnd: usize = 0
-		var found = false
-		var parts = Components(self)
-		while parts.advance()
+		var parentEnd: Option[usize] = none
+		var end: usize = 0
+		var parts = self.components
+		while parts.next() is some(val found)
 		{
-			if parts.item is prefix(_) || parts.item is root
-				before = parts.end
-			else
-			{
-				if found
-					before = lastEnd
-				
-				lastEnd = parts.end
-				found = true
-			}
+			if !(found.component is prefix(_) || found.component is root)
+				parentEnd = end
+			
+			end = found.end
 		}
 		
-		if !found
-			ret none
-		
-		ret Path(View[u8](self.data, before))
+		ret Path(self.bytes.slice(0, parentEnd?))
 	}
+
 	
 	/// The last component if it is a @[Component.normal] name, otherwise @[Option.none].
 	name: get(self) -> Option[Path]
@@ -148,66 +140,56 @@ Path: pub rec
 	/// @alloc Where the memory for the result comes from.
 	normalized: fun(self, alloc: Alloc) -> PathBuffer
 	{
-		var result = PathBuffer(alloc)
-		if prefixOf(self.bytes).isVerbatim
+		val head = prefixOf(self.bytes)
+		if head.isVerbatim
+			ret PathBuffer(self, alloc)
+		
+		val names = self.normalizedNames(alloc)
+		val rootEnd = head.rootEnd(self.bytes).valueOr(head.length)
+		val hasSeparator = rootEnd > head.length
+		val needsSeparator = head.hasImplicitRoot && !names.isEmpty
+		
+		var result = List[u8](alloc)
+		result.addAll(self.bytes.slice(0, head.length))
+		if hasSeparator || needsSeparator
+			result.add(separator)
+		
+		for name, i in names
 		{
-			result.bytes.addAll(self.bytes)
-			ret result
+			if i > 0
+				result.add(separator)
+			
+			result.addAll(name.bytes)
 		}
 		
-		var base: usize = 0
-		var rooted = false
-		var separatorPending = false
-		var depth: usize = 0
+		if result.isEmpty && !self.isEmpty
+			result.add('.'u8)
+		
+		ret PathBuffer(result)
+	}
+	
+	normalizedNames: pvt fun(self, alloc: Alloc) -> List[Path]
+	{
+		var names = List[Path](alloc)
+		var isRooted = false
 		for part in self.components
 		{
 			match part
 			{
-				prefix(val text) =>
-				{
-					result.bytes.addAll(text.bytes)
-					base = result.bytes.count
-				}
-				root =>
-				{
-					if base < self.length && isSeparator(self.data[base])
-						result.bytes.add(separator)
-					else
-						separatorPending = true
-					
-					base = result.bytes.count
-					rooted = true
-				}
-				current => {}
+				prefix(_), current => {}
+				root => isRooted = true
+				normal(val name) => names.add(name)
 				parent =>
 				{
-					if depth > 0
-					{
-						result.removePiece(base)
-						depth -= 1
-					}
-					else if !rooted
-						result.addPiece(Path(".."), base)
-				}
-				normal(val name) =>
-				{
-					if separatorPending
-					{
-						result.bytes.add(separator)
-						base = result.bytes.count
-						separatorPending = false
-					}
-					
-					result.addPiece(name, base)
-					depth += 1
+					if !names.isEmpty && names[names.count - 1] != Path("..")
+						names.removeAt(names.count - 1)
+					else if !isRooted
+						names.add(Path(".."))
 				}
 			}
 		}
 		
-		if result.bytes.count == 0 && self.length > 0
-			result.bytes.add(0x2E)
-		
-		ret result
+		ret names
 	}
 }
 
@@ -242,7 +224,7 @@ lastDot: pvt fun(name: Path) -> usize
 	while index > 1
 	{
 		index -= 1
-		if name.bytes[index] == 0x2E
+		if name.bytes[index] == '.'u8
 			ret index
 	}
 	
@@ -268,37 +250,34 @@ Prefix: mod rec
 	hasImplicitRoot: get(self) -> bool => !(self.kind is noPrefix || self.kind is disk)
 	
 	isVerbatim: get(self) -> bool => self.kind is verbatim || self.kind is verbatimUnc || self.kind is verbatimDisk
+	
+	rootEnd: fun(self, bytes: View[u8]) -> Option[usize]
+	{
+		if self.length < bytes.length && isSeparatorIn(bytes[self.length], self.isVerbatim)
+			ret self.length + 1
+		
+		if self.hasImplicitRoot
+			ret self.length
+		
+		ret none
+	}
 }
 
 when windows
 {
-	separator: mod const u8 = 0x5C
+	separator: mod const u8 = '\\'u8
 	
-	isSeparator: mod fun(byte: u8) -> bool => byte == 0x5C || byte == 0x2F
+	isSeparator: mod fun(byte: u8) -> bool => byte == '\\'u8 || byte == '/'u8
 	
 	prefixOf: mod fun(bytes: View[u8]) -> Prefix
 	{
-		val length = bytes.length
-		if length >= 4 && bytes[0] == 0x5C && bytes[1] == 0x5C && bytes[2] == 0x3F && bytes[3] == 0x5C
+		if startsWith(bytes, "\\\\?\\")
 			ret verbatimPrefix(bytes)
 		
-		if length >= 2 && isSeparator(bytes[0]) && isSeparator(bytes[1])
-		{
-			if length >= 4 && bytes[2] == 0x2E && isSeparator(bytes[3])
-				ret Prefix(device, componentEnd(bytes, 4, false))
-			
-			val server = componentEnd(bytes, 2, false)
-			if server == 2
-				ret Prefix(noPrefix, 0)
-			
-			val share = componentEnd(bytes, server + 1, false)
-			if server == length || share == server + 1
-				ret Prefix(unc, server)
-			
-			ret Prefix(unc, share)
-		}
+		if bytes.length >= 2 && isSeparator(bytes[0]) && isSeparator(bytes[1])
+			ret networkPrefix(bytes)
 		
-		if length >= 2 && isLetter(bytes[0]) && bytes[1] == 0x3A
+		if bytes.length >= 2 && isLetter(bytes[0]) && bytes[1] == ':'u8
 			ret Prefix(disk, 2)
 		
 		ret Prefix(noPrefix, 0)
@@ -306,45 +285,63 @@ when windows
 	
 	verbatimPrefix: pvt fun(bytes: View[u8]) -> Prefix
 	{
-		val length = bytes.length
-		if length >= 8 && bytes[4] == 0x55 && bytes[5] == 0x4E && bytes[6] == 0x43 && bytes[7] == 0x5C
+		if startsWith(bytes, "\\\\?\\UNC\\")
 		{
-			val server = componentEnd(bytes, 8, true)
-			if server == length
+			val server = nextSeparator(bytes, 8, true)
+			if server == bytes.length
 				ret Prefix(verbatimUnc, server)
 			
-			ret Prefix(verbatimUnc, componentEnd(bytes, server + 1, true))
+			ret Prefix(verbatimUnc, nextSeparator(bytes, server + 1, true))
 		}
 		
-		if length >= 6 && isLetter(bytes[4]) && bytes[5] == 0x3A
+		if bytes.length >= 6 && isLetter(bytes[4]) && bytes[5] == ':'u8
 			ret Prefix(verbatimDisk, 6)
 		
-		ret Prefix(verbatim, componentEnd(bytes, 4, true))
+		ret Prefix(verbatim, nextSeparator(bytes, 4, true))
 	}
 	
-	isLetter: pvt fun(byte: u8) -> bool => 0x41 <= byte <= 0x5A || 0x61 <= byte <= 0x7A
+	networkPrefix: pvt fun(bytes: View[u8]) -> Prefix
+	{
+		if bytes.length >= 4 && bytes[2] == '.'u8 && isSeparator(bytes[3])
+			ret Prefix(device, nextSeparator(bytes, 4, false))
+		
+		val server = nextSeparator(bytes, 2, false)
+		if server == 2
+			ret Prefix(noPrefix, 0)
+		
+		val share = nextSeparator(bytes, server + 1, false)
+		if server == bytes.length || share == server + 1
+			ret Prefix(unc, server)
+		
+		ret Prefix(unc, share)
+	}
+	
+	startsWith: pvt fun(bytes: View[u8], start: str) -> bool =>
+		bytes.length >= start.byteLength && Path(bytes.slice(0, start.byteLength)) == Path(start)
+	
+	isLetter: pvt fun(byte: u8) -> bool => 'A'u8 <= byte <= 'Z'u8 || 'a'u8 <= byte <= 'z'u8
 }
 else
 {
-	separator: mod const u8 = 0x2F
+	separator: mod const u8 = '/'u8
 	
-	isSeparator: mod fun(byte: u8) -> bool => byte == 0x2F
+	isSeparator: mod fun(byte: u8) -> bool => byte == '/'u8
 	
 	prefixOf: mod fun(bytes: View[u8]) -> Prefix => Prefix(noPrefix, 0)
 }
 
-isSeparatorIn: mod fun(byte: u8, verbatim: bool) -> bool
+isSeparatorIn: mod fun(byte: u8, isVerbatim: bool) -> bool
 {
-	if verbatim
-		ret byte == 0x5C
+	if isVerbatim
+		ret byte == '\\'u8
 	
 	ret isSeparator(byte)
 }
 
-componentEnd: mod fun(bytes: View[u8], start: usize, verbatim: bool) -> usize
+nextSeparator: mod fun(bytes: View[u8], start: usize, isVerbatim: bool) -> usize
 {
 	var index = start
-	while index < bytes.length && !isSeparatorIn(bytes[index], verbatim)
+	while index < bytes.length && !isSeparatorIn(bytes[index], isVerbatim)
 		index += 1
 	
 	ret index

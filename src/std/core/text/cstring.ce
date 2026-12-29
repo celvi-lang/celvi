@@ -24,11 +24,11 @@ CString[E: Encoding[T: copy + Eq + default] = Utf8]: pub own rec
 	/// Whether the string has no characters.
 	isEmpty: get(self) -> bool => self.length == 0
 	
-	new: mod op(data: ptr[T], length: usize, allocator: Alloc)
+	new: mod op(data: ptr[T], length: usize, alloc: Alloc)
 	{
 		self.data = data
 		self.length = length
-		self.alloc = allocator
+		self.alloc = alloc
 	}
 	
 	/// Creates a string from a copy of @[text], converted to @[E]. Each malformed sequence in @[text] becomes U+FFFD.
@@ -40,9 +40,9 @@ CString[E: Encoding[T: copy + Eq + default] = Utf8]: pub own rec
 	from[F: Encoding[U]]: fun(source: Text[F]) -> Result[CString[E], NulError] => CString[E].from(source, Alloc())
 	
 	/// @use [from(str)]
-	/// @allocator Where the memory for the string comes from.
-	from: fun(text: str, allocator: Alloc) -> Result[CString[E], NulError] =>
-		CString[E].from(Text[Utf8](View[u8](text.data, text.byteLength)), allocator)
+	/// @alloc Where the memory for the string comes from.
+	from: fun(text: str, alloc: Alloc) -> Result[CString[E], NulError] =>
+		CString[E].from(Text[Utf8](View[u8](text.data, text.byteLength)), alloc)
 	
 	/// @use [from(Text[F])]
 	/// @alloc Where the memory for the string comes from.
@@ -165,14 +165,14 @@ CString[Utf8]: impl
 	}
 	
 	/// @use [new(cstr)]
-	/// @allocator Where the memory for the string comes from.
-	new: op(text: cstr, allocator: Alloc)
+	/// @alloc Where the memory for the string comes from.
+	new: op(text: cstr, alloc: Alloc)
 	{
 		var units = View[u8](null, 0)
 		if text != null
 			units = untilZero(ptr[u8](text))
 		
-		self.alloc = allocator
+		self.alloc = alloc
 		self.length = units.length
 		self.data = ptr[u8](self.alloc.allocate(Layout.arrayOf[u8](self.length + 1)))
 		if self.data == null

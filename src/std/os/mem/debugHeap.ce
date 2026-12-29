@@ -8,12 +8,16 @@ when windows
 		VirtualProtect: fun(address: ptr, size: usize, protection: u32, oldProtection: ptr[u32]) -> i32
 	}
 	
-	mapPages: pvt fun(size: usize) -> ptr => VirtualAlloc(null, size, 0x3000, 0x04)
+	reserveAndCommit: pvt const u32 = 0x3000
+	noAccess: pvt const u32 = 0x01
+	readWrite: pvt const u32 = 0x04
+	
+	mapPages: pvt fun(size: usize) -> ptr => VirtualAlloc(null, size, reserveAndCommit, readWrite)
 	
 	closePages: pvt fun(memory: ptr, size: usize) -> bool
 	{
 		var old: u32 = 0
-		ret VirtualProtect(memory, size, 0x01, @old) != 0
+		ret VirtualProtect(memory, size, noAccess, @old) != 0
 	}
 }
 else
@@ -24,16 +28,20 @@ else
 		mprotect: fun(address: ptr, size: usize, protection: i32) -> i32
 	}
 	
+	noAccess: pvt const i32 = 0
+	readWrite: pvt const i32 = 0x03
+	privateAnonymous: pvt const i32 = 0x22
+	
 	mapPages: pvt fun(size: usize) -> ptr
 	{
-		val memory = mmap(null, size, 0x03, 0x22, -1, 0)
+		val memory = mmap(null, size, readWrite, privateAnonymous, -1, 0)
 		if isize(memory) == -1
 			ret null
 		
 		ret memory
 	}
 	
-	closePages: pvt fun(memory: ptr, size: usize) -> bool => mprotect(memory, size, 0) == 0
+	closePages: pvt fun(memory: ptr, size: usize) -> bool => mprotect(memory, size, noAccess) == 0
 }
 
 DebugBlock: pvt rec

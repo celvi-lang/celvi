@@ -48,77 +48,116 @@ Spec: pub rec
 		self.text = text
 		self.fill = ' '
 		self.kind = ""
-		self.isStandard = self.parse()
-		if !self.isStandard
-		{
-			self.fill = ' '
-			self.align = left
-			self.width = 0
-			self.isSignShown = false
-			self.isAlternate = false
-			self.kind = ""
-			self.digits = none
-		}
+		if standardSpec(text) is some(val spec)
+			self = spec
 	}
 	
-	parse: pvt fun(mut self) -> bool
+	standardSpec: pvt fun(text: str) -> Option[Spec]
 	{
-		val bytes = View[u8](self.text.data, self.text.byteLength)
-		var position: usize = 0
-		var first: char
-		var firstLength: usize
-		if Utf8.tryDecode(bytes, @first, @firstLength) && firstLength < bytes.length &&
-			alignmentOf(bytes[firstLength]) is some(val fillAlign)
-		{
-			self.fill = first
-			self.align = fillAlign
-			position = firstLength + 1
-		}
-		else if !bytes.isEmpty && alignmentOf(bytes[0]) is some(val align)
-		{
-			self.align = align
-			position = 1
-		}
+		val bytes: View[u8] = text
+		var spec: Spec
+		spec.text = text
+		spec.isStandard = true
 		
+		val placement = findPlacement(bytes)
+		spec.fill = placement.fill
+		spec.align = placement.align
+		
+		var position = placement.end
 		if position > 0
 		{
-			if position >= bytes.length || !isDigit(bytes[position])
-				ret false
-			
-			if readNumber(bytes, @position) is some(val width)
-				self.width = width
-			else
-				ret false
+			val width = findNumber(bytes, position)?
+			spec.width = width.value
+			position = width.end
 		}
 		
-		if position < bytes.length && bytes[position] == '+'u8
+		if hasByteAt(bytes, position, '+'u8)
 		{
-			self.isSignShown = true
+			spec.isSignShown = true
 			position += 1
 		}
 		
-		if position < bytes.length && bytes[position] == '#'u8
+		if hasByteAt(bytes, position, '#'u8)
 		{
-			self.isAlternate = true
+			spec.isAlternate = true
 			position += 1
 		}
 		
-		val kindStart = position
-		while position < bytes.length && isLetter(bytes[position])
-			position += 1
+		val kindEnd = findKindEnd(bytes, position)
+		spec.kind = str(text.data + position, kindEnd - position)
+		if kindEnd == bytes.length
+			ret spec
 		
-		self.kind = str(self.text.data + kindStart, position - kindStart)
-		if position > kindStart && position < bytes.length && isDigit(bytes[position])
-		{
-			if readNumber(bytes, @position) is some(val digits)
-				self.digits = some(digits)
-			else
-				ret false
-		}
+		if kindEnd == position
+			ret none
 		
-		ret position == bytes.length
+		val digits = findNumber(bytes, kindEnd)?
+		if digits.end != bytes.length
+			ret none
+		
+		spec.digits = digits.value
+		ret spec
 	}
 }
+
+Placement: pvt rec
+{
+	fill: char
+	align: Align
+	end: usize
+}
+
+FoundNumber: pvt rec
+{
+	value: usize
+	end: usize
+}
+
+findPlacement: pvt fun(bytes: View[u8]) -> Placement
+{
+	var fill: char
+	var end: usize
+	val hasFill = Utf8.tryDecode(bytes, @fill, @end) && end < bytes.length
+	if hasFill && alignmentOf(bytes[end]) is some(val align)
+		ret Placement(fill, align, end + 1)
+	
+	if !bytes.isEmpty && alignmentOf(bytes[0]) is some(val align)
+		ret Placement(' ', align, 1)
+	
+	ret Placement(' ', left, 0)
+}
+
+findNumber: pvt fun(bytes: View[u8], start: usize) -> Option[FoundNumber]
+{
+	var value: usize = 0
+	var end = start
+	while end < bytes.length && isDigit(bytes[end])
+	{
+		val digit = usize(bytes[end] - '0'u8)
+		if value > (usize.maxValue - digit) / 10
+			ret none
+		
+		value = value * 10 + digit
+		end += 1
+	}
+	
+	if end == start
+		ret none
+	
+	ret FoundNumber(value, end)
+}
+
+findKindEnd: pvt fun(bytes: View[u8], start: usize) -> usize
+{
+	var end = start
+	while end < bytes.length && isLetter(bytes[end])
+		end += 1
+	
+	ret end
+}
+
+hasByteAt: pvt fun(bytes: View[u8], position: usize, byte: u8) -> bool =>
+	position < bytes.length && bytes[position] == byte
 
 alignmentOf: pvt fun(byte: u8) -> Option[Align] => match byte
 {
@@ -131,19 +170,3 @@ alignmentOf: pvt fun(byte: u8) -> Option[Align] => match byte
 isDigit: pvt fun(byte: u8) -> bool => byte >= '0'u8 && byte <= '9'u8
 
 isLetter: pvt fun(byte: u8) -> bool => byte >= 'a'u8 && byte <= 'z'u8 || byte >= 'A'u8 && byte <= 'Z'u8
-
-readNumber: pvt fun(bytes: View[u8], position: ptr[usize]) -> Option[usize]
-{
-	var value: usize = 0
-	while *position < bytes.length && isDigit(bytes[*position])
-	{
-		val digit = usize(bytes[*position] - '0'u8)
-		if value > (usize.maxValue - digit) / 10
-			ret none
-		
-		value = value * 10 + digit
-		*position += 1
-	}
-	
-	ret some(value)
-}

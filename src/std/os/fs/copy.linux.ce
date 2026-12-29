@@ -11,21 +11,12 @@ pvt ext
 	fchmod: fun(file: i32, mode: u32) -> i32
 }
 
-nativeCopy: mod fun(from: Path, to: Path) -> Result[IoError]
+nativeCopy: mod fun(from: Path, to: Path, replace: bool) -> Result[IoError]
 {
 	val source = zeroTerminated(from)?
 	val target = zeroTerminated(to)?
 	val input = openToRead(@source[0])?
-	val output = createPrivate(@target[0])?
-	ret copyContent(@input, @output)
-}
-
-nativeCopyReplacing: mod fun(from: Path, to: Path) -> Result[IoError]
-{
-	val source = zeroTerminated(from)?
-	val target = zeroTerminated(to)?
-	val input = openToRead(@source[0])?
-	val output = openOrCreatePrivate(@target[0])?
+	val output = createPrivate(@target[0], replace)?
 	ret copyContent(@input, @output)
 }
 

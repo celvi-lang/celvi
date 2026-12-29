@@ -11,7 +11,7 @@ Layout: pub rec
 	alignment: usize
 	
 	/// Creates a layout with the size and alignment of @[T].
-	of[T]: fun -> Layout => Layout(sizeOf(T), alignOf(T))
+	of[T]: const fun -> Layout => Layout(sizeOf(T), alignOf(T))
 	/// Creates a layout for an array of @[count] values of @[T].
 	/// @panic If the size is out of range and overflow checks are on.
 	arrayOf[T]: fun(count: usize) -> Layout => Layout(sizeOf(T) * count, alignOf(T))

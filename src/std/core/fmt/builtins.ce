@@ -81,11 +81,13 @@ f64: impl Display
 
 bool: impl Display
 {
-	display: fun(self, out: ptr[Formatter]) -> Result[IoError] => out.write(match self
+	display: fun(self, out: ptr[Formatter]) -> Result[IoError]
 	{
-		true => "true"
-		else => "false"
-	})
+		if self
+			ret out.write("true")
+		
+		ret out.write("false")
+	}
 }
 
 char: impl Display
@@ -142,10 +144,12 @@ PathBuffer: impl Display
 	display: fun(self, out: ptr[Formatter]) -> Result[IoError] => writeText(out, Text[Utf8](Path(self).bytes))
 }
 
-writeSigned: pvt fun(out: ptr[Formatter], value: i128) -> Result[IoError] => match value < 0
+writeSigned: pvt fun(out: ptr[Formatter], value: i128) -> Result[IoError]
 {
-	true => writeInteger(out, u128(-(value + 1)) + 1, true)
-	else => writeInteger(out, u128(value), false)
+	if value < 0
+		ret writeInteger(out, u128(-(value + 1)) + 1, true)
+	
+	ret writeInteger(out, u128(value), false)
 }
 
 writeAddress: pvt fun(out: ptr[Formatter], address: usize) -> Result[IoError]

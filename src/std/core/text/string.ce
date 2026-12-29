@@ -2,6 +2,7 @@
 
 use std.[Hash, HashBuilder, Span, View]
 use std.cmp.Eq
+use std.fmt.Display
 use std.mem.[Alloc, Layout]
 
 /// An immutable string. Owns and releases its memory on drop.
@@ -24,20 +25,20 @@ String[E: Encoding[T: copy + Eq + default] = Utf8]: pub own rec
 	}
 	
 	/// @use [new(str)]
-	/// @allocator Where the memory for the string comes from.
-	new: op(text: str, allocator: Alloc)
+	/// @alloc Where the memory for the string comes from.
+	new: op(text: str, alloc: Alloc)
 	{
-		self.alloc = allocator
+		self.alloc = alloc
 		self.length = measure[Utf8, E](text)
 		self.data = allocateUnits(self.alloc, self.length)
 		transcode[Utf8, E](text, Span[T](self.data, self.length))
 	}
 	
-	new: mod op(data: ptr[T], length: usize, allocator: Alloc)
+	new: mod op(data: ptr[T], length: usize, alloc: Alloc)
 	{
 		self.data = data
 		self.length = length
-		self.alloc = allocator
+		self.alloc = alloc
 	}
 	
 	/// Creates a string from a copy of @[source], converted from @[F] to @[E]. Each malformed sequence in @[source] becomes U+FFFD.

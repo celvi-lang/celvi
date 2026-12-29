@@ -24,10 +24,7 @@ copy: pub fun(from: Path, to: Path, replace: bool = false) -> Result[IoError]
 	if isDirectoryAt(from) || isDirectoryAt(to)
 		ret err(IoError(isDirectory, 0))
 	
-	if replace
-		ret nativeCopyReplacing(from, to)
-	
-	ret nativeCopy(from, to)
+	ret nativeCopy(from, to, replace)
 }
 
 /// Moves or renames the file or directory at @[from] to @[to]. Moves a file to another device by copying it.

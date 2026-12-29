@@ -53,7 +53,8 @@ Stdin: pub rec impl Read
 			if end < input.end
 			{
 				input.start = end + 1
-				ret ok(some(finishLine(@line, true, alloc)))
+				val text = textFrom(withoutReturn(line), alloc)
+				ret ok(some(text))
 			}
 			
 			input.start = end
@@ -62,7 +63,8 @@ Stdin: pub rec impl Read
 		if !hasData
 			ret ok(none)
 		
-		ret ok(some(finishLine(@line, false, alloc)))
+		val text = textFrom(line, alloc)
+		ret ok(some(text))
 	}
 	
 	read: fun(mut self, destination: Span[u8]) -> Result[usize, IoError]
@@ -230,12 +232,16 @@ fillInput: pvt fun -> Result[usize, IoError]
 	ret ok(count)
 }
 
-finishLine: pvt fun(line: imm[List[u8]], hasNewline: bool, alloc: Alloc) -> String
+withoutReturn: pvt fun(line: View[u8]) -> View[u8]
 {
-	var bytes: View[u8] = *line
-	if hasNewline && !bytes.isEmpty && bytes[bytes.length - 1] == '\r'u8
-		bytes = bytes.slice(0, bytes.length - 1)
+	if line.isEmpty || line[line.length - 1] != '\r'u8
+		ret line
 	
+	ret line.slice(0, line.length - 1)
+}
+
+textFrom: pvt fun(bytes: View[u8], alloc: Alloc) -> String
+{
 	var buffer = StringBuffer(alloc)
 	buffer.write(str(bytes.data, bytes.length))
 	ret String(buffer)

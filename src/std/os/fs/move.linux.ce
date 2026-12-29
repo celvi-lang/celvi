@@ -23,7 +23,7 @@ nativeMove: mod fun(from: Path, to: Path) -> Result[IoError]
 		ret ok
 	
 	if error.code == crossDevice
-		ret copyAndRemove(from, to)
+		ret copyAndRemove(from, to, false)
 	
 	if error.code == invalidArgument || error.code == notImplemented
 		ret moveByLinking(from, to)
@@ -41,7 +41,7 @@ nativeMoveReplacing: mod fun(from: Path, to: Path) -> Result[IoError]
 		ret ok
 	
 	if error.code == crossDevice
-		ret copyReplacingAndRemove(from, to)
+		ret copyAndRemove(from, to, true)
 	
 	if error.code == notDirectory
 		ret replaceWithDirectory(from, to)
@@ -65,7 +65,7 @@ moveByLinking: pvt fun(from: Path, to: Path) -> Result[IoError]
 		ret linked
 	
 	if error.code == crossDevice
-		ret copyAndRemove(from, to)
+		ret copyAndRemove(from, to, false)
 	
 	if linkStatusOf(to) is ok(_)
 		ret err(IoError(alreadyExists, fileExists))
@@ -87,18 +87,10 @@ replaceWithDirectory: pvt fun(from: Path, to: Path) -> Result[IoError]
 	ret renameReplacing(from, to)
 }
 
-copyAndRemove: pvt fun(from: Path, to: Path) -> Result[IoError]
+copyAndRemove: pvt fun(from: Path, to: Path, replace: bool) -> Result[IoError]
 {
 	checkIsFile(from)?
-	nativeCopy(from, to)?
-	nativeRemove(from)
-	ret ok
-}
-
-copyReplacingAndRemove: pvt fun(from: Path, to: Path) -> Result[IoError]
-{
-	checkIsFile(from)?
-	nativeCopyReplacing(from, to)?
+	nativeCopy(from, to, replace)?
 	nativeRemove(from)
 	ret ok
 }

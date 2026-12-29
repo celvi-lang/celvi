@@ -17,13 +17,12 @@ Box[T]: pub own rec
 		self = Box[T](value, Alloc())
 	}
 	
-	/// Creates a box that holds @[value], in memory from @[allocator].
-	new: op(value: T, allocator: Alloc)
+	/// Creates a box that holds @[value], in memory from @[alloc].
+	new: op(value: T, alloc: Alloc)
 	{
-		self.alloc = allocator
+		self.alloc = alloc
 		
-		// TODO Move to const after const functions exist
-		val layout = Layout.of[T]()
+		const layout = Layout.of[T]()
 		
 		val p = self.alloc.allocate(layout)
 		if p == null
@@ -37,8 +36,7 @@ Box[T]: pub own rec
 	{
 		drop *self.data
 		
-		// TODO Move to const after const functions exist
-		val layout = Layout.of[T]()
+		const layout = Layout.of[T]()
 		self.alloc.release(self.data, layout)
 	}
 	
@@ -48,8 +46,7 @@ Box[T]: pub own rec
 		val p = own self.data
 		val value = own *p
 		
-		// TODO Move to const after const functions exist
-		val layout = Layout.of[T]()
+		const layout = Layout.of[T]()
 		self.alloc.release(p, layout)
 		
 		ret value

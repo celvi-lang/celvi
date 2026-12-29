@@ -104,7 +104,13 @@ HashMap[K: Hash + Eq, V]: pub own rec
 		{
 			match self.data[index]
 			{
-				empty => ret SlotSearch(match reusable == self.capacity { true => index, else => reusable }, false)
+				empty =>
+				{
+					if reusable < self.capacity
+						ret SlotSearch(reusable, false)
+					
+					ret SlotSearch(index, false)
+				}
 				deleted =>
 				{
 					if reusable == self.capacity

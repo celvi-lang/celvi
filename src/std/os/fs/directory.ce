@@ -1,7 +1,6 @@
 ﻿mod std.fs
 
 use std.[Result, ValueCursor]
-use std.containers.List
 use std.io.IoError
 use std.mem.Alloc
 use std.path.[Path, PathBuffer]
@@ -29,56 +28,42 @@ Entries[F: fun[Entry -> bool]]: pub own rec impl ValueCursor[Result[Entry, IoErr
 {
 	listing: pvt NativeListing
 	keep: pvt F
-	failure: pvt IoError
-	failed: pvt bool
 	finished: pvt bool
 	
 	new: mod op(listing: NativeListing, keep: F)
 	{
 		self.listing = listing
 		self.keep = keep
-		self.failure = IoError(other, 0)
-		self.failed = false
 		self.finished = false
 	}
 	
 	for: op(mut self, item: ptr[Result[Entry, IoError]]) -> bool
-	{
-		if !self.advance()
-			ret false
-		
-		*item = self.result()
-		ret true
-	}
-	
-	advance: pvt fun(mut self) -> bool
 	{
 		while !self.finished
 		{
 			val next = self.listing.next()
 			if next is err(val error)
 			{
-				self.failure = error
-				self.failed = true
 				self.finished = true
+				*item = err(error)
 				ret true
 			}
 			
 			if !next.unwrap()
+			{
 				self.finished = true
-			else if self.keep(Entry(self.listing.name, self.listing.kind))
+				ret false
+			}
+			
+			val entry = Entry(self.listing.name, self.listing.kind)
+			if self.keep(entry)
+			{
+				*item = ok(entry)
 				ret true
+			}
 		}
 		
 		ret false
-	}
-	
-	result: pvt fun(self) -> Result[Entry, IoError]
-	{
-		if self.failed
-			ret err(self.failure)
-		
-		ret ok(Entry(self.listing.name, self.listing.kind))
 	}
 }
 
@@ -99,158 +84,6 @@ entries[F: fun[Entry -> bool]]: pub fun(path: Path, keep: F) -> Result[Entries[F
 }
 
 keepEntry: pvt fun(entry: Entry) -> bool => true
-
-/// What @[copyDirectory] does with symbolic links.
-LinkCopy: pub enum
-{
-	/// Creates a link with the same target.
-	recreate
-	/// Copies what the link points to.
-	follow
-	/// Leaves the link out.
-	skip
-}
-
-/// Copies the directory at @[from] and everything in it to @[to], along with their attributes. Stops at the first error and leaves what was copied.
-/// @replace Whether @[to] can already exist. Files already there are replaced and directories are merged.
-/// @links What to do with symbolic links inside @[from].
-/// @ret Fails with:
-/// - @[ErrorKind.notFound] if @[from] or the directory of @[to] does not exist, or @[links] is @[LinkCopy.follow] and a link points to nothing
-/// - @[ErrorKind.notADirectory] if @[from] is not a directory
-/// - @[ErrorKind.alreadyExists] if @[to] exists and either @[replace] is @[$false] or @[to] is not a directory
-/// - @[ErrorKind.linkLoop] if @[links] is @[LinkCopy.follow] and a link leads to a directory that contains it or @[to]
-/// - @[ErrorKind.invalidInput] if @[to] is @[from] or inside it, or something in @[from] is not a file, directory, or symbolic link
-/// - @[ErrorKind.permissionDenied] on Windows if a symbolic link is recreated without Developer Mode or administrator rights
-copyDirectory: pub fun(from: Path, to: Path, replace: bool = false, links: LinkCopy = recreate) -> Result[IoError]
-{
-	val source = metadata(from)?
-	var chain = directoriesAbove(to)?
-	if containsEntry(@chain, source)
-		ret err(IoError(invalidInput, 0))
-	
-	ret copyTree(from, to, replace, links, @chain)
-}
-
-// Includes the directory at the path if there is one
-directoriesAbove: pvt fun(path: Path) -> Result[List[Metadata], IoError]
-{
-	var resolved = canonical(path)
-	if resolved is err(_)
-		resolved = canonical(containingDirectory(path))
-	
-	val start = resolved?
-	var directory: Path = start
-	var directories = List[Metadata]()
-	loop
-	{
-		if metadata(directory) is ok(val found)
-			directories.add(found)
-		
-		if directory.parent is some(val above)
-			directory = above
-		else
-			break
-	}
-	
-	ret ok(directories)
-}
-
-containingDirectory: pvt fun(path: Path) -> Path
-{
-	val above = path.parent.valueOr(Path(""))
-	if above.isEmpty
-		ret Path(".")
-	
-	ret above
-}
-
-containsEntry: pvt fun(directories: ptr[List[Metadata]], entry: Metadata) -> bool
-{
-	for directory in *directories
-	{
-		if directory.sameEntry(entry)
-			ret true
-	}
-	
-	ret false
-}
-
-copyTree: pvt fun(from: Path, to: Path, replace: bool, links: LinkCopy, chain: ptr[List[Metadata]]) -> Result[IoError]
-{
-	val source = metadata(from)?
-	if !(source.kind is directory)
-		ret err(IoError(notADirectory, 0))
-	
-	val created = nativeCreateDirectoryLike(to, source.attributes)
-	if created is err(_) && !(replace && isDirectoryAt(to))
-		ret created
-	
-	val target = metadata(to)?
-	chain.add(source)
-	chain.add(target)
-	val result = copyContents(from, to, replace, links, chain)
-	chain.truncate(chain.count - 2)
-	if result is err(_) || created is err(_)
-		ret result
-	
-	ret setAttributes(to, source.attributes)
-}
-
-copyContents: pvt fun(from: Path, to: Path, replace: bool, links: LinkCopy, chain: ptr[List[Metadata]]) -> Result[IoError]
-{
-	for item in entries(from)?
-	{
-		val entry = item?
-		val source = from.join(entry.name)
-		val target = to.join(entry.name)
-		if entry.kind is directory
-			copyTree(source, target, replace, links, chain)?
-		else if entry.kind is file
-			copyReplacing(source, target, replace)?
-		else if entry.kind is symbolicLink
-			copyLinkEntry(source, target, replace, links, chain)?
-		else
-			ret err(IoError(invalidInput, 0))
-	}
-	
-	ret ok
-}
-
-copyLinkEntry: pvt fun(source: Path, target: Path, replace: bool, links: LinkCopy, chain: ptr[List[Metadata]])
-	-> Result[IoError]
-{
-	if links is skip
-		ret ok
-	
-	if links is recreate
-	{
-		clearTarget(target, replace)?
-		ret nativeCopyLink(source, target)
-	}
-	
-	val resolved = metadata(source)?
-	if !(resolved.kind is directory)
-		ret copyReplacing(source, target, replace)
-	
-	if containsEntry(chain, resolved)
-		ret err(IoError(linkLoop, 0))
-	
-	ret copyTree(source, target, replace, links, chain)
-}
-
-copyReplacing: pvt fun(source: Path, target: Path, replace: bool) -> Result[IoError]
-{
-	clearTarget(target, replace)?
-	ret copy(source, target)
-}
-
-clearTarget: pvt fun(target: Path, replace: bool) -> Result[IoError]
-{
-	if replace && metadata(target, false) is ok(val existing) && !(existing.kind is directory)
-		ret remove(target)
-	
-	ret ok
-}
 
 /// Creates a symbolic link at @[link] that points to @[target]. On Windows, the link is a directory link if @[target] is a directory when it is created.
 /// @target The path the link points to. Does not need to exist. A relative path is relative to the directory of @[link].

@@ -1,0 +1,51 @@
+mod test
+
+use std.Option
+use std.io.printLine
+use std.path.[Component, Path]
+use std.text.[String, StringBuffer]
+
+describe: fun(part: Component) -> String
+{
+	var text = StringBuffer()
+	match part
+	{
+		prefix(val prefix) => text.add("prefix({prefix})")
+		root => text.add("root")
+		current => text.add("current")
+		parent => text.add("parent")
+		normal(val name) => text.add("{name}")
+	}
+	
+	ret String(text)
+}
+
+show: fun(what: str, path: Option[Path])
+{
+	if path is some(val found)
+		printLine("  {what} '{found}'")
+}
+
+showPath: fun(path: Path)
+{
+	var parts = StringBuffer()
+	for part in path.components
+		parts.add(" {describe(part)}")
+	
+	printLine("'{path}':{str(String(parts))}")
+	show("parent", path.parent)
+	show("name", path.name)
+	show("normalized", some(path.normalized()))
+}
+
+main: fun
+{
+	for text in ["", ".", "..", "/", "a", "a/b/c", "/a/b/", "a//b", "./a/./b/.", "a/../b", "../../a", "a/../..", "/../a"]
+		showPath(text)
+	
+	for text in ["C:", "C:a", "C:.", "C:\\", "C:\\a/b", "C:\\..\\a", "\\\\server\\share", "\\\\server\\share\\a\\..", "\\\\server", "\\\\.\\COM1"]
+		showPath(text)
+	
+	for text in ["\\\\?\\C:\\a\\.\\b", "\\\\?\\C:\\a/b", "\\\\?\\UNC\\server\\share\\a", "\\\\?\\name\\a"]
+		showPath(text)
+}

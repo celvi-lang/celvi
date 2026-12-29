@@ -355,11 +355,13 @@ f32: impl const Float
 			ret fromBits(x.bits & 0x80000000)
 		
 		if exponent == -1
-			ret match (x.bits & 0x7FFFFFFF) == 0x3F000000
-			{
-				true => fromBits(x.bits & 0x80000000)
-				else => fromBits((x.bits & 0x80000000) | 0x3F800000)
-			}
+		{
+			val isHalf = (x.bits & 0x7FFFFFFF) == 0x3F000000
+			if isHalf
+				ret fromBits(x.bits & 0x80000000)
+			
+			ret fromBits((x.bits & 0x80000000) | 0x3F800000)
+		}
 		
 		val mask = 0x7FFFFFu32 >> u32(exponent)
 		val half = 0x400000u32 >> u32(exponent)
@@ -629,11 +631,13 @@ f64: impl const Float
 			ret fromBits(x.bits & 0x8000000000000000)
 		
 		if exponent == -1
-			ret match (x.bits & 0x7FFFFFFFFFFFFFFF) == 0x3FE0000000000000
-			{
-				true => fromBits(x.bits & 0x8000000000000000)
-				else => fromBits((x.bits & 0x8000000000000000) | 0x3FF0000000000000)
-			}
+		{
+			val isHalf = (x.bits & 0x7FFFFFFFFFFFFFFF) == 0x3FE0000000000000
+			if isHalf
+				ret fromBits(x.bits & 0x8000000000000000)
+			
+			ret fromBits((x.bits & 0x8000000000000000) | 0x3FF0000000000000)
+		}
 		
 		val mask = 0xFFFFFFFFFFFFFu64 >> u64(exponent)
 		val half = 0x8000000000000u64 >> u64(exponent)

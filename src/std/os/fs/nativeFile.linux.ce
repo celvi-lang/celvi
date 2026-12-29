@@ -147,11 +147,14 @@ NativeFile: own rec
 openToRead: mod fun(path: imm[u8]) -> Result[NativeFile, IoError] =>
 	openFile(path, readOnly | closeOnExec, noPermissions)
 
-createPrivate: mod fun(path: imm[u8]) -> Result[NativeFile, IoError] =>
-	openFile(path, writeOnly | createFlag | exclusiveFlag | closeOnExec, ownerFilePermissions)
-
-openOrCreatePrivate: mod fun(path: imm[u8]) -> Result[NativeFile, IoError] =>
-	openFile(path, writeOnly | createFlag | closeOnExec, ownerFilePermissions)
+createPrivate: mod fun(path: imm[u8], replace: bool) -> Result[NativeFile, IoError]
+{
+	var flags = writeOnly | createFlag | closeOnExec
+	if !replace
+		flags |= exclusiveFlag
+	
+	ret openFile(path, flags, ownerFilePermissions)
+}
 
 openFile: pvt fun(path: imm[u8], flags: i32, permissions: i32) -> Result[NativeFile, IoError]
 {

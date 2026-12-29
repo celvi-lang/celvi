@@ -1,6 +1,6 @@
 ﻿mod std.path
 
-use std.ValueCursor
+use std.[Option, ValueCursor, View]
 
 /// A component of a path, as given by @[Path.components].
 Component: pub enum
@@ -21,99 +21,82 @@ Component: pub enum
 Components: pub rec impl ValueCursor[Component]
 {
 	path: pvt Path
-	head: pvt Prefix
 	position: pvt usize
-	stage: pvt u8
-	rooted: pvt bool
-	started: pvt bool
-	item: mod Component
-	end: mod usize
+	previous: pvt Option[Component]
 	
 	new: mod op(path: Path)
 	{
 		self.path = path
-		self.head = prefixOf(path.bytes)
 		self.position = 0
-		self.stage = 0
-		self.rooted = false
-		self.started = false
-		self.item = root
-		self.end = 0
+		self.previous = none
 	}
 	
 	for: op(mut self, item: ptr[Component]) -> bool
 	{
-		if !self.advance()
+		if !(self.next() is some(val found))
 			ret false
 		
-		*item = self.item
+		*item = found.component
 		ret true
 	}
 	
-	advance: mod fun(mut self) -> bool
+	next: mod fun(mut self) -> Option[FoundComponent]
+	{
+		val found = self.find()?
+		self.position = found.end
+		self.previous = found.component
+		ret found
+	}
+	
+	find: pvt fun(self) -> Option[FoundComponent]
 	{
 		val bytes = self.path.bytes
-		if self.stage == 0
+		val head = prefixOf(bytes)
+		if self.previous is none && head.length > 0
 		{
-			self.stage = 1
-			if self.head.length > 0
-			{
-				self.position = self.head.length
-				self.end = self.position
-				self.item = prefix(Path(bytes.slice(0, self.position)))
-				ret true
-			}
+			val text = Path(bytes.slice(0, head.length))
+			ret FoundComponent(prefix(text), head.length)
 		}
 		
-		val verbatim = self.head.isVerbatim
-		if self.stage == 1
-		{
-			self.stage = 2
-			val physical = self.position < bytes.length && isSeparatorIn(bytes[self.position], verbatim)
-			if physical || self.head.hasImplicitRoot
-			{
-				self.rooted = true
-				self.end = self.position
-				if physical
-					self.end += 1
-				
-				self.item = root
-				ret true
-			}
-		}
+		val isFirst = self.previous is none || self.previous is some(prefix(_))
+		if isFirst && head.rootEnd(bytes) is some(val end)
+			ret FoundComponent(root, end)
 		
-		loop
-		{
-			while self.position < bytes.length && isSeparatorIn(bytes[self.position], verbatim)
-				self.position += 1
-			
-			if self.position >= bytes.length
-				ret false
-			
-			val start = self.position
-			self.position = componentEnd(bytes, start, verbatim)
-			self.end = self.position
-			val first = !self.started
-			self.started = true
-			val length = self.position - start
-			if length == 1 && bytes[start] == 0x2E
-			{
-				if first && !self.rooted
-				{
-					self.item = current
-					ret true
-				}
-			}
-			else if length == 2 && bytes[start] == 0x2E && bytes[start + 1] == 0x2E
-			{
-				self.item = parent
-				ret true
-			}
-			else
-			{
-				self.item = normal(Path(bytes.slice(start, self.position)))
-				ret true
-			}
-		}
+		var found = findName(head, bytes, self.position)?
+		while found.component is current && !isFirst
+			found = findName(head, bytes, found.end)?
+		
+		ret found
 	}
+}
+
+FoundComponent: mod rec
+{
+	component: Component
+	end: usize
+}
+
+findName: pvt fun(head: Prefix, bytes: View[u8], position: usize) -> Option[FoundComponent]
+{
+	var start = position
+	while start < bytes.length && isSeparatorIn(bytes[start], head.isVerbatim)
+		start += 1
+	
+	if start == bytes.length
+		ret none
+	
+	val end = nextSeparator(bytes, start, head.isVerbatim)
+	val name = Path(bytes.slice(start, end))
+	ret FoundComponent(componentOf(name), end)
+}
+
+componentOf: pvt fun(name: Path) -> Component
+{
+	if name == Path(".")
+		ret current
+	
+	if name == Path("..")
+		ret parent
+	
+	ret normal(name)
 }

@@ -26,10 +26,10 @@ StringBuffer[E: Encoding[T: copy + Eq + default] = Utf8]: pub own rec
 	{
 	}
 	
-	/// Creates an empty buffer whose memory comes from @[allocator].
-	new: op(allocator: Alloc)
+	/// Creates an empty buffer whose memory comes from @[alloc].
+	new: op(alloc: Alloc)
 	{
-		self.alloc = allocator
+		self.alloc = alloc
 	}
 	
 	drop: op
@@ -44,10 +44,10 @@ StringBuffer[E: Encoding[T: copy + Eq + default] = Utf8]: pub own rec
 	withCapacity: fun(capacity: usize) -> StringBuffer[E] => StringBuffer[E].withCapacity(capacity, Alloc())
 	
 	/// @use [withCapacity(usize)]
-	/// @allocator Where the memory for the buffer comes from.
-	withCapacity: fun(capacity: usize, allocator: Alloc) -> StringBuffer[E]
+	/// @alloc Where the memory for the buffer comes from.
+	withCapacity: fun(capacity: usize, alloc: Alloc) -> StringBuffer[E]
 	{
-		var buffer = StringBuffer[E](allocator)
+		var buffer = StringBuffer[E](alloc)
 		buffer.reserve(capacity)
 		ret buffer
 	}
@@ -61,11 +61,11 @@ StringBuffer[E: Encoding[T: copy + Eq + default] = Utf8]: pub own rec
 		
 		val newCapacity = self.capacityFor(needed)
 		val newLayout = Layout.arrayOf[T](newCapacity)
-		val memory = match self.data == null
-		{
-			true => self.alloc.allocate(newLayout)
-			else => self.alloc.resize(self.data, Layout.arrayOf[T](self.capacity), newLayout.size)
-		}
+		var memory: ptr
+		if self.data == null
+			memory = self.alloc.allocate(newLayout)
+		else
+			memory = self.alloc.resize(self.data, Layout.arrayOf[T](self.capacity), newLayout.size)
 		
 		if memory == null
 			panic "out of memory"
@@ -130,11 +130,11 @@ StringBuffer[E: Encoding[T: copy + Eq + default] = Utf8]: pub own rec
 		val capacity = own self.capacity
 		val alloc = self.alloc
 		val layout = Layout.arrayOf[T](length + CString[E].zeroLength())
-		val memory = match data == null
-		{
-			true => alloc.allocate(layout)
-			else => alloc.resize(data, Layout.arrayOf[T](capacity), layout.size)
-		}
+		var memory: ptr
+		if data == null
+			memory = alloc.allocate(layout)
+		else
+			memory = alloc.resize(data, Layout.arrayOf[T](capacity), layout.size)
 		
 		if memory == null
 			panic "out of memory"
