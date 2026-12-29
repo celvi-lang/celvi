@@ -35,8 +35,15 @@ public sealed record DiagnosticFix(string Title, ImmutableArray<TextEdit> Edits)
 	
 	public static DiagnosticFix? RemoveRedundantBound(SourceLocation location)
 	{
+		var (source, range) = location;
+		if (range.End < source.Length && source[range.End] == '(')
+			return null;
+		
 		var title = $"Remove redundant '{location.GetText()}'";
-		return IsNextTo(location, '+') ? RemoveListItem(title, location, '+') : null;
+		if (IsNextTo(location, '+'))
+			return RemoveListItem(title, location, '+');
+		
+		return IsNextTo(location, ':') ? RemoveListItem(title, location, ':') : null;
 	}
 	
 	public static DiagnosticFix RemoveExactly(string title, SourceLocation location) =>

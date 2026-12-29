@@ -213,16 +213,26 @@ public sealed partial class SignatureCollector
 		}
 		
 		impl.TargetArguments = arguments.ToImmutable();
-		var mentioned = impl.TargetArguments.SelectMany(TypePool.FindTypeParameters).ToHashSet();
-		BindTargetFreeParameters(impl, [..impl.FreeParameters.Where(mentioned.Contains)]);
+		var mentioned = impl.TargetArguments.SelectMany(TypePool.FindTypeParameters).ToOrderedSet();
+		BindTargetFreeParameters(impl,
+		[
+			..impl.FreeParameters.Where(mentioned.Contains),
+			..mentioned.Where(static parameter => parameter.IsOmitted)
+		]);
+		
 		return ResolveImplTarget(impl, node, context);
 	}
 	
 	private void RegisterImplTarget(ImplSymbol impl, ImplNode node, TypeSymbol target, ResolutionContext context)
 	{
 		_implTargets[impl] = target;
-		GroupParameters([..impl.TypeParameters, ..impl.FreeParameters],
-			[..impl.FreeParameters, ..impl.TargetFreeParameters]);
+		var self = target is NamedTypeSymbol { IsGenericDefinition: true } definition
+			? _typePool.Instantiate(definition, [..impl.TargetArguments])
+			: target;
+		
+		if (!impl.TypeParameters.IsEmpty)
+			GroupParameters([..impl.TypeParameters, ..impl.FreeParameters],
+				[..impl.FreeParameters, ..impl.TargetFreeParameters], self);
 		
 		if (node.Traits.IsEmpty && IsExtensionTarget(target, context))
 			RegisterExtension(impl, node, context);
@@ -234,9 +244,7 @@ public sealed partial class SignatureCollector
 		{
 			ImplBlock = impl,
 			DeferConstraintCheck = DeferAlways,
-			TraitSelf = target is NamedTypeSymbol { IsGenericDefinition: true } definition
-				? _typePool.Instantiate(definition, [..impl.TargetArguments])
-				: target
+			TraitSelf = self
 		};
 		
 		var traits = new List<TraitType>();

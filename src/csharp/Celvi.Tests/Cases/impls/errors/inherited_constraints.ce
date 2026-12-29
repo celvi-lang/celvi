@@ -1,0 +1,73 @@
+mod test
+
+Shows: trait
+{
+	show: fun(self) -> i32
+}
+
+Ranks: trait req Shows + copy
+{
+	rank: fun(self) -> i32
+}
+
+Holds[T]: trait
+{
+	get: fun(self) -> T
+}
+
+Text[E: Holds[T: copy]]: rec
+{
+	source: E
+}
+
+Text[E]: impl Shows
+{
+	show: fun(self) -> i32 => i32(sizeOf(T))
+}
+
+Text[E: Holds[T: copy]]: impl
+{
+	first: fun(self) -> T => self.source.get()
+}
+
+Ranked[T: Ranks]: rec
+{
+	value: T
+}
+
+Ranked[T: Ranks]: impl
+{
+	a: fun(self) -> i32 => 1
+}
+
+Ranked[T: Shows + copy]: impl
+{
+	b: fun(self) -> i32 => 1
+}
+
+Pair[A: copy]: rec
+{
+	value: A
+}
+
+Box[X]: rec
+{
+	value: X
+}
+
+Pair[Box[Item]]: impl
+{
+	a: fun(self) -> i32 => 1
+}
+
+Dyn[K: trait]: rec
+{
+	x: i32
+}
+
+Dyn[K]: impl
+{
+	a: fun(self) -> i32 => 1
+}
+
+main: fun {}

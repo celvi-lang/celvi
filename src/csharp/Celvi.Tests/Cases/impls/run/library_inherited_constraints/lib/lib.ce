@@ -1,0 +1,41 @@
+mod shared
+
+Shows: pub trait
+{
+	show: fun(self) -> i32
+}
+
+Holds[T]: pub trait
+{
+	get: fun(self) -> T
+}
+
+Slots[K: Shows + copy, V]: pub rec
+{
+	key: K
+	value: V
+}
+
+Slots[K, V: copy]: impl
+{
+	same: fun(self, other: K) -> i32 => self.key.show() - other.show()
+}
+
+Text[E: Holds[T: Shows]]: pub rec
+{
+	source: E
+}
+
+Number: pub rec impl Shows
+{
+	x: i32
+	
+	show: fun(self) -> i32 => self.x
+}
+
+Source: pub rec impl Holds[Number]
+{
+	x: i32
+	
+	get: fun(self) -> Number => Number(self.x)
+}

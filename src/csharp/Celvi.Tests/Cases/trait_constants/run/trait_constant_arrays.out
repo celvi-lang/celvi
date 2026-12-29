@@ -1,3 +1,9 @@
+Hint at trait_constant_arrays.ce:39:8
+38 │ 
+39 │ Box[T: Integer]: impl Integer
+            ╘═════╛ Redundant 'Integer'
+                  | Required by 'Box'
+
 4 10 13 1 2
 16 4 4
 [exit code 0]

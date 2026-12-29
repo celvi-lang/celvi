@@ -72,7 +72,13 @@ Hint at required_traits.ce:60:9
 59 │ 
 60 │ List[T: Eq + Ord]: impl
              ╘╛ Redundant 'Eq'
-              | Required by 'Ord'
+              | Required by 'List'
+
+Hint at required_traits.ce:60:14
+59 │ 
+60 │ List[T: Eq + Ord]: impl
+                  ╘═╛ Redundant 'Ord'
+                    | Required by 'List'
 
 Error at required_traits.ce:60:20
 59 │ 

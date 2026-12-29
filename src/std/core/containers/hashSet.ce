@@ -159,7 +159,7 @@ HashSet[T: Hash + Eq]: pub own rec
 	in: op(self) -> HashSetCursor[T] => HashSetCursor[T](self.data, self.capacity)
 }
 
-HashSet[T: Hash + Eq + Eq[Q: Hash]]: impl
+HashSet[T: Eq[Q: Hash]]: impl
 {
 	/// Checks whether the set has an element equal to @[value].
 	contains: fun(self, value: imm[Q]) -> bool => self.findMatch(value).found
@@ -205,7 +205,7 @@ HashSet[T: Hash + Eq + Eq[Q: Hash]]: impl
 	}
 }
 
-HashSet[T: Hash + Eq + Eq[Q: Hash + copy]]: impl
+HashSet[T: Eq[Q: Hash + copy]]: impl
 {
 	/// @use [contains(self, imm[Q])]
 	contains: fun(self, value: Q) -> bool => self.contains(@value)

@@ -1,3 +1,9 @@
+Hint at trait_type_parameters.ce:60:11
+59 │ 
+60 │ Cursor[T: copy]: impl Iterator[T]
+               ╘══╛ Redundant 'copy'
+                  | Required by 'Cursor'
+
 6 30 1 3 4
 score: 42 sent 7 picked
 5 1.5 40.0 0

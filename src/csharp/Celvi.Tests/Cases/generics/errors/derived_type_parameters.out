@@ -1,8 +1,7 @@
-Error at derived_type_parameters.ce:34:1
+Error at derived_type_parameters.ce:34:13
 33 │ 
 34 │ Wrapper[H]: impl
-     ╘═════╛ 'Wrapper' requires 'H: Holds[T]'
-           | 'H' doesn't implement 'Holds[T]'
+                 ╘══╛ Cannot declare 'impl' blocks that add no bounds
 
 Error at derived_type_parameters.ce:39:19
 38 │ 

@@ -1,9 +1,3 @@
-Error at nested_impl_targets.ce:29:10
-28 │ 
-29 │ Map[Text[S], V]: impl
-              ^ 'Text' requires 'A: Alloc'
-              | 'S' doesn't implement 'Alloc'
-
 Error at nested_impl_targets.ce:34:5
 33 │ 
 34 │ Map[Text[S: Alloc, Extra], V]: impl
@@ -24,6 +18,12 @@ Error at nested_impl_targets.ce:49:10
 49 │ Map[Text[V: Alloc], V]: impl
               ^ Type parameter 'V' is declared more than once
 
+Hint at nested_impl_targets.ce:49:13
+48 │ 
+49 │ Map[Text[V: Alloc], V]: impl
+                 ╘═══╛ Redundant 'Alloc'
+                     | Required by 'Text'
+
 Error at nested_impl_targets.ce:49:21
 48 │ 
 49 │ Map[Text[V: Alloc], V]: impl
@@ -34,15 +34,33 @@ Error at nested_impl_targets.ce:54:5
 54 │ Box[T[U]]: rec
          ^ Cannot declare nested type parameters outside impl blocks
 
+Hint at nested_impl_targets.ce:59:13
+58 │ 
+59 │ Map[Text[S: Alloc], V]: impl Show
+                 ╘═══╛ Redundant 'Alloc'
+                     | Required by 'Text'
+
 Error at nested_impl_targets.ce:59:30
 58 │ 
 59 │ Map[Text[S: Alloc], V]: impl Show
                                   ╘══╛ 'Map[Text[S], V]' implements 'Show' more than once
 
+Hint at nested_impl_targets.ce:64:13
+63 │ 
+64 │ Map[Text[B: Alloc], W]: impl Show
+                 ╘═══╛ Redundant 'Alloc'
+                     | Required by 'Text'
+
 Error at nested_impl_targets.ce:64:30
 63 │ 
 64 │ Map[Text[B: Alloc], W]: impl Show
                                   ╘══╛ 'Map[Text[B], V]' implements 'Show' more than once
+
+Hint at nested_impl_targets.ce:69:13
+68 │ 
+69 │ Map[Text[C: Alloc = Heap], V]: impl
+                 ╘═══╛ Redundant 'Alloc'
+                     | Required by 'Text'
 
 Error at nested_impl_targets.ce:69:21
 68 │ 

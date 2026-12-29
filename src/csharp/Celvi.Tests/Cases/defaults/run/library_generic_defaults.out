@@ -1,2 +1,8 @@
+Hint at lib\lib.ce:25:11
+24 │ 
+25 │ Box[T, A: Allocator + default]: impl
+               ╘═══════╛ Redundant 'Allocator'
+                       | Required by 'Box'
+
 5 1 2 4 8
 [exit code 0]

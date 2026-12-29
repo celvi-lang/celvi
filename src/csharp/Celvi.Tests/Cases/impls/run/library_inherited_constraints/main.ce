@@ -1,0 +1,39 @@
+mod test
+
+use shared.*
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+Counts: trait
+{
+	count: fun(self) -> i32
+}
+
+Slots[K, V]: impl
+{
+	firstShown: fun(self) -> i32 => self.key.show()
+}
+
+Slots[K, V]: impl Counts
+{
+	count: fun(self) -> i32
+	{
+		val key = self.key
+		ret key.show() + 1
+	}
+}
+
+Text[E]: impl Counts
+{
+	count: fun(self) -> i32 => self.source.get().show()
+}
+
+main: fun
+{
+	val slots = Slots(Number(4), true)
+	printf("%d %d %d\n", slots.firstShown(), slots.count(), slots.same(Number(4)))
+	printf("%d\n", Text(Source(6)).count())
+}

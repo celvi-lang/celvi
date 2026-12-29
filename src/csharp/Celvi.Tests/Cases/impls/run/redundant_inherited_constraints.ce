@@ -1,0 +1,121 @@
+mod test
+
+Shows: trait
+{
+	show: fun(self) -> i32
+}
+
+Ranks: trait req Shows + copy
+{
+	rank: fun(self) -> i32
+}
+
+Holds[T]: trait
+{
+	get: fun(self) -> T
+}
+
+Ranked[T: Ranks]: rec
+{
+	value: T
+}
+
+Ranked[T: Ranks + default]: impl
+{
+	a: fun(self) -> i32 => 1
+}
+
+Ranked[T: Shows + copy + null]: impl
+{
+	b: fun(self) -> i32 => 1
+}
+
+Ranked[T: Ranks + Shows]: impl Holds[i32]
+{
+	get: fun(self) -> i32 => 1
+}
+
+Ranked[T: const Ranks]: impl
+{
+	c: fun(self) -> i32 => 1
+}
+
+Loose[T: Shows + enum]: rec
+{
+	value: T
+}
+
+Loose[T: Ranks + enum(u8)]: impl
+{
+	a: fun(self) -> i32 => 1
+}
+
+Every[T: new(i32) + default, F: fun[i32 -> i32], E: enum(u8), C: const Ranks]: rec
+{
+	value: T
+	f: F
+	e: E
+	c: C
+}
+
+Every[T: new(i32) + copy, F: fun[i32 -> i32], E: enum(u8), C: const Shows]: impl
+{
+	a: fun(self) -> i32 => 1
+}
+
+Every[T: default, F: copy, E: enum, C: Shows]: impl
+{
+	b: fun(self) -> i32 => 1
+}
+
+Text[E: Holds[T: copy + default]]: rec
+{
+	source: E
+}
+
+Text[E: Holds[T: copy + null]]: impl
+{
+	a: fun(self) -> i32 => i32(sizeOf(T))
+}
+
+Text[E: Holds[T]]: impl Holds[T]
+{
+	get: fun(self) -> T => self.source.get()
+}
+
+Same[Rhs = Self]: trait
+{
+	same: fun(self, other: Rhs) -> bool
+}
+
+Keyed[E: Holds[T: Same + copy]]: rec
+{
+	source: E
+}
+
+Keyed[E: Holds[T: Same + copy]]: impl Holds[T]
+{
+	get: fun(self) -> T => self.source.get()
+}
+
+Table[K: Same + copy]: rec
+{
+	key: K
+}
+
+Table[K: Same + Same[Q]]: impl
+{
+	has: fun(self, other: Q) -> bool => self.key.same(other)
+}
+
+Box[X]: rec
+{
+	value: X
+}
+
+Box[Ranked[T: Ranks]]: impl
+{
+	a: fun(self) -> i32 => self.value.value.rank()
+}
+
+main: fun {}

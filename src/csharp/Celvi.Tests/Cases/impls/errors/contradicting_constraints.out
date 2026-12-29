@@ -1,0 +1,48 @@
+Error at contradicting_constraints.ce:20:8
+19 │ 
+20 │ Box[T: drop]: impl
+            ╘══╛ Cannot combine 'copy' and 'drop'
+               | 'Box' requires 'copy'
+
+Error at contradicting_constraints.ce:25:8
+24 │ 
+25 │ Box[T: Drops]: impl
+            ╘═══╛ Cannot combine 'copy' and 'drop'
+                | 'Box' requires 'copy'
+                | 'Drops' requires 'drop'
+
+Error at contradicting_constraints.ce:35:8
+34 │ 
+35 │ Tagged[T: enum(u16)]: impl
+            ^ 'Tagged' requires 'T: enum(u8)'
+            | 'T' has the tag type 'u16'
+
+Error at contradicting_constraints.ce:45:11
+44 │ 
+45 │ Called[F: fun[bool -> i32]]: impl
+               ╘══════════════╛ Cannot require more than one function type
+                              | 'Called' requires 'fun[i32 -> i32]'
+
+Error at contradicting_constraints.ce:50:8
+49 │ 
+50 │ tag[T: Small + enum(u16)]: fun(x: T) => sizeOf(T)
+            ╘═══╛ Cannot combine 'enum(u8)' and 'enum(u16)'
+                | 'Small' requires 'enum(u8)'
+
+Error at contradicting_constraints.ce:50:16
+49 │ 
+50 │ tag[T: Small + enum(u16)]: fun(x: T) => sizeOf(T)
+                    ╘══╛ Cannot combine 'enum(u8)' and 'enum(u16)'
+
+Error at contradicting_constraints.ce:52:9
+51 │ 
+52 │ call[F: Callback + fun[bool -> i32]]: fun(f: F) => sizeOf(F)
+             ╘══════╛ Cannot require more than one function type
+                    | 'Callback' requires 'fun[i32 -> i32]'
+
+Error at contradicting_constraints.ce:52:20
+51 │ 
+52 │ call[F: Callback + fun[bool -> i32]]: fun(f: F) => sizeOf(F)
+                        ╘══════════════╛ Cannot require more than one function type
+
+[compilation failed]

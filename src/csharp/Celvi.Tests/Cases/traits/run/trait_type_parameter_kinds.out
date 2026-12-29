@@ -1,3 +1,9 @@
+Hint at trait_type_parameter_kinds.ce:107:10
+106 │ 
+107 │ Fixed[T: copy]: impl Iterable[T, Cursor[T]]
+               ╘══╛ Redundant 'copy'
+                  | Required by 'Fixed'
+
 10 10 1 2 1
 6 10 3 2
 a 101 b 102

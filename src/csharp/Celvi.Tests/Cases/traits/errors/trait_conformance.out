@@ -78,10 +78,4 @@ Error at trait_conformance.ce:91:11
 91 │ f64: impl Num
                ╘═╛ 'f64' needs 'Num.~'
 
-Error at trait_conformance.ce:103:7
-102 │ 
-103 │ Keyed[T]: impl Named
-            ^ 'Keyed' requires 'T: Hash'
-            | 'T' doesn't implement 'Hash'
-
 [compilation failed]

@@ -172,7 +172,7 @@ StringBuffer[E: Encoding[T: copy + Eq + default] = Utf8]: pub own rec
 	}
 }
 
-StringBuffer[E: Encoding[T: copy + Eq + default]]: impl TextWrite
+StringBuffer[E: Encoding[T]]: impl TextWrite
 {
 	/// Adds @[text] to the end of the buffer, converted to @[E]. Each malformed sequence in @[text] becomes U+FFFD.
 	/// @ret Never fails.

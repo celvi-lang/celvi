@@ -168,7 +168,6 @@ public sealed partial class SignatureCollector
 				_typePool.AddConstantBound(parameter, constant);
 		}
 		
-		_boundLists.Add((node, bounds, parameter, CurrentOwner));
 		_constrainedParameters.Add((node, parameter, bounds, CurrentOwner));
 		_openParameters.Add(parameter);
 		ImmutableArray<TypeParameterSymbol> traitParameters = [..bounds.OfType<TypeParameterSymbol>().ToOrderedSet()];
@@ -266,36 +265,65 @@ public sealed partial class SignatureCollector
 		}
 	}
 	
-	private void ReportRedundantBounds()
+	private void ReportRedundantConstraints()
 	{
-		foreach (var (node, bounds, self, errorOwner) in _boundLists)
+		foreach (var (node, parameter, bounds, errorOwner) in _constrainedParameters)
 		{
 			using var frame = Own(errorOwner);
-			var nodes = node.Traits;
-			for (var i = 0; i < nodes.Length; i++)
-			{
-				if (bounds[i] is not TraitType bound || bounds.Count(other => other == bound) > 1)
-					continue;
-				
-				var isConstant = IsConstantTrait(node.ConstantTraits, nodes[i]);
-				var requirer = bounds
-					.Select((other, j) => (Trait: other as TraitType, IsConstant: IsConstantTrait(node.ConstantTraits,
-						nodes[j])))
-					.Where(other => other.Trait is not null && other.Trait != bound &&
-					                Requires(other.Trait, bound, self) &&
-					                (!isConstant || other.IsConstant || RequiresConstant(other.Trait, bound)))
-					.Select(static other => other.Trait)
-					.FirstOrDefault();
-				
-				if (requirer is not null)
-					Diagnostics.Add(new(DiagnosticSeverity.Hint, nodes[i].SourceLocation, $"Redundant '{bound.Name}'")
-					{
-						Hints = [$"Required by '{requirer.Name}'"],
-						Fixes = DiagnosticFix.RemoveRedundantBound(nodes[i].SourceLocation) is { } fix ? [fix] : [],
-						Lint = Lints.Redundant
-					});
-			}
+			var requirers = GetRequirers(node, parameter, bounds);
+			var written = _typePool.GetWrittenConstraints(parameter);
+			ReportRedundantKeywords(node, written, requirers);
+			ReportRedundantConstructors(written, requirers);
+			ReportRedundantBounds(node, bounds, requirers);
 		}
+	}
+	
+	private void ReportRedundantKeywords(TypeParameterNode node, ParameterConstraints written,
+		ImmutableArray<Requirer> requirers)
+	{
+		foreach (var keyword in SymbolCollector.GetConstraintKeywords(node))
+		{
+			var tag = keyword.Type == TokenType.KeywordEnum ? written.EnumTag : null;
+			if (requirers.FirstOrDefault(requirer => requirer.Constraints.Requires(keyword, tag)) is { } found)
+				ReportRedundant(keyword.SourceLocation, keyword.Text, found);
+		}
+	}
+	
+	private void ReportRedundantConstructors(ParameterConstraints written, ImmutableArray<Requirer> requirers)
+	{
+		foreach (var constructor in written.Constructors)
+		{
+			var location = constructor.Symbol.Syntax.SourceLocation;
+			if (requirers.FirstOrDefault(requirer => requirer.Constraints.Requires(constructor)) is { } found)
+				ReportRedundant(location, location.GetText().ToString(), found);
+		}
+	}
+	
+	private void ReportRedundantBounds(TypeParameterNode node, IReadOnlyList<TypeSymbol?> bounds,
+		ImmutableArray<Requirer> requirers)
+	{
+		for (var i = 0; i < bounds.Count; i++)
+		{
+			if (bounds[i] is not { } bound || bounds.Count(other => other == bound) > 1)
+				continue;
+			
+			var written = node.Traits[i];
+			var isConstant = IsConstantTrait(node.ConstantTraits, written);
+			var others = requirers.Where(requirer => !ReferenceEquals(requirer.Trait, written));
+			if (others.FirstOrDefault(other => other.Constraints.Requires(bound, isConstant)) is { } found)
+				ReportRedundant(written.SourceLocation, bound.Name, found, !isConstant);
+		}
+	}
+	
+	private void ReportRedundant(SourceLocation location, string name, Requirer requirer, bool canRemove = true)
+	{
+		var fix = canRemove ? DiagnosticFix.RemoveRedundantBound(location) : null;
+		Diagnostics.Add(new(DiagnosticSeverity.Hint, location, $"Redundant '{name}'")
+		{
+			Hints = [$"Required by '{requirer.Name}'"],
+			Fixes = fix is null ? [] : [fix],
+			Lint = Lints.Redundant
+		});
 	}
 	
 	private bool RequiresConstant(TraitType trait, TraitType required) =>
@@ -336,52 +364,112 @@ public sealed partial class SignatureCollector
 		foreach (var (node, parameter, bounds, errorOwner) in _constrainedParameters)
 		{
 			using var frame = Own(errorOwner);
-			var sources = node.Keywords
-				.Select(static keyword =>
-					(Location: keyword.SourceLocation, Keyword: keyword.Type, Trait: (TraitType?)null))
-				.Concat(node.Traits.SelectMany((traitNode, j) => bounds[j] is TraitType trait
-					? _typePool.GetSelfConstraints(trait, parameter)
-						.Select(keyword => (Location: traitNode.SourceLocation, Keyword: keyword,
-							Trait: (TraitType?)trait))
-					: []))
-				.ToList();
+			var requirers = GetRequirers(node, parameter, bounds);
+			if (requirers.IsEmpty)
+				continue;
 			
-			var drops = sources.Where(static source => source.Keyword == TokenType.KeywordDrop).ToList();
-			foreach (var copying in ConstraintLists.CopyingConstraints)
-			{
-				var conflicting = sources.Where(source => source.Keyword == copying).Concat(drops).ToList();
-				if (drops.Count == 0 || conflicting.Count == drops.Count ||
-				    conflicting.All(static source => source.Trait is null) ||
-				    conflicting.Select(static source => source.Location).Distinct().Count() < 2)
-					continue;
-				
-				var message = $"Cannot combine '{copying.Representation}' and 'drop'";
-				foreach (var (location, keyword, trait) in conflicting)
-					Diagnostics.Add(new(DiagnosticSeverity.Error, location, message)
-					{
-						Hints = trait is null ? [] : [$"'{trait.Name}' requires '{keyword.Representation}'"]
-					});
-			}
+			ReportInheritedKeywordConflicts(node, requirers);
+			ReportTagConflict(node, _typePool.GetWrittenConstraints(parameter).EnumTag, requirers);
+			ReportFunctionConflict(node, bounds, requirers);
 		}
 	}
 	
-	private void ReportRedundantKeywords()
+	private void ReportInheritedKeywordConflicts(TypeParameterNode node, ImmutableArray<Requirer> requirers)
 	{
-		foreach (var (node, parameter, bounds, errorOwner) in _constrainedParameters)
+		var claims = node.Keywords
+			.Select(static keyword => new Claim(keyword.Type.Representation, keyword.SourceLocation, null))
+			.ToList();
+		
+		foreach (var requirer in requirers)
+			claims.AddRange(requirer.Constraints.Keywords.Select(keyword => requirer.Claims(keyword.Representation)));
+		
+		var drops = claims.Where(static claim => claim.Constraint == TokenType.KeywordDrop.Representation).ToList();
+		if (drops.Count == 0)
+			return;
+		
+		foreach (var copying in ConstraintLists.CopyingConstraints)
 		{
-			using var frame = Own(errorOwner);
-			foreach (var keyword in node.Keywords)
-			{
-				if (bounds.OfType<TraitType>().FirstOrDefault(trait =>
-					    _typePool.GetSelfConstraints(trait, parameter).Contains(keyword.Type)) is { } requirer)
-					Diagnostics.Add(new(DiagnosticSeverity.Hint, keyword.SourceLocation, $"Redundant '{keyword.Text}'")
-					{
-						Hints = [$"Required by '{requirer.Name}'"],
-						Fixes = DiagnosticFix.RemoveRedundantBound(keyword.SourceLocation) is { } fix ? [fix] : [],
-						Lint = Lints.Redundant
-					});
-			}
+			var copies = claims.Where(claim => claim.Constraint == copying.Representation).ToList();
+			if (copies.Count > 0)
+				ReportConflict([..copies, ..drops], $"Cannot combine '{copying.Representation}' and 'drop'");
 		}
+	}
+	
+	private void ReportTagConflict(TypeParameterNode node, TypeSymbol? written, ImmutableArray<Requirer> requirers)
+	{
+		var claims = requirers
+			.Where(static requirer => requirer is { Trait: not null, Constraints.EnumTag: IntegerType })
+			.Select(static requirer => requirer.Claims(TypePool.DescribeEnumRequirement(requirer.Constraints.EnumTag)))
+			.ToList();
+		
+		if (written is IntegerType)
+		{
+			var keyword = node.Keywords.First(static keyword => keyword.Type == TokenType.KeywordEnum);
+			claims.Add(new(TypePool.DescribeEnumRequirement(written), keyword.SourceLocation, null));
+		}
+		
+		if (claims.Select(static claim => claim.Constraint).Distinct().ToList() is [var first, var second, ..])
+			ReportConflict(claims, $"Cannot combine '{first}' and '{second}'");
+	}
+	
+	private void ReportFunctionConflict(TypeParameterNode node, IReadOnlyList<TypeSymbol?> bounds,
+		ImmutableArray<Requirer> requirers)
+	{
+		var claims = new List<Claim>();
+		foreach (var requirer in requirers)
+		{
+			var functions = requirer.Constraints.Functions
+				.Where(static function => !TypePool.ContainsTypeParameters(function));
+			
+			claims.AddRange(functions.Select(function => requirer.Claims(function.Name)));
+		}
+		
+		for (var i = 0; i < bounds.Count; i++)
+		{
+			if (bounds[i] is FunctionType function && !TypePool.ContainsTypeParameters(function))
+				claims.Add(new(function.Name, node.Traits[i].SourceLocation, null));
+		}
+		
+		if (claims.Select(static claim => claim.Constraint).Distinct().Count() > 1)
+			ReportConflict(claims, "Cannot require more than one function type");
+	}
+	
+	private void ReportConflict(IReadOnlyList<Claim> claims, string message)
+	{
+		var required = claims.Where(static claim => claim.RequiredBy is not null).ToList();
+		if (required.Count == 0 || claims.Select(static claim => claim.Location).Distinct().Count() < 2)
+			return;
+		
+		foreach (var claim in claims)
+		{
+			if (claim.Location is not { } location)
+				continue;
+			
+			var reasons = required.Where(other => other == claim || other.Location is null);
+			Diagnostics.Add(new(DiagnosticSeverity.Error, location, message)
+			{
+				Hints = [..reasons.Select(static reason => $"'{reason.RequiredBy}' requires '{reason.Constraint}'")]
+			});
+		}
+	}
+	
+	private ImmutableArray<Requirer> GetRequirers(TypeParameterNode node, TypeParameterSymbol parameter,
+		IReadOnlyList<TypeSymbol?> bounds)
+	{
+		var requirers = new List<Requirer>();
+		if (_typePool.FindTargetPlace(parameter) is { } place)
+			requirers.Add(new(place.Type.Name, _typePool.GetTargetRequirements(place)));
+		
+		for (var i = 0; i < bounds.Count; i++)
+		{
+			if (bounds[i] is not TraitType trait)
+				continue;
+			
+			var isConstant = IsConstantTrait(node.ConstantTraits, node.Traits[i]);
+			requirers.Add(new(trait.Name, _typePool.GetRequirements(trait, isConstant, parameter), node.Traits[i]));
+		}
+		
+		return [..requirers];
 	}
 	
 	private void ReportRequirementCycles()

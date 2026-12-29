@@ -177,7 +177,7 @@ HashMap[K: Hash + Eq, V]: pub own rec
 	editValues: fun(mut self) -> HashMapValueEditor[K, V] => HashMapValueEditor[K, V](self.data, self.capacity)
 }
 
-HashMap[K: Hash + Eq + Eq[Q: Hash], V]: impl
+HashMap[K: Eq[Q: Hash], V]: impl
 {
 	/// Finds the value for @[key] to read it.
 	/// @ret The value, or @[Option.none] if no key is equal.
@@ -257,7 +257,7 @@ HashMap[K: Hash + Eq + Eq[Q: Hash], V]: impl
 	}
 }
 
-HashMap[K: Hash + Eq + Eq[Q: Hash + copy], V]: impl
+HashMap[K: Eq[Q: Hash + copy], V]: impl
 {
 	/// @use [get(self, imm[Q])]
 	get: fun(self, key: Q) -> Option[imm[V]] => self.get(@key)

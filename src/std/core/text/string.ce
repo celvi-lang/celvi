@@ -83,7 +83,7 @@ String[E: Encoding[T: copy + Eq + default] = Utf8]: pub own rec
 	}
 }
 
-String[E: Encoding[T: copy + Eq + default]]: impl Eq
+String[E]: impl Eq
 {
 	==: op(left: String[E], right: String[E]) -> bool
 	{
@@ -102,7 +102,7 @@ String[E: Encoding[T: copy + Eq + default]]: impl Eq
 	!=: op(left: String[E], right: String[E]) -> bool => !(left == right)
 }
 
-String[E: Encoding[T: copy + Eq + default]]: impl Hash
+String[E: Encoding[T]]: impl Hash
 {
 	hash[H: HashBuilder]: fun(self, hashBuilder: ptr[H]) =>
 		hashBuilder.writeBytes(...View[u8](ptr[u8](self.data), self.length * sizeOf(T)))

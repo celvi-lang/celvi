@@ -32,12 +32,12 @@ public sealed partial class SignatureCollector
 		GroupParameters(parameters, [..parameters.Where(static parameter => parameter.IsDerived)]);
 	
 	private void GroupParameters(ImmutableArray<TypeParameterSymbol> parameters,
-		ImmutableArray<TypeParameterSymbol> derived)
+		ImmutableArray<TypeParameterSymbol> derived, TypeSymbol? target = null)
 	{
-		if (derived.IsEmpty)
+		if (derived.IsEmpty && target is null)
 			return;
 		
-		_typePool.SetParameterGroup(new(parameters, derived));
+		_typePool.SetParameterGroup(new(parameters, derived, target));
 		_openParameters.UnionWith(derived);
 	}
 	
@@ -114,6 +114,15 @@ public sealed partial class SignatureCollector
 			return completed;
 		
 		var map = _typePool.MapKnownArguments(target.TypeParameters, arguments);
+		foreach (var omitted in target.TypeParameters.Where(parameter => !map.ContainsKey(parameter)).ToList())
+		{
+			if (IsNamedByParameter(omitted, map))
+				map.Add(omitted, new TypeParameterSymbol(omitted.Name, []) { IsDerived = true, IsOmitted = true });
+		}
+		
+		if (map.Count == target.TypeParameters.Length)
+			return [..target.TypeParameters.Select(parameter => map[parameter])];
+		
 		for (var i = 0; i < arguments.Count; i++)
 		{
 			if (_typePool.FindConstraintViolation(target.TypeParameters[i], arguments[i], map) is { } violation)
@@ -128,13 +137,21 @@ public sealed partial class SignatureCollector
 		return null;
 	}
 	
+	private bool IsNamedByParameter(TypeParameterSymbol omitted,
+		IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol> map) => map
+		.Where(static entry => entry.Value is TypeParameterSymbol)
+		.SelectMany(entry => _typePool.GetDeclaredBounds(entry.Key))
+		.SelectMany(TypePool.FindTypeParameters)
+		.Contains(omitted);
+	
 	private bool CompleteDerivedTarget(ImplSymbol impl, NamedTypeSymbol target, SourceLocation location)
 	{
 		if (CompleteTargetArguments(target, impl.TargetArguments, location) is not { } completed)
 			return false;
 		
 		var written = impl.TargetArguments.Length;
-		var bound = completed.Skip(written).OfType<TypeParameterSymbol>().Where(impl.FreeParameters.Contains)
+		var bound = completed.Skip(written).OfType<TypeParameterSymbol>()
+			.Where(parameter => parameter.IsOmitted || impl.FreeParameters.Contains(parameter))
 			.ToOrderedSet();
 		
 		impl.TargetArguments = completed;

@@ -1,0 +1,56 @@
+Error at inherited_constraints.ce:25:39
+24 │ {
+25 │     show: fun(self) -> i32 => i32(sizeOf(T))
+                                              ^ Symbol 'T' not found in this scope
+
+Hint at inherited_constraints.ce:28:18
+27 │ 
+28 │ Text[E: Holds[T: copy]]: impl
+                      ╘══╛ Redundant 'copy'
+                         | Required by 'Text'
+
+Error at inherited_constraints.ce:28:26
+27 │ 
+28 │ Text[E: Holds[T: copy]]: impl
+                              ╘══╛ Cannot declare 'impl' blocks that add no bounds
+
+Hint at inherited_constraints.ce:38:11
+37 │ 
+38 │ Ranked[T: Ranks]: impl
+               ╘═══╛ Redundant 'Ranks'
+                   | Required by 'Ranked'
+
+Error at inherited_constraints.ce:38:19
+37 │ 
+38 │ Ranked[T: Ranks]: impl
+                       ╘══╛ Cannot declare 'impl' blocks that add no bounds
+
+Hint at inherited_constraints.ce:43:11
+42 │ 
+43 │ Ranked[T: Shows + copy]: impl
+               ╘═══╛ Redundant 'Shows'
+                   | Required by 'Ranked'
+
+Hint at inherited_constraints.ce:43:19
+42 │ 
+43 │ Ranked[T: Shows + copy]: impl
+                       ╘══╛ Redundant 'copy'
+                          | Required by 'Ranked'
+
+Error at inherited_constraints.ce:43:26
+42 │ 
+43 │ Ranked[T: Shows + copy]: impl
+                              ╘══╛ Cannot declare 'impl' blocks that add no bounds
+
+Error at inherited_constraints.ce:58:6
+57 │ 
+58 │ Pair[Box[Item]]: impl
+          ╘═╛ 'Pair' requires 'A: copy'
+            | 'Box[Item]' can't be copied
+
+Error at inherited_constraints.ce:68:5
+67 │ 
+68 │ Dyn[K]: impl
+         ^ 'K' is not a trait
+
+[compilation failed]

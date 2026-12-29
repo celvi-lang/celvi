@@ -1,0 +1,200 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+Shows: trait
+{
+	show: fun(self) -> i32
+}
+
+Counts: trait
+{
+	count: fun(self) -> i32
+}
+
+Ranks: trait req Shows + copy
+{
+	rank: fun(self) -> i32
+}
+
+Pair[T, U]: impl Counts
+{
+	count: fun(self) -> i32 => self.a.show() + self.b.show()
+}
+
+Pair[T: Shows + copy, U: Shows]: rec
+{
+	a: T
+	b: U
+}
+
+Pair[T, U: copy]: impl
+{
+	swapped: fun(self) -> Pair[U, T] => Pair(self.b, self.a)
+	firsts: get(self) -> array[T, 2] => [self.a, self.a]
+}
+
+Ranked[T: Ranks]: rec
+{
+	value: T
+}
+
+Ranked[T: default]: impl
+{
+	total: fun(self) -> i32
+	{
+		val again = self.value
+		var fresh: T
+		ret again.rank() + again.show() + fresh.show()
+	}
+}
+
+Made[T: new(i32) + default]: rec
+{
+	value: T
+}
+
+Made[T: Shows]: impl
+{
+	made: fun(self, x: i32) -> i32 => T(x).show()
+}
+
+Called[F: fun[i32 -> i32]]: rec
+{
+	f: F
+}
+
+Called[F: copy]: impl
+{
+	twice: fun(self, x: i32) -> i32
+	{
+		val f = self.f
+		ret f(f(x))
+	}
+}
+
+Tagged[E: enum(u8)]: rec
+{
+	value: E
+}
+
+Tagged[E: Shows]: impl
+{
+	tag: fun(self) -> u8 => u8(self.value)
+}
+
+Fixed[T: const Shows]: rec
+{
+	value: T
+}
+
+Fixed[T: copy]: impl
+{
+	shown: const fun(self) -> i32 => self.value.show()
+}
+
+Holds[T]: trait
+{
+	get: fun(self) -> T
+}
+
+Text[E: Holds[T: Shows + copy]]: rec
+{
+	source: E
+	unit: T
+}
+
+Text[E]: impl Shows
+{
+	show: fun(self) -> i32 => self.source.get().show() + self.unit.show()
+}
+
+Text[E: Holds[T]]: impl Holds[T]
+{
+	get: fun(self) -> T => self.unit
+}
+
+Text[E: copy]: impl
+{
+	copied: fun(self) -> i32
+	{
+		val again = self
+		ret again.show()
+	}
+}
+
+Box[X]: rec
+{
+	value: X
+}
+
+Box[Pair[A, B]]: impl
+{
+	inner: fun(self) -> i32 => self.value.a.show() * 10 + self.value.b.show()
+}
+
+Box[Text[E]]: impl
+{
+	text: fun(self) -> i32 => self.value.source.get().show()
+}
+
+Number: rec
+{
+	x: i32
+	
+	new: op(x: i32)
+	{
+		self.x = x
+	}
+	
+	new: op = default
+}
+
+Number: impl Ranks
+{
+	rank: fun(self) -> i32 => self.x * 100
+	show: fun(self) -> i32 => self.x
+}
+
+Square: rec impl const Shows
+{
+	side: i32
+	
+	show: const fun(self) -> i32 => self.side * self.side
+}
+
+Source: rec impl Holds[Number]
+{
+	x: i32
+	
+	get: fun(self) -> Number => Number(self.x)
+}
+
+Level: enum(u8)
+{
+	low
+	high
+}
+
+Level: impl Shows
+{
+	show: fun(self) -> i32 => 1
+}
+
+main: fun
+{
+	val pair = Pair(Number(1), Number(2))
+	printf("pair %d %d %d\n", pair.count(), pair.swapped().a.x, pair.firsts[1].x)
+	printf("ranked %d\n", Ranked(Number(3)).total())
+	printf("made %d\n", Made(Number(1)).made(7))
+	printf("called %d\n", Called(fun(x: i32) => x * 3).twice(2))
+	printf("tagged %d\n", i32(Tagged(Level.high).tag()))
+	const shown = Fixed(Square(3)).shown()
+	printf("fixed %d\n", shown)
+	val text = Text(Source(4), Number(5))
+	printf("text %d %d %d\n", text.show(), text.get().x, text.copied())
+	printf("nested %d %d\n", Box(pair).inner(), Box(text).text())
+}

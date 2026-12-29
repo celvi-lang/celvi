@@ -199,6 +199,7 @@ public sealed class TypeParameterSymbol(string name, IEnumerable<Token> keywords
 	public bool IsSelf { get; init; }
 	public bool IsDerived { get; init; }
 	public bool IsImplicit { get; init; }
+	public bool IsOmitted { get; init; }
 	
 	public bool IsModule { get; init; }
 	
@@ -1031,9 +1032,9 @@ public sealed class ImplSymbol(ImplNode node, ImmutableArray<TypeParameterSymbol
 	public ImmutableArray<TypeParameterSymbol> FreeCandidates { get; set; } = [];
 	public ImmutableArray<TypeParameterSymbol> TargetFreeParameters { get; set; } = [];
 	
-	public bool Declares(TypeParameterSymbol parameter) =>
-		TargetArguments.Contains(parameter) || NestedArguments.Contains(parameter) ||
-		TargetFreeParameters.Contains(parameter);
+	public bool Declares(TypeParameterSymbol parameter) => !parameter.IsOmitted &&
+		(TargetArguments.Contains(parameter) || NestedArguments.Contains(parameter) ||
+		 TargetFreeParameters.Contains(parameter));
 	
 	public FileSymbol? ExtensionFile { get; set; }
 	public string? ExtensionAssembly { get; set; }

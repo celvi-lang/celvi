@@ -131,7 +131,7 @@ CString[E: Encoding[T: copy + Eq + default] = Utf8]: pub own rec
 	}
 }
 
-CString[E: Encoding[T: copy + Eq + default]]: impl Eq
+CString[E]: impl Eq
 {
 	==: op(left: CString[E], right: CString[E]) -> bool
 	{
@@ -150,7 +150,7 @@ CString[E: Encoding[T: copy + Eq + default]]: impl Eq
 	!=: op(left: CString[E], right: CString[E]) -> bool => !(left == right)
 }
 
-CString[E: Encoding[T: copy + Eq + default]]: impl Hash
+CString[E: Encoding[T]]: impl Hash
 {
 	hash[H: HashBuilder]: fun(self, hashBuilder: ptr[H]) =>
 		hashBuilder.writeBytes(...View[u8](ptr[u8](self.data), self.length * sizeOf(T)))

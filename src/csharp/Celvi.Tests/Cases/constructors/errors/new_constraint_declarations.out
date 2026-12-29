@@ -1,3 +1,9 @@
+Hint at new_constraint_declarations.ce:13:8
+12 │ 
+13 │ Box[T: new(i32)]: impl
+            ╘══════╛ Redundant 'new(i32)'
+                   | Required by 'Box'
+
 Error at new_constraint_declarations.ce:13:19
 12 │ 
 13 │ Box[T: new(i32)]: impl

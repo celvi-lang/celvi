@@ -1,7 +1,6 @@
 ﻿mod std.fmt
 
 use std.Result
-use std.cmp.Eq
 use std.io.IoError
 use std.mem.Bitcast
 use std.path.[Path, PathBuffer]
@@ -119,17 +118,17 @@ ptr: impl Display
 	display: fun(self, out: ptr[Formatter]) -> Result[IoError] => writeAddress(out, usize(self))
 }
 
-Text[E: Encoding[T]]: impl Display
+Text[E]: impl Display
 {
 	display: fun(self, out: ptr[Formatter]) -> Result[IoError] => writeText[E](out, self)
 }
 
-String[E: Encoding[T: copy + Eq + default]]: impl Display
+String[E]: impl Display
 {
 	display: fun(self, out: ptr[Formatter]) -> Result[IoError] => writeText[E](out, self)
 }
 
-CString[E: Encoding[T: copy + Eq + default]]: impl Display
+CString[E]: impl Display
 {
 	display: fun(self, out: ptr[Formatter]) -> Result[IoError] => writeText[E](out, self)
 }

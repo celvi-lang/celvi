@@ -28,6 +28,20 @@ public sealed record ParameterConstraints
 		EnumTag = EnumTag ?? added.EnumTag
 	};
 	
+	public bool Requires(TypeSymbol bound, bool isConstant) => bound switch
+	{
+		TraitType trait when isConstant => ConstantTraits.Contains(trait),
+		TraitType trait => Traits.Contains(trait),
+		TypeParameterSymbol parameter => Parameters.Contains(parameter),
+		FunctionType function => Functions.Contains(function),
+		_ => false
+	};
+	
+	public bool Requires(Token keyword, TypeSymbol? tag) => Keywords.Contains(keyword.Type) &&
+	                                                        (tag is null || tag == EnumTag);
+	
+	public bool Requires(FunctionInfo constructor) => !IsNewConstructor(constructor);
+	
 	private bool IsNewConstructor(FunctionInfo constructor) =>
 		!Constructors.Any(existing => TypePool.MatchesConstructor(existing.Signature, constructor.Signature));
 	
@@ -38,5 +52,14 @@ public sealed record ParameterConstraints
 public sealed record ParameterGroup
 (
 	ImmutableArray<TypeParameterSymbol> Parameters,
-	ImmutableArray<TypeParameterSymbol> Derived
+	ImmutableArray<TypeParameterSymbol> Derived,
+	TypeSymbol? Target
+);
+
+public sealed record TargetPlace
+(
+	TypeSymbol Type,
+	TypeParameterSymbol Declared,
+	TypeParameterSymbol Parameter,
+	IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol> Map
 );

@@ -1,2 +1,8 @@
+Hint at lib\lib.ce:25:13
+24 │ 
+25 │ Map[Text[S: Alloc], V]: impl
+                 ╘═══╛ Redundant 'Alloc'
+                     | Required by 'Text'
+
 31 0 52 8 41
 [exit code 0]

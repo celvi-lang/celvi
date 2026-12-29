@@ -1,3 +1,9 @@
+Hint at generated_branch_kinds.ce:48:9
+47 │ {
+48 │     Box[T: copy]: impl Shows
+                ╘══╛ Redundant 'copy'
+                   | Required by 'Box'
+
 2 5 1
 1 8
 bad

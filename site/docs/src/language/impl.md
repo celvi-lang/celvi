@@ -117,6 +117,47 @@ main: fun
 7 14
 ```
 
+The block's parameters have the constraints their type puts on them, so only added constraints are written. `T` below can be copied and shown, since `Best` requires both:
+
+```celvi
+~ mod example
+~
+~ use std.io.printLine
+~
+~ Show: trait
+~ {
+~ 	show: fun(self) -> i32
+~ }
+~
+~ i32: impl Show
+~ {
+~ 	show: fun(self) -> i32 => self
+~ }
+~
+Best[T: Show + copy]: rec
+{
+	value: T
+}
+
+Best[T]: impl Show
+{
+	show: fun(self) -> i32
+	{
+		val value = self.value
+		ret value.show()
+	}
+}
+
+main: fun
+{
+	printLine("{Best(5).show()}")
+}
+```
+
+```output
+5
+```
+
 ## Blanket implementations
 
 A blanket implementation, `[T]: impl Trait`, covers every type, and `[T: Constraint]: impl Trait` covers the types that meet its constraints. It takes exactly one type parameter, and its body can only use what its constraints allow. A type parameter gets the trait when its bounds meet the blanket's constraints.
@@ -250,6 +291,7 @@ main: fun
 | Type 'i32' has no member 'doubled' | An extension is used where it does not apply. |
 | Call to 'doubled' is ambiguous | Two imported extensions have the same signature. |
 | Type 'Pair[f64]' has no member 'sum' | A member added under bounds is used on an instantiation that does not meet them. |
+| Redundant 'copy' | A block names a constraint its type already requires. This is a hint. |
 | Cannot declare 'impl' blocks that add no bounds | A block without a trait in the type's own module adds no constraints. |
 
 ## See also

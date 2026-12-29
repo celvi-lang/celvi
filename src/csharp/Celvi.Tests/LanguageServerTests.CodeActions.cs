@@ -142,6 +142,29 @@ public sealed partial class LanguageServerTests
 		Assert.Equal(0, await ShutDownAsync());
 	}
 	
+	[Theory]
+	[InlineData("Box[T: ‸copy]", "Box[T]", "Remove redundant 'copy'")]
+	[InlineData("Box[T: ‸copy + null]", "Box[T: null]", "Remove redundant 'copy'")]
+	[InlineData("Box[T: null + ‸copy]", "Box[T: null]", "Remove redundant 'copy'")]
+	public async Task RemovesInheritedConstraints(string marked, string replacement, string title)
+	{
+		const string start = "mod test\n\nShows: trait\n\nBox[T: copy]: rec\n{\n\tvalue: T\n}\n\n";
+		const string end = ": impl Shows\n\nmain: fun -> i32 => 0\n";
+		Assert.Equal(start + replacement + end, await FixAsync(start + marked + end, title));
+		Assert.Equal(0, await ShutDownAsync());
+	}
+	
+	[Theory]
+	[InlineData("Box[T: ‸enum(u8)]", "Box[T: enum(u8)]")]
+	[InlineData("Box[T: const ‸Shows]", "Box[T: const Shows]")]
+	public async Task OffersNoPartialConstraintRemoval(string marked, string declared)
+	{
+		var source = $"mod test\n\nShows: trait\n\n{declared}: rec\n{{\n\tvalue: T\n}}\n\n{marked}: impl Shows\n";
+		var titles = await ActionTitlesAsync(source);
+		Assert.DoesNotContain(titles, static title => title.StartsWith("Remove redundant"));
+		Assert.Equal(0, await ShutDownAsync());
+	}
+	
 	[Fact]
 	public async Task RemovesRedundantImports()
 	{

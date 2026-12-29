@@ -127,7 +127,7 @@ main: fun
 
 A type whose parameters all have defaults is written by its name alone, so `Name[]` is redundant. Messages leave out trailing arguments that equal their defaults.
 
-An `impl` block names every parameter of its type, and gives none a default. Its constraints decide which instantiations get its members, as [`impl`](impl.md) describes.
+An `impl` block names every parameter of its type, and gives none a default. Each has the constraints the type gives it, and those the block adds decide which instantiations get its members, as [`impl`](impl.md) describes.
 
 ## Overloads
 

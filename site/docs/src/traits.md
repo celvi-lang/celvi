@@ -566,7 +566,7 @@ Point: impl Shape
 Cannot declare fields in impl blocks
 ```
 
-A generic type can implement a trait for every instantiation, as in `Box[T]: impl Show`, for those that meet extra bounds, as in `Box[T: Show]: impl Show`, or for one instantiation, as in `Box[i32]: impl Show`. Two of these that cover the same type, like `Box[T]` and `Box[i32]`, implement the trait twice.
+A generic type can implement a trait for every instantiation, as in `Box[T]: impl Show`, for those that meet extra bounds, as in `Box[T: Show]: impl Show`, or for one instantiation, as in `Box[i32]: impl Show`. Two of these that cover the same type, like `Box[T]` and `Box[i32]`, implement the trait twice. The constraints in `Box`'s own declaration always apply and aren't written again ([Generics](generics.md#adding-members-under-bounds)).
 
 ### Where an implementation can go
 

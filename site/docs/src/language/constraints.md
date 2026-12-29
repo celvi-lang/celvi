@@ -152,7 +152,7 @@ Naming a trait that another one in the list already requires is redundant. So is
 
 ## Constraints on `impl` blocks
 
-An `impl` block with stronger constraints than its type adds members only for the instantiations that meet them, as [`impl`](impl.md) describes.
+A parameter in an `impl` block's target has every constraint its type puts on it, so the block writes only what it adds. Naming one of the type's constraints again gets a hint. A block that adds constraints adds members only for the instantiations that meet them, as [`impl`](impl.md) describes.
 
 ## Diagnostics
 
@@ -161,13 +161,14 @@ An `impl` block with stronger constraints than its type adds members only for th
 | 'twin' requires 'T: copy' | A type argument does not meet a constraint. |
 | 'Nullable' requires 'T: null' | A record or enum is named with a type argument that does not meet its constraints. |
 | 'copy' is required more than once | A constraint appears twice in a list. |
-| Cannot combine 'copy' and 'drop' | `drop` is combined with `copy`, `atomic`, `ext`, `null`, or `enum`. |
+| Cannot combine 'copy' and 'drop' | `drop` is combined with `copy`, `atomic`, `ext`, `null`, or `enum`, in one list or with what an `impl` block's type requires. |
 | Cannot combine 'trait' with other constraints | `trait` is combined with another constraint. |
-| Cannot require more than one function type | A list has two function types. |
+| Cannot combine 'enum(u8)' and 'enum(u16)' | A trait in the list requires another tag type. |
+| Cannot require more than one function type | A list has two function types, or one that differs from what a trait in the list or an `impl` block's type requires. |
 | 'Point' is not a trait | A bound names something that is not a trait. |
 | Cannot use 'dyn' types as constraints | A bound names a `dyn` type. |
-| Redundant 'Eq' | A trait in the list, or in `rec impl`, is already required by another one. This is a hint. |
-| Redundant 'copy' | A trait in the list already requires the constraint of `Self`. This is a hint. |
+| Redundant 'Eq' | A trait in the list, or in `rec impl`, is already required by another one, or by an `impl` block's type. This is a hint. |
+| Redundant 'copy' | A trait in the list, or an `impl` block's type, already requires the constraint. This is a hint. |
 | Cannot use 'trait' in 'req' | A trait's `req` names `trait`. |
 | 'Copyable' requires 'Self: copy' | A type implements a trait whose `req` it does not meet. |
 | Cannot use 'T' in 'ext' signatures | A type parameter without `ext` appears in an `ext` signature. |

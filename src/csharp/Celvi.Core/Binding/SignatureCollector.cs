@@ -12,6 +12,13 @@ public sealed partial class SignatureCollector : IDeclarations
 {
 	private readonly record struct Declaration(IDeclarationNode Node, ResolutionContext Context);
 	
+	private sealed record Claim(string Constraint, SourceLocation? Location, string? RequiredBy);
+	
+	private sealed record Requirer(string Name, ParameterConstraints Constraints, ITypeNode? Trait = null)
+	{
+		public Claim Claims(string constraint) => new(constraint, Trait?.SourceLocation, Name);
+	}
+	
 	private sealed record UnfinishedTarget
 	(
 		ImplNode Node,
@@ -80,8 +87,6 @@ public sealed partial class SignatureCollector : IDeclarations
 	
 	private readonly List<(TypeParameterNode, TypeParameterSymbol, ResolutionContext, Symbol?, ErrorContainment.Owner)>
 		_pendingConstructorBounds = [];
-	
-	private readonly List<(TypeParameterNode, List<TypeSymbol?>, TypeSymbol, ErrorContainment.Owner)> _boundLists = [];
 	
 	private readonly List<(TypeParameterNode Node, TypeParameterSymbol Parameter, List<TypeSymbol?> Bounds,
 		ErrorContainment.Owner Owner)> _constrainedParameters = [];
@@ -168,8 +173,7 @@ public sealed partial class SignatureCollector : IDeclarations
 			_typePool.GetDefaultArgument(parameter);
 		
 		AddImpliedConformances();
-		ReportRedundantKeywords();
-		ReportRedundantBounds();
+		ReportRedundantConstraints();
 		CheckDeclarations([..files.SelectMany(static file => file.Declarations)]);
 		ReportRedundantRequirements();
 		ReportRedundantConformances();

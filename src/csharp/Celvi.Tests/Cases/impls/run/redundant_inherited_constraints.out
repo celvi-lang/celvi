@@ -1,0 +1,103 @@
+Hint at redundant_inherited_constraints.ce:23:11
+22 │ 
+23 │ Ranked[T: Ranks + default]: impl
+               ╘═══╛ Redundant 'Ranks'
+                   | Required by 'Ranked'
+
+Hint at redundant_inherited_constraints.ce:28:11
+27 │ 
+28 │ Ranked[T: Shows + copy + null]: impl
+               ╘═══╛ Redundant 'Shows'
+                   | Required by 'Ranked'
+
+Hint at redundant_inherited_constraints.ce:28:19
+27 │ 
+28 │ Ranked[T: Shows + copy + null]: impl
+                       ╘══╛ Redundant 'copy'
+                          | Required by 'Ranked'
+
+Hint at redundant_inherited_constraints.ce:33:11
+32 │ 
+33 │ Ranked[T: Ranks + Shows]: impl Holds[i32]
+               ╘═══╛ Redundant 'Ranks'
+                   | Required by 'Ranked'
+
+Hint at redundant_inherited_constraints.ce:33:19
+32 │ 
+33 │ Ranked[T: Ranks + Shows]: impl Holds[i32]
+                       ╘═══╛ Redundant 'Shows'
+                           | Required by 'Ranked'
+
+Hint at redundant_inherited_constraints.ce:61:10
+60 │ 
+61 │ Every[T: new(i32) + copy, F: fun[i32 -> i32], E: enum(u8), C: const Shows]: impl
+              ╘══════╛ Redundant 'new(i32)'
+                     | Required by 'Every'
+
+Hint at redundant_inherited_constraints.ce:61:30
+60 │ 
+61 │ Every[T: new(i32) + copy, F: fun[i32 -> i32], E: enum(u8), C: const Shows]: impl
+                                  ╘═════════════╛ Redundant 'fun[i32 -> i32]'
+                                                | Required by 'Every'
+
+Hint at redundant_inherited_constraints.ce:61:50
+60 │ 
+61 │ Every[T: new(i32) + copy, F: fun[i32 -> i32], E: enum(u8), C: const Shows]: impl
+                                                      ╘══╛ Redundant 'enum'
+                                                         | Required by 'Every'
+
+Hint at redundant_inherited_constraints.ce:61:69
+60 │ 
+61 │ Every[T: new(i32) + copy, F: fun[i32 -> i32], E: enum(u8), C: const Shows]: impl
+                                                                         ╘═══╛ Redundant 'Shows'
+                                                                             | Required by 'Every'
+
+Hint at redundant_inherited_constraints.ce:66:10
+65 │ 
+66 │ Every[T: default, F: copy, E: enum, C: Shows]: impl
+              ╘═════╛ Redundant 'default'
+                    | Required by 'Every'
+
+Hint at redundant_inherited_constraints.ce:66:31
+65 │ 
+66 │ Every[T: default, F: copy, E: enum, C: Shows]: impl
+                                   ╘══╛ Redundant 'enum'
+                                      | Required by 'Every'
+
+Hint at redundant_inherited_constraints.ce:66:40
+65 │ 
+66 │ Every[T: default, F: copy, E: enum, C: Shows]: impl
+                                            ╘═══╛ Redundant 'Shows'
+                                                | Required by 'Every'
+
+Hint at redundant_inherited_constraints.ce:76:18
+75 │ 
+76 │ Text[E: Holds[T: copy + null]]: impl
+                      ╘══╛ Redundant 'copy'
+                         | Required by 'Text'
+
+Hint at redundant_inherited_constraints.ce:96:19
+95 │ 
+96 │ Keyed[E: Holds[T: Same + copy]]: impl Holds[T]
+                       ╘══╛ Redundant 'Same[T]'
+                          | Required by 'Keyed'
+
+Hint at redundant_inherited_constraints.ce:96:26
+95 │ 
+96 │ Keyed[E: Holds[T: Same + copy]]: impl Holds[T]
+                              ╘══╛ Redundant 'copy'
+                                 | Required by 'Keyed'
+
+Hint at redundant_inherited_constraints.ce:106:10
+105 │ 
+106 │ Table[K: Same + Same[Q]]: impl
+               ╘══╛ Redundant 'Same[K]'
+                  | Required by 'Table'
+
+Hint at redundant_inherited_constraints.ce:116:15
+115 │ 
+116 │ Box[Ranked[T: Ranks]]: impl
+                    ╘═══╛ Redundant 'Ranks'
+                        | Required by 'Ranked'
+
+[exit code 0]

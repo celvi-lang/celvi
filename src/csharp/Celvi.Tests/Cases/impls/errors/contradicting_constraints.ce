@@ -1,0 +1,54 @@
+mod test
+
+Small: trait req enum(u8)
+{
+}
+
+Callback: trait req fun[i32 -> i32]
+{
+}
+
+Drops: trait req drop
+{
+}
+
+Box[T: copy]: rec
+{
+	value: T
+}
+
+Box[T: drop]: impl
+{
+	a: fun(self) -> i32 => 1
+}
+
+Box[T: Drops]: impl
+{
+	b: fun(self) -> i32 => 1
+}
+
+Tagged[T: enum(u8)]: rec
+{
+	value: T
+}
+
+Tagged[T: enum(u16)]: impl
+{
+	a: fun(self) -> i32 => 1
+}
+
+Called[F: fun[i32 -> i32]]: rec
+{
+	f: F
+}
+
+Called[F: fun[bool -> i32]]: impl
+{
+	a: fun(self) -> i32 => 1
+}
+
+tag[T: Small + enum(u16)]: fun(x: T) => sizeOf(T)
+
+call[F: Callback + fun[bool -> i32]]: fun(f: F) => sizeOf(F)
+
+main: fun {}

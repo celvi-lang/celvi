@@ -1,3 +1,9 @@
+Hint at generic_defaults.ce:37:11
+36 │ 
+37 │ Box[T, A: Allocator + default]: impl
+               ╘═══════╛ Redundant 'Allocator'
+                       | Required by 'Box'
+
 1 9 7 3 4 6
 1 2 8 1 42
 7 8 8 2 1 4

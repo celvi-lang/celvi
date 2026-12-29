@@ -1358,6 +1358,75 @@ Cannot declare 'impl' blocks that add no bounds
 Type 'Pair[f64]' has no member 'sum'
 ```
 
+A block's parameters already have the constraints of the type's declaration, so the block writes only what it adds. `Range` below requires `Ord`, and its block compares two `T`s and copies them after adding only `copy`:
+
+```celvi
+~ mod example
+~
+~ use std.cmp.Ord
+~
+~ ext
+~ {
+~ 	printf: fun(format: cstr, ...) -> i32
+~ }
+~
+Range[T: Ord]: rec
+{
+	low: T
+	high: T
+}
+
+Range[T: copy]: impl
+{
+	clamp: fun(self, value: T) -> T
+	{
+		if value < self.low
+			ret self.low
+		
+		if self.high < value
+			ret self.high
+		
+		ret value
+	}
+}
+
+main: fun
+{
+	val range = Range(1, 10)
+	printf("%d %d\n", range.clamp(42), range.clamp(5))
+}
+```
+
+```output
+10 5
+```
+
+Naming one of them again, as in `Range[T: Ord + copy]: impl`, gets the hint "Redundant 'Ord'". A constraint that can't be met together with the declaration's is an error:
+
+```celvi error
+~ mod example
+~
+Slot[T: copy]: rec
+{
+	value: T
+}
+
+Slot[T: drop]: impl
+{
+	size: fun(self) -> usize => sizeOf(T)
+}
+
+~ main: fun
+~ {
+~ }
+```
+
+```errors
+Cannot combine 'copy' and 'drop'
+```
+
+When the declaration names a parameter inside a bound, as `T` in `Reader[S: Source[T]]`, a block that doesn't need `T` leaves the bound out and writes `Reader[S]: impl`. A block that uses `T` writes `Reader[S: Source[T]]: impl`, and `T` has the constraints the declaration gives it.
+
 A block in the type's own module can also declare constructors. Like its other members, they exist only for the instantiations that meet the block. This lets a type offer a shorter constructor where a parameter's value can start as zeros:
 
 ```celvi
@@ -1498,6 +1567,6 @@ main: fun
 3 4
 ```
 
-The inner parameters must meet the inner type's constraints, and like the block's other parameters they can't have defaults.
+The inner parameters have the inner type's constraints, and like the block's other parameters they can't have defaults.
 
 Blocks like these most often add members under a [trait bound](traits.md). Blocks that implement a trait, and blocks outside the type's own module, are covered in [Traits](traits.md).

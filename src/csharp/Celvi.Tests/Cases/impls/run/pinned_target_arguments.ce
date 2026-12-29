@@ -1,0 +1,39 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+Holds[T]: trait
+{
+	get: fun(self) -> T
+}
+
+Text[E: Holds[T: copy]]: rec
+{
+	source: E
+}
+
+Text[E: Holds[i32]]: impl
+{
+	next: fun(self) -> i32 => self.source.get() + 1
+}
+
+Text[E: Holds[T: default]]: impl Holds[T]
+{
+	get: fun(self) -> T => self.source.get()
+}
+
+Number: rec impl Holds[i32]
+{
+	x: i32
+	
+	get: fun(self) -> i32 => self.x
+}
+
+main: fun
+{
+	val text = Text(Number(6))
+	printf("%d %d\n", text.next(), text.get())
+}

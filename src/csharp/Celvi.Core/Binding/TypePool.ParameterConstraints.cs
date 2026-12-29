@@ -11,7 +11,7 @@ public sealed partial class TypePool
 	private readonly Dictionary<TypeParameterSymbol, ParameterConstraints> _writtenConstraints = [];
 	private readonly Dictionary<TypeParameterSymbol, ParameterGroup> _parameterGroups = [];
 	
-	private ParameterConstraints GetWrittenConstraints(TypeParameterSymbol parameter)
+	public ParameterConstraints GetWrittenConstraints(TypeParameterSymbol parameter)
 	{
 		if (Open.Bodies is { IsGenerating: true } bodies)
 			bodies.RequireConstraints(parameter);
@@ -70,10 +70,50 @@ public sealed partial class TypePool
 	public void SetParameterGroup(ParameterGroup group)
 	{
 		ClearConstraints();
-		foreach (var derived in group.Derived)
+		var targeted = group.Target is { } target ? FindTypeParameters(target).Where(group.Parameters.Contains) : [];
+		foreach (var parameter in group.Derived.Concat(targeted))
 		{
-			_parameterGroups[derived] = group;
-			derived.FindKeywords = FindKeywords;
+			_parameterGroups[parameter] = group;
+			parameter.FindKeywords = FindKeywords;
+		}
+	}
+	
+	public TargetPlace? FindTargetPlace(TypeParameterSymbol parameter) =>
+		_parameterGroups.GetValueOrDefault(parameter)?.Target is { } target
+			? ListTargetPlaces(target).FirstOrDefault(place => place.Parameter == parameter)
+			: null;
+	
+	public ParameterConstraints GetTargetRequirements(TargetPlace place)
+	{
+		var constraints = AddConstantRequirements(GetConstraints(place.Declared), place.Declared);
+		return Substitute(constraints with
+		{
+			Traits = [..constraints.Traits.Where(trait => !NamesDerived(trait, place.Declared))],
+			ConstantTraits = [..constraints.ConstantTraits.Where(trait => !NamesDerived(trait, place.Declared))]
+		}, place.Map);
+	}
+	
+	private static bool NamesDerived(TraitType trait, TypeParameterSymbol self) =>
+		FindTypeParameters(trait).Any(parameter => parameter.IsDerived && parameter != self);
+	
+	private static IEnumerable<TargetPlace> ListTargetPlaces(TypeSymbol target)
+	{
+		if (target.OriginalDefinition is not NamedTypeSymbol definition)
+			yield break;
+		
+		var map = CreateMap(definition.TypeParameters, target.TypeArguments);
+		foreach (var (declared, argument) in definition.TypeParameters.Zip(target.TypeArguments))
+		{
+			if (argument is TypeParameterSymbol parameter)
+			{
+				if (!declared.IsTrait)
+					yield return new(definition, declared, parameter, map);
+				
+				continue;
+			}
+			
+			foreach (var nested in ListTargetPlaces(argument))
+				yield return nested;
 		}
 	}
 	
@@ -89,6 +129,12 @@ public sealed partial class TypePool
 	private Dictionary<TypeParameterSymbol, ParameterConstraints> FindGroupConstraints(ParameterGroup group)
 	{
 		var found = ListWrittenConstraints(group);
+		foreach (var place in group.Target is { } target ? ListTargetPlaces(target) : [])
+		{
+			if (found.TryGetValue(place.Parameter, out var written))
+				found[place.Parameter] = written.With(Substitute(GetConstraints(place.Declared), place.Map));
+		}
+		
 		var pending =
 			new Queue<(TypeParameterSymbol Owner, TraitType Trait, ImmutableHashSet<TypeParameterSymbol> Via)>(
 				group.Parameters.SelectMany(owner => found[owner].Traits
@@ -117,9 +163,21 @@ public sealed partial class TypePool
 	private ParameterConstraints GetConstraints(TypeParameterSymbol parameter) =>
 		GetDeclaredConstraints(parameter) is { Traits.IsEmpty: true } declared ? declared : _constraints.Ask(parameter);
 	
-	private ParameterConstraints FindConstraints(TypeParameterSymbol parameter)
+	private ParameterConstraints FindConstraints(TypeParameterSymbol parameter) =>
+		AddInherited(GetDeclaredConstraints(parameter), parameter);
+	
+	public ParameterConstraints GetRequirements(TraitType trait, bool isConstant, TypeParameterSymbol parameter)
 	{
-		var declared = GetDeclaredConstraints(parameter);
+		var written = new ParameterConstraints { Traits = [trait], ConstantTraits = isConstant ? [trait] : [] };
+		return AddConstantRequirements(AddInherited(written, parameter), parameter);
+	}
+	
+	private ParameterConstraints AddConstantRequirements(ParameterConstraints constraints,
+		TypeParameterSymbol parameter) =>
+		constraints with { ConstantTraits = AddRequiredTraits(constraints.ConstantTraits, parameter) };
+	
+	private ParameterConstraints AddInherited(ParameterConstraints declared, TypeParameterSymbol parameter)
+	{
 		var traits = AddRequiredTraits(declared.Traits, parameter);
 		return traits.Where(trait => trait.Trait.Self != parameter)
 			.Select(trait => Substitute(GetWrittenConstraints(trait.Trait.Self), CreateTraitMap(trait, parameter)))
@@ -189,10 +247,6 @@ public sealed partial class TypePool
 		map[trait.Trait.Self] = self;
 		return map;
 	}
-	
-	public IEnumerable<TokenType> GetSelfConstraints(TraitType trait, TypeParameterSymbol parameter) =>
-		AddRequiredTraits([trait], parameter).SelectMany(static required => required.Trait.Self.DeclaredConstraints)
-			.ToOrderedSet();
 	
 	public void ResetFacts()
 	{

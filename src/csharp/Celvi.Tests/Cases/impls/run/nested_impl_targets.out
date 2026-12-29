@@ -1,3 +1,21 @@
+Hint at nested_impl_targets.ce:47:13
+46 │ 
+47 │ Map[Text[S: Alloc], V]: impl
+                 ╘═══╛ Redundant 'Alloc'
+                     | Required by 'Text'
+
+Hint at nested_impl_targets.ce:64:13
+63 │ 
+64 │ Map[Text[S: Alloc], V]: impl Show
+                 ╘═══╛ Redundant 'Alloc'
+                     | Required by 'Text'
+
+Hint at nested_impl_targets.ce:69:13
+68 │ 
+69 │ Map[Text[S: Alloc + default], V: default]: impl
+                 ╘═══╛ Redundant 'Alloc'
+                     | Required by 'Text'
+
 3 1 0 | 5 2 | 9
 301 502
 13 24 0
