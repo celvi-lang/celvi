@@ -14,10 +14,7 @@ public sealed partial class FileParser
 		// Caller is expected to resync in case of errors
 		
 		var errorsBefore = Diagnostics.ErrorCount;
-		if (ParseFunctionSignature(ref index, false, true) is not { } signature)
-			return null;
-		
-		var (receiver, parameters, returnType, _) = signature;
+		var (receiver, parameters, returnType, _) = ParseFunctionSignature(ref index, false, true);
 		ImmutableArray<SpliceGroup> spliceGroups = [.._spliceGroups];
 		WhenClause? when = null;
 		if (IsOnSameLine(index) && Match(ref index, out var whenKeyword, TokenType.KeywordWhen) &&
@@ -48,15 +45,7 @@ public sealed partial class FileParser
 		if (!Match(ref index, out var openBraceToken, TokenType.OpOpenBrace) &&
 		    !SkipToBody(ref index, out openBraceToken, "'=>' or '{'"))
 		{
-			if (!allowsMissingBodies)
-			{
-				if (headerErrors == 0)
-					ReportExpected(index, "'=>' or '{'");
-				
-				if (!EndsDeclaration(index))
-					return null;
-			}
-			
+			SkipMissingBody(ref index, headerErrors);
 			var bodiless = new FunctionNode(identifier, modifiers.Tokens, receiver, parameters, returnType, null,
 				isExternal)
 			{
@@ -101,6 +90,25 @@ public sealed partial class FileParser
 		index = skipped;
 		return true;
 	}
+	
+	private void SkipMissingBody(ref int index, int headerErrors)
+	{
+		if (allowsMissingBodies && EndsMember(index))
+			return;
+		
+		if (headerErrors == 0)
+			ReportExpected(index, "'=>' or '{'");
+		
+		SkipMember(ref index);
+	}
+	
+	private void SkipMember(ref int index)
+	{
+		while (!EndsMember(index))
+			index++;
+	}
+	
+	private bool EndsMember(int index) => EndsDeclaration(index) || Peek(index, TokenType.OpComma);
 	
 	private bool EndsDeclaration(int index) => !IsOnSameLine(index) || Peek(index, TokenType.OpCloseBrace);
 	
@@ -332,12 +340,15 @@ public sealed partial class FileParser
 			return null;
 		}
 		
-		if (ParseFunctionSignature(ref index, true, false) is not { } signature)
-			return null;
-		
+		var (_, parameters, returnType, isVariadic) = ParseFunctionSignature(ref index, true, false);
 		RejectWhen(ref index, "'ext' functions");
 		RejectExternalBody(ref index);
-		var (_, parameters, returnType, isVariadic) = signature;
+		if (!EndsMember(index) && IsStray(Tokens[index]))
+		{
+			ReportUnexpected(Tokens[index]);
+			SkipMember(ref index);
+		}
+		
 		return new ExternalFunctionNode(identifier, modifiers.Tokens, parameters, returnType, isVariadic, origin)
 		{
 			Visibility = modifiers.Visibility,
@@ -345,10 +356,10 @@ public sealed partial class FileParser
 		};
 	}
 	
-	private List<ParameterNode>? ParseParameters(ref int index) =>
+	private List<ParameterNode> ParseParameters(ref int index) =>
 		ParseParameters(ref index, false, false, out _, out _);
 	
-	private List<ParameterNode>? ParseParameters(ref int index, bool allowVariadic, bool allowReceiver,
+	private List<ParameterNode> ParseParameters(ref int index, bool allowVariadic, bool allowReceiver,
 		out bool isVariadic, out ReceiverNode? receiver)
 	{
 		isVariadic = false;
@@ -375,7 +386,8 @@ public sealed partial class FileParser
 				else
 					ReportExpected(index, "',' or ')'", openParen);
 				
-				return null;
+				SkipParameters(ref index);
+				return parameters;
 			}
 			
 			if (receiver is not null && RejectTrailingComma(index, Tokens[index - 1], TokenType.OpCloseParen) &&
@@ -383,18 +395,13 @@ public sealed partial class FileParser
 				return parameters;
 			
 			var errors = Diagnostics.ErrorCount;
-			if (ParseParameterList(ref index, allowVariadic, out isVariadic) is not { } parameterList)
-				return null;
-			
-			parameters.AddRange(parameterList);
+			parameters.AddRange(ParseParameterList(ref index, allowVariadic, out isVariadic));
 			if (!Match(ref index, TokenType.OpCloseParen))
 			{
-				var ends = EndsParameterLine(index);
-				if (!ends || Diagnostics.ErrorCount == errors)
+				if (Diagnostics.ErrorCount == errors)
 					ReportExpected(index, parameters.Count > 0 ? "',' or ')'" : "')'", openParen);
 				
-				if (!ends && !EndsParameters(index))
-					return null;
+				SkipParameters(ref index);
 			}
 		}
 		
@@ -416,17 +423,14 @@ public sealed partial class FileParser
 		});
 	}
 	
-	private (ReceiverNode? Receiver, List<ParameterNode> Parameters, ITypeNode? ReturnType, bool IsVariadic)?
+	private (ReceiverNode? Receiver, List<ParameterNode> Parameters, ITypeNode? ReturnType, bool IsVariadic)
 		ParseFunctionSignature(ref int index, bool allowVariadic, bool allowReceiver)
 	{
 		if (!Peek(index, TokenType.OpArrow) && !Peek(index, TokenType.OpFatArrow))
 			SkipStray(ref index, TokenType.OpOpenParen);
 		
 		var start = index;
-		if (ParseParameters(ref index, allowVariadic, allowReceiver, out var isVariadic, out var receiver) is not
-		    { } parameters)
-			return null;
-		
+		var parameters = ParseParameters(ref index, allowVariadic, allowReceiver, out var isVariadic, out var receiver);
 		ReportEmptyParentheses(start, index);
 		
 		var returnType = Match(ref index, TokenType.OpArrow) ? ParseRecoveredType(ref index) : null;
@@ -444,34 +448,19 @@ public sealed partial class FileParser
 		return null;
 	}
 	
-	private List<ParameterNode>? ParseParameterList(ref int index, bool allowVariadic, out bool isVariadic)
+	private List<ParameterNode> ParseParameterList(ref int index, bool allowVariadic, out bool isVariadic)
 	{
 		isVariadic = false;
 		_spliceGroups.Clear();
 		var result = new List<ParameterNode>();
-		if (allowVariadic && EndsWithEllipsis(index))
+		do
 		{
-			Report(Tokens[index], "Expected a parameter before '...'");
-			return null;
-		}
-		
-		if (StartsMemberDeclaration(index) || EndsParameterLine(index))
-			return result;
-		
-		var errors = Diagnostics.ErrorCount;
-		if (StartsSplice(index))
-			ParseSplice(ref index, result);
-		else if (ParseParameter(ref index) is { } firstParameter)
-			result.Add(firstParameter);
-		else
-			return EndsParameterLine(index) ? result : null;
-		
-		SkipBrokenParameter(ref index, errors);
-		
-		while (MatchSeparator(ref index, TokenType.OpCloseParen))
-		{
-			if (allowVariadic && EndsWithEllipsis(index) && Match(ref index, TokenType.OpDotDotDot))
+			if (allowVariadic && EndsWithEllipsis(index))
 			{
+				if (result.Count == 0)
+					Report(Tokens[index], "Expected a parameter before '...'");
+				
+				index++;
 				isVariadic = true;
 				break;
 			}
@@ -479,16 +468,14 @@ public sealed partial class FileParser
 			if (StartsMemberDeclaration(index) || EndsParameterLine(index))
 				break;
 			
-			errors = Diagnostics.ErrorCount;
+			var errors = Diagnostics.ErrorCount;
 			if (StartsSplice(index))
 				ParseSplice(ref index, result);
 			else if (ParseParameter(ref index) is { } parameter)
 				result.Add(parameter);
-			else
-				return EndsParameterLine(index) ? result : null;
 			
 			SkipBrokenParameter(ref index, errors);
-		}
+		} while (MatchSeparator(ref index, TokenType.OpCloseParen));
 		
 		return result;
 	}
@@ -575,6 +562,18 @@ public sealed partial class FileParser
 		
 		var defaultValue = ParseParameterDefault(ref index);
 		return new(identifier, type, defaultValue) { Ellipsis = ellipsis };
+	}
+	
+	private void SkipParameters(ref int index)
+	{
+		while (IsOnSameLine(index) && Tokens[index].Type is not (TokenType.OpOpenBrace or TokenType.OpCloseBrace or
+			       TokenType.OpFatArrow or TokenType.OpArrow))
+		{
+			if (Match(ref index, TokenType.OpCloseParen))
+				return;
+			
+			index++;
+		}
 	}
 	
 	private void SkipBrokenParameter(ref int index, int errors)

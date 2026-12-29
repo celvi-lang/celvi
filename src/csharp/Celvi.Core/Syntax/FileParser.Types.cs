@@ -299,7 +299,7 @@ public sealed partial class FileParser
 			
 			if (cut is not null)
 			{
-				droppedMembers++;
+				DropMember(start);
 				index = cut.Value;
 			}
 			else if (ResyncMember(ref index, start))

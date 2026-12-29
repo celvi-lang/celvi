@@ -61,11 +61,12 @@ inspect
   param pair: test.Pair[i32] {left: i32 @0, right: i32 @4}
   param name: ptr test.Name {id: i32 @0}
   param big: ref array[i64, 8]
+  local text: str {length: u64 @0, data: ptr u8 @8}
   local x: i32
   local x: i32
 lambda
   param y: i32
   local scale: ref i32
-26 6 1 3
+30 6 1 3
 3
 [exit code 0]

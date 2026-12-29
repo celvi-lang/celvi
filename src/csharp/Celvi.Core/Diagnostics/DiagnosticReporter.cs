@@ -155,8 +155,8 @@ public static class DiagnosticReporter
 	
 	private static Diagnostic ReportUndefined(SourceLocation location, string message, string missingName,
 		IEnumerable<IEnumerable<string>> scopes, SourceLocation? nameLocation = null) =>
-		WithSuggestion(new(DiagnosticSeverity.Error, location, message), FindBestMatch(missingName, scopes),
-			nameLocation);
+		WithSuggestion(new(DiagnosticSeverity.Error, location, message) { MissingName = missingName },
+			FindBestMatch(missingName, scopes), nameLocation);
 	
 	public static Diagnostic
 		WithSuggestion(Diagnostic diagnostic, string? match, SourceLocation? nameLocation = null) =>

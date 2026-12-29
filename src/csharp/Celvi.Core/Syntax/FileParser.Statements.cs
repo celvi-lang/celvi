@@ -420,19 +420,20 @@ public sealed partial class FileParser
 		{
 			return ParseExpression(ref index);
 		}
-		catch (ParseException e) when (!e.IsNesting && FindBody(start) is { } body)
+		catch (ParseException e) when (!e.IsNesting && EndsAtBody(start, e.Diagnostic))
 		{
 			AddParseError(e);
-			index = body;
+			index = start;
+			SkipToLineEnd(ref index);
 			return Missing(index);
 		}
 	}
 	
-	private int? FindBody(int start)
+	private bool EndsAtBody(int start, Diagnostic error)
 	{
 		var index = start;
 		SkipToLineEnd(ref index);
-		return Peek(index, TokenType.OpOpenBrace) ? index : null;
+		return Peek(index, TokenType.OpOpenBrace) || error.Line == Tokens[start].Line;
 	}
 	
 	private MissingExpressionNode Missing(int index)

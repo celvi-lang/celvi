@@ -1320,7 +1320,7 @@ public sealed partial class SignatureCollector
 			
 			using var frame = Own(function);
 			Diagnostics.Add(new(DiagnosticSeverity.Error, GetFunctionLocation(function),
-				$"'{name}' isn't a member of {string.Join(" or ", traits)}"));
+				$"'{name}' isn't a member of {string.Join(" or ", traits)}") { MissingName = name });
 		}
 		
 		foreach (var constant in impl.Constants.Where(constant =>
@@ -1328,7 +1328,7 @@ public sealed partial class SignatureCollector
 		{
 			using var frame = Own(constant);
 			Diagnostics.Add(new(DiagnosticSeverity.Error, constant.Syntax.Identifier.SourceLocation,
-				$"'{constant.Name}' isn't a member of {string.Join(" or ", traits)}"));
+				$"'{constant.Name}' isn't a member of {string.Join(" or ", traits)}") { MissingName = constant.Name });
 		}
 	}
 	

@@ -1,0 +1,54 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, .
+	puts: fun(text: cstr) -> i32 =
+	abs
+}
+
+Shows: trait
+{
+	show: fun(self) -
+	name: fun(self) -> i32 =
+}
+
+Point: rec
+{
+	x: i32 =
+	y: i32
+	
+	new: op =
+	new: op(x: i32, y: i32) =
+	drop: op =
+	sum: get(self) -> i32 =
+	size: prop i32
+	add: fun(mut self, n: i32) -> i32 =
+	scale
+}
+
+Pair: own
+
+isLetter: fun(c: u8) -> bool =
+
+isDigit: fun(c: u8) -
+
+isSpace: fun(c: u8, .
+
+largest[T: copy +
+
+main: fun -> i32
+{
+	printf("%d\n", 1)
+	puts("a")
+	val n = abs(2)
+	val point = Point(1, 2)
+	val pair = Pair(1)
+	if isLetter(1) && isDigit(2) || isSpace(3)
+		ret point.sum + point.add(1) + point.scale(2) + point.size
+	
+	for i in 0.
+		printf("%d\n", i)
+	
+	ret largest(1, 2) + n + point.missing
+}

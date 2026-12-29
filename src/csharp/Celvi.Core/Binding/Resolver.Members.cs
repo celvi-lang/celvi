@@ -120,7 +120,10 @@ public sealed partial class Resolver
 	private DiagnosticText DescribeAbsentMember(TypeSymbol type, string name) =>
 		_typePool.FindBlockViolation(type, name) ?? DescribeHiddenTraitMember(type, name) ??
 		DescribeSuggested($"Type '{type.Name}' has no member '{name}'",
-			DiagnosticReporter.FindBestMatch(name, GetMemberNames(type)));
+				DiagnosticReporter.FindBestMatch(name, GetMemberNames(type))) with
+			{
+				MissingName = name
+			};
 	
 	private static DiagnosticText DescribeSuggested(string message, string? match) =>
 		new(message, match is null ? null : DiagnosticReporter.DescribeSuggestion(match), match);

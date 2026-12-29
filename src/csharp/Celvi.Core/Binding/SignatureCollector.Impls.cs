@@ -358,7 +358,10 @@ public sealed partial class SignatureCollector
 		{
 			Diagnostics.Add(new(DiagnosticSeverity.Error, entry.Identifier.SourceLocation, symbol is null
 				? $"Type '{entry.Identifier.Text}' not found in this scope"
-				: $"'{entry.Identifier.Text}' takes no generic arguments"));
+				: $"'{entry.Identifier.Text}' takes no generic arguments")
+			{
+				MissingName = symbol is null ? entry.Identifier.Text : null
+			});
 			
 			return NativeSymbols.Invalid;
 		}
@@ -501,7 +504,11 @@ public sealed partial class SignatureCollector
 				return null;
 			
 			case null when node.Target is IdentifierTypeNode:
-				Diagnostics.Add(new(DiagnosticSeverity.Error, location, $"Type '{name}' not found in this scope"));
+				Diagnostics.Add(new(DiagnosticSeverity.Error, location, $"Type '{name}' not found in this scope")
+				{
+					MissingName = name
+				});
+				
 				return null;
 			
 			case null:

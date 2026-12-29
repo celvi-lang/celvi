@@ -293,7 +293,7 @@ Name: own rec
 	}
 }
 
-inspect: fun(total: ptr[i32], pair: Pair[i32], name: imm[Name], big: array[i64, 8]) -> i32
+inspect: fun(total: ptr[i32], pair: Pair[i32], name: imm[Name], big: array[i64, 8], text: str) -> i32
 {
 	val x = 1
 	if x > 0
@@ -301,7 +301,7 @@ inspect: fun(total: ptr[i32], pair: Pair[i32], name: imm[Name], big: array[i64, 
 		val x = 2
 		printf("inspect\n")
 		listLocals()
-		*total += x + pair.right + name.id + i32(big[7])
+		*total += x + pair.right + name.id + i32(big[7]) + i32(text.byteLength)
 	}
 
 	ret *total
@@ -333,7 +333,7 @@ main: fun -> i32
 	val name = Name(4)
 	printf("main\n")
 	listLocals()
-	val result = inspect(@total, Pair[i32](1, 2), @name, [1, 2, 3, 4, 5, 6, 7, 8])
+	val result = inspect(@total, Pair[i32](1, 2), @name, [1, 2, 3, 4, 5, 6, 7, 8], "word")
 	printf("%d %d %d %d\n", result, bump(2), (*first), owned(1))
 	shown.show()
 	ret 0

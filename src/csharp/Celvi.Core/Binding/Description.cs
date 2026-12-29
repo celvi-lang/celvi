@@ -6,13 +6,9 @@ using Celvi.Core.Text;
 namespace Celvi.Core.Binding;
 
 public interface IDescriptionPart;
-
 public sealed record WrittenPart(string Text, Symbol? Symbol) : IDescriptionPart;
-
 public sealed record SourcePart(SourceLocation Location) : IDescriptionPart;
-
 public sealed record HeaderPart(SourceLocation Name, Token? Visibility) : IDescriptionPart;
-
 public readonly record struct DescribedName(TextRange Range, Symbol Symbol);
 
 public sealed class Description(IEnumerable<IDescriptionPart> parts)
@@ -21,8 +17,8 @@ public sealed class Description(IEnumerable<IDescriptionPart> parts)
 	
 	public string Text => Write(static _ => null).Text;
 	
-	public static Description Join(IEnumerable<Description> descriptions) => new(descriptions.SelectMany(
-		static (description, i) => i == 0
+	public static Description Join(IEnumerable<Description> descriptions) => new(
+		descriptions.SelectMany(static (description, i) => i == 0
 			? description._parts
 			: description._parts.Prepend(new WrittenPart("\n", null))));
 	

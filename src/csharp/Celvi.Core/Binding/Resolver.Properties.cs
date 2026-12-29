@@ -23,6 +23,9 @@ public sealed partial class Resolver
 				node);
 		
 		property = WithDefaultAccessor(property, owner, false);
+		if (property is { Getter: null, Setter: null })
+			return new ResolvedInvalidExpressionNode(node, CurrentTargetType);
+		
 		if (property.Getter is not FunctionAccessor { Function: var getter })
 			return Error(node, "Cannot read write-only properties", member);
 		

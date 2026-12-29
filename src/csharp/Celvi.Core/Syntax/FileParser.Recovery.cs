@@ -248,9 +248,21 @@ public sealed partial class FileParser
 		return false;
 	}
 	
-	private bool ResyncMember(ref int index, int start)
+	private void DropMember(int start)
 	{
 		droppedMembers++;
+		DropName(start);
+	}
+	
+	private void DropName(int start)
+	{
+		if (Tokens[start].Type == TokenType.Identifier)
+			_droppedNames.Add(Tokens[start]);
+	}
+	
+	private bool ResyncMember(ref int index, int start)
+	{
+		DropMember(start);
 		var braces = 0;
 		var brackets = 0;
 		int? bracesAtError = null;

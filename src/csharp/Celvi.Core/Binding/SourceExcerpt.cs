@@ -37,7 +37,7 @@ public sealed record SourceExcerpt(string Text, ImmutableArray<(int Start, Sourc
 	private static bool EndsHeader(Scanner scanner, TokenType type, int next, bool isName) => type == TokenType.Newline
 		? !StartsWithArrow(scanner, next)
 		: type is TokenType.LineComment or TokenType.OpOpenBrace or TokenType.OpCloseBrace or TokenType.OpFatArrow or
-			  TokenType.OpEqual or TokenType.OpComma || isName && type == TokenType.OpColon;
+			TokenType.OpEqual or TokenType.OpComma || isName && type == TokenType.OpColon;
 	
 	private static bool StartsWithArrow(Scanner scanner, int position)
 	{

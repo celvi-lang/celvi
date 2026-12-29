@@ -226,6 +226,8 @@ public sealed partial class FileParser
 			else
 				ReportExpected(index, "'rec' or 'enum' after 'own'");
 			
+			_droppedNames.Add(identifier);
+			
 			if (!AtEnd(index))
 				index++;
 			
@@ -522,8 +524,15 @@ public sealed partial class FileParser
 				return null;
 		}
 		
+		var start = index;
 		if (!Match(ref index, out var openBrace, TokenType.OpOpenBrace))
-			return ParseExternalDeclaration(ref index, origin, block) is { } single ? [single] : null;
+		{
+			if (ParseExternalDeclaration(ref index, origin, block) is { } single)
+				return [single];
+			
+			DropName(start);
+			return null;
+		}
 		
 		var nodes = new List<IDeclarationNode>();
 		return ParseExternalBody(ref index, openBrace, origin, block, nodes) ? nodes : null;
@@ -572,6 +581,7 @@ public sealed partial class FileParser
 				if (Diagnostics.ErrorCount == errorCount)
 					Report(Tokens[start], "Invalid external declaration");
 				
+				DropName(start);
 				if (index == start)
 					index++;
 				

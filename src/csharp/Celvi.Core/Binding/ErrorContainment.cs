@@ -30,6 +30,7 @@ public sealed class ErrorContainment : IDiagnosticGate
 	private readonly Dictionary<IStatementNode, IStatementNode> _holders = new(ReferenceEqualityComparer.Instance);
 	private readonly HashSet<IDeclarationNode> _brokenDeclarations = new(ReferenceEqualityComparer.Instance);
 	private readonly HashSet<IDeclarationNode> _missingBodies = new(ReferenceEqualityComparer.Instance);
+	private readonly HashSet<string> _droppedNames = [];
 	private readonly HashSet<IDeclarationNode> _syntaxErrors = new(ReferenceEqualityComparer.Instance);
 	private readonly HashSet<IDeclarationNode> _signatureErrors = new(ReferenceEqualityComparer.Instance);
 	private readonly HashSet<IDeclarationNode> _resolutionErrors = new(ReferenceEqualityComparer.Instance);
@@ -50,6 +51,7 @@ public sealed class ErrorContainment : IDiagnosticGate
 			_brokenStatements.UnionWith(file.BrokenStatements);
 			_brokenDeclarations.UnionWith(file.BrokenDeclarations);
 			_missingBodies.UnionWith(file.MissingBodies);
+			_droppedNames.UnionWith(file.DroppedNames.Select(static name => name.Text));
 			_syntaxErrors.UnionWith(file.DeclarationsWithSyntaxErrors);
 			AddAccessors(file.Declarations);
 		}
@@ -127,6 +129,9 @@ public sealed class ErrorContainment : IDiagnosticGate
 	{
 		if (_owners.ContainsKey(diagnostic))
 			return true;
+		
+		if (diagnostic.MissingName is { } missing && _droppedNames.Contains(missing))
+			return false;
 		
 		var owner = Current;
 		if (owner.IsSilenced)

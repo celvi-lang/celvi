@@ -722,9 +722,7 @@ public sealed partial class FileParser
 			return null;
 		}
 		
-		if (ParseAccessorParameters(ref index, propertyType) is not var (receiver, parameters))
-			return null;
-		
+		var (receiver, parameters) = ParseAccessorParameters(ref index, propertyType);
 		var isGetter = keyword.Type == TokenType.KeywordGet;
 		var returnType = Match(ref index, TokenType.OpArrow) ? ParseRecoveredType(ref index) : null;
 		if (isGetter && parameters.Count > 0)
@@ -754,13 +752,7 @@ public sealed partial class FileParser
 			body = ParseBlockStatement(ref index, openBrace);
 		else
 		{
-			if (!allowsMissingBodies)
-			{
-				ReportExpected(index, "'=>' or '{'");
-				if (!EndsDeclaration(index))
-					return null;
-			}
-			
+			SkipMissingBody(ref index, 0);
 			var bodiless = new FunctionNode(keyword, modifiers, receiver, parameters, resultType, null, false)
 			{
 				Extent = Span(keyword, Tokens[index - 1]),
@@ -783,7 +775,7 @@ public sealed partial class FileParser
 			};
 	}
 	
-	private (ReceiverNode? Receiver, List<ParameterNode> Parameters)? ParseAccessorParameters(ref int index,
+	private (ReceiverNode? Receiver, List<ParameterNode> Parameters) ParseAccessorParameters(ref int index,
 		ITypeNode? propertyType)
 	{
 		var parameters = new List<ParameterNode>();
@@ -794,16 +786,11 @@ public sealed partial class FileParser
 		if (Match(ref index, TokenType.OpCloseParen))
 			return (receiver, parameters);
 		
-		if (EndsParameterLine(index))
+		if (EndsParameterLine(index) || receiver is not null && !Match(ref index, TokenType.OpComma))
 		{
 			ReportExpected(index, "',' or ')'", openParen);
+			SkipParameters(ref index);
 			return (receiver, parameters);
-		}
-		
-		if (receiver is not null && !Match(ref index, TokenType.OpComma))
-		{
-			ReportExpected(index, "',' or ')'", openParen);
-			return null;
 		}
 		
 		if (receiver is not null && RejectTrailingComma(index, Tokens[index - 1], TokenType.OpCloseParen) &&
@@ -825,7 +812,8 @@ public sealed partial class FileParser
 				else
 					ReportExpected(index, "a parameter name");
 				
-				return null;
+				SkipParameters(ref index);
+				return (receiver, parameters);
 			}
 			
 			var errors = Diagnostics.ErrorCount;
@@ -845,14 +833,9 @@ public sealed partial class FileParser
 		if (Match(ref index, TokenType.OpCloseParen))
 			return (receiver, parameters);
 		
-		if (!IsOnSameLine(index))
-		{
-			ReportExpected(index, "',' or ')'", openParen);
-			return (receiver, parameters);
-		}
-		
 		ReportExpected(index, "',' or ')'", openParen);
-		return null;
+		SkipParameters(ref index);
+		return (receiver, parameters);
 	}
 	
 	private (SourceLocation Location, string Message)? FindMisplacedFieldModifier(int index)
@@ -932,28 +915,18 @@ public sealed partial class FileParser
 		
 		var parametersStart = index;
 		var errorsBefore = Diagnostics.ErrorCount;
-		if (ParseParameters(ref index) is not { } parameters)
-			return null;
-		
+		var parameters = ParseParameters(ref index);
 		var parameterErrors = Diagnostics.ErrorCount - errorsBefore;
 		ReportEmptyParentheses(parametersStart, index);
 		RejectReturnType(ref index, "Constructors");
 		RejectWhen(ref index, "constructors");
-		if ((parameters.Count == 0 || Peek(index + 1, TokenType.KeywordDefault)) &&
+		if ((parameters.Count == 0 && IsOnSameLine(index + 1) || Peek(index + 1, TokenType.KeywordDefault)) &&
 		    MatchOnLine(ref index, TokenType.OpEqual))
 			return ParseDefaultConstructor(ref index, newKeyword, modifiers, parameters);
 		
 		if (!StartsLifecycleBody(index))
 		{
-			if (!allowsMissingBodies)
-			{
-				if (parameterErrors == 0)
-					ReportExpected(index, "'=>' or '{'");
-				
-				if (!EndsDeclaration(index))
-					return null;
-			}
-			
+			SkipMissingBody(ref index, parameterErrors);
 			return new ConstructorNode(newKeyword, modifiers.Tokens, parameters, null, newKeyword.SourceLocation)
 			{
 				Visibility = modifiers.Visibility
@@ -1085,9 +1058,7 @@ public sealed partial class FileParser
 		}
 		
 		var parametersStart = index;
-		if (ParseParameters(ref index, false, true, out _, out var receiver) is not { } parameters)
-			return null;
-		
+		var parameters = ParseParameters(ref index, false, true, out _, out var receiver);
 		ReportEmptyParentheses(parametersStart, index);
 		if (receiver is not null)
 			Report(receiver.Self, "Destructors cannot take parameters");
@@ -1098,13 +1069,7 @@ public sealed partial class FileParser
 		RejectWhen(ref index, "destructors");
 		if (!StartsLifecycleBody(index))
 		{
-			if (!allowsMissingBodies)
-			{
-				ReportExpected(index, "'=>' or '{'");
-				if (!EndsDeclaration(index))
-					return null;
-			}
-			
+			SkipMissingBody(ref index, 0);
 			return new(dropKeyword, null, dropKeyword.SourceLocation);
 		}
 		
@@ -1129,14 +1094,14 @@ public sealed partial class FileParser
 		return ParseExpressionBody(ref index, true);
 	}
 	
-	private FieldNode? ParseField(ref int index, Token identifier, DeclarationModifiers modifiers)
+	private FieldNode ParseField(ref int index, Token identifier, DeclarationModifiers modifiers)
 	{
 		var tokens = modifiers.Tokens.Concat(ParseFieldModifiers(ref index));
 		var type = ParseValueType(ref index);
 		if (IsOnSameLine(index) && Peek(index, TokenType.OpEqual))
 		{
 			Report(Tokens[index], "Cannot give fields initial values");
-			return null;
+			SkipMember(ref index);
 		}
 		
 		return new(identifier, type, tokens)

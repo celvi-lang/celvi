@@ -1,0 +1,101 @@
+Error at half_typed_headers.ce:5:28
+4 │ {
+5 │     printf: fun(format: cstr, .
+                                  ^ Expected a parameter name
+
+Error at half_typed_headers.ce:6:31
+5 │ printf: fun(format: cstr, .
+6 │ puts: fun(text: cstr) -> i32 =
+                                 ^ Unexpected token
+
+Error at half_typed_headers.ce:7:2
+6 │ puts: fun(text: cstr) -> i32 =
+7 │ abs
+    ╘═╛ Expected ':'
+
+Error at half_typed_headers.ce:12:18
+11 │ {
+12 │     show: fun(self) -
+                         ^ Expected '=>' or '{'
+
+Error at half_typed_headers.ce:13:25
+12 │ show: fun(self) -
+13 │ name: fun(self) -> i32 =
+                            ^ Expected '=>' or '{'
+
+Error at half_typed_headers.ce:18:9
+17 │ {
+18 │     x: i32 =
+                ^ Cannot give fields initial values
+
+Error at half_typed_headers.ce:21:10
+20 │ 
+21 │ new: op =
+             ^ Expected '=>' or '{'
+
+Error at half_typed_headers.ce:22:26
+21 │ new: op =
+22 │ new: op(x: i32, y: i32) =
+                             ^ Expected '=>' or '{'
+
+Error at half_typed_headers.ce:23:11
+22 │ new: op(x: i32, y: i32) =
+23 │ drop: op =
+              ^ Expected '=>' or '{'
+
+Error at half_typed_headers.ce:24:24
+23 │ drop: op =
+24 │ sum: get(self) -> i32 =
+                           ^ Expected '=>' or '{'
+
+Error at half_typed_headers.ce:25:2
+24 │ sum: get(self) -> i32 =
+25 │ size: prop i32
+     ╘══╛ 'size' needs a getter and a setter
+
+Error at half_typed_headers.ce:26:36
+25 │ size: prop i32
+26 │ add: fun(mut self, n: i32) -> i32 =
+                                       ^ Expected '=>' or '{'
+
+Error at half_typed_headers.ce:27:2
+26 │ add: fun(mut self, n: i32) -> i32 =
+27 │ scale
+     ╘═══╛ Expected ':' after 'scale'
+
+Error at half_typed_headers.ce:30:7
+29 │ 
+30 │ Pair: own
+           ╘═╛ Expected 'rec' or 'enum' after 'own'
+
+Error at half_typed_headers.ce:32:30
+31 │ 
+32 │ isLetter: fun(c: u8) -> bool =
+                                  ^ Expected '=>' or '{'
+
+Error at half_typed_headers.ce:34:21
+33 │ 
+34 │ isDigit: fun(c: u8) -
+                         ^ Expected '=>' or '{'
+
+Error at half_typed_headers.ce:36:21
+35 │ 
+36 │ isSpace: fun(c: u8, .
+                         ^ Expected a parameter name
+
+Error at half_typed_headers.ce:38:17
+37 │ 
+38 │ largest[T: copy +
+                     ^ Expected a constraint
+
+Error at half_typed_headers.ce:50:11
+49 │ 
+50 │ for i in 0.
+              ╘╛ Expected a digit after '.'
+
+Error at half_typed_headers.ce:53:32
+52 │ 
+53 │ ret largest(1, 2) + n + point.missing
+                                   ╘═════╛ Type 'Point' has no member 'missing'
+
+[compilation failed]

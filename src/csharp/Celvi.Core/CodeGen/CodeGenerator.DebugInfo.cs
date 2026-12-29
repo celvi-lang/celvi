@@ -264,13 +264,30 @@ public sealed unsafe partial class CodeGenerator
 				: CreateReferenceType(type);
 		}
 		
-		var line = GetLine(parameter.Definition);
-		using var name = new MarshaledString(parameter.Name);
-		var variable = LLVM.DIBuilderCreateParameterVariable(DiBuilder, (LLVMOpaqueMetadata*)currentSubprogram.Handle,
-			name, (nuint)name.Length, (uint)index + 1, (LLVMOpaqueMetadata*)GetDebugFile(parameter.Definition).Handle,
-			line, (LLVMOpaqueMetadata*)type.Handle, 1, LLVMDIFlags.LLVMDIFlagZero);
+		var location = parameter.Definition;
+		var variable = IsReadAsPointer(storage)
+			? CreateLocalVariable(parameter.Name, currentSubprogram, location, type)
+			: CreateParameterVariable(parameter, index, type);
 		
-		_declarations.Add(new(storage, variable, CreateDebugLocation(line, currentSubprogram)));
+		_declarations.Add(new(storage, variable, CreateDebugLocation(GetLine(location), currentSubprogram)));
+	}
+	
+	private bool IsReadAsPointer(LLVMValueRef slot)
+	{
+		if (!UsesCodeView)
+			return false;
+		
+		var stored = LLVM.GetAllocatedType((LLVMOpaqueValue*)slot.Handle);
+		return GetSizeInBits(stored) is not (8 or 16 or 32 or 64);
+	}
+	
+	private LLVMMetadataRef CreateParameterVariable(ParameterSymbol parameter, int index, LLVMMetadataRef type)
+	{
+		var location = parameter.Definition;
+		using var name = new MarshaledString(parameter.Name);
+		return LLVM.DIBuilderCreateParameterVariable(DiBuilder, (LLVMOpaqueMetadata*)currentSubprogram.Handle, name,
+			(nuint)name.Length, (uint)index + 1, (LLVMOpaqueMetadata*)GetDebugFile(location).Handle, GetLine(location),
+			(LLVMOpaqueMetadata*)type.Handle, 1, LLVMDIFlags.LLVMDIFlagZero);
 	}
 	
 	private void DeclareLocal(LocalVarInstruction instruction, LLVMValueRef storage)
@@ -290,14 +307,18 @@ public sealed unsafe partial class CodeGenerator
 			return;
 		}
 		
-		var line = GetLine(location);
 		var scope = _lexicalBlocks.GetValueOrDefault(instruction.ScopeId, currentSubprogram);
-		using var name = new MarshaledString(local.Name);
-		var variable = LLVM.DIBuilderCreateAutoVariable(DiBuilder, (LLVMOpaqueMetadata*)scope.Handle, name,
-			(nuint)name.Length, (LLVMOpaqueMetadata*)GetDebugFile(location).Handle, line,
+		var variable = CreateLocalVariable(local.Name, scope, location, type);
+		_declarations.Add(new(storage, variable, CreateDebugLocation(GetLine(location), scope)));
+	}
+	
+	private LLVMMetadataRef CreateLocalVariable(string symbol, LLVMMetadataRef scope, SourceLocation location,
+		LLVMMetadataRef type)
+	{
+		using var name = new MarshaledString(symbol);
+		return LLVM.DIBuilderCreateAutoVariable(DiBuilder, (LLVMOpaqueMetadata*)scope.Handle, name,
+			(nuint)name.Length, (LLVMOpaqueMetadata*)GetDebugFile(location).Handle, GetLine(location),
 			(LLVMOpaqueMetadata*)type.Handle, 1, LLVMDIFlags.LLVMDIFlagZero, 0);
-		
-		_declarations.Add(new(storage, variable, CreateDebugLocation(line, scope)));
 	}
 	
 	private void DescribeGlobal(GlobalInfo info, LLVMValueRef global) => DescribeStorage(global,

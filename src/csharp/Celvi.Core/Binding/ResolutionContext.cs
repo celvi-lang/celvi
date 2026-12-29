@@ -623,7 +623,10 @@ public readonly record struct ResolutionContext
 			
 			case null:
 				Diagnostics.Add(ReportHidden(text, location) ?? WithImportFixes(DiagnosticReporter.WithSuggestion(
-						new(DiagnosticSeverity.Error, location, $"Trait '{text}' not found in this scope"),
+						new(DiagnosticSeverity.Error, location, $"Trait '{text}' not found in this scope")
+						{
+							MissingName = text
+						},
 						DiagnosticReporter.FindBestMatch(text,
 							GetAllSymbols().OfType<TraitSymbol>().Select(static trait => trait.Name))), text,
 					static symbol => symbol is TraitSymbol));
