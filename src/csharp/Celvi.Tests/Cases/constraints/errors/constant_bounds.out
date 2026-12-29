@@ -30,6 +30,11 @@ Error at constant_bounds.ce:40:14
 40 │ old[N: const usize]: fun -> i32 => 0
                   ╘═══╛ 'usize' is not a trait
 
+Hint at constant_bounds.ce:41:15
+40 │ old[N: const usize]: fun -> i32 => 0
+41 │ unnamed[const N]: fun -> i32 => 0
+                   ^ 'N' doesn't match {camelCase}
+
 Error at constant_bounds.ce:41:16
 40 │ old[N: const usize]: fun -> i32 => 0
 41 │ unnamed[const N]: fun -> i32 => 0

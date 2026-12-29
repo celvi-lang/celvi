@@ -13,25 +13,50 @@ Error at new_constraint_syntax.ce:7:14
 7 │ third[T: new(3)]: fun -> i32 = 0
                  ^ Expected a type
 
+Error at new_constraint_syntax.ce:7:30
+6 │ 
+7 │ third[T: new(3)]: fun -> i32 = 0
+                                 ^ Expected '=>' or '{'
+
 Error at new_constraint_syntax.ce:9:18
 8 │ 
 9 │ fourth[T: new(i32]: fun -> i32 = 0
                      ^ Expected ',' or ')'
                      | To match the '(' on line 9
 
+Error at new_constraint_syntax.ce:9:32
+8 │ 
+9 │ fourth[T: new(i32]: fun -> i32 = 0
+                                   ^ Expected '=>' or '{'
+
 Error at new_constraint_syntax.ce:11:14
 10 │ 
 11 │ fifth[T: new(mut)]: fun -> i32 = 0
                   ╘═╛ Expected a type
+
+Error at new_constraint_syntax.ce:11:32
+10 │ 
+11 │ fifth[T: new(mut)]: fun -> i32 = 0
+                                    ^ Expected '=>' or '{'
 
 Error at new_constraint_syntax.ce:13:18
 12 │ 
 13 │ sixth[T: new(box[)]: fun -> i32 = 0
                       ^ Expected a type or a value
 
+Error at new_constraint_syntax.ce:13:33
+12 │ 
+13 │ sixth[T: new(box[)]: fun -> i32 = 0
+                                     ^ Expected '=>' or '{'
+
 Error at new_constraint_syntax.ce:17:14
 16 │ {
 17 │     make[T: new(]: fun -> i32 = 0
                      ^ Expected a type
+
+Error at new_constraint_syntax.ce:17:28
+16 │ {
+17 │     make[T: new(]: fun -> i32 = 0
+                                   ^ Expected '=>' or '{'
 
 [compilation failed]

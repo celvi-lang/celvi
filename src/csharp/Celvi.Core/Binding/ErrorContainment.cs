@@ -1,4 +1,5 @@
 using Celvi.Core.Binding.Nodes;
+using Celvi.Core.Symbols;
 using Celvi.Core.Syntax.Nodes;
 using Celvi.Core.Text;
 using Celvi.Diagnostics;
@@ -124,6 +125,14 @@ public sealed class ErrorContainment : IDiagnosticGate
 	
 	public bool IsUnfinished(IDeclarationNode declaration) =>
 		HasBrokenSyntax(declaration) || _missingBodies.Contains(declaration);
+	
+	public bool IsUnfinished(Symbol symbol) => symbol switch
+	{
+		FunctionSymbol function => IsUnfinished(function.Syntax),
+		RecordSymbol { Node: { } record } => IsUnfinished(record),
+		EnumSymbol { Node: { } enumType } => IsUnfinished(enumType),
+		_ => false
+	};
 	
 	public bool Admit(Diagnostic diagnostic)
 	{

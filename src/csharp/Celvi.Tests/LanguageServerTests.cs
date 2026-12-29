@@ -1990,7 +1990,14 @@ public sealed partial class LanguageServerTests : IAsyncDisposable
 		return await AskAsync(method, lineNumber, offset - (text.LastIndexOf('\n', offset - 1) + 1));
 	}
 	
+	private const int ConstructorKind = 4;
+	
 	private static Dictionary<string, JsonNode> ItemsOf(JsonNode? list) => ((JsonArray)list!["items"]!)
+		.Where(static item => (int)item!["kind"]! != ConstructorKind)
+		.ToDictionary(static item => (string)item!["label"]!, static item => item!);
+	
+	private static Dictionary<string, JsonNode> ConstructorsOf(JsonNode? list) => ((JsonArray)list!["items"]!)
+		.Where(static item => (int)item!["kind"]! == ConstructorKind)
 		.ToDictionary(static item => (string)item!["label"]!, static item => item!);
 	
 	[Fact]
@@ -2045,6 +2052,21 @@ public sealed partial class LanguageServerTests : IAsyncDisposable
 		Assert.Equal(0, await ShutDownAsync());
 	}
 	
+	[Theory]
+	[InlineData("while p.|")]
+	[InlineData("while !p.|")]
+	[InlineData("while p.x < p.|")]
+	[InlineData("if p.|")]
+	[InlineData("for i in p.|")]
+	[InlineData("match p.|")]
+	public async Task CompletesMembersBeforeMissingBodies(string line)
+	{
+		await InitializeAsync();
+		var members = ItemsOf(await AskAtCursorAsync("textDocument/completion", line));
+		Assert.Equal(["length", "shift", "x"], members.Keys.Order());
+		Assert.Equal(0, await ShutDownAsync());
+	}
+	
 	[Fact]
 	public async Task CompletesBuiltInMembersInFailedCalls()
 	{
@@ -2086,6 +2108,151 @@ public sealed partial class LanguageServerTests : IAsyncDisposable
 		var topLevel = ItemsOf(await AskAsync("textDocument/completion", 2, 0));
 		Assert.Contains("use", topLevel.Keys);
 		Assert.DoesNotContain("ret", topLevel.Keys);
+		Assert.Equal(0, await ShutDownAsync());
+	}
+	
+	private const string ConstructorSource = """
+	                                         mod test
+	                                         
+	                                         Plain: rec
+	                                         {
+	                                         	/// Across
+	                                         	x: i32
+	                                         	y: i32
+	                                         }
+	                                         
+	                                         Made: rec
+	                                         {
+	                                         	x: i32
+	                                         	
+	                                         	new: op(size: i32)
+	                                         	{
+	                                         		self.x = size
+	                                         	}
+	                                         	
+	                                         	new: pvt op(size: i32, isHidden: bool)
+	                                         	{
+	                                         		self.x = size
+	                                         	}
+	                                         }
+	                                         
+	                                         Pair[T]: rec
+	                                         {
+	                                         	left: T
+	                                         	right: T
+	                                         }
+	                                         
+	                                         Hidden: rec
+	                                         {
+	                                         	x: pvt i32
+	                                         }
+	                                         
+	                                         Fixed: rec
+	                                         {
+	                                         	x: pvt set i32
+	                                         }
+	                                         
+	                                         Needs: rec
+	                                         {
+	                                         	x: req i32
+	                                         }
+	                                         
+	                                         Bits: union
+	                                         {
+	                                         	whole: u32
+	                                         	low: u16
+	                                         	high: u16
+	                                         }
+	                                         
+	                                         main: fun
+	                                         {
+	                                         	val value = CURSOR
+	                                         }
+	                                         """;
+	
+	private async Task<JsonNode?> AskAboutConstructorsAsync(string method, string value)
+	{
+		var text = ConstructorSource.Replace("CURSOR", value).ReplaceLineEndings("\n");
+		var offset = text.IndexOf('|');
+		text = text.Remove(offset, 1);
+		await SetTextAsync(text);
+		var lineStart = text.LastIndexOf('\n', offset - 1) + 1;
+		return await AskAsync(method, text[..offset].Count(static c => c == '\n'), offset - lineStart);
+	}
+	
+	[Fact]
+	public async Task CompletesConstructors()
+	{
+		await InitializeAsync();
+		var list = await AskAboutConstructorsAsync("textDocument/completion", "|");
+		var constructors = ConstructorsOf(list);
+		Assert.Equal(["Bits", "Fixed", "Hidden", "Made", "Needs", "Pair", "Plain"], constructors.Keys.Order());
+		Assert.Equal("Plain(x: i32, y: i32) (+1 overload)", (string)constructors["Plain"]["detail"]!);
+		Assert.Equal("Plain($0)", (string)constructors["Plain"]["insertText"]!);
+		Assert.Equal("Made(${1})$0", (string)constructors["Made"]["insertText"]!);
+		Assert.Equal("Pair(${1}, ${2})$0", (string)constructors["Pair"]["insertText"]!);
+		Assert.Equal("Hidden()$0", (string)constructors["Hidden"]["insertText"]!);
+		Assert.Equal("Fixed()$0", (string)constructors["Fixed"]["insertText"]!);
+		Assert.Equal("Needs(x: i32)", (string)constructors["Needs"]["detail"]!);
+		Assert.Contains("Plain", ItemsOf(list).Keys);
+		
+		var typed = await AskAboutConstructorsAsync("textDocument/completion", "Plain(1, 2)\n\tval other: |");
+		Assert.Empty(ConstructorsOf(typed));
+		Assert.Equal(0, await ShutDownAsync());
+	}
+	
+	[Theory]
+	[InlineData("Plain(|)", "Plain(x: i32, y: i32)", "Plain()")]
+	[InlineData("Made(|)", "Made(size: i32)")]
+	[InlineData("Pair(|)", "Pair[T](left: T, right: T)")]
+	[InlineData("Pair[i32](1, |)", "Pair[i32](left: i32, right: i32)", "Pair[i32]()")]
+	[InlineData("Hidden(|)", "Hidden()")]
+	[InlineData("Needs(|", "Needs(x: i32)")]
+	[InlineData("Bits(|)", "Bits(whole: u32)", "Bits()")]
+	public async Task HelpsWithConstructors(string call, params string[] expected)
+	{
+		await InitializeAsync();
+		var help = await AskAboutConstructorsAsync("textDocument/signatureHelp", call);
+		Assert.Equal(expected,
+			((JsonArray)help!["signatures"]!).Select(static signature => (string)signature!["label"]!));
+		
+		Assert.Equal(call.Contains(',') ? 1 : 0, (int)help["activeParameter"]!);
+		Assert.Equal(0, await ShutDownAsync());
+	}
+	
+	[Fact]
+	public async Task DescribesConstructorFields()
+	{
+		await InitializeAsync();
+		var help = await AskAboutConstructorsAsync("textDocument/signatureHelp", "Plain(|)");
+		var parameters = (JsonArray)help!["signatures"]![0]!["parameters"]!;
+		Assert.Contains("Across", (string)parameters[0]!["documentation"]!["value"]!);
+		Assert.Null(parameters[1]!["documentation"]);
+		Assert.Equal(0, await ShutDownAsync());
+	}
+	
+	[Fact]
+	public async Task KeepsCasesWithStrayPayloadEntries()
+	{
+		await InitializeAsync();
+		await SetTextAsync("""
+		                   mod test
+		                   
+		                   ScanResult: enum
+		                   {
+		                   	none
+		                   	ok(token: i32,.)
+		                   }
+		                   
+		                   main: fun
+		                   {
+		                   	val result = ScanResult.
+		                   }
+		                   
+		                   """);
+		
+		var cases = ItemsOf(await AskAsync("textDocument/completion", 10, 25));
+		Assert.Equal(["none", "ok"], cases.Keys.Order());
 		Assert.Equal(0, await ShutDownAsync());
 	}
 	
@@ -3752,6 +3919,38 @@ public sealed partial class LanguageServerTests : IAsyncDisposable
 	}
 	
 	[Fact]
+	public async Task CompletesAfterNegations()
+	{
+		const string source = """
+		                      mod test
+		                      
+		                      Color: enum
+		                      {
+		                      	red
+		                      	green
+		                      }
+		                      
+		                      check: fun(c: Color, isLast: bool)
+		                      {
+		                      	CURSOR
+		                      }
+		                      """;
+		
+		await InitializeAsync();
+		foreach (var line in (string[])["while c is !|", "if c is !|", "val b = c is !|"])
+		{
+			var cases = ItemsOf(await CompleteAfterAsync("!", source.Replace("CURSOR", line))).Keys;
+			Assert.Equal(["green", "red"], cases.Order());
+		}
+		
+		foreach (var line in (string[])["if !|", "ret !|", "val b = isLast && !|"])
+			Assert.Contains("isLast", ItemsOf(await CompleteAfterAsync("!", source.Replace("CURSOR", line))).Keys);
+		
+		Assert.Empty(ItemsOf(await CompleteAfterAsync("!", source.Replace("CURSOR", "if c !|"))));
+		Assert.Equal(0, await ShutDownAsync());
+	}
+	
+	[Fact]
 	public async Task CompletesTraitsAfterImplAndReq()
 	{
 		await InitializeAsync();
@@ -3821,7 +4020,9 @@ public sealed partial class LanguageServerTests : IAsyncDisposable
 	private Task<JsonNode?> CompleteAfterSpaceAsync(string line) =>
 		CompleteTextAfterSpaceAsync(CompletionSource.Replace("CURSOR", line));
 	
-	private async Task<JsonNode?> CompleteTextAfterSpaceAsync(string text)
+	private Task<JsonNode?> CompleteTextAfterSpaceAsync(string text) => CompleteAfterAsync(" ", text);
+	
+	private async Task<JsonNode?> CompleteAfterAsync(string trigger, string text)
 	{
 		var offset = text.IndexOf('|');
 		text = text.Remove(offset, 1);
@@ -3830,7 +4031,7 @@ public sealed partial class LanguageServerTests : IAsyncDisposable
 			offset - (text.LastIndexOf('\n', offset - 1) + 1));
 		
 		parameters["textDocument"]!["uri"] = SourceUri;
-		parameters["context"] = new JsonObject { ["triggerKind"] = 2, ["triggerCharacter"] = " " };
+		parameters["context"] = new JsonObject { ["triggerKind"] = 2, ["triggerCharacter"] = trigger };
 		return (await ReadResponseAsync(await RequestAsync("textDocument/completion", parameters)))["result"];
 	}
 	

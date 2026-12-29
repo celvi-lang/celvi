@@ -1,3 +1,8 @@
+Hint at generic_argument_expressions.ce:3:1
+2 │ 
+3 │ g: fun(a: i32) -> usize => 1
+    ^ 'g' is never used
+
 Error at generic_argument_expressions.ce:7:23
 6 │ {
 7 │     var x: array[i32, 2 +]

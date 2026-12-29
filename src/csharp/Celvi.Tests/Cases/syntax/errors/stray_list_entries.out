@@ -1,0 +1,51 @@
+Error at stray_list_entries.ce:16:18
+15 │ none
+16 │ ok(token: Token,.)
+                     ^ Expected a payload name
+
+Error at stray_list_entries.ce:17:27
+16 │ ok(token: Token,.)
+17 │ pair(first: Token, second.)
+                              ^ Expected ':' and a type
+
+Error at stray_list_entries.ce:18:21
+17 │ pair(first: Token, second.)
+18 │ typed(token: Token.)
+                        ^ Expected a name
+
+Error at stray_list_entries.ce:19:24
+18 │ typed(token: Token.)
+19 │ unclosed(token: Token,.
+                           ^ Expected a payload name
+
+Error at stray_list_entries.ce:23:14
+22 │ 
+23 │ Tagged: enum(.)
+                  ^ Expected a type
+
+Error at stray_list_entries.ce:29:8
+28 │ 
+29 │ Two[A, .]: rec
+            ^ Expected a type parameter name
+
+Error at stray_list_entries.ce:39:21
+38 │ 
+39 │ Box: rec impl Shows[.]
+                         ^ Expected a type or a value
+
+Error at stray_list_entries.ce:46:15
+45 │ 
+46 │ pick[T: copy, .]: fun(value: T) -> T => value
+                   ^ Expected a type parameter name
+
+Error at stray_list_entries.ce:48:21
+47 │ 
+48 │ limit: const i32 = (.)
+                         ^ Expected an expression
+
+Error at stray_list_entries.ce:57:19
+56 │ val box = Box(3)
+57 │ val wrong: i32 = Token(4)
+                      ╘══════╛ Cannot convert type 'Token' to 'i32'
+
+[compilation failed]

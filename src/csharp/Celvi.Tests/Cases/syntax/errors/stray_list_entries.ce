@@ -1,0 +1,59 @@
+mod test
+
+Token: rec
+{
+	x: i32
+}
+
+Shows: trait
+{
+	show: fun(self) -> i32
+}
+
+ScanResult: enum
+{
+	none
+	ok(token: Token,.)
+	pair(first: Token, second.)
+	typed(token: Token.)
+	unclosed(token: Token,.
+	other(token: Token)
+}
+
+Tagged: enum(.)
+{
+	low
+	high
+}
+
+Two[A, .]: rec
+{
+	a: A
+}
+
+Two[A, B]: impl
+{
+	first: fun(self) => 1
+}
+
+Box: rec impl Shows[.]
+{
+	x: i32
+	
+	show: fun(self) -> i32 => self.x
+}
+
+pick[T: copy, .]: fun(value: T) -> T => value
+
+limit: const i32 = (.)
+
+main: fun -> i32
+{
+	val result = ScanResult.ok(Token(1))
+	val other = ScanResult.other(Token(2))
+	val low = Tagged.low
+	val two = Two[i32, u8]()
+	val box = Box(3)
+	val wrong: i32 = Token(4)
+	ret two.first() + box.show() + pick(5) + limit
+}

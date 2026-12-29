@@ -1698,7 +1698,9 @@ public readonly record struct ResolutionContext
 				ResolveGenericArguments(arguments, definition.TypeParameters, ResolveGenericTypeArgument),
 				[..arguments.Select(static argument => argument.SourceLocation)], location);
 		
-		Diagnostics.Add(new(DiagnosticSeverity.Error, location, $"'{symbol?.Name}' takes no generic arguments"));
+		if (symbol is null || !IsUnfinished(symbol))
+			Diagnostics.Add(new(DiagnosticSeverity.Error, location, $"'{symbol?.Name}' takes no generic arguments"));
+		
 		return NativeSymbols.Invalid;
 	}
 	
@@ -1786,9 +1788,15 @@ public readonly record struct ResolutionContext
 		return isValid ? completed : null;
 	}
 	
+	private bool IsUnfinished(Symbol symbol) => Containment?.IsUnfinished(symbol) == true;
+	
 	private TypeSymbol InstantiateType(NamedTypeSymbol definition, IReadOnlyList<TypeSymbol> arguments,
 		IReadOnlyList<SourceLocation> locations, SourceLocation location)
 	{
+		if (IsUnfinished(definition) &&
+		    TypePool.CompleteArguments(definition.TypeParameters, arguments, null, out _) is null)
+			return NativeSymbols.Invalid;
+		
 		if (CheckGenericArguments(definition.Name, definition.TypeParameters, arguments, locations, location) is not
 		    { } completed)
 			return NativeSymbols.Invalid;

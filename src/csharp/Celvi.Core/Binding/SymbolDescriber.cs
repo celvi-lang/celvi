@@ -261,6 +261,7 @@ public sealed class SymbolDescriber
 	
 	public static string Describe(CompletionCandidate candidate) => candidate switch
 	{
+		{ Construction: not null } => DescribeCall(candidate).Label,
 		{ Function: { } function } => DescribeSignature(function, false).Label,
 		{ Symbol: LocalVariableSymbol local } => DescribeVariable(local, local.Type).Text,
 		{ Symbol: EnumCaseSymbol enumCase, Type: { } owner } =>
@@ -276,6 +277,7 @@ public sealed class SymbolDescriber
 	
 	public static string DescribeTail(CompletionCandidate candidate) => candidate switch
 	{
+		{ Construction: { } construction } => WriteConstruction(new(), construction).Writer.ToDescription().Text,
 		{ Function: { } function } => WriteSignature(new(), function, false).Writer.ToDescription().Text,
 		{ Symbol: ParameterSymbol, Type: { } type } => $": {TypeName(type)}",
 		{ Symbol: LocalVariableSymbol local } => $": {GetKeyword(local)} {TypeName(local.Type)}",
@@ -313,6 +315,34 @@ public sealed class SymbolDescriber
 	public static IEnumerable<int> GetCallParameters(FunctionInfo info) =>
 		Enumerable.Range(0, info.Signature.ParameterTypes.Length).Where(i =>
 			i >= info.Symbol.Parameters.Length || !info.Symbol.Parameters[i].IsReceiver);
+	
+	public static (string Label, ImmutableArray<TextRange> Parameters) DescribeCall(CompletionCandidate candidate)
+	{
+		if (candidate.Construction is not { } construction)
+			return DescribeSignature(candidate.Function!.Value, true);
+		
+		var name = new DescriptionWriter().Write(TypeName(candidate.Type!));
+		var (writer, parameters) = WriteConstruction(name, construction);
+		return (writer.ToDescription().Text, parameters);
+	}
+	
+	private static (DescriptionWriter Writer, ImmutableArray<TextRange> Parameters) WriteConstruction(
+		DescriptionWriter writer, Construction construction)
+	{
+		var ranges = ImmutableArray.CreateBuilder<TextRange>();
+		writer.Write("(");
+		foreach (var parameter in construction.Parameters)
+		{
+			if (ranges.Count > 0)
+				writer.Write(", ");
+			
+			var start = writer.WrittenLength;
+			writer.Write($"{parameter.Name}: ").WriteType(parameter.Type);
+			ranges.Add(new(start, writer.WrittenLength));
+		}
+		
+		return (writer.Write(")"), ranges.ToImmutable());
+	}
 	
 	public static (string Label, ImmutableArray<TextRange> Parameters) DescribeSignature(FunctionInfo info,
 		bool isCall)

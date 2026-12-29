@@ -107,6 +107,9 @@ public sealed partial class SignatureCollector
 	private static bool OmitsDerived(ImmutableArray<TypeParameterSymbol> parameters, int written) =>
 		written < parameters.Length && parameters.Skip(written).All(static parameter => parameter.IsDerived);
 	
+	private static bool CanTake(ImmutableArray<TypeParameterSymbol> parameters, int written) =>
+		parameters.Length == written || OmitsDerived(parameters, written);
+	
 	private ImmutableArray<TypeSymbol>? CompleteTargetArguments(NamedTypeSymbol target,
 		IReadOnlyList<TypeSymbol> arguments, SourceLocation location)
 	{

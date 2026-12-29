@@ -13,9 +13,7 @@ public sealed partial class FileParser
 		// When this is called, the identifier and rec keyword are already consumed
 		// Caller is expected to resync in case of errors
 		
-		if (ParseTraitList(ref index) is not { } traits)
-			return null;
-		
+		var traits = ParseTraitList(ref index);
 		if (MissesBody(index))
 		{
 			ReportExpected(index, "'{'");
@@ -85,13 +83,16 @@ public sealed partial class FileParser
 	private ImmutableArray<ITypeNode> ConstantsOf(IEnumerable<ITypeNode> traits) =>
 		[..traits.Where(_constantTraits.Contains)];
 	
-	private List<ITypeNode>? ParseTraitList(ref int index)
+	private List<ITypeNode> ParseTraitList(ref int index)
 	{
 		var traits = new List<ITypeNode>();
 		if (!IsOnSameLine(index) || !Match(ref index, _traitListKeywords, TokenType.KeywordImpl))
 			return traits;
 		
-		return ParseTraitNames(ref index, traits) || Peek(index, TokenType.OpOpenBrace) ? traits : null;
+		if (!ParseTraitNames(ref index, traits))
+			SkipToLineEnd(ref index);
+		
+		return traits;
 	}
 	
 	private bool ParseTraitNames(ref int index, List<ITypeNode> traits)
@@ -105,10 +106,14 @@ public sealed partial class FileParser
 				return false;
 			}
 			
-			var trait = ParseType(ref index);
+			var errors = Diagnostics.ErrorCount;
+			var trait = ParseRecoveredType(ref index);
 			traits.Add(trait);
 			if (isConstant)
 				_constantTraits.Add(trait);
+			
+			if (Diagnostics.ErrorCount > errors)
+				return false;
 		} while (MatchOnLine(ref index, TokenType.OpPlus));
 		
 		if (!IsOnSameLine(index) || !Peek(index, TokenType.OpComma) && !Peek(index, TokenType.Identifier))
@@ -191,8 +196,8 @@ public sealed partial class FileParser
 				return null;
 			}
 			
-			if (!ParseTraitNames(ref index, traits) && !Peek(index, TokenType.OpOpenBrace))
-				return null;
+			if (!ParseTraitNames(ref index, traits))
+				SkipToLineEnd(ref index);
 		}
 		
 		if (traits.Count > 0 && modifiers.Visibility is { } visibility)
@@ -369,11 +374,14 @@ public sealed partial class FileParser
 		}
 		else if (Match(ref index, out var openParen, TokenType.OpOpenParen))
 		{
-			tagType = ParseType(ref index);
+			var errors = Diagnostics.ErrorCount;
+			tagType = ParseRecoveredType(ref index);
 			if (!Match(ref index, TokenType.OpCloseParen))
 			{
-				ReportExpected(index, "')'", openParen);
-				return null;
+				if (Diagnostics.ErrorCount == errors)
+					ReportExpected(index, "')'", openParen);
+				
+				SkipParameters(ref index);
 			}
 			
 			if (Peek(index, TokenType.KeywordMatch))
@@ -383,9 +391,7 @@ public sealed partial class FileParser
 			}
 		}
 		
-		if (ParseTraitList(ref index) is not { } traits)
-			return null;
-		
+		var traits = ParseTraitList(ref index);
 		if (MissesBody(index))
 		{
 			ReportExpected(index, "'{'");
@@ -635,12 +641,10 @@ public sealed partial class FileParser
 		var payload = new List<FieldNode>();
 		if (Tokens[index].Line == name.Line && Match(ref index, out var openParen, TokenType.OpOpenParen))
 		{
-			var parsed = matchedType is null
-				? ParsePayload(ref index, openParen, payload)
-				: ParseMatchedPayload(ref index, openParen, matchedType, payload);
-			
-			if (!parsed)
-				return null;
+			if (matchedType is null)
+				ParsePayload(ref index, openParen, payload);
+			else
+				ParseMatchedPayload(ref index, openParen, matchedType, payload);
 		}
 		
 		var values = new List<IExpressionNode>();
@@ -711,65 +715,67 @@ public sealed partial class FileParser
 		return null;
 	}
 	
-	private bool ParsePayload(ref int index, Token openParen, List<FieldNode> payload)
+	private void ParsePayload(ref int index, Token openParen, List<FieldNode> payload)
 	{
+		var errorsBefore = Diagnostics.ErrorCount;
 		do
 		{
 			if (EndsPayloadLine(index))
 			{
 				ReportExpected(index, "')'", openParen);
-				return true;
+				return;
 			}
 			
-			if (!Match(ref index, out var fieldName, TokenType.Identifier))
-			{
-				ReportExpected(index, "a payload name");
-				return false;
-			}
-			
+			var start = index;
 			var errors = Diagnostics.ErrorCount;
-			ITypeNode type;
-			if (!Match(ref index, TokenType.OpColon))
-			{
-				ReportExpected(index, "':' and a type");
-				type = MissingType(index);
-			}
+			if (Match(ref index, out var name, TokenType.Identifier))
+				payload.Add(new FieldNode(name, ParsePayloadType(ref index), []));
 			else
-			{
-				if (Tokens[index].Text == "req" && StartsMemberType(index + 1))
-					Report(Tokens[index++], "Cannot declare required fields in enums");
-				
-				type = ParseRecoveredType(ref index);
-			}
+				ReportExpected(index, "a payload name");
 			
-			payload.Add(new FieldNode(fieldName, type, []));
-			SkipBrokenParameter(ref index, errors);
+			SkipBrokenEntry(ref index, start, errors, TokenType.OpCloseParen);
 		} while (MatchSeparator(ref index, TokenType.OpCloseParen));
 		
-		if (Match(ref index, TokenType.OpCloseParen))
-			return true;
+		ClosePayload(ref index, openParen, errorsBefore, "',' or ')'");
+	}
+	
+	private ITypeNode ParsePayloadType(ref int index)
+	{
+		if (!Match(ref index, TokenType.OpColon))
+		{
+			ReportExpected(index, "':' and a type");
+			return MissingType(index);
+		}
 		
-		ReportExpected(index, "',' or ')'", openParen);
-		return EndsParameters(index) || StartsLine(index) && StartsEnumItem(index, false);
+		if (Tokens[index].Text == "req" && StartsMemberType(index + 1))
+			Report(Tokens[index++], "Cannot declare required fields in enums");
+		
+		return ParseRecoveredType(ref index);
+	}
+	
+	private void ClosePayload(ref int index, Token openParen, int errorsBefore, string expected)
+	{
+		if (Match(ref index, TokenType.OpCloseParen))
+			return;
+		
+		if (Diagnostics.ErrorCount == errorsBefore)
+			ReportExpected(index, expected, openParen);
+		
+		SkipParameters(ref index);
 	}
 	
 	private bool EndsPayloadLine(int index) =>
 		StartsLine(index) && (AtEnd(index) || Tokens[index].Type != TokenType.Identifier ||
 		                      !Peek(index + 1, TokenType.OpColon) || StartsMemberDeclaration(index));
 	
-	private bool ParseMatchedPayload(ref int index, Token openParen, ITypeNode matchedType, List<FieldNode> payload)
+	private void ParseMatchedPayload(ref int index, Token openParen, ITypeNode matchedType, List<FieldNode> payload)
 	{
-		if (!Match(ref index, out var fieldName, TokenType.Identifier))
-		{
+		var errorsBefore = Diagnostics.ErrorCount;
+		if (Match(ref index, out var name, TokenType.Identifier))
+			payload.Add(new FieldNode(name, matchedType, []));
+		else
 			ReportExpected(index, "a payload name");
-			return false;
-		}
 		
-		payload.Add(new FieldNode(fieldName, matchedType, []));
-		if (Match(ref index, TokenType.OpCloseParen))
-			return true;
-		
-		ReportExpected(index, "')'", openParen);
-		return false;
+		ClosePayload(ref index, openParen, errorsBefore, "')'");
 	}
 }

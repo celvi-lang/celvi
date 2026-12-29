@@ -97,7 +97,7 @@ class CelviCompletionContributor : CompletionContributor() {
 		CompletionItemKind.Function -> AllIcons.Nodes.Function
 		CompletionItemKind.Field -> AllIcons.Nodes.Field
 		CompletionItemKind.Variable -> AllIcons.Nodes.Variable
-		CompletionItemKind.Class, CompletionItemKind.Struct -> AllIcons.Nodes.Class
+		CompletionItemKind.Class, CompletionItemKind.Struct, CompletionItemKind.Constructor -> AllIcons.Nodes.Class
 		CompletionItemKind.Interface -> AllIcons.Nodes.Interface
 		CompletionItemKind.Module -> AllIcons.Nodes.Package
 		CompletionItemKind.Property -> AllIcons.Nodes.Property
@@ -294,7 +294,9 @@ class CelviTypedHandler : TypedHandlerDelegate() {
 			'.' -> AutoPopupController.getInstance(project).scheduleAutoPopup(editor)
 			'@', '[', '$' -> if (isInDocumentation(editor, editor.caretModel.offset))
 				AutoPopupController.getInstance(project).scheduleAutoPopup(editor)
-			' ' -> if (followsCompletionKeyword(editor, file) || followsOperator(editor, file))
+			' ' -> if (expectsOperand(editor, file, editor.caretModel.offset))
+				AutoPopupController.getInstance(project).scheduleAutoPopup(editor)
+			'!' -> if (startsNegation(editor, file))
 				AutoPopupController.getInstance(project).scheduleAutoPopup(editor)
 			'{' -> if (opensInterpolation(editor, file))
 				AutoPopupController.getInstance(project).scheduleAutoPopup(editor)
@@ -322,8 +324,20 @@ class CelviTypedHandler : TypedHandlerDelegate() {
 		return type in stringParts && !closesString
 	}
 	
-	private fun followsOperator(editor: Editor, file: PsiFile): Boolean {
-		val offset = editor.caretModel.offset
+	private fun startsNegation(editor: Editor, file: PsiFile): Boolean {
+		val caret = editor.caretModel.offset
+		val text = editor.document.charsSequence
+		var offset = caret
+		while (offset > 0 && (text[offset - 1] == ' ' || text[offset - 1] == '\t'))
+			offset--
+		
+		return offset < caret && expectsOperand(editor, file, offset)
+	}
+	
+	private fun expectsOperand(editor: Editor, file: PsiFile, offset: Int) =
+		followsCompletionKeyword(editor, file, offset) || followsOperator(editor, file, offset)
+	
+	private fun followsOperator(editor: Editor, file: PsiFile, offset: Int): Boolean {
 		val text = editor.document.charsSequence
 		var start = offset
 		while (start > 0 && text[start - 1] in OperatorCharacters)
@@ -336,8 +350,7 @@ class CelviTypedHandler : TypedHandlerDelegate() {
 		return type !in CelviTokenTypes.COMMENTS && type !in CelviTokenTypes.STRINGS
 	}
 	
-	private fun followsCompletionKeyword(editor: Editor, file: PsiFile): Boolean {
-		val offset = editor.caretModel.offset
+	private fun followsCompletionKeyword(editor: Editor, file: PsiFile, offset: Int): Boolean {
 		val text = editor.document.charsSequence
 		var start = offset
 		while (start > 0 && (text[start - 1].isLetterOrDigit() || text[start - 1] == '_'))

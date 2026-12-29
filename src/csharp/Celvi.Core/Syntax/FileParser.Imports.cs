@@ -112,37 +112,36 @@ public sealed partial class FileParser
 	
 	private ListImport? ParseImportList(ref int index, Token openBracket)
 	{
-		var names = new List<Token>();
-		while (!Match(ref index, TokenType.OpCloseBracket))
-		{
-			if (names.Count > 0)
-			{
-				if (!Match(ref index, out var comma, TokenType.OpComma))
-				{
-					ReportExpected(index, "',' or ']'", openBracket);
-					return StartsLine(index) ? new ListImport([..names]) : null;
-				}
-				
-				if (RejectTrailingComma(index, comma, TokenType.OpCloseBracket))
-					continue;
-			}
-			
-			if (!Match(ref index, out var name, TokenType.Identifier) &&
-			    !Match(ref index, out name, TokenType.KeywordPanic))
-			{
-				ReportExpected(index, "a name");
-				return names.Count > 0 && StartsLine(index) ? new ListImport([..names]) : null;
-			}
-			
-			names.Add(name);
-		}
-		
-		if (names.Count == 0)
+		if (Match(ref index, TokenType.OpCloseBracket))
 		{
 			ReportExpected(index - 1, "a name");
 			return null;
 		}
 		
-		return new ListImport(names.ToImmutableArray());
+		var names = new List<Token>();
+		var errorsBefore = Diagnostics.ErrorCount;
+		do
+		{
+			var start = index;
+			var errors = Diagnostics.ErrorCount;
+			if (Match(ref index, out var name, TokenType.Identifier) ||
+			    Match(ref index, out name, TokenType.KeywordPanic))
+				names.Add(name);
+			else
+				ReportExpected(index, "a name");
+			
+			if (!StartsLine(index))
+				SkipBrokenEntry(ref index, start, errors, TokenType.OpCloseBracket);
+		} while (MatchSeparator(ref index, TokenType.OpCloseBracket));
+		
+		if (!Match(ref index, TokenType.OpCloseBracket))
+		{
+			if (Diagnostics.ErrorCount == errorsBefore)
+				ReportExpected(index, "',' or ']'", openBracket);
+			
+			SkipToLineEnd(ref index);
+		}
+		
+		return names.Count > 0 ? new ListImport([..names]) : null;
 	}
 }

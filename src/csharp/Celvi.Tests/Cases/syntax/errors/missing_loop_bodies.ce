@@ -1,0 +1,31 @@
+mod test
+
+Token: rec
+{
+	type: i32
+	isLast: bool
+}
+
+waits: fun(token: Token, limit: i32) -> i32
+{
+	while token.isLast
+}
+
+compares: fun(token: Token, limit: i32) -> i32
+{
+	if token.type < limit
+}
+
+counts: fun(token: Token, limit: i32) -> i32
+{
+	for i in 0..token.type
+}
+
+inverts: fun(token: Token, limit: i32) -> i32
+{
+	while !token.isLast
+	
+	ret token.missing
+}
+
+main: fun -> i32 => waits(Token(1, true), 2)

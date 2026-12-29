@@ -1,0 +1,21 @@
+Error at missing_loop_bodies.ce:11:14
+10 │ {
+11 │     while token.isLast
+                     ╘════╛ Expected a statement
+
+Error at missing_loop_bodies.ce:16:18
+15 │ {
+16 │     if token.type < limit
+                         ╘═══╛ Expected a statement
+
+Error at missing_loop_bodies.ce:21:20
+20 │ {
+21 │     for i in 0..token.type
+                           ╘══╛ Expected a statement
+
+Error at missing_loop_bodies.ce:28:12
+27 │ 
+28 │ ret token.missing
+               ╘═════╛ Type 'Token' has no member 'missing'
+
+[compilation failed]

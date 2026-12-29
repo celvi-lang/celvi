@@ -33,7 +33,8 @@ public sealed record CompletionCandidate
 	FunctionInfo? Function = null,
 	TypeSymbol? Type = null,
 	GlobalInfo? Global = null,
-	CompletionImport? Import = null
+	CompletionImport? Import = null,
+	Construction? Construction = null
 );
 
 public sealed class CompletionProbe(string path, int offset)

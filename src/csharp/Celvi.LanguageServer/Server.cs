@@ -312,10 +312,7 @@ public sealed class Server
 			? Completion.FindLinkCloser(text, offset)
 			: Completion.FindHoleCloser(text, offset);
 		
-		if (isDocumentation
-			    ? closer is null
-			    : trigger is "@" or "[" or "$" || trigger == "{" && closer is null || trigger == " " &&
-			    !Completion.FollowsCompletionKeyword(text, offset) && !Completion.FollowsOperator(text, offset))
+		if (isDocumentation ? closer is null : !Completion.Answers(trigger, text, offset, closer))
 			return Completion.Empty();
 		
 		if (isDocumentation && Completion.IsKeywordLink(text, offset))
@@ -627,7 +624,7 @@ public sealed class Server
 			},
 			["completionProvider"] = new JsonObject
 			{
-				["triggerCharacters"] = new JsonArray(".", " ", "{", "@", "[", "$")
+				["triggerCharacters"] = new JsonArray(".", " ", "!", "{", "@", "[", "$")
 			},
 			["signatureHelpProvider"] = new JsonObject
 			{

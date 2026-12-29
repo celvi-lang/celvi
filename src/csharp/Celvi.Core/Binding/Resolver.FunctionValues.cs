@@ -113,10 +113,18 @@ public sealed partial class Resolver
 	private static MethodSymbol[] AsMethods(FunctionSymbol[] functions) =>
 		[..functions.Select(static function => new MethodSymbol(function.Name, function))];
 	
-	private IResolvedExpressionNode ResolveFunctionValue(IExpressionNode node, Symbol symbol) =>
-		GetFunctions(symbol) is { Length: > 0 } functions
-			? CreateFunctionGroup(node, GetName(node), [..functions.Select(GetFunctionInfo)])
-			: Error(node, $"Reference to '{GetName(node)}' is ambiguous");
+	private IResolvedExpressionNode ResolveFunctionValue(IExpressionNode node, Symbol symbol)
+	{
+		var functions = GetFunctions(symbol);
+		if (functions.Length == 0)
+			return Error(node, $"Reference to '{GetName(node)}' is ambiguous");
+		
+		if (!functions.Any(IsUnfinished))
+			return CreateFunctionGroup(node, GetName(node), [..functions.Select(GetFunctionInfo)]);
+		
+		RecordCallees(node, functions);
+		return new ResolvedInvalidExpressionNode(node, CurrentTargetType);
+	}
 	
 	private ResolvedFunctionGroupExpressionNode ResolveFunctionValue(IExpressionNode node, MethodSymbol[] methods,
 		TypeSymbol owner) =>

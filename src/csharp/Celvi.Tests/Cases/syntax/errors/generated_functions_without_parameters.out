@@ -1,0 +1,6 @@
+Error at generated_functions_without_parameters.ce:17:14
+16 │ {
+17 │     ret total(...args)
+                   ╘═════╛ Cannot spread arguments into calls without variadic parameters
+
+[compilation failed]

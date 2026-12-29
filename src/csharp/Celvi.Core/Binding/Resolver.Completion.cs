@@ -32,12 +32,13 @@ public sealed partial class Resolver
 			enumType.Cases.Select(enumCase => new CompletionCandidate(enumCase, Type: enumType)));
 	
 	private IEnumerable<CompletionCandidate> GetNameCandidates() =>
-		CurrentResolutionContext.GetAllSymbols().ToOrderedSet().Select(ToCandidate);
+		CurrentResolutionContext.GetAllSymbols().ToOrderedSet().SelectMany(ToCandidates);
 	
 	private IEnumerable<CompletionCandidate> GetImportableCandidates() => CurrentResolutionContext
 		.GetImportableSymbols()
 		.Where(static entry => entry.Symbol is not TraitSymbol)
-		.Select(entry => ToCandidate(entry.Symbol) with { Import = entry.Import });
+		.SelectMany(entry => ToCandidates(entry.Symbol), static (entry, candidate) =>
+			candidate with { Import = entry.Import });
 	
 	private void ProbeMember(AccessExpressionNode node, Func<IEnumerable<CompletionCandidate>> candidates)
 	{
@@ -62,6 +63,12 @@ public sealed partial class Resolver
 			node.Arguments.Select(static argument => argument.SourceLocation));
 	}
 	
+	private void ProbeConstruction(CallExpressionNode node, TypeSymbol type)
+	{
+		if (Probe is not null && type is RecordSymbol record && FindCallee(node.Target) is { } callee)
+			Probe.CaptureCall(callee, GetConstructions(record));
+	}
+	
 	private static Token? FindCallee(IExpressionNode target) => target switch
 	{
 		VarExpressionNode name => name.Identifier,
@@ -78,6 +85,62 @@ public sealed partial class Resolver
 				: [], null);
 	}
 	
+	private IEnumerable<CompletionCandidate> ToCandidates(Symbol symbol) =>
+		symbol is RecordSymbol record ? [ToCandidate(record), ..GetConstructions(record)] : [ToCandidate(symbol)];
+	
+	private IEnumerable<CompletionCandidate> GetConstructions(RecordSymbol record) =>
+		(_typePool.DeclaresConstructors(record)
+			? GetDeclaredConstructions(record)
+			: GetGeneratedConstructions(record))
+		.Select(construction => new CompletionCandidate(record, Type: record, Construction: construction));
+	
+	private IEnumerable<Construction> GetDeclaredConstructions(RecordSymbol record)
+	{
+		var constructors = record.IsGenericDefinition
+			? _typePool.GetDeclaredConstructors(record).Select(static constructor => constructor.Info)
+			: _typePool.GetConstructors(record);
+		
+		foreach (var constructor in constructors.Where(constructor => CanAccess(record, constructor.Symbol)))
+		{
+			var parameters = SymbolDescriber.GetCallParameters(constructor).Select(i => new ConstructionParameter(
+				constructor.Symbol.Parameters.ElementAtOrDefault(i)?.WrittenName ?? "_",
+				constructor.Signature.GetDeclaredType(i)));
+			
+			yield return new([..parameters], constructor.Symbol);
+		}
+	}
+	
+	private IEnumerable<Construction> GetGeneratedConstructions(RecordSymbol record)
+	{
+		foreach (var fields in GetFilledFields(record))
+		{
+			var parameters = fields.Select(field =>
+				new ConstructionParameter(field.Name, GetMemberType(field), field));
+			
+			yield return new([..parameters]);
+		}
+		
+		if (_typePool.HasDefault(record))
+			yield return new([]);
+	}
+	
+	private IEnumerable<FieldSymbol[]> GetFilledFields(RecordSymbol record)
+	{
+		if (_typePool.HasUnknownFields(record))
+			return [];
+		
+		var fields = _typePool.GetMembers(record).OfType<FieldSymbol>().ToArray();
+		if (record.IsUnion)
+			return fields.GroupBy(GetMemberType)
+				.Select(static sameType => sameType.ToArray())
+				.Where(sameType => sameType is [var only] && CanFill(record, only));
+		
+		return fields.Length > 0 && fields.All(field => CanFill(record, field)) ? [fields] : [];
+	}
+	
+	private bool CanFill(RecordSymbol record, FieldSymbol field) =>
+		CanAccess(record, field.Visibility) && CanAccess(record, field.WriteVisibility);
+	
 	private CompletionCandidate ToCandidate(Symbol symbol) => symbol switch
 	{
 		FunctionSymbol function => new(symbol, _signatures.FindFunctionInfo(function)),
@@ -90,7 +153,7 @@ public sealed partial class Resolver
 	};
 	
 	private IEnumerable<CompletionCandidate> GetModuleCandidates(ModulePathSymbol module) =>
-		CurrentResolutionContext.GetModuleMembers(module).Select(ToCandidate);
+		CurrentResolutionContext.GetModuleMembers(module).SelectMany(ToCandidates);
 	
 	private IEnumerable<CompletionCandidate> GetValueMemberCandidates(TypeSymbol type)
 	{

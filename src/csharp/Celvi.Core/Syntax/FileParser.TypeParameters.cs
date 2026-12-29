@@ -6,12 +6,13 @@ namespace Celvi.Core.Syntax;
 
 public sealed partial class FileParser
 {
-	private List<TypeParameterNode>? ParseTypeParameters(ref int index, bool startsDeclaration = false) =>
-		ParseTypeParameters(ref index, startsDeclaration, out var isPartial) is { } parameters && !isPartial
-			? parameters
-			: null;
+	private List<TypeParameterNode>? ParseTypeParameters(ref int index)
+	{
+		var parameters = ParseTypeParameters(ref index, false, out var isPartial);
+		return isPartial ? null : parameters;
+	}
 	
-	private List<TypeParameterNode>? ParseTypeParameters(ref int index, bool startsDeclaration, out bool isPartial)
+	private List<TypeParameterNode> ParseTypeParameters(ref int index, bool startsDeclaration, out bool isPartial)
 	{
 		isPartial = false;
 		var parameters = new List<TypeParameterNode>();
@@ -19,6 +20,7 @@ public sealed partial class FileParser
 		    !Match(ref index, out var openBracket, TokenType.OpOpenBracket))
 			return parameters;
 		
+		var errorsBefore = Diagnostics.ErrorCount;
 		do
 		{
 			if (StartsSplice(index))
@@ -27,115 +29,75 @@ public sealed partial class FileParser
 				continue;
 			}
 			
-			var isValue = Match(ref index, TokenType.KeywordConst);
-			if (!Match(ref index, out var name, TokenType.Identifier))
-			{
-				if (IsReservedWord(index))
-					Report(Tokens[index], DescribeReservedWord(Tokens[index]));
-				else
-					ReportExpected(index, "a type parameter name");
-				
-				isPartial = !IsOnSameLine(index);
-				return isPartial ? parameters : null;
-			}
+			var start = index;
+			var errors = Diagnostics.ErrorCount;
+			if (ParseTypeParameter(ref index) is { } parameter)
+				parameters.Add(parameter);
 			
-			if (IsOnSameLine(index) && Peek(index, TokenType.OpOpenBracket))
-			{
-				if (ParseTypeParameters(ref index, false, out var nestedPartial) is not { } nested)
-					return null;
-				
-				parameters.Add(new(name, [], [], []) { Nested = [..nested] });
-				if (nestedPartial)
-				{
-					isPartial = true;
-					return parameters;
-				}
-				
-				continue;
-			}
-			
-			var keywords = new List<Token>();
-			var traits = new List<ITypeNode>();
-			var constantTraits = new List<ITypeNode>();
-			var constructors = new List<ConstructorConstraintNode>();
-			var declared = new List<TypeParameterNode>();
-			var enumTags = new List<ITypeNode>();
-			ITypeNode? valueType = null;
-			var hasConstraints = Match(ref index, TokenType.OpColon);
-			if (isValue && !hasConstraints)
-			{
-				ReportExpected(index, "':'");
-				if (IsOnSameLine(index))
-					return null;
-				
-				isPartial = true;
-				return parameters;
-			}
-			
-			if (isValue
-				    ? (valueType = ParseConstraintType(ref index)) is null
-				    : hasConstraints && !ParseConstraints(ref index, keywords, traits, constructors, enumTags, false,
-					    declared, constantTraits))
-			{
-				if (IsOnSameLine(index))
-					return null;
-				
-				parameters.Add(new(name, keywords, traits, constructors)
-				{
-					Declared = [..declared],
-					ConstantTraits = [..constantTraits],
-					EnumTag = enumTags.FirstOrDefault()
-				});
-				
-				isPartial = true;
-				return parameters;
-			}
-			
-			ITypeNode? defaultType = null;
-			IExpressionNode? defaultValue = null;
-			var hasDefault = Match(ref index, TokenType.OpEqual);
-			if (hasDefault && EndsListItem(index, TokenType.OpCloseBracket))
-			{
-				ReportExpected(index - 1, valueType is null ? "a type" : "an expression");
-				hasDefault = false;
-			}
-			
-			if (hasDefault &&
-			    (valueType is null && (defaultType = ParseConstraintType(ref index)) is null ||
-			     valueType is not null && (defaultValue = ParseDefaultValue(ref index)) is null))
-			{
-				if (IsOnSameLine(index))
-					return null;
-				
-				parameters.Add(new(name, keywords, traits, constructors)
-				{
-					ValueType = valueType,
-					Declared = [..declared],
-					ConstantTraits = [..constantTraits],
-					EnumTag = enumTags.FirstOrDefault()
-				});
-				
-				isPartial = true;
-				return parameters;
-			}
-			
-			parameters.Add(new(name, keywords, traits, constructors)
-			{
-				ValueType = valueType,
-				DefaultType = defaultType,
-				DefaultValue = defaultValue,
-				Declared = [..declared],
-				ConstantTraits = [..constantTraits],
-				EnumTag = enumTags.FirstOrDefault()
-			});
+			SkipBrokenEntry(ref index, start, errors, TokenType.OpCloseBracket);
 		} while (MatchSeparator(ref index, TokenType.OpCloseBracket));
 		
 		if (Match(ref index, TokenType.OpCloseBracket))
 			return parameters;
 		
-		ReportExpected(index, "',' or ']'", openBracket);
-		isPartial = !IsOnSameLine(index);
-		return isPartial ? parameters : null;
+		if (Diagnostics.ErrorCount == errorsBefore)
+			ReportExpected(index, "',' or ']'", openBracket);
+		
+		isPartial = true;
+		return parameters;
+	}
+	
+	private TypeParameterNode? ParseTypeParameter(ref int index)
+	{
+		var isValue = Match(ref index, TokenType.KeywordConst);
+		if (!Match(ref index, out var name, TokenType.Identifier))
+		{
+			if (IsReservedWord(index))
+				Report(Tokens[index], DescribeReservedWord(Tokens[index]));
+			else
+				ReportExpected(index, "a type parameter name");
+			
+			return null;
+		}
+		
+		if (IsOnSameLine(index) && Peek(index, TokenType.OpOpenBracket))
+			return new(name, [], [], []) { Nested = [..ParseTypeParameters(ref index, false, out _)] };
+		
+		var keywords = new List<Token>();
+		var traits = new List<ITypeNode>();
+		var constantTraits = new List<ITypeNode>();
+		var constructors = new List<ConstructorConstraintNode>();
+		var declared = new List<TypeParameterNode>();
+		var enumTags = new List<ITypeNode>();
+		var hasConstraints = Match(ref index, TokenType.OpColon);
+		if (isValue && !hasConstraints)
+			ReportExpected(index, "':'");
+		
+		var valueType = isValue && hasConstraints ? ParseConstraintType(ref index) : null;
+		if (!isValue && hasConstraints)
+			ParseConstraints(ref index, keywords, traits, constructors, enumTags, false, declared, constantTraits);
+		
+		ITypeNode? defaultType = null;
+		IExpressionNode? defaultValue = null;
+		if (Match(ref index, TokenType.OpEqual))
+		{
+			if (EndsListItem(index, TokenType.OpCloseBracket))
+				ReportExpected(index - 1, isValue ? "an expression" : "a type");
+			else if (isValue)
+				defaultValue = ParseDefaultValue(ref index);
+			else
+				defaultType = ParseConstraintType(ref index);
+		}
+		
+		return new(name, keywords, traits, constructors)
+		{
+			ValueType = isValue ? valueType ?? MissingType(index) : null,
+			DefaultType = defaultType,
+			DefaultValue = defaultValue,
+			Declared = [..declared],
+			ConstantTraits = [..constantTraits],
+			EnumTag = enumTags.FirstOrDefault()
+		};
 	}
 	
 	private void ParseTypeSplice(ref int index, List<TypeParameterNode> parameters)

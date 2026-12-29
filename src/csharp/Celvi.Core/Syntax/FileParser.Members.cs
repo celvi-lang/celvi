@@ -816,6 +816,7 @@ public sealed partial class FileParser
 				return (receiver, parameters);
 			}
 			
+			var start = index;
 			var errors = Diagnostics.ErrorCount;
 			if (Match(ref index, TokenType.OpColon))
 				parameters.Add(new(name, ParseRecoveredType(ref index), null));
@@ -827,7 +828,7 @@ public sealed partial class FileParser
 				parameters.Add(new(name, MissingType(index), null));
 			}
 			
-			SkipBrokenParameter(ref index, errors);
+			SkipBrokenEntry(ref index, start, errors, TokenType.OpCloseParen);
 		} while (MatchSeparator(ref index, TokenType.OpCloseParen));
 		
 		if (Match(ref index, TokenType.OpCloseParen))

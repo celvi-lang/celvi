@@ -1,0 +1,22 @@
+mod test
+
+Export: rec
+
+total: fun(x: i32, y: i32) -> i32 => x + y
+
+#Export
+sum: fun(a: i32, b: i32) -> i32 => a + b
+
+for f in modOf(test).functions
+{
+	if f is #Export
+	{
+		"first{f.name}": fun(...f.parameters args) -> i32 => 1
+		"second{f.name}": fun
+		{
+			ret total(...args)
+		}
+	}
+}
+
+main: fun -> i32 => firstsum(1, 2)

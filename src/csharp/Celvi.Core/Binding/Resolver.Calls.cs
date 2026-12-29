@@ -76,6 +76,7 @@ public sealed partial class Resolver
 		if (CurrentResolutionContext.TryResolveExpressionAsType(node.Target) is not { } targetType)
 			return VisitFunctionCall(node);
 		
+		ProbeConstruction(node, targetType);
 		if (node.Target is not IndexerExpressionNode &&
 		    targetType is RecordSymbol { IsGenericDefinition: true } generic)
 			return VisitInferredConstruction(node, generic);
@@ -423,11 +424,18 @@ public sealed partial class Resolver
 	}
 	
 	private ResolvedInvalidExpressionNode ReportAmbiguity(CallExpressionNode node, string functionName,
-		IEnumerable<ICallable> candidates) => Error(node, new Diagnostic(DiagnosticSeverity.Error,
-		node.Target.SourceLocation, $"Call to '{functionName}' is ambiguous")
+		IEnumerable<ICallable> candidates)
 	{
-		Hints = [..DescribeCandidates(node.SourceLocation, candidates)]
-	});
+		ICallable[] tied = [..candidates];
+		if (tied.Any(IsUnknown))
+			return new ResolvedInvalidExpressionNode(node, CurrentTargetType);
+		
+		return Error(node, new Diagnostic(DiagnosticSeverity.Error, node.Target.SourceLocation,
+			$"Call to '{functionName}' is ambiguous")
+		{
+			Hints = [..DescribeCandidates(node.SourceLocation, tied)]
+		});
+	}
 	
 	private IResolvedExpressionNode VisitIndirectCall(CallExpressionNode node, IResolvedExpressionNode target)
 	{

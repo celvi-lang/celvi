@@ -96,7 +96,9 @@ public sealed class TypeParser(ImmutableArray<Token> tokens, List<Token>? contex
 			if (StartsMemberDeclaration(index))
 				throw Expected(index, "']'", openBracket);
 			
-			args.Add(ParseGenericArgument(ref index));
+			if (ParseRecoveredArgument(ref index) is { } argument)
+				args.Add(argument);
+			
 			if (MatchSeparator(ref index, TokenType.OpCloseBracket))
 				continue;
 			
@@ -106,6 +108,9 @@ public sealed class TypeParser(ImmutableArray<Token> tokens, List<Token>? contex
 			if (!EndsTypeLine(index))
 				throw Expected(index, "']'", openBracket);
 		}
+		
+		if (args.Count == 0)
+			return CreateEmptyGeneric(closeBracket);
 		
 		var (source, range) = identifier.SourceLocation;
 		range = range.Join(closeBracket.SourceLocation.Range);
@@ -125,6 +130,44 @@ public sealed class TypeParser(ImmutableArray<Token> tokens, List<Token>? contex
 				EmptyBrackets = new(bracketSource, bracketRange.Join(last.SourceLocation.Range))
 			};
 		}
+	}
+	
+	private IGenericArgumentNode? ParseRecoveredArgument(ref int index)
+	{
+		var start = index;
+		try
+		{
+			return ParseGenericArgument(ref index);
+		}
+		catch (ParseException e) when (ReportRecovered is not null && FindArgumentEnd(start) is { } end)
+		{
+			ReportRecovered(e.Diagnostic);
+			index = end;
+			return null;
+		}
+	}
+	
+	private int? FindArgumentEnd(int start)
+	{
+		var depth = 0;
+		for (var i = start; !AtEnd(i) && (i == start || !StartsLine(i)); i++)
+		{
+			switch (Tokens[i].Type)
+			{
+				case TokenType.OpComma or TokenType.OpCloseBracket when depth == 0:
+					return i;
+				
+				case TokenType.OpOpenParen or TokenType.OpOpenBracket:
+					depth++;
+					break;
+				
+				case TokenType.OpCloseParen or TokenType.OpCloseBracket:
+					depth--;
+					break;
+			}
+		}
+		
+		return null;
 	}
 	
 	private DynTypeNode ParseDynType(ref int index, Token keyword)

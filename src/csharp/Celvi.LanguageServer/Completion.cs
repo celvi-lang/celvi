@@ -1,5 +1,4 @@
-﻿using System.Collections.Immutable;
-using System.Text.Json.Nodes;
+﻿using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Celvi.Core.Binding;
 using Celvi.Core.Collections;
@@ -19,6 +18,7 @@ public static partial class Completion
 	{
 		Method = 2,
 		Function = 3,
+		Constructor = 4,
 		Field = 5,
 		Variable = 6,
 		Class = 7,
@@ -76,7 +76,19 @@ public static partial class Completion
 	
 	public static bool IsNameCharacter(char c) => char.IsLetterOrDigit(c) || c == '_';
 	
-	public static bool FollowsCompletionKeyword(string text, int offset)
+	public static bool Answers(string? trigger, string text, int offset, string? closer) => trigger switch
+	{
+		"@" or "[" or "$" => false,
+		"{" => closer is not null,
+		" " => ExpectsOperand(text, offset),
+		"!" => ExpectsOperand(text, offset - 1),
+		_ => true
+	};
+	
+	private static bool ExpectsOperand(string text, int offset) =>
+		FollowsCompletionKeyword(text, offset) || FollowsOperator(text, offset);
+	
+	private static bool FollowsCompletionKeyword(string text, int offset)
 	{
 		var end = offset;
 		while (end > 0 && text[end - 1] is ' ' or '\t')
@@ -86,7 +98,7 @@ public static partial class Completion
 		return end < offset && _completionKeywords.Contains(text[start..end]);
 	}
 	
-	public static bool FollowsOperator(string text, int offset)
+	private static bool FollowsOperator(string text, int offset)
 	{
 		var end = offset;
 		while (end > 0 && text[end - 1] is ' ' or '\t')
@@ -265,7 +277,7 @@ public static partial class Completion
 	}
 	
 	private static string Summarize(CompletionProbe probe, CompletionCandidate candidate) =>
-		Markdown.Summarize(probe.Documentation?.Find(candidate.Symbol) ?? []);
+		Markdown.Summarize(probe.Documentation?.Find(candidate.Construction?.Constructor ?? candidate.Symbol) ?? []);
 	
 	public static JsonObject ToList(CompletionProbe? probe, string text, int inserted)
 	{
@@ -288,19 +300,19 @@ public static partial class Completion
 		{
 			var insertsCall = !StartsOperand(text, probe.Offset);
 			foreach (var group in probe.Candidates.Where(static candidate => IsListed(NameOf(candidate)))
-				         .GroupBy(static candidate => (NameOf(candidate), IsFunction(candidate))))
+				         .GroupBy(static candidate => (NameOf(candidate), IsCallable(candidate))))
 				items.Add(group.Key.Item2
-					? ToFunctionItem(probe, group.Key.Item1, [..group], insertsCall)
+					? ToCallItem(probe, group.Key.Item1, [..group], insertsCall)
 					: ToItem(probe, group.First()));
 			
 			foreach (var group in probe.Importable.Where(static candidate => IsListed(candidate.Import!.Name))
-				         .GroupBy(static candidate => (Import: candidate.Import!, IsFunction(candidate))))
+				         .GroupBy(static candidate => (Import: candidate.Import!, IsCallable(candidate))))
 			{
 				if (ToImportEdit(probe, group.Key.Import, text, inserted) is not { } edit)
 					continue;
 				
 				var item = group.Key.Item2
-					? ToFunctionItem(probe, group.Key.Import.Name, [..group], insertsCall)
+					? ToCallItem(probe, group.Key.Import.Name, [..group], insertsCall)
 					: ToItem(probe, group.First());
 				
 				item["labelDetails"]!["description"] = group.Key.Import.Module;
@@ -324,31 +336,30 @@ public static partial class Completion
 	public static JsonObject? ToSignatureHelp(CompletionCall call, Documentation? documentation)
 	{
 		var activeParameter = call.Argument;
-		var functions = call.Candidates
-			.Where(candidate => IsFunction(candidate) && NameOf(candidate) == call.Callee)
-			.Select(static candidate => candidate.Function!.Value)
+		var candidates = call.Candidates
+			.Where(candidate => IsCallable(candidate) && NameOf(candidate) == call.Callee)
 			.ToList();
 		
-		if (functions.Count == 0)
+		if (candidates.Count == 0)
 			return null;
 		
 		var signatures = new JsonArray();
 		var activeSignature = -1;
-		foreach (var function in functions)
+		foreach (var candidate in candidates)
 		{
-			var (label, ranges) = SymbolDescriber.DescribeSignature(function, true);
+			var (label, ranges) = SymbolDescriber.DescribeCall(candidate);
 			if (activeSignature < 0 && ranges.Length > activeParameter)
 				activeSignature = signatures.Count;
 			
-			var comment = documentation?.Find(function.Symbol) ?? [];
+			var comments = DescribeParameters(candidate, documentation);
 			signatures.Add(new JsonObject
 			{
 				["label"] = label,
 				["parameters"] = new JsonArray([
-					..ranges.Zip(SymbolDescriber.GetCallParameters(function), (range, index) => new JsonObject
+					..ranges.Select((range, i) => new JsonObject
 					{
 						["label"] = new JsonArray(range.Start, range.End),
-						["documentation"] = ToMarkdown(DescribeParameter(function, index, comment))
+						["documentation"] = ToMarkdown(comments.ElementAtOrDefault(i) ?? string.Empty)
 					})
 				])
 			});
@@ -360,12 +371,27 @@ public static partial class Completion
 			["activeSignature"] = Math.Max(activeSignature, 0),
 			["activeParameter"] = activeParameter
 		};
+	}
+	
+	private static List<string> DescribeParameters(CompletionCandidate candidate, Documentation? documentation)
+	{
+		if (candidate.Construction is { Constructor: null } generated)
+			return
+			[
+				..generated.Parameters.Select(parameter =>
+					Markdown.Summarize(documentation?.Find(parameter.Field!) ?? []))
+			];
 		
-		string DescribeParameter(FunctionInfo function, int index, ImmutableArray<DocumentationText> comment) =>
-			function.Symbol.Parameters.ElementAtOrDefault(index) is { } parameter
-				? string.Concat(comment.Where(text => text.Name == parameter.Name)
-					.Select(static text => Markdown.Render(text)))
-				: "";
+		var function = candidate.Construction?.Constructor ?? candidate.Function!.Value.Symbol;
+		var comment = documentation?.Find(function) ?? [];
+		return
+		[
+			..function.Parameters
+				.Where(static parameter => !parameter.IsReceiver)
+				.Select(parameter => string.Concat(comment
+					.Where(text => text.Name == parameter.Name)
+					.Select(static text => Markdown.Render(text))))
+		];
 	}
 	
 	public static JsonObject? ToMarkdown(string text) =>
@@ -374,8 +400,12 @@ public static partial class Completion
 	private static string NameOf(CompletionCandidate candidate) => candidate.Symbol switch
 	{
 		FunctionSymbol function => function.DeclaredName,
+		RecordSymbol record => record.OriginalDefinition.Name,
 		var symbol => symbol.Name
 	};
+	
+	private static bool IsCallable(CompletionCandidate candidate) =>
+		candidate.Construction is not null || IsFunction(candidate);
 	
 	private static bool IsFunction(CompletionCandidate candidate) =>
 		candidate is { Function: not null, Symbol: FunctionSymbol or MethodSymbol };
@@ -403,10 +433,9 @@ public static partial class Completion
 	private static bool StartsOperand(string text, int offset) =>
 		offset < text.Length && (IsNameCharacter(text[offset]) || text[offset] is '(' or '"' or '\'');
 	
-	private static JsonObject ToFunctionItem(CompletionProbe probe, string name, List<CompletionCandidate> overloads,
+	private static JsonObject ToCallItem(CompletionProbe probe, string name, List<CompletionCandidate> overloads,
 		bool insertsCall)
 	{
-		var functions = overloads.Select(static overload => overload.Function!.Value).ToList();
 		var detail = SymbolDescriber.Describe(overloads[0]);
 		var labelDetails = new JsonObject { ["detail"] = SymbolDescriber.DescribeTail(overloads[0]) };
 		if (overloads.Count > 1)
@@ -425,23 +454,21 @@ public static partial class Completion
 		var item = new JsonObject
 		{
 			["label"] = name,
-			["kind"] = (int)(overloads.Any(static overload => overload.Symbol is MethodSymbol)
-				? ItemKind.Method
-				: ItemKind.Function),
+			["kind"] = (int)KindOf(overloads),
 			["detail"] = detail,
 			["labelDetails"] = labelDetails,
 			["documentation"] = ToMarkdown(documentation),
 			["sortText"] = $"{overloads.Min(overload => RankOf(probe, overload))}{name}"
 		};
 		
-		if (!insertsCall || probe.ExpectedType is FunctionType)
+		if (!insertsCall || probe.ExpectedType is FunctionType && IsFunction(overloads[0]))
 		{
 			item["insertText"] = name;
 			item["insertTextFormat"] = PlainText;
 			return item;
 		}
 		
-		var counts = functions.Select(static function => SymbolDescriber.GetCallParameters(function).Count())
+		var counts = overloads.Select(static overload => SymbolDescriber.DescribeCall(overload).Parameters.Length)
 			.ToOrderedSet();
 		
 		item["insertText"] = counts switch
@@ -453,6 +480,14 @@ public static partial class Completion
 		
 		item["insertTextFormat"] = Snippet;
 		return item;
+	}
+	
+	private static ItemKind KindOf(List<CompletionCandidate> overloads)
+	{
+		if (overloads[0].Construction is not null)
+			return ItemKind.Constructor;
+		
+		return overloads.Any(static overload => overload.Symbol is MethodSymbol) ? ItemKind.Method : ItemKind.Function;
 	}
 	
 	private static int RankOf(CompletionProbe probe, CompletionCandidate candidate)

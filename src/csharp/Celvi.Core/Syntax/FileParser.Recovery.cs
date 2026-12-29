@@ -357,6 +357,12 @@ public sealed partial class FileParser
 			return result;
 		}
 		
+		if (first?.IsAtLineEnd == true)
+		{
+			index = end;
+			return result;
+		}
+		
 		if (trails)
 		{
 			var rest = SaveState(end);
@@ -377,9 +383,6 @@ public sealed partial class FileParser
 		foreach (var i in candidates)
 		{
 			if (i <= start || AtEnd(i + 1) || !IsOnSameLine(i) || !IsOnSameLine(i + 1) || !IsDeletable(Tokens[i]))
-				continue;
-			
-			if (first?.IsAtLineEnd == true && Tokens[i].Type is TokenType.OpOpenParen or TokenType.OpOpenBracket)
 				continue;
 			
 			RestoreState(state, end);

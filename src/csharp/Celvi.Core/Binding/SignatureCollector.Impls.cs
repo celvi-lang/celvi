@@ -354,6 +354,10 @@ public sealed partial class SignatureCollector
 			         family.FirstOrDefault(member =>
 				         OmitsDerived(TypeOverloads.GetParameters(member), arguments.Count));
 		
+		if (symbol is NamedTypeSymbol named && Containment?.IsUnfinished(named) == true &&
+		    !CanTake(named.TypeParameters, arguments.Count))
+			return NativeSymbols.Invalid;
+		
 		if (symbol is not NamedTypeSymbol { IsGenericDefinition: true } definition)
 		{
 			Diagnostics.Add(new(DiagnosticSeverity.Error, entry.Identifier.SourceLocation, symbol is null
@@ -366,8 +370,7 @@ public sealed partial class SignatureCollector
 			return NativeSymbols.Invalid;
 		}
 		
-		if (definition.TypeParameters.Length != arguments.Count &&
-		    !OmitsDerived(definition.TypeParameters, arguments.Count))
+		if (!CanTake(definition.TypeParameters, arguments.Count))
 		{
 			Diagnostics.Add(ResolutionContext.ReportGenericArgumentCount(entry.Identifier.SourceLocation,
 				definition.Name, definition.TypeParameters.Length));
@@ -462,6 +465,9 @@ public sealed partial class SignatureCollector
 			
 			case NamedTypeSymbol named when OmitsDerived(named.TypeParameters, impl.TargetArguments.Length):
 				return named;
+			
+			case NamedTypeSymbol named when Containment?.IsUnfinished(named) == true:
+				return null;
 			
 			case NamedTypeSymbol named:
 				Diagnostics.Add(ResolutionContext.ReportGenericArgumentCount(location, named.Name,

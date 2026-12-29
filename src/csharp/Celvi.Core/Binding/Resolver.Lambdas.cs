@@ -174,6 +174,9 @@ public sealed partial class Resolver
 		if (CurrentTargetType is { } target &&
 		    ResolveCallable([callable], args).HasResult)
 		{
+			if (TypePool.ContainsInvalid(target))
+				return true;
+			
 			Diagnostics.Error(node.SourceLocation,
 				HoldsDistinctClosures([callable.ReturnType, target])
 					? "Cannot convert between different lambdas"

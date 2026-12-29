@@ -112,9 +112,6 @@ public sealed partial class FileParser
 	
 	private bool EndsDeclaration(int index) => !IsOnSameLine(index) || Peek(index, TokenType.OpCloseBrace);
 	
-	private bool EndsParameters(int index) =>
-		AtEnd(index) || Peek(index, TokenType.OpCloseBrace) || StartsDeclarationOnLine(index);
-	
 	private int SkipExpressionBody(int start)
 	{
 		var braces = 0;
@@ -175,7 +172,7 @@ public sealed partial class FileParser
 		if (MatchOnLine(ref index, TokenType.OpEqual))
 		{
 			if (StartsValue(index))
-				initializer = ParseExpression(ref index);
+				initializer = ParseInitializer(ref index);
 			else
 				ReportExpected(index - 1, "an expression");
 		}
@@ -194,6 +191,21 @@ public sealed partial class FileParser
 			IsExternal = isExternal,
 			ExternalName = externalName
 		};
+	}
+	
+	private IExpressionNode? ParseInitializer(ref int index)
+	{
+		var start = index;
+		try
+		{
+			return ParseExpression(ref index);
+		}
+		catch (ParseException e)
+		{
+			AddParseError(e);
+			index = SkipExpressionBody(start);
+			return null;
+		}
 	}
 	
 	private ITypeNode ParseValueType(ref int index)
@@ -429,6 +441,7 @@ public sealed partial class FileParser
 		if (!Peek(index, TokenType.OpArrow) && !Peek(index, TokenType.OpFatArrow))
 			SkipStray(ref index, TokenType.OpOpenParen);
 		
+		_spliceGroups.Clear();
 		var start = index;
 		var parameters = ParseParameters(ref index, allowVariadic, allowReceiver, out var isVariadic, out var receiver);
 		ReportEmptyParentheses(start, index);
@@ -451,7 +464,6 @@ public sealed partial class FileParser
 	private List<ParameterNode> ParseParameterList(ref int index, bool allowVariadic, out bool isVariadic)
 	{
 		isVariadic = false;
-		_spliceGroups.Clear();
 		var result = new List<ParameterNode>();
 		do
 		{
@@ -468,13 +480,14 @@ public sealed partial class FileParser
 			if (StartsMemberDeclaration(index) || EndsParameterLine(index))
 				break;
 			
+			var start = index;
 			var errors = Diagnostics.ErrorCount;
 			if (StartsSplice(index))
 				ParseSplice(ref index, result);
 			else if (ParseParameter(ref index) is { } parameter)
 				result.Add(parameter);
 			
-			SkipBrokenParameter(ref index, errors);
+			SkipBrokenEntry(ref index, start, errors, TokenType.OpCloseParen);
 		} while (MatchSeparator(ref index, TokenType.OpCloseParen));
 		
 		return result;
@@ -576,19 +589,31 @@ public sealed partial class FileParser
 		}
 	}
 	
-	private void SkipBrokenParameter(ref int index, int errors)
+	private void SkipBrokenEntry(ref int index, int start, int errors, TokenType close)
 	{
 		if (Diagnostics.ErrorCount == errors)
 			return;
 		
 		var depth = 0;
+		for (var i = start; i < index; i++)
+		{
+			if (Peek(i, TokenType.OpOpenParen) || Peek(i, TokenType.OpOpenBracket))
+				depth++;
+			else if (Peek(i, TokenType.OpCloseParen) || Peek(i, TokenType.OpCloseBracket))
+				depth--;
+		}
+		
+		index = FindEntryEnd(index, depth, close) ?? FindEntryEnd(index, 0, close) ?? index;
+	}
+	
+	private int? FindEntryEnd(int index, int depth, TokenType close)
+	{
 		for (var i = index; !AtEnd(i) && (i == index || !StartsDeclarationOnLine(i)); i++)
 		{
 			switch (Tokens[i].Type)
 			{
-				case TokenType.OpComma or TokenType.OpCloseParen when depth == 0:
-					index = i;
-					return;
+				case var type when depth == 0 && (type == TokenType.OpComma || type == close):
+					return i;
 				
 				case TokenType.OpOpenParen or TokenType.OpOpenBracket:
 					depth++;
@@ -599,9 +624,11 @@ public sealed partial class FileParser
 					break;
 				
 				case TokenType.OpOpenBrace or TokenType.OpCloseBrace or TokenType.OpFatArrow when depth == 0:
-					return;
+					return null;
 			}
 		}
+		
+		return null;
 	}
 	
 	private ITypeNode ParseRecoveredType(ref int index)

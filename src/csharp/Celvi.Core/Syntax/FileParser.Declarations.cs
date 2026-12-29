@@ -12,12 +12,10 @@ public sealed partial class FileParser
 		var declarationStart = index;
 		var openBracket = Tokens[index];
 		var typeParameters = ParseTypeParameters(ref index, true, out var isPartial);
-		if (typeParameters is null || isPartial)
+		if (isPartial)
 		{
-			if (typeParameters is not null)
-				KeepIncompleteHeader(openBracket, typeParameters);
-			
-			if (typeParameters is null || !Peek(index, TokenType.OpOpenBracket))
+			KeepIncompleteHeader(openBracket, typeParameters);
+			if (!Peek(index, TokenType.OpOpenBracket))
 				ResyncTopLevel(ref index, insideBlock);
 			
 			return true;
@@ -79,13 +77,11 @@ public sealed partial class FileParser
 		var target = ParseImplTarget(ref index, identifier);
 		SkipStray(ref index, TokenType.OpOpenBracket);
 		var typeParameters = ParseTypeParameters(ref index, false, out var isPartial);
-		if (typeParameters is null || isPartial)
+		if (isPartial)
 		{
 			_droppedNames.Add(identifier);
-			if (typeParameters is not null)
-				KeepIncompleteHeader(identifier, typeParameters);
-			
-			if (typeParameters is null || !Peek(index, TokenType.OpOpenBracket))
+			KeepIncompleteHeader(identifier, typeParameters);
+			if (!Peek(index, TokenType.OpOpenBracket))
 				ResyncTopLevel(ref index, insideBlock);
 			
 			return true;
