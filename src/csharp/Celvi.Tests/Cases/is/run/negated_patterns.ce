@@ -145,6 +145,27 @@ isMarked[T]: fun -> i32
 	ret 1
 }
 
+countTightNegations: fun -> i32
+{
+	var count = 0
+	for a in [true, false]
+	{
+		for b in [true, false]
+		{
+			for c in [true, false]
+			{
+				if (a is !b | c) == (a == ((!b) | c)) && (a is !b & c) == (a == ((!b) & c))
+					count += 1
+				
+				if (a is !(b | c)) == (a != (b | c)) && (a is !b) == (a != b)
+					count += 1
+			}
+		}
+	}
+	
+	ret count
+}
+
 limit: const bool = Color.red is !blue
 other: const bool = 5 is !1..10
 
@@ -166,6 +187,7 @@ main: fun
 	printf("%d %d\n", isMarked[Tagged](), isMarked[Dog]())
 	printf("%d %d\n", i32(limit), i32(other))
 	
+	printf("%d\n", countTightNegations())
 	for isOn in [true, false]
 		printf("%d %d %d\n", i32(isOn is !true), i32(isOn is !!true), i32((isOn is !true) == false))
 }

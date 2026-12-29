@@ -365,14 +365,23 @@ public sealed class ExpressionParser(ImmutableArray<Token> tokens, List<Token>? 
 	
 	private IExpressionNode ParsePatternTest(ref int index, IExpressionNode value)
 	{
-		var isNegated = MatchNegation(ref index, out var bang, "a pattern");
-		if (isNegated && Match(ref index, out var relation, _relationalPatternOps))
+		if (!StartsNegatedPattern(index) || !MatchNegation(ref index, out var bang, "a pattern"))
+			return ParsePlainPatternTest(ref index, value);
+		
+		if (Match(ref index, out var relation, _relationalPatternOps))
 			throw new ParseException(new Diagnostic(DiagnosticSeverity.Error, bang.SourceLocation,
 				$"Cannot use '!' before '{relation.Text}'"));
 		
+		return Negate(bang, ParsePlainPatternTest(ref index, value));
+	}
+	
+	private bool StartsNegatedPattern(int index) =>
+		Peek(index, TokenType.OpBang) && TryParse(index, ParseBitwiseOr, out _) is not BinaryOpExpressionNode;
+	
+	private IsExpressionNode ParsePlainPatternTest(ref int index, IExpressionNode value)
+	{
 		var pattern = ParsePattern(ref index);
-		var test = new IsExpressionNode(value, pattern, Span(Extent(value), pattern.SourceLocation));
-		return isNegated ? Negate(bang, test) : test;
+		return new IsExpressionNode(value, pattern, Span(Extent(value), pattern.SourceLocation));
 	}
 	
 	private IExpressionNode ParseConstraintTest(ref int index, IExpressionNode subject, ConstraintListParser parseList)

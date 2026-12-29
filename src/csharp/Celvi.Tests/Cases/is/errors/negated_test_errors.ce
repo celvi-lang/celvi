@@ -67,4 +67,6 @@ notAType: fun(value: i32) -> i32
 	ret 0
 }
 
+isOther: fun(n: i32) -> bool => n is !2 | 4
+
 main: fun -> i32 => 0

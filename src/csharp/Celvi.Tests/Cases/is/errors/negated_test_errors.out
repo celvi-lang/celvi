@@ -43,4 +43,9 @@ Error at negated_test_errors.ce:64:6
 64 │     if (value): !copy + Show
              ╘═══╛ 'value' isn't a type description
 
+Error at negated_test_errors.ce:70:38
+69 │ 
+70 │ isOther: fun(n: i32) -> bool => n is !2 | 4
+                                          ╘╛ Operator '!' cannot be applied to 'integer literal'
+
 [compilation failed]
