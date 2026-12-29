@@ -1,0 +1,20 @@
+﻿mod std.extensions
+
+use std.Result
+use std.fmt.[Display, Formatter]
+use std.io.IoError
+
+[T: enum]: impl Display
+{
+	display: fun(self, out: ptr[Formatter]) -> Result[IoError]
+	{
+		// TODO some kind of compile-time table
+		for case in typeOf(T).cases
+		{
+			if self == case.value
+				ret out.write(case.name)
+		}
+		
+		ret i128(self).display(out)
+	}
+}
