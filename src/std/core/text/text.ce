@@ -24,6 +24,13 @@ Text[E: Encoding[T]]: pub rec
 	/// Converts to a @[View] of the code units.
 	as: op(self) -> View[T] => View[T](self.data, self.length)
 	
+	/// Creates a view of the text from @[start] to @[end].
+	/// @start The index of the first code unit.
+	/// @end The index after the last code unit.
+	/// @panic If @[start] is greater than @[end] or @[end] is greater than @[length].
+	slice: fun(self, start: usize, end: usize) -> Text[E] =>
+		Text[E](View[T](self.data, self.length).slice(start, end))
+	
 	/// Reads the characters of the text in a @[$for] loop. Gives U+FFFD for each malformed sequence.
 	chars: fun(self) -> CharCursor[E] => CharCursor[E](View[T](self.data, self.length))
 }
@@ -57,4 +64,15 @@ Text[Utf8]: impl
 {
 	/// Converts to a @[str] of the same bytes.
 	as: op(self) -> str => str(self.data, self.length)
+}
+
+Text[Utf8]: impl Eq[str]
+{
+	==: op(left: Text[Utf8], right: str) -> bool
+	{
+		val text: str = left
+		ret text == right
+	}
+	
+	!=: op(left: Text[Utf8], right: str) -> bool => !(left == right)
 }

@@ -2,7 +2,6 @@
 
 use std.[Hash, HashBuilder, Span, View]
 use std.cmp.Eq
-use std.fmt.Display
 use std.mem.[Alloc, Layout]
 
 /// An immutable string. Owns and releases its memory on drop.
@@ -66,6 +65,12 @@ String[E: Encoding[T: copy + Eq + default] = Utf8]: pub own rec
 	as: op(self) -> Text[E] => Text[E](View[T](self.data, self.length))
 	/// Converts to a @[View] of the string's code units. Only valid until the string is dropped.
 	as: op(self) -> View[T] => View[T](self.data, self.length)
+	
+	/// Creates a view of the text from @[start] to @[end]. Only valid until the string is dropped.
+	/// @start The index of the first code unit.
+	/// @end The index after the last code unit.
+	/// @panic If @[start] is greater than @[end] or @[end] is greater than @[length].
+	slice: fun(self, start: usize, end: usize) -> Text[E] => Text[E](self).slice(start, end)
 	
 	/// Reads the characters of the string in a @[$for] loop.
 	chars: fun(self) -> CharCursor[E] => CharCursor[E](View[T](self.data, self.length))
