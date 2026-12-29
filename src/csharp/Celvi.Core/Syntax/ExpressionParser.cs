@@ -41,7 +41,8 @@ public sealed class ExpressionParser(ImmutableArray<Token> tokens, List<Token>? 
 		TokenType.KeywordDefault,
 		TokenType.KeywordDrop,
 		TokenType.KeywordFun,
-		TokenType.KeywordDyn
+		TokenType.KeywordDyn,
+		TokenType.OpBang
 	];
 	
 	private static readonly HashSet<TokenType> _jumpKeywords =
@@ -196,7 +197,7 @@ public sealed class ExpressionParser(ImmutableArray<Token> tokens, List<Token>? 
 		return bracketDepth > 0 ? StartsMemberDeclaration(next) : Tokens[next - 1].Line != Tokens[next].Line;
 	}
 	
-	public delegate TypeParameterNode ConstraintListParser(ref int index, Token colon);
+	public delegate TypeParameterNode ConstraintListParser(ref int index, Token colon, bool isNegated);
 	
 	public BlockParser? ParseBlock { get; init; }
 	public ConstraintListParser? ParseConstraintList { get; init; }
@@ -359,17 +360,58 @@ public sealed class ExpressionParser(ImmutableArray<Token> tokens, List<Token>? 
 				new(source, new TextRange(range.End, range.End)), "Expected a constraint"));
 		}
 		
-		var colon = Tokens[index++];
-		var constraints = ParseConstraintList(ref index, colon);
-		return new ConstraintTestExpressionNode(node, constraints,
-			Span(Extent(node), Tokens[index - 1].SourceLocation));
+		return ParseConstraintTest(ref index, node, ParseConstraintList);
 	}
 	
-	private IsExpressionNode ParsePatternTest(ref int index, IExpressionNode value)
+	private IExpressionNode ParsePatternTest(ref int index, IExpressionNode value)
 	{
+		var isNegated = MatchNegation(ref index, out var bang, "a pattern");
+		if (isNegated && Match(ref index, out var relation, _relationalPatternOps))
+			throw new ParseException(new Diagnostic(DiagnosticSeverity.Error, bang.SourceLocation,
+				$"Cannot use '!' before '{relation.Text}'"));
+		
 		var pattern = ParsePattern(ref index);
-		return new IsExpressionNode(value, pattern, Span(Extent(value), pattern.SourceLocation));
+		var test = new IsExpressionNode(value, pattern, Span(Extent(value), pattern.SourceLocation));
+		return isNegated ? Negate(bang, test) : test;
 	}
+	
+	private IExpressionNode ParseConstraintTest(ref int index, IExpressionNode subject, ConstraintListParser parseList)
+	{
+		var colon = Tokens[index++];
+		var test = ParseConstraintPart(ref index, subject, colon, parseList);
+		while (!IsNextNewline(index) && Match(ref index, out var plus, TokenType.OpPlus))
+		{
+			var and = new Token(TokenType.OpAmpersandAmpersand, plus.SourceLocation, "&&");
+			var next = ParseConstraintPart(ref index, subject, colon, parseList);
+			test = Binary(test, and, next);
+		}
+		
+		return test;
+	}
+	
+	private IExpressionNode ParseConstraintPart(ref int index, IExpressionNode subject, Token colon,
+		ConstraintListParser parseList)
+	{
+		var isNegated = MatchNegation(ref index, out var bang, "a constraint");
+		var constraints = parseList(ref index, colon, isNegated);
+		var location = Span(Extent(subject), Tokens[index - 1].SourceLocation);
+		var test = new ConstraintTestExpressionNode(subject, constraints, location);
+		return isNegated ? Negate(bang, test) : test;
+	}
+	
+	private bool MatchNegation(ref int index, out Token bang, string expected)
+	{
+		if (!Match(ref index, out bang, TokenType.OpBang))
+			return false;
+		
+		if (AtEnd(index) || IsNextNewline(index))
+			throw Expected(index - 1, expected);
+		
+		return true;
+	}
+	
+	private static UnaryOpExpressionNode Negate(Token bang, IExpressionNode test) =>
+		new(bang, test, test.SourceLocation);
 	
 	public delegate bool? ConditionParser(ref int index);
 	

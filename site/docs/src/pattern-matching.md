@@ -1012,6 +1012,39 @@ Symbol 'm' not found in this scope
 Symbol 'm' not found in this scope
 ```
 
+`value is !pattern` tests that the pattern doesn't fit. When the body of such an `if` leaves the function or the loop, the bindings can be used in the lines after it:
+
+```celvi
+~ mod example
+~
+~ use std.io.printLine
+~
+Effect: enum
+{
+	none
+	hit(amount: i32)
+}
+
+getDamage: fun(effect: Effect) -> i32
+{
+	if effect is !hit(val amount) || amount < 0
+		ret 0
+
+	ret amount * 2
+}
+
+main: fun
+{
+	printLine("{getDamage(Effect.hit(9))} {getDamage(Effect.hit(-4))} {getDamage(Effect.none)}")
+}
+```
+
+```output
+18 0 0
+```
+
+After `||`, `amount` is known because the first test failed, so the value is a `hit`.
+
 ## Guards
 
 An arm can add a condition with `if` after its pattern. The arm runs only when the pattern fits and the condition is true; otherwise the next arms are tried. The condition can use the pattern's bindings:

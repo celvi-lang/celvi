@@ -54,7 +54,7 @@ Path: pub rec
 			if prefix.kind is disk
 				ret self.length > 2 && isSeparator(self.data[2])
 			
-			ret !(prefix.kind is noPrefix)
+			ret prefix.kind is !noPrefix
 		}
 		else
 		{
@@ -72,7 +72,7 @@ Path: pub rec
 		var parts = self.components
 		while parts.next() is some(val found)
 		{
-			if !(found.component is prefix(_) || found.component is root)
+			if found.component is !prefix(_) && found.component is !root
 				parentEnd = end
 			
 			end = found.end
@@ -247,7 +247,7 @@ Prefix: mod rec
 	kind: mod PrefixKind
 	length: mod usize
 	
-	hasImplicitRoot: get(self) -> bool => !(self.kind is noPrefix || self.kind is disk)
+	hasImplicitRoot: get(self) -> bool => self.kind is !noPrefix && self.kind is !disk
 	
 	isVerbatim: get(self) -> bool => self.kind is verbatim || self.kind is verbatimUnc || self.kind is verbatimDisk
 	

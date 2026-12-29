@@ -149,7 +149,7 @@ HashSet[T: Hash + Eq]: pub own rec
 	{
 		val mask = self.capacity - 1
 		var index = usize(self.hashOf(@value) & u64(mask))
-		while !(self.data[index] is empty)
+		while self.data[index] is !empty
 			index = (index + 1) & mask
 		
 		own self.data[index] = full(value)
@@ -230,7 +230,7 @@ HashSetCursor[T: Hash + Eq]: pub rec impl ElementCursor[T]
 	for: op(mut self) -> bool
 	{
 		self.position += 1
-		while self.position <= self.length && !(self.data[self.position - 1] is full(_))
+		while self.position <= self.length && self.data[self.position - 1] is !full(_)
 			self.position += 1
 		
 		ret self.position <= self.length

@@ -66,4 +66,4 @@ programDirectories: pvt fun -> List[PathBuffer]
 }
 
 // Following links fails for programs from the Microsoft Store
-isFile: pvt fun(path: Path) -> bool => metadata(path, false) is ok(val found) && !(found.kind is directory)
+isFile: pvt fun(path: Path) -> bool => metadata(path, false) is ok(val found) && found.kind is !directory

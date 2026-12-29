@@ -1,0 +1,46 @@
+Error at negated_test_errors.ce:17:7
+16 │ if shape is !circle(val r)
+17 │     ret r
+             ^ Symbol 'r' not found in this scope
+
+Error at negated_test_errors.ce:28:14
+27 │ 
+28 │ ret total + r
+                 ^ Symbol 'r' not found in this scope
+
+Error at negated_test_errors.ce:31:69
+30 │ 
+31 │ useOnRight: fun(shape: Shape) -> bool => shape is !circle(val r) && r > 3
+                                                                         ^ Symbol 'r' not found in this scope
+
+Error at negated_test_errors.ce:33:48
+32 │ 
+33 │ noCase: fun(shape: Shape) -> bool => shape is !square
+                                                    ╘════╛ 'Shape' has no case 'square'
+
+Error at negated_test_errors.ce:38:13
+37 │ if T: !Show
+38 │     ret value.show()
+                   ╘══╛ Type 'T' has no member 'show'
+
+Error at negated_test_errors.ce:48:12
+47 │ 
+48 │ ret value.show()
+               ╘══╛ Type 'T' has no member 'show'
+
+Error at negated_test_errors.ce:53:9
+52 │ {
+53 │     if T: !trait
+                ╘═══╛ Cannot test 'trait'
+
+Error at negated_test_errors.ce:56:9
+55 │ 
+56 │ if T: !Missing
+            ╘═════╛ Trait 'Missing' not found in this scope
+
+Error at negated_test_errors.ce:64:6
+63 │ {
+64 │     if (value): !copy + Show
+             ╘═══╛ 'value' isn't a type description
+
+[compilation failed]

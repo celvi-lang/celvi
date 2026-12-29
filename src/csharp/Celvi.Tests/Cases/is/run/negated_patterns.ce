@@ -1,0 +1,171 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+Shape: enum
+{
+	empty
+	circle(radius: i32)
+}
+
+Name: own rec
+{
+	id: i32
+	
+	drop: op => printf("drop %d\n", self.id)
+}
+
+Holder: own enum
+{
+	none
+	named(name: Name)
+}
+
+Animal: trait
+{
+	legs: fun(self) -> i32
+}
+
+Dog: rec
+{
+	age: i32
+}
+
+Dog: impl Animal
+{
+	legs: fun(self) -> i32 => 4
+}
+
+Bird: rec
+{
+	age: i32
+}
+
+Bird: impl Animal
+{
+	legs: fun(self) -> i32 => 2
+}
+
+Color: enum
+{
+	red
+	green
+	blue
+}
+
+Marked: rec
+
+#Marked
+Tagged: rec
+{
+	value: i32
+}
+
+double: fun(shape: Shape) -> i32
+{
+	if shape is !circle(val r)
+		ret 0
+	
+	ret r * 2
+}
+
+doubleSmall: fun(shape: Shape) -> i32
+{
+	if shape is !circle(val r) || r > 50
+		ret 0
+	
+	ret r * 2
+}
+
+flip: fun(shape: Shape) -> i32
+{
+	if shape is !circle(val r)
+		ret -1
+	else
+		ret r
+}
+
+take: fun(holder: Holder) -> i32
+{
+	if holder is !named(val name)
+		ret 0
+	
+	printf("got %d\n", name.id)
+	ret name.id
+}
+
+sum: fun(shapes: array[Shape, 3]) -> i32
+{
+	var total = 0
+	for shape in shapes
+	{
+		if shape is !circle(1..100 val r)
+			cont
+		
+		total += r
+	}
+	
+	ret total
+}
+
+countUntilEmpty: fun(shapes: array[Shape, 3]) -> i32
+{
+	var index: usize = 0
+	while index < 3 && shapes[index] is !empty
+		index += 1
+	
+	ret i32(index)
+}
+
+getAge: fun(animal: dyn[Animal]) -> i32
+{
+	if *animal is !Dog dog
+		ret animal.legs()
+	
+	ret dog.age
+}
+
+isOther: fun(c: char) -> bool => c is !'a'..='z' && c is !'_'
+
+describe: fun(color: Color, isBright: bool) -> i32 => match color
+{
+	red if isBright is !false => 1
+	red => 2
+	else => 3
+}
+
+isMarked[T]: fun -> i32
+{
+	if T is !#Marked
+		ret 0
+	
+	ret 1
+}
+
+limit: const bool = Color.red is !blue
+other: const bool = 5 is !1..10
+
+main: fun
+{
+	printf("%d %d\n", double(Shape.circle(5)), double(Shape.empty))
+	printf("%d %d %d\n", doubleSmall(Shape.circle(5)), doubleSmall(Shape.circle(51)), doubleSmall(Shape.empty))
+	printf("%d %d\n", flip(Shape.circle(7)), flip(Shape.empty))
+	printf("%d\n", take(Holder.named(Name(4))))
+	printf("%d\n", take(Holder.none))
+	printf("%d\n", sum([Shape.circle(1), Shape.empty, Shape.circle(200)]))
+	printf("%d\n", countUntilEmpty([Shape.circle(1), Shape.circle(2), Shape.empty]))
+	
+	val dog = Dog(3)
+	val bird = Bird(9)
+	printf("%d %d\n", getAge(@dog), getAge(@bird))
+	printf("%d %d %d\n", i32(isOther('b')), i32(isOther('_')), i32(isOther('B')))
+	printf("%d %d %d\n", describe(Color.red, true), describe(Color.red, false), describe(Color.blue, true))
+	printf("%d %d\n", isMarked[Tagged](), isMarked[Dog]())
+	printf("%d %d\n", i32(limit), i32(other))
+	
+	for isOn in [true, false]
+		printf("%d %d %d\n", i32(isOn is !true), i32(isOn is !!true), i32((isOn is !true) == false))
+}

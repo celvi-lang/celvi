@@ -1,0 +1,48 @@
+mod test
+
+Shape: enum
+{
+	empty
+	circle(radius: i32)
+}
+
+compare: fun(n: i32) -> i32
+{
+	if n is !> 5
+		ret 1
+	
+	if n is !!= 5
+		ret 2
+	
+	if n is !
+		ret 3
+	
+	ret 0
+}
+
+inArm: fun(shape: Shape) -> i32 => match shape
+{
+	!circle(_) => 1
+	else => 0
+}
+
+inside: fun(shape: Shape) -> bool => shape is circle(!3)
+
+test[T]: fun -> i32
+{
+	if T: !
+		ret 1
+	
+	if T: !!copy
+		ret 2
+	
+	if T: copy + !
+		ret 3
+	
+	ret 0
+}
+
+required[T: !copy]: fun -> i32 => 0
+requiredLater[T: copy + !drop]: fun -> i32 => 0
+
+main: fun -> i32 => 0

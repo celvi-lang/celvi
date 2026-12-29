@@ -23,6 +23,7 @@ true false true true
 
 ```forms
 value is pattern
+value is !pattern
 
 match value
 {
@@ -65,6 +66,12 @@ Type(field: val name)
 Patterns appear after `is` and in the arms of a `match`, nowhere else. Several patterns separated by commas, and `if` guards, exist only in `match` arms. With `is`, `||` and `&&` combine tests instead.
 
 The input is evaluated once. A pattern's values are evaluated only when it is tried, from left to right. A `match` tries its arms from top to bottom.
+
+## Negated tests
+
+`value is !pattern` is `true` when the value does not fit the pattern. It means `!(value is pattern)`, and the `!` covers the whole pattern, such as the range in `c is !'a'..='z'`.
+
+`!` goes right after `is`, not into `match` arms or other patterns. It cannot come before `<`, `<=`, `>`, `>=`, or `!=`, which have opposites of their own.
 
 ## Values and ranges
 
@@ -199,7 +206,7 @@ The bindings of a `match` arm exist in its guard and its body.
 
 The bindings of an `is` exist where the test is known to have passed. That is on the right of `&&`, in the body of the `if` or `while` whose condition holds it, and in the `match` arm whose guard holds it. Such a guard cannot bind a name of the arm's pattern again.
 
-`!` turns this around. Where `!(x is Foo f)` is known to have failed, the test passed: in the `else` of its `if`, and on the right of a `||` that follows it. When the body of an `if` without an `else` always leaves, through `ret`, `break`, `cont` or a call that never returns, the rest of the block knows its condition failed. The bindings exist nowhere else.
+`!` turns this around. Where `x is !Foo f` is known to have failed, the value fits the pattern: in the `else` of its `if`, and on the right of a `||` that follows it. When the body of an `if` without an `else` always leaves, through `ret`, `break`, `cont` or a call that never returns, the rest of the block knows its condition failed. The bindings exist nowhere else.
 
 ```celvi
 ~ mod example
@@ -245,7 +252,7 @@ Shape: enum
 
 doubled: fun(shape: Shape) -> i32
 {
-	if !(shape is circle(val r))
+	if shape is !circle(val r)
 		ret 0
 
 	ret r * 2
@@ -285,6 +292,7 @@ main: fun
 | Cannot move values in arms with 'if' | A binding moves a part out in an arm with a guard. |
 | Symbol 'n' not found in this scope | A binding is used where its test is not known to have passed. |
 | Cannot use '_' as a value | `_` is a whole pattern instead of a part inside parentheses. |
+| Cannot use '!' before '>' | `is !` is followed by a comparison. |
 | Redundant 'y: _' | A record pattern gives a field `_`, which leaving the field out already means. This is a hint. |
 
 ## See also

@@ -1,0 +1,128 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+Show: trait
+{
+	show: fun(self) -> i32
+}
+
+Name: own rec
+{
+	id: i32
+	
+	drop: op => printf("drop %d\n", self.id)
+}
+
+Name: impl Show
+{
+	show: fun(self) -> i32 => self.id
+}
+
+i32: impl Show
+{
+	show: fun(self) -> i32 => self
+}
+
+Bare: rec
+{
+	value: i64
+}
+
+Secret: own rec
+{
+	id: i32
+	
+	drop: op => printf("gone %d\n", self.id)
+}
+
+Box[T]: rec
+{
+	item: T
+}
+
+Mixed: own rec
+{
+	count: i32
+	name: Name
+	size: i32
+}
+
+show[T]: fun(value: imm[T]) -> i32
+{
+	if T: !Show
+		ret -1
+	
+	ret value.show()
+}
+
+read[T]: fun(value: imm[T], other: T) -> T
+{
+	if T: !copy
+		ret other
+	
+	ret *value
+}
+
+kind[T]: fun -> i32
+{
+	if T: !copy + Show
+		ret 1
+	
+	if T: Show + !drop
+		ret 2
+	
+	if T: !Show + !drop
+		ret 3
+	
+	ret 4
+}
+
+showOwned[T]: fun(value: imm[T]) -> i32
+{
+	if T: !copy + Show
+		ret value.show()
+	
+	ret 0
+}
+
+getItem[T]: fun(value: imm[T]) -> i32
+{
+	if T: !Box[Q]
+		ret 0
+	
+	ret i32(sizeOf(Q))
+}
+
+copyFields[T]: fun(target: ptr[T], source: imm[T])
+{
+	for field in typeOf(T).fields
+	{
+		if !field.isWritable || field.type: !copy
+			cont
+		
+		field.of(*target) = field.of(*source)
+	}
+}
+
+main: fun
+{
+	val number = 5
+	val bare = Bare(6)
+	val name = Name(7)
+	printf("%d %d %d\n", show(@number), show(@bare), show(@name))
+	printf("%d\n", read(@number, 1))
+	printf("%d %d %d %d\n", kind[Name](), kind[i32](), kind[Bare](), kind[Secret]())
+	printf("%d %d\n", showOwned(@name), showOwned(@number))
+	
+	val box = Box[u8](1)
+	printf("%d %d\n", getItem(@box), getItem(@number))
+	
+	var target = Mixed(1, Name(20), 2)
+	val source = Mixed(3, Name(40), 4)
+	copyFields(@target, @source)
+	printf("%d %d %d\n", target.count, target.name.id, target.size)
+}

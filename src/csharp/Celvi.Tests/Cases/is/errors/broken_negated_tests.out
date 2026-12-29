@@ -1,0 +1,51 @@
+Error at broken_negated_tests.ce:11:10
+10 │ {
+11 │     if n is !> 5
+                 ^ Cannot use '!' before '>'
+
+Error at broken_negated_tests.ce:14:10
+13 │ 
+14 │ if n is !!= 5
+             ^ Cannot use '!' before '!='
+
+Error at broken_negated_tests.ce:17:10
+16 │ 
+17 │ if n is !
+             ^ Expected a pattern
+
+Error at broken_negated_tests.ce:25:3
+24 │ {
+25 │     !circle(_) => 1
+          ╘═══════╛ Cannot infer the type of 'circle'
+
+Error at broken_negated_tests.ce:29:54
+28 │ 
+29 │ inside: fun(shape: Shape) -> bool => shape is circle(!3)
+                                                          ╘╛ Operator '!' cannot be applied to 'integer literal'
+
+Error at broken_negated_tests.ce:33:8
+32 │ {
+33 │     if T: !
+               ^ Expected a constraint
+
+Error at broken_negated_tests.ce:36:9
+35 │ 
+36 │ if T: !!copy
+            ^ Expected a constraint
+
+Error at broken_negated_tests.ce:39:15
+38 │ 
+39 │ if T: copy + !
+                  ^ Expected a constraint
+
+Error at broken_negated_tests.ce:45:13
+44 │ 
+45 │ required[T: !copy]: fun -> i32 => 0
+                 ^ Expected a constraint
+
+Error at broken_negated_tests.ce:46:25
+45 │ required[T: !copy]: fun -> i32 => 0
+46 │ requiredLater[T: copy + !drop]: fun -> i32 => 0
+                             ^ Expected a constraint
+
+[compilation failed]

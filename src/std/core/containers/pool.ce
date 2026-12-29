@@ -86,7 +86,7 @@ Pool[T]: pub own rec
 		}
 		
 		val index = self.firstFree
-		if !(self.slots.data[index] is free(val generation, val next))
+		if self.slots.data[index] is !free(val generation, val next)
 			panic "free slot list is broken"
 		
 		self.firstFree = next
@@ -164,7 +164,7 @@ PoolCursor[T]: pub rec impl ElementCursor[T]
 	for: op(mut self) -> bool
 	{
 		self.position += 1
-		while self.position <= self.length && !(self.data[self.position - 1] is live(_, _))
+		while self.position <= self.length && self.data[self.position - 1] is !live(_, _)
 			self.position += 1
 		
 		ret self.position <= self.length

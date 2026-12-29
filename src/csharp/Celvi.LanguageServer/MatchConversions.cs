@@ -403,7 +403,7 @@ public static class MatchConversions
 				TokenType.OpStarPercent => 6,
 			_ => 0
 		},
-		IsExpressionNode => 4,
+		IsExpressionNode or UnaryOpExpressionNode { Operand: IsExpressionNode } => 4,
 		LambdaExpressionNode => 0,
 		_ => 7
 	};

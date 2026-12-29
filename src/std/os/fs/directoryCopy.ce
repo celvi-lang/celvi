@@ -46,7 +46,7 @@ DirectoryCopy: pvt own rec
 	copyTree: fun(mut self, from: Path, to: Path) -> Result[IoError]
 	{
 		val source = metadata(from)?
-		if !(source.kind is directory)
+		if source.kind is !directory
 			ret err(IoError(notADirectory, 0))
 		
 		val created = nativeCreateDirectoryLike(to, source.attributes)
@@ -105,7 +105,7 @@ DirectoryCopy: pvt own rec
 		}
 		
 		val resolved = metadata(source)?
-		if !(resolved.kind is directory)
+		if resolved.kind is !directory
 			ret self.copyFile(source, target)
 		
 		if containsEntry(self.directories, resolved)
@@ -116,7 +116,7 @@ DirectoryCopy: pvt own rec
 	
 	clearTarget: pvt fun(self, target: Path) -> Result[IoError]
 	{
-		if self.replace && metadata(target, false) is ok(val existing) && !(existing.kind is directory)
+		if self.replace && metadata(target, false) is ok(val existing) && existing.kind is !directory
 			ret remove(target)
 		
 		ret ok

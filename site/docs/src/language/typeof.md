@@ -160,6 +160,8 @@ A field can't be moved out of a value, unless its type is known to copy.
 
 `Type: constraints` is a constant `bool`, true when the type meets the [constraints](constraints.md). They're written as after a type parameter's `:`, on the same line. The left side is a type, such as `T`, `Self`, `Player` or `Box[T]`, or the description of an item's type, such as `name.type`, but not `typeOf(T)`. Where a test on `name.type` is known to have passed, the field's type meets the constraints: `name.of(value)` is copied under `copy`, and a trait's members can be called on it. Where a test on `T` is known to have passed, `T` meets them: every value of type `T`, including those declared before the test, and every `T` written there.
 
+`!` before a constraint tests that the type does not meet it. It covers only that constraint, so `T: !copy + Display` is `true` for a type that cannot be copied and implements `Display`. The constraints of a type parameter cannot use it.
+
 A record or enum among the constraints holds when the type is that record or enum, with matching arguments, and where it holds, the type is that record or enum. In the brackets of a test, of constraints, a trait on a field's value or an attribute, a name that doesn't name anything else declares a type parameter, as in a bound. It takes the type found in that position, can take constraints, as in `Box[V: copy]`, and exists only where the test is known to have passed. A name that already names a type tests for that type, and `_` matches any argument, type or value, without naming it, with or without constraints. A declared name that's never used is a warning.
 
 ## Loops over cases

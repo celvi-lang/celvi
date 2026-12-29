@@ -59,7 +59,7 @@ createDirectories: pub fun(path: Path) -> Result[IoError]
 	if result is ok || isDirectoryAt(path)
 		ret ok
 	
-	if result is err(val error) && !(error.kind is notFound)
+	if result is err(val error) && error.kind is !notFound
 		ret result
 	
 	val above = path.parent.valueOr(Path(""))

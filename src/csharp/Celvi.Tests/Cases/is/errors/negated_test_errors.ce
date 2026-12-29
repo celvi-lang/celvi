@@ -1,0 +1,70 @@
+mod test
+
+Shape: enum
+{
+	empty
+	circle(radius: i32)
+}
+
+Show: trait
+{
+	show: fun(self) -> i32
+}
+
+useInside: fun(shape: Shape) -> i32
+{
+	if shape is !circle(val r)
+		ret r
+	
+	ret 0
+}
+
+useAfter: fun(shape: Shape) -> i32
+{
+	var total = 0
+	if shape is !circle(val r)
+		total = 1
+	
+	ret total + r
+}
+
+useOnRight: fun(shape: Shape) -> bool => shape is !circle(val r) && r > 3
+
+noCase: fun(shape: Shape) -> bool => shape is !square
+
+showInside[T]: fun(value: imm[T]) -> i32
+{
+	if T: !Show
+		ret value.show()
+	
+	ret 0
+}
+
+showAfter[T]: fun(value: imm[T]) -> i32
+{
+	if T: !copy + Show
+		ret 0
+	
+	ret value.show()
+}
+
+wrong[T]: fun -> i32
+{
+	if T: !trait
+		ret 1
+	
+	if T: !Missing
+		ret 2
+	
+	ret 0
+}
+
+notAType: fun(value: i32) -> i32
+{
+	if (value): !copy + Show
+		ret 1
+	
+	ret 0
+}
+
+main: fun -> i32 => 0

@@ -19,7 +19,7 @@ exchange: pvt const u32 = 2
 nativeMove: mod fun(from: Path, to: Path) -> Result[IoError]
 {
 	val result = renameWith(from, to, noReplace)
-	if !(result is err(val error))
+	if result is !err(val error)
 		ret ok
 	
 	if error.code == crossDevice
@@ -37,7 +37,7 @@ nativeMove: mod fun(from: Path, to: Path) -> Result[IoError]
 nativeMoveReplacing: mod fun(from: Path, to: Path) -> Result[IoError]
 {
 	val result = renameReplacing(from, to)
-	if !(result is err(val error))
+	if result is !err(val error)
 		ret ok
 	
 	if error.code == crossDevice
@@ -55,7 +55,7 @@ nativeMoveReplacing: mod fun(from: Path, to: Path) -> Result[IoError]
 moveByLinking: pvt fun(from: Path, to: Path) -> Result[IoError]
 {
 	val linked = nativeCreateHardLink(from, to)
-	if !(linked is err(val error))
+	if linked is !err(val error)
 		ret nativeRemove(from)
 	
 	if error.code == fileExists && isSameFile(from, to)
@@ -77,7 +77,7 @@ replaceWithDirectory: pvt fun(from: Path, to: Path) -> Result[IoError]
 {
 	// Leaves the replaced file at source
 	val result = renameWith(from, to, exchange)
-	if !(result is err(val error))
+	if result is !err(val error)
 		ret nativeRemove(from)
 	
 	if error.code != invalidArgument && error.code != notImplemented

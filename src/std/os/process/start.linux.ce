@@ -103,7 +103,7 @@ argumentList: pvt fun(command: imm[Command]) -> Result[CStrings, IoError]
 
 connectInput: pvt fun(actions: ptr[FileActions], mode: StreamMode) -> Result[Connection, IoError]
 {
-	if !(mode is pipe)
+	if mode is !pipe
 		ret connectDirectly(actions, mode, standardInput)
 	
 	val ends = createPipe()?
@@ -113,7 +113,7 @@ connectInput: pvt fun(actions: ptr[FileActions], mode: StreamMode) -> Result[Con
 
 connectOutput: pvt fun(actions: ptr[FileActions], mode: StreamMode, stream: i32) -> Result[Connection, IoError]
 {
-	if !(mode is pipe)
+	if mode is !pipe
 		ret connectDirectly(actions, mode, stream)
 	
 	val ends = createPipe()?

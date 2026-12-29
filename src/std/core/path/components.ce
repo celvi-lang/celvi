@@ -33,7 +33,7 @@ Components: pub rec impl ValueCursor[Component]
 	
 	for: op(mut self, item: ptr[Component]) -> bool
 	{
-		if !(self.next() is some(val found))
+		if self.next() is !some(val found)
 			ret false
 		
 		*item = found.component

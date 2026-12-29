@@ -127,7 +127,7 @@ startProgram: mod fun(command: imm[Command], modes: StreamModes) -> Result[Proce
 
 connectInput: pvt fun(mode: StreamMode) -> Result[Connection, IoError]
 {
-	if !(mode is pipe)
+	if mode is !pipe
 		ret connectDirectly(mode, standardInput)
 	
 	val ends = createPipe()?
@@ -137,7 +137,7 @@ connectInput: pvt fun(mode: StreamMode) -> Result[Connection, IoError]
 
 connectOutput: pvt fun(mode: StreamMode, stream: u32) -> Result[Connection, IoError]
 {
-	if !(mode is pipe)
+	if mode is !pipe
 		ret connectDirectly(mode, stream)
 	
 	val ends = createPipe()?

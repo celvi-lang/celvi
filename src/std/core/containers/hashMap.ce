@@ -159,7 +159,7 @@ HashMap[K: Hash + Eq, V]: pub own rec
 	{
 		val mask = self.capacity - 1
 		var index = usize(self.hashOf(@key) & u64(mask))
-		while !(self.data[index] is empty)
+		while self.data[index] is !empty
 			index = (index + 1) & mask
 		
 		own self.data[index] = full(key, value)
@@ -294,7 +294,7 @@ EditableKeyValue[K, V]: pub rec
 nextFull[K: Hash + Eq, V]: pvt fun(data: ptr[MapSlot[K, V]], length: usize, position: usize) -> usize
 {
 	var next = position + 1
-	while next <= length && !(data[next - 1] is full(_, _))
+	while next <= length && data[next - 1] is !full(_, _)
 		next += 1
 	
 	ret next

@@ -174,63 +174,84 @@ public sealed partial class FileParser
 	{
 		do
 		{
-			if (templates is not null && StartsTemplate(index))
-			{
-				if (ParseRequirementTemplate(ref index) is not { } template)
-					return false;
-				
-				templates.Add(template);
-			}
-			else if (constantTraits is not null && Match(ref index, TokenType.KeywordConst))
-			{
-				if (ParseConstraintType(ref index, declared) is not { } constant)
-					return false;
-				
-				traits.Add(constant);
-				constantTraits.Add(constant);
-			}
-			else if (Match(ref index, out var newKeyword, TokenType.KeywordNew))
-			{
-				if (ParseConstructorConstraint(ref index, newKeyword) is not { } constructor)
-					return false;
-				
-				constructors.Add(constructor);
-			}
-			else if (Match(ref index, out var enumKeyword, _constraintKeywords, TokenType.KeywordEnum))
-			{
-				keywords.Add(enumKeyword);
-				if (Peek(index, TokenType.OpOpenParen) && !ParseEnumTag(ref index, enumTags))
-					return false;
-			}
-			else if (!StartsExternalFunctionType(index) &&
-			         (Match(ref index, out var keyword, _constraintKeywords, _constraintTypes) ||
-			          Match(ref index, out keyword, TokenType.KeywordNull) ||
-			          Match(ref index, out keyword, TokenType.KeywordAtomic)))
-			{
-				keywords.Add(keyword);
-				if (keyword.Type == TokenType.KeywordDrop && Peek(index, TokenType.OpOpenParen) &&
-				    Peek(index + 1, TokenType.OpCloseParen))
-				{
-					index += 2;
-					ReportEmptyParentheses(index - 2, index);
-				}
-			}
-			else if (Peek(index, TokenType.KeywordDyn))
-			{
-				Report(Tokens[index], "Cannot use 'dyn' types as constraints");
-				return false;
-			}
-			else if (!Peek(index, TokenType.Identifier) && !Peek(index, TokenType.KeywordFun))
-			{
-				ReportExpected(index, "a constraint");
-				return Peek(index, TokenType.OpCloseBracket) || Peek(index, TokenType.OpComma);
-			}
-			else if (ParseConstraintType(ref index, declared) is { } trait)
-				traits.Add(trait);
-			else
+			if (!ParseConstraint(ref index, keywords, traits, constructors, enumTags, declared, constantTraits,
+				    templates))
 				return false;
 		} while (isOnOneLine ? MatchOnLine(ref index, TokenType.OpPlus) : Match(ref index, TokenType.OpPlus));
 		
+		return true;
+	}
+	
+	private bool ParseConstraint(ref int index, List<Token> keywords, List<ITypeNode> traits,
+		List<ConstructorConstraintNode> constructors, List<ITypeNode> enumTags, List<TypeParameterNode>? declared,
+		List<ITypeNode>? constantTraits, List<TemplateNode>? templates = null)
+	{
+		if (templates is not null && StartsTemplate(index))
+		{
+			if (ParseRequirementTemplate(ref index) is not { } template)
+				return false;
+			
+			templates.Add(template);
+			return true;
+		}
+		
+		if (constantTraits is not null && Match(ref index, TokenType.KeywordConst))
+		{
+			if (ParseConstraintType(ref index, declared) is not { } constant)
+				return false;
+			
+			traits.Add(constant);
+			constantTraits.Add(constant);
+			return true;
+		}
+		
+		if (Match(ref index, out var newKeyword, TokenType.KeywordNew))
+		{
+			if (ParseConstructorConstraint(ref index, newKeyword) is not { } constructor)
+				return false;
+			
+			constructors.Add(constructor);
+			return true;
+		}
+		
+		if (Match(ref index, out var enumKeyword, _constraintKeywords, TokenType.KeywordEnum))
+		{
+			keywords.Add(enumKeyword);
+			return !Peek(index, TokenType.OpOpenParen) || ParseEnumTag(ref index, enumTags);
+		}
+		
+		if (!StartsExternalFunctionType(index) &&
+		    (Match(ref index, out var keyword, _constraintKeywords, _constraintTypes) ||
+		     Match(ref index, out keyword, TokenType.KeywordNull) ||
+		     Match(ref index, out keyword, TokenType.KeywordAtomic)))
+		{
+			keywords.Add(keyword);
+			if (keyword.Type == TokenType.KeywordDrop && Peek(index, TokenType.OpOpenParen) &&
+			    Peek(index + 1, TokenType.OpCloseParen))
+			{
+				index += 2;
+				ReportEmptyParentheses(index - 2, index);
+			}
+			
+			return true;
+		}
+		
+		if (Peek(index, TokenType.KeywordDyn))
+		{
+			Report(Tokens[index], "Cannot use 'dyn' types as constraints");
+			return false;
+		}
+		
+		if (!Peek(index, TokenType.Identifier) && !Peek(index, TokenType.KeywordFun))
+		{
+			ReportExpected(index, "a constraint");
+			return Peek(index, TokenType.OpCloseBracket) || Peek(index, TokenType.OpComma);
+		}
+		
+		if (ParseConstraintType(ref index, declared) is not { } trait)
+			return false;
+		
+		traits.Add(trait);
 		return true;
 	}
 	
@@ -317,7 +338,7 @@ public sealed partial class FileParser
 		return null;
 	}
 	
-	private TypeParameterNode ParseConstraintTest(ref int index, Token colon)
+	private TypeParameterNode ParseConstraintTest(ref int index, Token colon, bool isNegated)
 	{
 		var keywords = new List<Token>();
 		var traits = new List<ITypeNode>();
@@ -326,19 +347,27 @@ public sealed partial class FileParser
 		var constantTraits = new List<ITypeNode>();
 		var declared = new List<TypeParameterNode>();
 		var reported = Diagnostics.Mark;
-		if (ParseConstraints(ref index, keywords, traits, constructors, enumTags, true, declared, constantTraits))
+		while (ParseConstraint(ref index, keywords, traits, constructors, enumTags, declared, constantTraits))
+		{
+			if (!isNegated && MatchNextConstraint(ref index))
+				continue;
+			
 			return new(colon, keywords, traits, constructors)
 			{
 				Declared = [..declared],
 				EnumTag = enumTags.FirstOrDefault(),
 				ConstantTraits = [..constantTraits]
 			};
+		}
 		
 		if (Diagnostics.Mark == reported)
 			ReportExpected(index, "a constraint");
 		
 		throw new ParseException(Diagnostics.AddedSince(reported).Last());
 	}
+	
+	private bool MatchNextConstraint(ref int index) =>
+		!Peek(index + 1, TokenType.OpBang) && MatchOnLine(ref index, TokenType.OpPlus);
 	
 	private TypeParameterNode ParseQuietDeclaredParameter(ref int index)
 	{

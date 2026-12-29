@@ -362,6 +362,47 @@ main: fun
 7 2
 ```
 
+`!` before a constraint tests that the type doesn't meet it. A function can use that to leave first, and `T` meets the constraint in the lines after it:
+
+```celvi
+~ mod example
+~
+~ use std.fmt.Display
+~ use std.io.printLine
+~
+Point: rec
+{
+	x: i32
+	y: i32
+}
+
+show[T]: fun(value: imm[T])
+{
+	if T: !Display
+	{
+		printLine("no text")
+		ret
+	}
+
+	printLine("{*value}")
+}
+
+main: fun
+{
+	val number = 7
+	val point = Point(1, 2)
+	show(@number)
+	show(@point)
+}
+```
+
+```output
+7
+no text
+```
+
+Each `!` covers one constraint, so `T: !copy + Display` holds for a type that can't be copied and has a `Display`.
+
 A record or enum can follow the colon too. `C: Box[V]` holds when `C` is some `Box`, and where it holds, `C` is that `Box`. In a test's brackets, a name that doesn't name anything else declares a type parameter, as it does in a [bound](language/type-parameters.md#parameters-declared-in-bounds), and takes the type found there. Here `V` is the type each `Box` holds:
 
 ```celvi
@@ -852,7 +893,7 @@ describe[E]: fun(value: E)
 {
 	for case in typeOf(E).cases
 	{
-		if !(value is case)
+		if value is !case
 			cont
 
 		printLine(case.name)
@@ -2727,7 +2768,7 @@ Describe: trait
 }
 
 for T in modOf(units).types
-	if T is #Named && !(T: Describe)
+	if T is #Named && T: !Describe
 		T: impl Describe
 		{
 			describe: fun(self) -> str => typeOf(T).name

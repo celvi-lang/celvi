@@ -65,7 +65,7 @@ PathBuffer: pub own rec
 		val current = View[u8](self.bytes)
 		val head = prefixOf(current)
 		val needsSeparator = current.length > 0 && !isSeparatorIn(current[current.length - 1], head.isVerbatim) &&
-			!(head.kind is disk && head.length == current.length)
+			(head.kind is !disk || head.length != current.length)
 		
 		// The other path can be in the old memory
 		var joined = List[u8](self.bytes.alloc)
