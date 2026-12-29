@@ -18,7 +18,7 @@ public sealed partial class FileParser
 		
 		if (MissesBody(index))
 		{
-			ReportMissing(index, "'{'");
+			ReportExpected(index, "'{'");
 			if (!IsOnSameLine(index))
 				return null;
 			
@@ -388,7 +388,7 @@ public sealed partial class FileParser
 		
 		if (MissesBody(index))
 		{
-			ReportMissing(index, "'{'");
+			ReportExpected(index, "'{'");
 			if (!IsOnSameLine(index))
 				return null;
 			
@@ -625,7 +625,7 @@ public sealed partial class FileParser
 		if (Tokens[index].IsDiscard ||
 		    !Match(ref index, out var name, TokenType.Identifier) && !MatchCaseName(ref index, out name))
 		{
-			ReportExpected(index, "a case name");
+			ReportExpectedHere(index, "a case name");
 			return null;
 		}
 		
@@ -717,7 +717,7 @@ public sealed partial class FileParser
 		{
 			if (EndsPayloadLine(index))
 			{
-				ReportExpected(index - 1, "')'", openParen);
+				ReportExpected(index, "')'", openParen);
 				return true;
 			}
 			
@@ -731,7 +731,7 @@ public sealed partial class FileParser
 			ITypeNode type;
 			if (!Match(ref index, TokenType.OpColon))
 			{
-				ReportMissing(index, "':' and a type");
+				ReportExpected(index, "':' and a type");
 				type = MissingType(index);
 			}
 			else
@@ -749,7 +749,7 @@ public sealed partial class FileParser
 		if (Match(ref index, TokenType.OpCloseParen))
 			return true;
 		
-		ReportExpected(StartsLine(index) ? index - 1 : index, "',' or ')'", openParen);
+		ReportExpected(index, "',' or ')'", openParen);
 		return EndsParameters(index) || StartsLine(index) && StartsEnumItem(index, false);
 	}
 	

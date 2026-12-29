@@ -234,14 +234,14 @@ public sealed class Server
 		if (await FindAsync(parameters, ct) is not var (hovered, file))
 			return null;
 		
-		var signature = $"```celvi\n{hovered.Description}\n```";
+		var signature = $"```celvi\n{hovered.Description.Text}\n```";
 		return new JsonObject
 		{
 			["contents"] = new JsonObject
 			{
 				["kind"] = hoversPlainText ? "plaintext" : "markdown",
 				["value"] = hoversPlainText
-					? hovered.Description
+					? hovered.Description.Text
 					: Describe(file.Documentation, hovered.Symbol) is { Length: > 0 } text
 						? $"{signature}\n\n---\n\n{text}"
 						: signature
@@ -267,7 +267,8 @@ public sealed class Server
 		if (await FindAsync(parameters, ct) is not var (reference, file))
 			return null;
 		
-		var description = SemanticTokens.EncodeDescription(reference, [file, .._workspace.GetCheckedModels(file.Path)]);
+		var models = await _workspace.GetCheckedModelsAsync(file.Path, ct);
+		var description = SemanticTokens.EncodeDescription(reference, [file, ..models]);
 		description["documentation"] = Describe(file.Documentation, reference.Symbol);
 		return description;
 	}

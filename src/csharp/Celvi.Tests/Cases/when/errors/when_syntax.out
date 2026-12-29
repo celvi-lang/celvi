@@ -9,15 +9,15 @@ Error at when_syntax.ce:4:12
 4 │ first: fun when
                ╘══╛ Expected a flag
 
-Error at when_syntax.ce:9:1
+Error at when_syntax.ce:8:24
+7 │ 
 8 │ second: fun when debug &&
-9 │ {
-    ^ Expected a flag
+                           ╘╛ Expected a flag
 
-Error at when_syntax.ce:13:2
+Error at when_syntax.ce:12:6
+11 │ 
 12 │ when windows
-13 │     broken: fun -> i32 => 1
-         ╘════╛ Expected '{'
+          ╘═════╛ Expected '{'
 
 Error at when_syntax.ce:15:6
 14 │ 
@@ -34,10 +34,10 @@ Error at when_syntax.ce:23:6
 23 │     val when = 1
              ╘══╛ 'when' is a keyword
 
-Error at when_syntax.ce:29:2
-28 │ when (debug
-29 │ {
-     ^ Expected ')'
-     | To match the '(' on line 28
+Error at when_syntax.ce:28:8
+27 │ {
+28 │     when (debug
+               ╘═══╛ Expected ')'
+                   | To match the '(' on line 28
 
 [compilation failed]

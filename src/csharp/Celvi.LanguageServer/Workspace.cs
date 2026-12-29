@@ -227,13 +227,12 @@ public sealed class Workspace(Func<JsonObject, Task> notify, string? standardLib
 		return null;
 	}
 	
-	public IReadOnlyList<FileModel> GetCheckedModels(string path)
-	{
-		lock (_lock)
-			return _results.Values.SelectMany(static result => result.Projects)
-				.Select(static project => project.Models)
-				.FirstOrDefault(models => ModelsOf(path, models).Any(), []);
-	}
+	public async Task<IReadOnlyList<FileModel>> GetCheckedModelsAsync(string path, CancellationToken ct) =>
+		(await WaitForAsync(path, _ => hasChecked
+			? _results.Values.SelectMany(static result => result.Projects)
+				.SelectMany(static project => project.Models)
+				.ToList()
+			: null, ct)).Result;
 	
 	public async Task<(IReadOnlyList<SymbolReference> References, FileNode? Syntax)> GetTokensAsync(string uri,
 		CancellationToken ct)

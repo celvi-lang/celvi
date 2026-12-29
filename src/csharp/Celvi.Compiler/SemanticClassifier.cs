@@ -86,8 +86,8 @@ public static class SemanticClassifier
 			.Concat(settings.Select(static setting =>
 				new ClassifiedToken(setting, SemanticKind.Property, SemanticModifiers.None, false))));
 	
-	public static (SemanticKind Kind, SemanticModifiers Modifiers)? Classify(SymbolReference reference) =>
-		reference.Symbol switch
+	public static (SemanticKind Kind, SemanticModifiers Modifiers)? Classify(Symbol symbol) =>
+		symbol switch
 		{
 			FunctionSymbol { Kind: FunctionKind.Free or FunctionKind.External } =>
 				(SemanticKind.Function, SemanticModifiers.None),
@@ -151,7 +151,7 @@ public static class SemanticClassifier
 			reference.Symbol is FunctionSymbol or MethodSymbol || IsKeywordOperator(reference.Symbol);
 		
 		if (!isDocumented && !isOperator && !IsName(text) && !NamesProjectEntry(reference, text) ||
-		    Classify(reference) is not var (kind, modifiers))
+		    Classify(reference.Symbol) is not var (kind, modifiers))
 			return null;
 		
 		if (isOperator)

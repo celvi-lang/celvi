@@ -129,6 +129,9 @@ public sealed partial class Resolver
 	
 	private static FunctionInfo? GetInfo(ICallable callable) => (callable as FunctionCallable)?.Info;
 	
+	private bool IsUnknown(ICallable callable) =>
+		callable.ParameterTypes.Any(IsInvalid) || GetInfo(callable) is { } info && IsUnfinished(info.Symbol);
+	
 	private static CallForm? GetForm(ICallable callable) => callable switch
 	{
 		FunctionCallable function => function.Form,

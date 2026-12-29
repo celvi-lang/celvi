@@ -367,6 +367,9 @@ public sealed partial class FileParser
 			if (i <= start || AtEnd(i + 1) || !IsOnSameLine(i) || !IsOnSameLine(i + 1) || !IsDeletable(Tokens[i]))
 				continue;
 			
+			if (first?.IsAtLineEnd == true && Tokens[i].Type is TokenType.OpOpenParen or TokenType.OpOpenBracket)
+				continue;
+			
 			RestoreState(state, end);
 			undo();
 			var tokens = Delete(i);

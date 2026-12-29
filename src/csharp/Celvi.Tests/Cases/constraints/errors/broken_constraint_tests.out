@@ -9,10 +9,9 @@ Error at broken_constraint_tests.ce:8:15
                  ^ Expected ']'
                  | To match the '[' on line 8
 
-Error at broken_constraint_tests.ce:11:15
+Error at broken_constraint_tests.ce:11:17
 10 │ 
 11 │ if T is Box[K: if]
-                  ^ Expected ',' or ']'
-                  | To match the '[' on line 11
+                    ╘╛ Expected a constraint
 
 [compilation failed]

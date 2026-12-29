@@ -264,7 +264,7 @@ public sealed partial class FileParser
 		
 		if (!Peek(index, TokenType.Identifier) || _constraintKeywords.ContainsKey(Tokens[index].Text))
 		{
-			ReportExpected(index, "a trait");
+			ReportExpectedHere(index, "a trait");
 			return false;
 		}
 		
@@ -488,7 +488,7 @@ public sealed partial class FileParser
 		SkipStray(ref index, TokenType.OpColon);
 		if (!Match(ref index, TokenType.OpColon))
 		{
-			Report(IsOnSameLine(index) ? Tokens[index] : identifier, $"Expected ':' after '{identifier.Text}'");
+			ReportExpected(index, $"':' after '{identifier.Text}'");
 			return null;
 		}
 		
@@ -595,7 +595,7 @@ public sealed partial class FileParser
 		SkipStray(ref index, TokenType.OpColon);
 		if (!Match(ref index, TokenType.OpColon))
 		{
-			Report(Tokens[index], $"Expected ':' after '{symbol.Text}'");
+			ReportExpected(index, $"':' after '{symbol.Text}'");
 			return null;
 		}
 		
@@ -718,7 +718,7 @@ public sealed partial class FileParser
 	{
 		if (!Match(ref index, out var keyword, _memberContextualKeywords, _accessorKeywords))
 		{
-			ReportExpected(index, "'get' or 'set'");
+			ReportExpectedHere(index, "'get' or 'set'");
 			return null;
 		}
 		
@@ -756,7 +756,7 @@ public sealed partial class FileParser
 		{
 			if (!allowsMissingBodies)
 			{
-				ReportExpected(IsOnSameLine(index) ? index : index - 1, "'=>' or '{'");
+				ReportExpected(index, "'=>' or '{'");
 				if (!EndsDeclaration(index))
 					return null;
 			}
@@ -796,7 +796,7 @@ public sealed partial class FileParser
 		
 		if (EndsParameterLine(index))
 		{
-			ReportExpected(index - 1, "',' or ')'", openParen);
+			ReportExpected(index, "',' or ')'", openParen);
 			return (receiver, parameters);
 		}
 		
@@ -814,7 +814,7 @@ public sealed partial class FileParser
 		{
 			if (!IsOnSameLine(index))
 			{
-				ReportMissing(index, "a parameter name");
+				ReportExpected(index, "a parameter name");
 				return (receiver, parameters);
 			}
 			
@@ -835,7 +835,7 @@ public sealed partial class FileParser
 				parameters.Add(new(name, propertyType, null));
 			else
 			{
-				ReportMissing(index, "':' and a type");
+				ReportExpected(index, "':' and a type");
 				parameters.Add(new(name, MissingType(index), null));
 			}
 			
@@ -847,7 +847,7 @@ public sealed partial class FileParser
 		
 		if (!IsOnSameLine(index))
 		{
-			ReportExpected(index - 1, "',' or ')'", openParen);
+			ReportExpected(index, "',' or ')'", openParen);
 			return (receiver, parameters);
 		}
 		
@@ -914,7 +914,7 @@ public sealed partial class FileParser
 		var isConversion = StartsConversion(index);
 		if (!Match(ref index, TokenType.OpColon))
 		{
-			Report(Tokens[index], $"Expected ':' after '{newKeyword.Text}'");
+			ReportExpected(index, $"':' after '{newKeyword.Text}'");
 			return null;
 		}
 		
@@ -1065,7 +1065,7 @@ public sealed partial class FileParser
 	{
 		if (!Match(ref index, TokenType.OpColon))
 		{
-			Report(Tokens[index], $"Expected ':' after '{dropKeyword.Text}'");
+			ReportExpected(index, $"':' after '{dropKeyword.Text}'");
 			return null;
 		}
 		

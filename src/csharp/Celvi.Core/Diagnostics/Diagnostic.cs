@@ -19,6 +19,7 @@ public sealed record Diagnostic
 	public ImmutableArray<DiagnosticFix> Fixes { get; init; } = [];
 	public string? Lint { get; init; }
 	public SourceLocation? UnnecessaryLocation { get; init; }
+	public bool IsAtLineEnd { get; init; }
 	public int Line { get; }
 	public int Column { get; }
 	

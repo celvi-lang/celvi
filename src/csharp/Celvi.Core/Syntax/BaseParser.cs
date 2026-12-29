@@ -143,6 +143,21 @@ public abstract class BaseParser<T>(ImmutableArray<Token> tokens, List<Token>? c
 	
 	protected virtual void ReportSeparatorError(Diagnostic diagnostic) => throw new ParseException(diagnostic);
 	
+	protected ParseException Expected(int index, string expected, Token? opener = null) =>
+		new(DescribeExpected(index, expected, opener));
+	
+	protected Diagnostic DescribeExpected(int index, string expected, Token? opener = null)
+	{
+		var at = Math.Min(index, Tokens.Length - 1);
+		var isAtLineEnd = at > 0 && Tokens[at].Error is null && (AtEnd(at) || StartsLine(at));
+		var token = Tokens[isAtLineEnd ? at - 1 : at];
+		return new(DiagnosticSeverity.Error, token.SourceLocation, token.Error ?? $"Expected {expected}")
+		{
+			Hints = token.Error is null && opener is { } o ? [$"To match the '{o.Text}' on line {o.Line}"] : [],
+			IsAtLineEnd = isAtLineEnd
+		};
+	}
+	
 	protected bool AtEnd(int index) => index < 0 || index >= Tokens.Length || Tokens[index].Type == TokenType.EndOfFile;
 	
 	protected bool Peek(int index, TokenType type) =>

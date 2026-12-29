@@ -94,7 +94,7 @@ public sealed partial class FileParser
 		SkipStray(ref index, TokenType.OpColon);
 		if (!Match(ref index, TokenType.OpColon))
 		{
-			Report(IsOnSameLine(index) ? Tokens[index] : identifier, $"Expected ':' after '{identifier.Text}'");
+			ReportExpected(index, $"':' after '{identifier.Text}'");
 			KeepIncompleteHeader(identifier, typeParameters);
 			_droppedNames.Add(identifier);
 			ResyncTopLevel(ref index, insideBlock);
@@ -221,9 +221,10 @@ public sealed partial class FileParser
 		
 		if (isOwn)
 		{
-			Report(Tokens[index], Tokens[index].Text == "ext"
-				? "Cannot combine 'own' and 'ext'"
-				: "Expected 'rec' or 'enum' after 'own'");
+			if (Tokens[index].Text == "ext")
+				Report(Tokens[index], "Cannot combine 'own' and 'ext'");
+			else
+				ReportExpected(index, "'rec' or 'enum' after 'own'");
 			
 			if (!AtEnd(index))
 				index++;
@@ -273,7 +274,7 @@ public sealed partial class FileParser
 		_droppedNames.Add(identifier);
 		if (!AtEnd(index) && !IsOnSameLine(index))
 		{
-			ReportExpected(index - 1, "a declaration");
+			ReportExpected(index, "a declaration");
 			return true;
 		}
 		

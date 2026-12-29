@@ -9,10 +9,10 @@ Error at interpolation_syntax.ce:10:13
                     ╘═╛ Expected '}'
                       | To match the '{' on line 10
 
-Error at interpolation_syntax.ce:15:14
+Error at interpolation_syntax.ce:15:13
 14 │ {
 15 │     ret "x{"a" +}y"
-                     ^ Expected an expression
+                    ^ Expected an expression
 
 Error at interpolation_syntax.ce:20:8
 19 │ {

@@ -233,6 +233,12 @@ public sealed partial class FileParser
 			return null;
 		}
 		
+		if (StartsLine(index) && new ExpressionParser(Tokens).IsStray(index))
+		{
+			ReportExpectedHere(index, "an expression");
+			return null;
+		}
+		
 		// Named loops
 		var expr = ParseExpression(ref index);
 		if (expr is not VarExpressionNode { Identifier.Type: TokenType.Identifier } var)
@@ -246,7 +252,7 @@ public sealed partial class FileParser
 			if (Match(ref index, out var namedLoopToken, _loopKeywords))
 				return ParseLoop(ref index, namedLoopToken, var.Identifier);
 			
-			ReportMissing(index, "a loop");
+			ReportExpected(index, "a loop");
 			return null;
 		}
 		
@@ -258,7 +264,7 @@ public sealed partial class FileParser
 	{
 		if (!IsOnSameLine(index))
 		{
-			ReportExpected(index - 1, "an expression");
+			ReportExpected(index, "an expression");
 			return null;
 		}
 		
@@ -320,7 +326,7 @@ public sealed partial class FileParser
 		
 		if (!Match(ref index, out var inKeyword, TokenType.KeywordIn))
 		{
-			ReportMissing(index, "'in'");
+			ReportExpected(index, "'in'");
 			return IsOnSameLine(index)
 				? null
 				: IncompleteFor(ref index, keyword, label, binding, position, bindingMode, null);
@@ -328,15 +334,15 @@ public sealed partial class FileParser
 		
 		if (StartsBody(index))
 		{
-			ReportMissing(index, "an expression");
+			ReportExpected(index, "an expression");
 			return IncompleteFor(ref index, keyword, label, binding, position, bindingMode, inKeyword);
 		}
 		
-		var source = ParseExpression(ref index);
+		var source = ParseBeforeBody(ref index);
 		Token? rangeOperator = IsOnSameLine(index) && Match(ref index, out var op, _rangeOperators) ? op : null;
 		if (rangeOperator is not null && !HasRangeEnd(index))
 		{
-			ReportMissing(index, "an expression");
+			ReportExpected(index, "an expression");
 			var missingEnd = Missing(index);
 			return ParseIncompleteBody(ref index) is { } rangeBody
 				? new(SpanLoop(keyword, label, rangeBody.SourceLocation), binding, source, rangeOperator,
@@ -350,7 +356,7 @@ public sealed partial class FileParser
 				: null;
 		}
 		
-		var end = rangeOperator is null ? null : ParseExpression(ref index);
+		var end = rangeOperator is null ? null : ParseBeforeBody(ref index);
 		if (end is not null && Match(ref index, out var extraRange, _rangeOperators))
 		{
 			Report(extraRange, "Cannot chain ranges");
@@ -407,6 +413,28 @@ public sealed partial class FileParser
 			? EmptyBody(index)
 			: ParseBody(ref index);
 	
+	private IExpressionNode ParseBeforeBody(ref int index)
+	{
+		var start = index;
+		try
+		{
+			return ParseExpression(ref index);
+		}
+		catch (ParseException e) when (!e.IsNesting && FindBody(start) is { } body)
+		{
+			AddParseError(e);
+			index = body;
+			return Missing(index);
+		}
+	}
+	
+	private int? FindBody(int start)
+	{
+		var index = start;
+		SkipToLineEnd(ref index);
+		return Peek(index, TokenType.OpOpenBrace) ? index : null;
+	}
+	
 	private MissingExpressionNode Missing(int index)
 	{
 		var (source, range) = Tokens[index - 1].SourceLocation;
@@ -419,10 +447,8 @@ public sealed partial class FileParser
 		return new(new(source, new TextRange(range.End, range.End)), []);
 	}
 	
-	private IStatementNode? ParseConditionBody(ref int index, IExpressionNode condition) =>
-		ExpressionParser.EndsIncomplete(condition) && StartsDeclarationStatement(index)
-			? EmptyBody(index)
-			: ParseBody(ref index);
+	private IStatementNode? ParseConditionBody(ref int index, int errorsBefore) =>
+		Diagnostics.ErrorCount > errorsBefore ? ParseIncompleteBody(ref index) : ParseBody(ref index);
 	
 	private bool StartsDeclarationStatement(int index) =>
 		!IsOnSameLine(index) && Tokens[index].Type is TokenType.KeywordVal or TokenType.KeywordVar or
@@ -432,15 +458,16 @@ public sealed partial class FileParser
 	{
 		if (StartsBody(index))
 		{
-			ReportMissing(index, "a condition");
+			ReportExpected(index, "a condition");
 			var missing = Missing(index);
 			return ParseIncompleteBody(ref index) is { } incomplete
 				? new(SpanLoop(keyword, label, incomplete.SourceLocation), missing, incomplete, label)
 				: null;
 		}
 		
-		var condition = ParseExpression(ref index);
-		return ParseConditionBody(ref index, condition) is { } body
+		var errorsBefore = Diagnostics.ErrorCount;
+		var condition = ParseBeforeBody(ref index);
+		return ParseConditionBody(ref index, errorsBefore) is { } body
 			? new(SpanLoop(keyword, label, body.SourceLocation), condition, body, label)
 			: null;
 	}
@@ -452,13 +479,13 @@ public sealed partial class FileParser
 		
 		if (!Match(ref index, TokenType.KeywordWhile))
 		{
-			ReportMissing(index, "'while'");
+			ReportExpected(index, "'while'");
 			return null;
 		}
 		
 		if (StartsBody(index))
 		{
-			ReportMissing(index, "a condition");
+			ReportExpected(index, "a condition");
 			return null;
 		}
 		
@@ -509,9 +536,6 @@ public sealed partial class FileParser
 	
 	private bool StartsBody(int index) => !IsOnSameLine(index) || Peek(index, TokenType.OpOpenBrace);
 	
-	private void ReportMissing(int index, string expected) =>
-		ReportExpected(IsOnSameLine(index) ? index : index - 1, expected);
-	
 	private LoopStatementNode? ParseLoopStatement(ref int index, Token keyword, Token? label) =>
 		ParseBody(ref index) is { } body ? new(SpanLoop(keyword, label, body.SourceLocation), body, label) : null;
 	
@@ -528,14 +552,15 @@ public sealed partial class FileParser
 			IStatementNode? then;
 			if (StartsBody(index))
 			{
-				ReportMissing(index, "a condition");
+				ReportExpected(index, "a condition");
 				condition = Missing(index);
 				then = ParseIncompleteBody(ref index);
 			}
 			else
 			{
-				condition = ParseExpression(ref index);
-				then = ParseConditionBody(ref index, condition);
+				var errorsBefore = Diagnostics.ErrorCount;
+				condition = ParseBeforeBody(ref index);
+				then = ParseConditionBody(ref index, errorsBefore);
 			}
 			
 			if (then is null)
@@ -569,16 +594,13 @@ public sealed partial class FileParser
 	
 	private MatchStatementNode? ParseMatchStatement(ref int index, Token matchToken)
 	{
-		var value = ParseExpression(ref index);
+		var value = ParseBeforeBody(ref index);
 		if (!Match(ref index, out var openBrace, TokenType.OpOpenBrace))
 		{
+			ReportExpected(index, "'{'");
 			if (IsOnSameLine(index))
-			{
-				ReportExpected(index, "'{'");
 				return null;
-			}
 			
-			ReportExpected(index - 1, "'{'");
 			var (start, end) = matchToken.SourceLocation;
 			return new(new(start, end.Join(value.SourceLocation.Range)), value, []);
 		}
@@ -656,17 +678,27 @@ public sealed partial class FileParser
 		
 		if (!Match(ref index, TokenType.OpFatArrow))
 		{
-			ReportMissing(index, "'=>'");
-			if (IsOnSameLine(index) && !Peek(index, TokenType.OpCloseBrace))
-				return null;
-			
-			var (source, range) = Tokens[index - 1].SourceLocation;
-			var missing = new BrokenStatementNode(new(source, new(range.End, range.End)), null, false);
-			_brokenStatements.Add(missing);
-			return new(patterns, guard, location, missing);
+			ReportExpected(index, "'=>'");
+			return IsOnSameLine(index) && !Peek(index, TokenType.OpCloseBrace)
+				? null
+				: new(patterns, guard, location, CreateMissingBody(index));
+		}
+		
+		if (CreateExpressionParser().StartsNextArm(index))
+		{
+			ReportExpected(index, "a statement");
+			return new(patterns, guard, location, CreateMissingBody(index));
 		}
 		
 		return ParseStatement(ref index) is { } body ? new(patterns, guard, location, body) : null;
+	}
+	
+	private BrokenStatementNode CreateMissingBody(int index)
+	{
+		var (source, range) = Tokens[index - 1].SourceLocation;
+		var missing = new BrokenStatementNode(new(source, new(range.End, range.End)), null, false);
+		_brokenStatements.Add(missing);
+		return missing;
 	}
 	
 	private VarStatementNode? ParseVarStatement(ref int index, Token keyword)

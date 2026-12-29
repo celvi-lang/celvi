@@ -53,6 +53,9 @@ public sealed partial class Resolver
 		if (methods.Length == 0)
 		{
 			RecordCallees(node.Target, functions.Select(static function => function.Function));
+			if (functions.Any(function => IsUnfinished(function.Function)))
+				return new ResolvedInvalidExpressionNode(node, CurrentTargetType);
+			
 			return Error(node, DescribeMissingMember(owner, access.Member.Text), access.Member.SourceLocation);
 		}
 		

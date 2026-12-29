@@ -3,11 +3,11 @@ Error at generic_record_syntax.ce:3:7
 3 │ Empty[]: rec
           ^ Expected a type parameter name
 
-Error at generic_record_syntax.ce:9:1
+Error at generic_record_syntax.ce:8:9
+7 │ 
 8 │ open[T: rec
-9 │ {
-    ^ Expected ',' or ']'
-    | To match the '[' on line 8
+            ╘═╛ Expected ',' or ']'
+              | To match the '[' on line 8
 
 Error at generic_record_syntax.ce:13:16
 12 │ 

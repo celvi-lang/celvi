@@ -3,17 +3,15 @@ using System.Collections.Immutable;
 using System.Numerics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
-using System.Text;
 using Celvi.Core.Binding.Constants;
 using Celvi.Core.Binding.Nodes;
 using Celvi.Core.Symbols;
 using Celvi.Core.Syntax.Nodes;
 using Celvi.Core.Text;
-using Celvi.Diagnostics;
 
 namespace Celvi.Core.Binding;
 
-public sealed record SymbolReference(SourceLocation Location, Symbol Symbol, string Description)
+public sealed record SymbolReference(SourceLocation Location, Symbol Symbol, Description Description)
 {
 	public SourceLocation? Declaration { get; init; } = SemanticModel.FindDeclaration(Symbol);
 	public ImmutableArray<SourceLocation> OverloadDeclarations { get; init; } = [];
@@ -31,14 +29,11 @@ public sealed class SemanticModel
 	private readonly Dictionary<Type, PropertyInfo[]> _children = [];
 	private readonly Func<FunctionSymbol, FunctionInfo?>? _functions;
 	private readonly Func<GlobalSymbol, GlobalInfo?>? _globals;
-	private readonly Func<TypeConstantUse, (GlobalSymbol Declared, Constant? Value)?>? _typeConstants;
-	private readonly Func<EnumSymbol, EnumCaseSymbol, BigInteger>? _caseValues;
 	private readonly Func<FileSymbol, ImportEnvironment?>? _imports;
-	private readonly Func<FunctionSymbol, Constant?>? _foldedFunctions;
-	private readonly Func<PropertySymbol, TypeSymbol?>? _propertyTypes;
+	private readonly SymbolDescriber _describer;
 	private readonly List<SourceLocation> _inactiveCalls = [];
 	private readonly Lazy<Dictionary<string, Dictionary<TextRange, List<SymbolReference>>>> _usages;
-	private readonly Lazy<Dictionary<string, SymbolReference>> _types;
+	private readonly Lazy<Dictionary<TextRange, Symbol>> _symbols;
 	
 	private readonly Dictionary<IExpressionNode, AccessExpressionNode> _accesses =
 		new(ReferenceEqualityComparer.Instance);
@@ -54,16 +49,13 @@ public sealed class SemanticModel
 		IEnumerable<(Token Name, Symbol Symbol)>? triedNames = null,
 		Func<PropertySymbol, TypeSymbol?>? propertyTypes = null)
 	{
-		_propertyTypes = propertyTypes;
 		_path = path;
 		_imports = imports;
-		_foldedFunctions = foldedFunctions;
 		_functions = functions;
 		_globals = globals;
-		_typeConstants = typeConstants;
-		_caseValues = caseValues;
+		_describer = new(functions, globals, typeConstants, caseValues, foldedFunctions, propertyTypes);
 		_usages = new(IndexUsages);
-		_types = new(IndexTypes);
+		_symbols = new(IndexSymbols);
 		if (file is not null)
 			Walk(file);
 		
@@ -87,16 +79,15 @@ public sealed class SemanticModel
 		}
 		
 		foreach (var (location, symbols) in named)
-			Add(location, symbols[0], string.Join('\n', symbols.Select(symbol => DescribeNamed(symbol, functions))),
-				symbols.Skip(1));
+			Add(location, symbols[0], Description.Join(symbols.Select(_describer.Describe)), symbols.Skip(1));
 		
 		AddMissing(() =>
 		{
 			foreach (var (name, symbol) in triedNames ?? [])
-				Add(name, symbol, DescribeNamed(symbol, functions));
+				Add(name, symbol, _describer.Describe(symbol));
 		});
 		
-		var declared = new Dictionary<Symbol, string>(ReferenceEqualityComparer.Instance);
+		var declared = new Dictionary<Symbol, Description>(ReferenceEqualityComparer.Instance);
 		foreach (var reference in _references)
 		{
 			if (reference.Symbol is LocalVariableSymbol or ParameterSymbol &&
@@ -152,18 +143,16 @@ public sealed class SemanticModel
 			? usages
 			: [];
 	
-	public SymbolReference? FindType(string name) => _types.Value.GetValueOrDefault(name);
+	public Symbol? FindSymbol(SourceLocation location) =>
+		_symbols.Value.TryGetValue(location.Range, out var symbol) ? symbol : null;
 	
-	private Dictionary<string, SymbolReference> IndexTypes()
+	private Dictionary<TextRange, Symbol> IndexSymbols()
 	{
-		var types = new Dictionary<string, SymbolReference>();
+		var symbols = new Dictionary<TextRange, Symbol>();
 		foreach (var reference in _references)
-		{
-			if (reference.Symbol is NamedTypeSymbol or TraitSymbol or TraitType or TypeParameterSymbol)
-				types.TryAdd(reference.Location.GetText().ToString(), reference);
-		}
+			symbols.TryAdd(reference.Location.Range, reference.Symbol);
 		
-		return types;
+		return symbols;
 	}
 	
 	private Dictionary<string, Dictionary<TextRange, List<SymbolReference>>> IndexUsages()
@@ -209,7 +198,8 @@ public sealed class SemanticModel
 		return location is { Source.FilePath.Length: > 0 } ? location : null;
 	}
 	
-	private void Add(SourceLocation location, Symbol symbol, string description, IEnumerable<Symbol>? overloads = null)
+	private void Add(SourceLocation location, Symbol symbol, Description description,
+		IEnumerable<Symbol>? overloads = null)
 	{
 		if (location.Source.FilePath != _path || !location.Range.IsValid ||
 		    symbol is InvalidType or LocalVariableSymbol { IsSynthesized: true })
@@ -225,7 +215,7 @@ public sealed class SemanticModel
 		});
 	}
 	
-	private void Add(Token? token, Symbol symbol, string description)
+	private void Add(Token? token, Symbol symbol, Description description)
 	{
 		if (token is { } name)
 			Add(name.SourceLocation, symbol, description);
@@ -311,15 +301,17 @@ public sealed class SemanticModel
 		switch (node)
 		{
 			case ResolvedVarExpressionNode n:
-				Add(FindName(n.Syntax), FindCapturedVariable(n.Symbol), DescribeVariable(n.Symbol, n.Type));
+				Add(FindName(n.Syntax), FindCapturedVariable(n.Symbol),
+					SymbolDescriber.DescribeVariable(n.Symbol, n.Type));
+				
 				break;
 			
 			case ResolvedGlobalExpressionNode n:
-				Add(FindName(n.Syntax), n.Symbol, DescribeGlobal(n.Symbol, n.Type));
+				Add(FindName(n.Syntax), n.Symbol, _describer.DescribeGlobal(n.Symbol, n.Type));
 				break;
 			
 			case ResolvedTypeConstantExpressionNode n:
-				Add(FindName(n.Syntax), n.Constant, DescribeTypeConstant(n));
+				Add(FindName(n.Syntax), n.Constant, _describer.DescribeTypeConstant(n));
 				break;
 			
 			case ResolvedErasedCallExpressionNode n:
@@ -329,70 +321,70 @@ public sealed class SemanticModel
 				break;
 			
 			case ResolvedFunctionCallExpressionNode { Function.Symbol.Property: { } property } n:
-				Add(FindAccessorName(n.Syntax), property, DescribeProperty(property));
+				Add(FindAccessorName(n.Syntax), property, _describer.DescribeProperty(property));
 				break;
 			
 			case ResolvedFunctionCallExpressionNode { IsConversion: false } n:
 				Add(FindCallName(n.Syntax, n.Function.Symbol) ?? FindDereferenceDot(n), n.Function.Symbol,
-					DescribeFunction(n.Function));
+					_describer.DescribeFunction(n.Function));
 				
 				break;
 			
 			case ResolvedPropertyAssignmentExpressionNode { Setter.Symbol.Property: { } property } n:
-				Add(FindAccessorName(n.Syntax), property, DescribeProperty(property));
+				Add(FindAccessorName(n.Syntax), property, _describer.DescribeProperty(property));
 				break;
 			
 			case ResolvedFunctionReferenceExpressionNode n:
-				Add(FindName(n.Syntax), n.Function.Symbol, DescribeFunction(n.Function));
+				Add(FindName(n.Syntax), n.Function.Symbol, _describer.DescribeFunction(n.Function));
 				break;
 			
 			case ResolvedFunctionGroupExpressionNode { Group.Functions: [var first, ..] functions } n when
 				FindName(n.Syntax) is { } groupName:
-				Add(groupName.SourceLocation, first.Symbol, string.Join('\n', functions.Select(DescribeFunction)),
+				Add(groupName.SourceLocation, first.Symbol,
+					Description.Join(functions.Select(_describer.DescribeFunction)),
 					functions.Skip(1).Select(static function => function.Symbol));
 				
 				break;
 			
 			case ResolvedFStrPartExpressionNode n:
-				Add(FindName(n.Syntax), n.Function.Symbol, DescribeFunction(n.Function));
+				Add(FindName(n.Syntax), n.Function.Symbol, _describer.DescribeFunction(n.Function));
 				break;
 			
 			case ResolvedQuestionExpressionNode { Syntax: QuestionExpressionNode question } n:
-				Add(question.Op, n.Operator, DescribeFunction(n.Info));
+				Add(question.Op, n.Operator, _describer.DescribeFunction(n.Info));
 				break;
 			
 			case ResolvedRecordExpressionNode n:
-				Add(FindName(n.Syntax), n.Type, DescribeType(n.Type));
+				Add(FindName(n.Syntax), n.Type, SymbolDescriber.DescribeType(n.Type));
 				break;
 			
 			case ResolvedConstructorCallExpressionNode n:
-				Add(FindName(n.Syntax), n.Type, DescribeType(n.Type));
+				Add(FindName(n.Syntax), n.Type, SymbolDescriber.DescribeType(n.Type));
 				break;
 			
 			case ResolvedAccessExpressionNode { Syntax: AccessExpressionNode access } n:
-				Add(access.Member, n.Member, DescribeMember(n.Member, n.Type));
+				Add(access.Member, n.Member, _describer.DescribeMember(n.Member, n.Type));
 				break;
 			
 			case ResolvedPropertyExpressionNode n:
-				Add(FindName(n.Syntax), n.Property, DescribeProperty(n.Property));
+				Add(FindName(n.Syntax), n.Property, _describer.DescribeProperty(n.Property));
 				break;
 			
 			case ResolvedEnumCaseExpressionNode n:
-				Add(FindName(n.Syntax), n.Case, DescribeCase(n.Type, n.Case));
+				Add(FindName(n.Syntax), n.Case, _describer.DescribeCase(n.Type, n.Case));
 				break;
 			
 			case ResolvedCaseNameExpressionNode { Symbol: { } symbol } n:
-				Add(n.Name, symbol, symbol.Name);
+				Add(n.Name, symbol, _describer.Describe(symbol));
 				break;
 			
 			case ResolvedValueParameterExpressionNode n:
-				Add(FindName(n.Syntax), n.Parameter, n.Parameter.Name);
+				Add(FindName(n.Syntax), n.Parameter, SymbolDescriber.DescribeType(n.Parameter));
 				break;
 			
 			case ResolvedVarStatementNode { Symbol.IsConstant: true, Syntax: VarStatementNode statement } n:
 				Add(n.Symbol.Identifier, n.Symbol,
-					DescribeConstant($"const {n.Symbol.Name}: {TypeName(n.Symbol.Type)}", statement.ExpressionNode,
-						n.Symbol.ConstantValue));
+					SymbolDescriber.DescribeConstant(n.Symbol, statement.ExpressionNode));
 				
 				break;
 			
@@ -459,7 +451,7 @@ public sealed class SemanticModel
 				foreach (var field in n.Symbol.Members.OfType<FieldSymbol>())
 				{
 					if (field.Node is { } fieldNode)
-						Add(fieldNode.Identifier, field, DescribeField(field));
+						Add(fieldNode.Identifier, field, _describer.Describe(field));
 				}
 				
 				AddProperties(n.Symbol.Properties);
@@ -470,11 +462,11 @@ public sealed class SemanticModel
 				AddTypeParameters(n.Symbol.Node.TypeParameters, n.Symbol.TypeParameters);
 				foreach (var enumCase in n.Symbol.Cases)
 				{
-					Add(enumCase.Node.Identifier, enumCase, DescribeCase(n.Symbol, enumCase));
+					Add(enumCase.Node.Identifier, enumCase, _describer.DescribeCase(n.Symbol, enumCase));
 					foreach (var field in enumCase.Fields)
 					{
 						if (field.Node is { } fieldNode)
-							Add(fieldNode.Identifier, field, DescribeField(field));
+							Add(fieldNode.Identifier, field, _describer.Describe(field));
 					}
 				}
 				
@@ -482,12 +474,12 @@ public sealed class SemanticModel
 				break;
 			
 			case ResolvedTraitNode n:
-				Add(n.Symbol.Node.Identifier, n.Symbol, $"{n.Symbol.Name}: trait");
+				Add(n.Symbol.Node.Identifier, n.Symbol, _describer.Describe(n.Symbol));
 				AddTypeParameters(n.Symbol.Node.TypeParameters, n.Symbol.TypeParameters);
 				foreach (var method in n.Symbol.Functions)
 				{
 					if (method.Function.Syntax is IFunctionNode function)
-						Add(function.Identifier, method, $"{method.Name}: fun");
+						Add(function.Identifier, method, _describer.Describe(method));
 					
 					if (method.Function.Syntax is not FunctionNode { Body: null } bodiless)
 						continue;
@@ -518,7 +510,7 @@ public sealed class SemanticModel
 				
 				foreach (var parameter in n.Symbol.FreeParameters)
 					if (parameter.Definition is { } definition)
-						Add(definition, parameter, DescribeType(parameter));
+						Add(definition, parameter, SymbolDescriber.DescribeType(parameter));
 				
 				foreach (var constant in n.Symbol.Constants)
 					AddGlobal(constant, _globals?.Invoke(constant));
@@ -547,14 +539,14 @@ public sealed class SemanticModel
 		};
 		
 		if (label is not null)
-			Add(name, label, $"{label.Name}: label");
+			Add(name, label, _describer.Describe(label));
 	}
 	
 	private void AddLoopOperator(Token keyword, IResolvedExpressionNode call, TokenType kind)
 	{
 		if (call is ResolvedFunctionCallExpressionNode { Function: var info } &&
 		    info.Symbol.Syntax is FunctionNode { Identifier.Type: var type } && type == kind)
-			Add(keyword, info.Symbol, DescribeFunction(info));
+			Add(keyword, info.Symbol, _describer.DescribeFunction(info));
 	}
 	
 	private void AddPatternNames(ResolvedPattern pattern)
@@ -564,23 +556,22 @@ public sealed class SemanticModel
 		
 		if (pattern is { Case: { } enumCase, EnumType: { } enumType })
 		{
-			Add(syntax.CaseName, enumCase, DescribeCase(enumType, enumCase));
+			Add(syntax.CaseName, enumCase, _describer.DescribeCase(enumType, enumCase));
 			if (syntax.TypePath is [.., var typeName])
-				Add(typeName, enumType, DescribeType(enumType));
+				Add(typeName, enumType, SymbolDescriber.DescribeType(enumType));
 		}
 		
 		foreach (var element in syntax.Elements)
 		{
 			if (element.Field is { } name && pattern.Fields.FirstOrDefault(field => field.Name == name.Text) is
 				    { } field)
-				Add(name, field, DescribeField(field));
+				Add(name, field, _describer.Describe(field));
 		}
 	}
 	
 	private void AddGlobal(GlobalSymbol global, GlobalInfo? info)
 	{
-		Add(global.Syntax.Identifier, global,
-			info is { } known ? DescribeGlobal(global, known.Type) : $"{global.Name}: {global.Syntax.Keyword.Text}");
+		Add(global.Syntax.Identifier, global, _describer.DescribeGlobal(global, info?.Type));
 		
 		if (info?.Initializer is { } initializer)
 			Walk(initializer);
@@ -591,7 +582,7 @@ public sealed class SemanticModel
 		foreach (var property in properties)
 		{
 			if (property.Node is { } node)
-				Add(node.Identifier, property, DescribeProperty(property));
+				Add(node.Identifier, property, _describer.DescribeProperty(property));
 			
 			foreach (var accessor in new[] { property.Getter, property.Setter }.OfType<FunctionAccessor>())
 			{
@@ -602,58 +593,32 @@ public sealed class SemanticModel
 		}
 	}
 	
-	private string DescribeProperty(PropertySymbol property)
-	{
-		var type = (property.Getter, property.Setter) switch
-		{
-			(FunctionAccessor { Function: var getter }, _) when _functions?.Invoke(getter) is { } info =>
-				info.Signature.ReturnType,
-			(_, FunctionAccessor { Function: var setter }) when _functions?.Invoke(setter) is { } info =>
-				info.Signature.GetDeclaredType(info.Signature.ParameterTypes.Length - 1),
-			_ => _propertyTypes?.Invoke(property)
-		};
-		
-		var accessors = new[] { property.Getter, property.Setter }.OfType<FunctionAccessor>()
-			.Select(static accessor => accessor.Function)
-			.ToList();
-		
-		var keyword = accessors.Count > 0 && accessors.All(static accessor => accessor.IsConstant)
-			? "const prop"
-			: "prop";
-		
-		var head = type is null ? $"{property.Name}: {keyword}" : $"{property.Name}: {keyword} {TypeName(type)}";
-		return property.Getter is FunctionAccessor { Function: var read } && TypePool.FoldsAsConstant(read) &&
-		       _foldedFunctions?.Invoke(read) is { } value and not InvalidConstant &&
-		       ConstantText.Describe(value) is { } shown
-			? $"{head}\n= {shown}"
-			: head;
-	}
-	
 	private static Token? FindAccessorName(IExpressionNode syntax) =>
 		FindName(syntax is BinaryOpExpressionNode assignment ? assignment.Left : syntax);
 	
 	private void AddLocal(LocalVariableSymbol local) =>
-		Add(local.Identifier, local, DescribeVariable(local, local.Type));
+		Add(local.Identifier, local, SymbolDescriber.DescribeVariable(local, local.Type));
 	
-	private void AddType(NamedTypeSymbol type, Token identifier) => Add(identifier, type, DescribeType(type));
+	private void AddType(NamedTypeSymbol type, Token identifier) =>
+		Add(identifier, type, SymbolDescriber.DescribeType(type));
 	
 	private void AddTypeParameters(ImmutableArray<TypeParameterNode> nodes, ImmutableArray<TypeParameterSymbol> symbols)
 	{
 		foreach (var node in nodes)
 		{
 			if (symbols.FirstOrDefault(symbol => symbol.Definition == node.Identifier) is { } symbol)
-				Add(node.Identifier, symbol, DescribeType(symbol));
+				Add(node.Identifier, symbol, SymbolDescriber.DescribeType(symbol));
 		}
 		
 		foreach (var derived in symbols.Where(static symbol => symbol.IsDerived))
 			if (derived.Definition is { } definition)
-				Add(definition, derived, DescribeType(derived));
+				Add(definition, derived, SymbolDescriber.DescribeType(derived));
 	}
 	
 	private void AddFunction(FunctionInfo info)
 	{
 		Add(FindDeclaration(info.Symbol) is { } declaration ? declaration : SourceLocation.None, info.Symbol,
-			DescribeFunction(info));
+			_describer.DescribeFunction(info));
 		
 		if (info.Symbol.Syntax is FunctionNode function)
 			AddTypeParameters(function.TypeParameters, info.Symbol.DeclaredTypeParameters);
@@ -667,7 +632,8 @@ public sealed class SemanticModel
 		for (var i = 0; i < parameters.Length && i < info.Signature.ParameterTypes.Length; i++)
 		{
 			if (parameters[i].IsWritten)
-				Add(parameters[i].Definition, parameters[i], DescribeParameter(parameters[i], info.Signature, i));
+				Add(parameters[i].Definition, parameters[i],
+					SymbolDescriber.DescribeParameter(parameters[i], info.Signature, i));
 		}
 	}
 	
@@ -708,223 +674,6 @@ public sealed class SemanticModel
 		_ => null
 	};
 	
-	public static string Describe(CompletionCandidate candidate) => candidate switch
-	{
-		{ Function: { } function } => DescribeSignature(function, false).Label,
-		{ Symbol: LocalVariableSymbol local } => DescribeVariable(local, local.Type),
-		{ Symbol: EnumCaseSymbol enumCase, Type: { } owner } => DescribeCaseName(owner, enumCase),
-		{ Symbol: TypeSymbol type } => DescribeType(type),
-		{ Symbol: ModulePathSymbol module } => $"mod {module.Path}",
-		{ Symbol: FunctionSymbol function } => function.DeclaredName + DescribeTail(candidate),
-		_ => candidate.Symbol.Name + DescribeTail(candidate)
-	};
-	
-	public static string DescribeTail(CompletionCandidate candidate) => candidate switch
-	{
-		{ Function: { } function } => DescribeSignatureTail(function, false).Label,
-		{ Symbol: ParameterSymbol, Type: { } type } => $": {TypeName(type)}",
-		{ Symbol: LocalVariableSymbol local } => $": {VariableKeyword(local)} {TypeName(local.Type)}",
-		{ Symbol: GlobalSymbol global } =>
-			$": {global.Syntax.Keyword.Text} {global.Syntax.Type.SourceLocation.GetText()}",
-		{ Symbol: FieldSymbol { Node: { } node } } => $": {node.Type.SourceLocation.GetText()}",
-		{ Symbol: PropertySymbol, Type: { } type } => $": prop {TypeName(type)}",
-		{ Symbol: PropertySymbol } => ": prop",
-		{ Symbol: MethodSymbol or FunctionSymbol } => ": fun",
-		{ Symbol: TraitSymbol } => ": trait",
-		{ Symbol: EnumCaseSymbol, Type: { } owner } => $": {TypeName(owner.OriginalDefinition)}",
-		{ Symbol: TypeSymbol type } => DescribeTypeTail(type),
-		_ => ""
-	};
-	
-	private static string VariableKeyword(LocalVariableSymbol local) => local switch
-	{
-		{ IsMutable: true } => "var",
-		{ IsConstant: true } => "const",
-		_ => "val"
-	};
-	
 	private static VariableSymbol FindCapturedVariable(VariableSymbol variable) =>
 		variable is LocalVariableSymbol { Captured: { } captured } ? FindCapturedVariable(captured) : variable;
-	
-	private static string DescribeVariable(VariableSymbol symbol, TypeSymbol type) => symbol switch
-	{
-		LocalVariableSymbol { IsAlias: true, Type: PointerType { BaseType: var target } } when type != target =>
-			DescribeVariable(symbol, target),
-		LocalVariableSymbol { Captured: { } captured } => DescribeVariable(captured, type),
-		LocalVariableSymbol local => $"{VariableKeyword(local)} {symbol.Name}: {TypeName(type)}",
-		_ => $"{symbol.Name}: {TypeName(type)}"
-	};
-	
-	private string DescribeGlobal(GlobalSymbol global, TypeSymbol type)
-	{
-		var head = $"{global.Name}: {global.Syntax.Keyword.Text} {TypeName(type)}";
-		return global.IsConstant
-			? DescribeConstant(head, global.Syntax.Initializer, _globals?.Invoke(global)?.Value)
-			: head;
-	}
-	
-	private string DescribeTypeConstant(ResolvedTypeConstantExpressionNode node)
-	{
-		var head = $"{node.Constant.Name}: const {TypeName(node.Type)}";
-		return _typeConstants?.Invoke(node.Use) is var (declared, value)
-			? DescribeConstant(head, declared.Syntax.Initializer, value)
-			: head;
-	}
-	
-	private static string DescribeConstant(string head, IExpressionNode? initializer, Constant? value)
-	{
-		var expression = initializer is null ? null : SingleLine(initializer.SourceLocation);
-		
-		var text = expression is null ? head : $"{head} = {expression}";
-		return value is not null && ConstantText.Describe(value) is { } shown && shown != expression
-			? $"{text}\n= {shown}"
-			: text;
-	}
-	
-	private static string DescribeMember(MemberSymbol member, TypeSymbol type) => member switch
-	{
-		MethodSymbol method => $"{method.Name}: fun",
-		_ => $"{member.Name}: {TypeName(type)}"
-	};
-	
-	private static string DescribeCaseName(TypeSymbol type, EnumCaseSymbol enumCase) =>
-		$"{TypeName(type.OriginalDefinition)}.{enumCase.Name}";
-	
-	private string DescribeCase(TypeSymbol type, EnumCaseSymbol enumCase)
-	{
-		var node = enumCase.Node;
-		var head = DescribeCaseName(type, enumCase) + (node.Payload.IsEmpty
-			? ""
-			: $"({string.Join(", ", node.Payload.Select(static field => DescribeField(field.Identifier, field)))})");
-		
-		if ((type as EnumSymbol ?? type.OriginalDefinition as EnumSymbol) is not { } enumType)
-			return head;
-		
-		if (enumType.IsMatch)
-			return node.Else is not null ? $"{head} = else"
-				: node.Values.IsEmpty ? head
-				: $"{head} = {string.Join(", ", node.Values.Select(static value => SingleLine(value.SourceLocation)))}";
-		
-		if (_caseValues?.Invoke(enumType, enumCase) is not { } value)
-			return head;
-		
-		var shown = value.ToString();
-		return node.Value is { } expression && SingleLine(expression.SourceLocation) is var written && written != shown
-			? $"{head} = {written}\n= {shown}"
-			: $"{head} = {shown}";
-	}
-	
-	private static string DescribeField(FieldSymbol field) =>
-		field.Node is { } node ? DescribeField(node.Identifier, node) : field.Name;
-	
-	private static string DescribeField(Token name, FieldNode node) =>
-		SingleLine(node.Type.SourceLocation) is { Length: > 0 } type ? $"{name.Text}: {type}" : name.Text;
-	
-	private static string SingleLine(SourceLocation location) =>
-		string.Join(' ', location.GetText().ToString().Split('\n')
-			.Select(static line => line.Trim())
-			.Where(static line => line.Length > 0));
-	
-	private string DescribeFunction(FunctionInfo info)
-	{
-		var label = DescribeSignature(info, false).Label;
-		return TypePool.FoldsAsConstant(info.Symbol) &&
-		       _foldedFunctions?.Invoke(info.Symbol) is { } value and not InvalidConstant &&
-		       ConstantText.Describe(value) is { } shown
-			? $"{label}\n= {shown}"
-			: label;
-	}
-	
-	private string DescribeNamed(Symbol symbol, Func<FunctionSymbol, FunctionInfo?>? functions) => symbol switch
-	{
-		TraitSymbol trait => $"{trait.Name}: trait",
-		TypeSymbol type => DescribeType(type),
-		ModulePathSymbol module => $"mod {module.Path}",
-		FunctionSymbol function when functions?.Invoke(function) is { } info => DescribeFunction(info),
-		GlobalSymbol global when _globals?.Invoke(global) is { } info => DescribeGlobal(global, info.Type),
-		PropertySymbol property => DescribeProperty(property),
-		FieldSymbol field => DescribeField(field),
-		EnumCaseSymbol { Type: { } type } enumCase => DescribeCase(type, enumCase),
-		_ => symbol.Name
-	};
-	
-	public static IEnumerable<int> GetCallParameters(FunctionInfo info) =>
-		Enumerable.Range(0, info.Signature.ParameterTypes.Length).Where(i =>
-			i >= info.Symbol.Parameters.Length || !info.Symbol.Parameters[i].IsReceiver);
-	
-	public static (string Label, ImmutableArray<(int Start, int End)> Parameters) DescribeSignature(FunctionInfo info,
-		bool isCall)
-	{
-		var name = info.Symbol.DeclaredName;
-		var (tail, ranges) = DescribeSignatureTail(info, isCall);
-		return (name + tail, [..ranges.Select(range => (range.Start + name.Length, range.End + name.Length))]);
-	}
-	
-	private static (string Label, ImmutableArray<(int Start, int End)> Parameters) DescribeSignatureTail(
-		FunctionInfo info, bool isCall)
-	{
-		var signature = info.Signature;
-		var parameters = info.Symbol.Parameters;
-		var keyword = info.Symbol.Syntax is FunctionNode function
-			? function.Identifier.Type switch
-			{
-				TokenType.Identifier => "fun",
-				TokenType.KeywordGet => "get",
-				TokenType.KeywordSet => "set",
-				_ => "op"
-			}
-			: "fun";
-		
-		var label = new StringBuilder(info.Symbol.IsConstant ? $": const {keyword}" : $": {keyword}");
-		var ranges = ImmutableArray.CreateBuilder<(int Start, int End)>();
-		var indices = isCall
-			? GetCallParameters(info).ToArray()
-			: [..Enumerable.Range(0, signature.ParameterTypes.Length)];
-		
-		if (isCall || indices.Length > 0)
-		{
-			label.Append('(');
-			foreach (var i in indices)
-			{
-				if (ranges.Count > 0)
-					label.Append(", ");
-				
-				var start = label.Length;
-				label.Append(DescribeParameter(parameters.ElementAtOrDefault(i), signature, i));
-				
-				ranges.Add((start, label.Length));
-			}
-			
-			label.Append(')');
-		}
-		
-		if (signature.ReturnType != NativeSymbols.Void)
-			label.Append(" -> ").Append(TypeName(signature.ReturnType));
-		
-		return (label.ToString(), ranges.ToImmutable());
-	}
-	
-	private static string DescribeParameter(ParameterSymbol? parameter, FunctionSignature signature, int index) =>
-		parameter is { IsReceiver: true }
-			? DiagnosticReporter.DescribeReceiver(signature.GetMode(index))
-			: $"{parameter?.WrittenName ?? "_"}: {TypeName(signature.GetDeclaredType(index))}";
-	
-	private static string TypeName(TypeSymbol type) => DiagnosticReporter.DescribeType(type);
-	
-	private static string DescribeType(TypeSymbol type) => type switch
-	{
-		TypeParameterSymbol { ValueType: not null } => $"const {type.Name}{DescribeTypeTail(type)}",
-		TraitType or TypeParameterSymbol => type.Name + DescribeTypeTail(type),
-		_ => TypeName(type) + DescribeTypeTail(type)
-	};
-	
-	private static string DescribeTypeTail(TypeSymbol type) => type switch
-	{
-		RecordSymbol { IsUnion: true } => ": union",
-		RecordSymbol => ": rec",
-		EnumSymbol => ": enum",
-		TraitType => ": trait",
-		TypeParameterSymbol { ValueType: { } valueType } => $": {TypeName(valueType)}",
-		_ => ""
-	};
 }

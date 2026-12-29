@@ -1,0 +1,49 @@
+mod test
+
+Pick: enum
+{
+	none
+	some(value: i32)
+}
+
+condition: fun(pick: Pick) -> i32
+{
+	if pick is !some(val value
+	{
+		ret 1
+	}
+	
+	ret value
+}
+
+body: fun(pick: Pick) -> i32
+{
+	if pick is !some(val value)
+	{
+		pick.
+	}
+	
+	ret value
+}
+
+name: fun(pick: Pick) -> i32
+{
+	if pick is !some(val value)
+	{
+		re
+	}
+	
+	ret value
+}
+
+leaves: fun(pick: Pick) -> i32
+{
+	if pick is !some(val value)
+	{
+		val unused = 1
+	}
+	
+	ret value
+}
+
+main: fun -> i32 => condition(Pick.none) + body(Pick.none) + name(Pick.none) + leaves(Pick.none)

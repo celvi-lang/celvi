@@ -2,7 +2,6 @@
 using System.Text.Json.Nodes;
 using Celvi.Compiler;
 using Celvi.Core.Binding;
-using Celvi.Core.Symbols;
 using Celvi.Core.Syntax.Nodes;
 using Celvi.Core.Text;
 
@@ -48,35 +47,16 @@ public static class SemanticTokens
 	
 	public static JsonObject EncodeDescription(SymbolReference reference, IReadOnlyList<FileModel> models)
 	{
-		var text = reference.Description;
-		var tokens = new FilteredScanner(new StringSource(text, string.Empty)).ToList();
-		var names = new HashSet<string> { reference.Location.GetText().ToString(), NameOf(reference.Symbol) };
-		var isModule = text.StartsWith("mod ", StringComparison.Ordinal);
+		var (text, names) = reference.Description.Write(location => models
+			.FirstOrDefault(file => Protocol.PathComparer.Equals(file.Path, location.Source.FilePath))
+			?.Model.FindSymbol(location));
+		
 		var data = new JsonArray();
-		var groups = 0;
-		for (var i = 0; i < tokens.Count; i++)
+		foreach (var (range, symbol) in names)
 		{
-			var token = tokens[i];
-			groups += token.Type switch
-			{
-				TokenType.OpOpenParen or TokenType.OpOpenBracket => 1,
-				TokenType.OpCloseParen or TokenType.OpCloseBracket => -1,
-				_ => 0
-			};
-			
-			if (token.Type != TokenType.Identifier)
+			if (SemanticClassifier.Classify(symbol) is not var (kind, modifiers))
 				continue;
 			
-			var namesParameter = groups > 0 && i + 1 < tokens.Count && tokens[i + 1].Type == TokenType.OpColon;
-			var classified = isModule
-				? (SemanticKind.Namespace, SemanticModifiers.None)
-				: ClassifyName(reference, models, token.Text, namesParameter,
-					names.Contains(token.Text) && groups == 0);
-			
-			if (classified is not var (kind, modifiers))
-				continue;
-			
-			var range = token.SourceLocation.Range;
 			data.Add(range.Start);
 			data.Add(range.Length);
 			data.Add((int)kind);
@@ -85,30 +65,6 @@ public static class SemanticTokens
 		
 		return new JsonObject { ["text"] = text, ["tokens"] = data };
 	}
-	
-	private static (SemanticKind Kind, SemanticModifiers Modifiers)? ClassifyName(SymbolReference reference,
-		IReadOnlyList<FileModel> models, string text, bool namesParameter, bool namesSymbol)
-	{
-		if (namesParameter)
-			return reference.Symbol is EnumCaseSymbol
-				? (SemanticKind.Property, SemanticModifiers.Readonly)
-				: (SemanticKind.Parameter, SemanticModifiers.None);
-		
-		if (namesSymbol)
-			return SemanticClassifier.Classify(reference);
-		
-		return models.Select(file => file.Model.FindType(text)).FirstOrDefault(static type => type is not null) is
-			{ } type
-			? SemanticClassifier.Classify(type)
-			: null;
-	}
-	
-	private static string NameOf(Symbol symbol) => symbol switch
-	{
-		FunctionSymbol function => function.DeclaredName,
-		MethodSymbol method => method.Function.DeclaredName,
-		_ => symbol.Name
-	};
 	
 	private static JsonArray Names(IEnumerable<string> names) =>
 		new([..names.Select(static name => JsonValue.Create(JsonNamingPolicy.CamelCase.ConvertName(name)))]);

@@ -646,6 +646,7 @@ public sealed class DynType : TypeSymbol
 public sealed class TraitType(TraitSymbol trait, ImmutableArray<TypeSymbol> arguments, int shownArguments)
 	: TypeSymbol(NamedTypeSymbol.DescribeInstance(trait.Name, arguments, shownArguments))
 {
+	public int ShownArguments { get; } = shownArguments;
 	public TraitSymbol Trait { get; } = trait;
 	public ImmutableArray<TypeSymbol> Arguments { get; } = arguments;
 }
@@ -789,6 +790,7 @@ public abstract class NamedTypeSymbol : TypeSymbol, IExportable
 	public override TypeSymbol OriginalDefinition => Definition;
 	public bool IsGenericDefinition => !TypeParameters.IsEmpty;
 	public bool IsGenericInstance => Definition != this;
+	public int ShownArguments { get; } = int.MaxValue;
 	internal Func<NamedTypeSymbol, TypeMembers>? Expand { get; init; }
 	internal TypeMembers Written { get; set; } = new();
 	
@@ -832,6 +834,7 @@ public abstract class NamedTypeSymbol : TypeSymbol, IExportable
 	{
 		TypeParameters = [];
 		Definition = definition;
+		ShownArguments = shownArguments;
 		this.typeArguments = typeArguments;
 		Visibility = definition.Visibility;
 	}

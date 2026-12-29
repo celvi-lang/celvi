@@ -155,7 +155,7 @@ public sealed partial class FileParser
 		if (index > 0 && !IsOnSameLine(index) &&
 		    Tokens[index - 1].Type is not (TokenType.OpAmpersandAmpersand or TokenType.OpBarBar))
 		{
-			ReportExpected(index - 1, "a flag");
+			ReportExpected(index, "a flag");
 			return null;
 		}
 		

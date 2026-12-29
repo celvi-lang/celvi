@@ -143,7 +143,7 @@ public sealed partial class SignatureCollector
 		
 		TypeSymbol returnType;
 		if (node.ReturnType is not { } returnTypeSyntax)
-			returnType = NativeSymbols.Void;
+			returnType = IsUnfinished(node) ? NativeSymbols.Invalid : NativeSymbols.Void;
 		else
 			returnType = RejectValueDyn(returnTypeSyntax,
 				ResolveSignatureType(function, returnTypeSyntax, context, isReturn: true));
@@ -180,6 +180,8 @@ public sealed partial class SignatureCollector
 		
 		return info;
 	}
+	
+	private bool IsUnfinished(IDeclarationNode node) => Containment?.IsUnfinished(node) == true;
 	
 	private static bool CannotConsumeSelf(FunctionSymbol function, FunctionNode node) =>
 		function.Property is not null || IsDereference(node) || IsIndexer(node);
@@ -233,7 +235,7 @@ public sealed partial class SignatureCollector
 		
 		TypeSymbol returnType;
 		if (node.ReturnType is not { } returnTypeSyntax)
-			returnType = NativeSymbols.Void;
+			returnType = IsUnfinished(node) ? NativeSymbols.Invalid : NativeSymbols.Void;
 		else
 			returnType = context.ResolveReturnType(returnTypeSyntax);
 		

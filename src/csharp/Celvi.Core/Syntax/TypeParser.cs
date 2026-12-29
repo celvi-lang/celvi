@@ -77,15 +77,7 @@ public sealed class TypeParser(ImmutableArray<Token> tokens, List<Token>? contex
 		}
 		
 		if (Match(ref index, out var emptyClose, TokenType.OpCloseBracket))
-		{
-			var (nameSource, nameRange) = identifier.SourceLocation;
-			var (bracketSource, bracketRange) = openBracket.SourceLocation;
-			return new GenericTypeNode(new(nameSource, nameRange.Join(emptyClose.SourceLocation.Range)), name, [])
-			{
-				Qualifiers = qualified is null ? [] : qualified.Parts[..^1],
-				EmptyBrackets = new(bracketSource, bracketRange.Join(emptyClose.SourceLocation.Range))
-			};
-		}
+			return CreateEmptyGeneric(emptyClose);
 		
 		var args = new List<IGenericArgumentNode>();
 		Token closeBracket;
@@ -93,16 +85,16 @@ public sealed class TypeParser(ImmutableArray<Token> tokens, List<Token>? contex
 		{
 			if (EndsTypeLine(index))
 			{
-				ReportRecovered!(ExpectedClose(index, openBracket).Diagnostic);
+				ReportRecovered!(Expected(index, "']'", openBracket).Diagnostic);
 				if (args.Count == 0)
-					return qualified ?? (ITypeNode)new IdentifierTypeNode(identifier);
+					return CreateEmptyGeneric(openBracket);
 				
 				closeBracket = Tokens[index - 1];
 				break;
 			}
 			
 			if (StartsMemberDeclaration(index))
-				throw ExpectedClose(index, openBracket);
+				throw Expected(index, "']'", openBracket);
 			
 			args.Add(ParseGenericArgument(ref index));
 			if (MatchSeparator(ref index, TokenType.OpCloseBracket))
@@ -112,7 +104,7 @@ public sealed class TypeParser(ImmutableArray<Token> tokens, List<Token>? contex
 				break;
 			
 			if (!EndsTypeLine(index))
-				throw ExpectedClose(index, openBracket);
+				throw Expected(index, "']'", openBracket);
 		}
 		
 		var (source, range) = identifier.SourceLocation;
@@ -122,6 +114,17 @@ public sealed class TypeParser(ImmutableArray<Token> tokens, List<Token>? contex
 		{
 			Qualifiers = qualified is null ? [] : qualified.Parts[..^1]
 		};
+		
+		GenericTypeNode CreateEmptyGeneric(Token last)
+		{
+			var (nameSource, nameRange) = identifier.SourceLocation;
+			var (bracketSource, bracketRange) = openBracket.SourceLocation;
+			return new(new(nameSource, nameRange.Join(last.SourceLocation.Range)), name, [])
+			{
+				Qualifiers = qualified is null ? [] : qualified.Parts[..^1],
+				EmptyBrackets = new(bracketSource, bracketRange.Join(last.SourceLocation.Range))
+			};
+		}
 	}
 	
 	private DynTypeNode ParseDynType(ref int index, Token keyword)
@@ -133,7 +136,7 @@ public sealed class TypeParser(ImmutableArray<Token> tokens, List<Token>? contex
 		
 		var trait = ParseType(ref index);
 		if (!Match(ref index, out var closeBracket, TokenType.OpCloseBracket))
-			throw ExpectedClose(index, openBracket);
+			throw Expected(index, "']'", openBracket);
 		
 		return new DynTypeNode(keyword, mutKeyword, trait, closeBracket);
 	}
@@ -141,7 +144,7 @@ public sealed class TypeParser(ImmutableArray<Token> tokens, List<Token>? contex
 	private Token MatchOpenBracket(ref int index)
 	{
 		if (!AtEnd(index) && Tokens[index].Line != Tokens[index - 1].Line)
-			throw Expected(index - 1, "'['");
+			throw Expected(index, "'['");
 		
 		return Match(ref index, out var openBracket, TokenType.OpOpenBracket)
 			? openBracket
@@ -152,26 +155,6 @@ public sealed class TypeParser(ImmutableArray<Token> tokens, List<Token>? contex
 		ReportRecovered is not null && StartsLine(index) &&
 		(AtEnd(index) || Tokens[index].Type is TokenType.OpOpenBrace or TokenType.OpCloseBrace or
 			TokenType.OpFatArrow or TokenType.OpArrow or TokenType.OpEqual || StartsMemberDeclaration(index));
-	
-	private ParseException ExpectedClose(int index, Token openBracket)
-	{
-		var at = Math.Min(index, Tokens.Length - 1);
-		if (at > 0 && Tokens[at].Error is null && Tokens[at].Line != Tokens[at - 1].Line)
-			at--;
-		
-		var token = Tokens[at];
-		return new(new Diagnostic(DiagnosticSeverity.Error, token.SourceLocation, token.Error ?? "Expected ']'")
-		{
-			Hints = token.Error is null ? [$"To match the '[' on line {openBracket.Line}"] : []
-		});
-	}
-	
-	private ParseException Expected(int index, string expected)
-	{
-		var token = Tokens[Math.Min(index, Tokens.Length - 1)];
-		return new(
-			new Diagnostic(DiagnosticSeverity.Error, token.SourceLocation, token.Error ?? $"Expected {expected}"));
-	}
 	
 	private QualifiedTypeNode ParseQualifiedType(ref int index, Token first)
 	{

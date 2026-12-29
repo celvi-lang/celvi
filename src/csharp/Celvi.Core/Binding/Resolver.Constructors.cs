@@ -130,7 +130,7 @@ public sealed partial class Resolver
 		if (record.IsUnion && node.Arguments.Length > 0)
 		{
 			var args = resolvedArgs ?? node.Arguments.Select(a => VisitNode(a, null)).ToArray();
-			if (AnyInvalid(args))
+			if (AnyInvalid(args) || IsUnfinished(record))
 				return new ResolvedInvalidExpressionNode(node, record);
 			
 			var matching = args is [var argument]
@@ -162,7 +162,7 @@ public sealed partial class Resolver
 		if ((isUnknown || node.Arguments.Length != fields.Length) && (node.Arguments.Length > 0 || !hasDefault))
 		{
 			var args = resolvedArgs ?? node.Arguments.Select(a => VisitNode(a, null)).ToArray();
-			if (AnyInvalid(args))
+			if (AnyInvalid(args) || IsUnfinished(record))
 				return new ResolvedInvalidExpressionNode(node, record);
 			
 			var written = _typePool.GetWrittenFields(record);
@@ -374,6 +374,10 @@ public sealed partial class Resolver
 		var resolutionSet = AddConversions(set, conversions, args, target);
 		var recovery = target ?? CurrentTargetType;
 		
+		if (resolutionSet is not { IsAmbiguous: false, HasResult: true } &&
+		    (IsUnfinished(targetType) || constructors.Any(IsUnknown)))
+			return new ResolvedInvalidExpressionNode(node, recovery);
+		
 		if (resolutionSet.IsAmbiguous)
 			return Error(node, $"Conversion to '{targetType.Name}' is ambiguous", recovery, node);
 		
@@ -389,8 +393,7 @@ public sealed partial class Resolver
 			if (FindUnmetConstructor(targetType, args, target) is { } violation)
 				return Error(node, violation, recovery, node.Target.SourceLocation);
 			
-			if (constructors.Concat(conversions).Any(static candidate =>
-				    candidate.ParameterTypes.Any(static type => type is InvalidType)))
+			if (conversions.Any(IsUnknown))
 				return new ResolvedInvalidExpressionNode(node, recovery);
 			
 			if (targetType is EnumSymbol { IsMatch: true } matchEnum && args is [var only] &&

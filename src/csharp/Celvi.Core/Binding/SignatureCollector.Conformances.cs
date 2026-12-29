@@ -301,7 +301,7 @@ public sealed partial class SignatureCollector
 					conformance.ConstantWitnesses[requirement] = requirement;
 				else if (MayGenerate(conformance, static form => form is GlobalNode))
 					conformance.Deferred.Add(requirement);
-				else
+				else if (!IsUnfinished(requirement.Syntax))
 					Diagnostics.Add(new(DiagnosticSeverity.Error, conformance.Location,
 						$"'{DiagnosticReporter.DescribeType(self)}' needs '{trait}.{name}'")
 					{
@@ -608,12 +608,7 @@ public sealed partial class SignatureCollector
 						         impl.Functions.Any(method => method.Function == candidate.Function) ||
 						         SignaturesMatch(candidate.Signature, info.Signature, requirement, candidate.Function,
 							         traitMap, true, true)))
-					{
-						_witnessMembers.Add(candidate.Function);
-						if (reported.Add(candidate.Function))
-							ReportConformance(GetFunctionLocation(candidate.Function),
-								$"'{name}' doesn't match '{trait}.{name}'");
-					}
+						ReportMismatch(candidate.Function, requirement, name);
 					
 					break;
 				
@@ -623,12 +618,7 @@ public sealed partial class SignatureCollector
 				
 				case 0 when candidates.Count > 0:
 					foreach (var candidate in candidates)
-					{
-						_witnessMembers.Add(candidate.Function);
-						if (reported.Add(candidate.Function))
-							ReportConformance(GetFunctionLocation(candidate.Function),
-								$"'{name}' doesn't match '{trait}.{name}'");
-					}
+						ReportMismatch(candidate.Function, requirement, name);
 					
 					break;
 				
@@ -641,7 +631,7 @@ public sealed partial class SignatureCollector
 					break;
 				
 				default:
-					if (missing.All(entry => entry.Name != name))
+					if (!IsUnfinished(requirement.Syntax) && missing.All(entry => entry.Name != name))
 						missing.Add((name, requirement, null));
 					
 					break;
@@ -664,6 +654,15 @@ public sealed partial class SignatureCollector
 			missing.Any(static entry => entry.Requirement.Operator == TokenType.KeywordNew));
 		
 		return fix is null ? null : new(conformance, self, missingRequirements, missingConstants, fix);
+		
+		void ReportMismatch(FunctionSymbol candidate, FunctionSymbol requirement, string name)
+		{
+			_witnessMembers.Add(candidate);
+			if (IsUnfinished(requirement.Syntax) || IsUnfinished(candidate.Syntax) || !reported.Add(candidate))
+				return;
+			
+			ReportConformance(GetFunctionLocation(candidate), $"'{name}' doesn't match '{trait}.{name}'");
+		}
 	}
 	
 	private IEnumerable<GlobalSymbol> FindMissingConstants(Conformance conformance) => conformance.Trait.Constants

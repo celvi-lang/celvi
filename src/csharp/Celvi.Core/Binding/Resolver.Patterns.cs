@@ -54,7 +54,7 @@ public sealed partial class Resolver
 		var payloadTypes = _typePool.GetPayloadTypes(enumType, enumCase);
 		if (pattern.Elements.Length != payloadTypes.Length || pattern.HasParentheses == payloadTypes.IsEmpty)
 		{
-			Diagnostics.Add(ReportPayloadCount(pattern.SourceLocation, enumType, enumCase));
+			ReportPayloadCount(pattern.SourceLocation, enumType, enumCase);
 			return null;
 		}
 		

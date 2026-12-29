@@ -674,6 +674,57 @@ public sealed partial class LanguageServerTests : IAsyncDisposable
 	}
 	
 	[Fact]
+	public async Task HoversFullSignaturesFromLibraries()
+	{
+		var library = Path.Combine(_directory, "lib");
+		Directory.CreateDirectory(library);
+		await File.WriteAllTextAsync(Path.Combine(library, "lib.celp"), LibraryProject, Token);
+		await File.WriteAllTextAsync(Path.Combine(library, "lib.ce"), """
+		                                                              mod shapes
+		                                                              
+		                                                              Codec: pub trait
+		                                                              {
+		                                                              }
+		                                                              
+		                                                              Plain: pub rec impl Codec
+		                                                              {
+		                                                              }
+		                                                              
+		                                                              Kind: pub enum
+		                                                              {
+		                                                              	detect
+		                                                              	fixed
+		                                                              }
+		                                                              
+		                                                              read[C: Codec = Plain]: pub fun(name: cstr, kind: Kind = detect)
+		                                                              	-> Kind => kind
+		                                                              
+		                                                              """, Token);
+		
+		await File.WriteAllTextAsync(ProjectPath,
+			"OutputType = \"Executable\"\nStandardLibrary = \"None\"\n\n[[ProjectReferences]]\nPath = 'lib/lib.celp'\n",
+			Token);
+		
+		var legend = (await InitializeAsync())["semanticTokensProvider"]!["legend"]!;
+		var types = ((JsonArray)legend["tokenTypes"]!).Select(static type => (string)type!).ToArray();
+		await OpenSourceAsync("mod test\n\nuse shapes.read\n\nmain: fun\n{\n\tval kind = read(\"a\")\n}\n");
+		const string header = "read[C: Codec = Plain]: fun(name: cstr, kind: Kind = detect)\n\t-> Kind";
+		Assert.Equal(Code(header), await HoverAsync(2, 12));
+		Assert.Equal(Code($"{header}\nC = Plain"), await HoverAsync(6, 13));
+		
+		var described = (await AskAsync("celvi/describe", 6, 13))!;
+		var text = (string)described["text"]!;
+		Assert.Equal([
+				"read function", "C typeParameter", "Codec interface", "Plain struct", "name parameter", "cstr keyword",
+				"kind parameter", "Kind enum", "detect enumMember", "Kind enum", "C typeParameter", "Plain struct"
+			],
+			((JsonArray)described["tokens"]!).Select(static value => (int)value!).Chunk(4)
+			.Select(token => $"{text.Substring(token[0], token[1])} {types[token[2]]}"));
+		
+		Assert.Equal(0, await ShutDownAsync());
+	}
+	
+	[Fact]
 	public async Task LinksConstraintTypeParameters()
 	{
 		await File.WriteAllTextAsync(SourcePath, """
@@ -696,7 +747,7 @@ public sealed partial class LanguageServerTests : IAsyncDisposable
 		                                         """, Token);
 		
 		await InitializeAsync();
-		Assert.Equal(Code("Item"), await HoverAsync(11, 25));
+		Assert.Equal(Code("Item: copy"), await HoverAsync(11, 25));
 		var definition = await DefinitionAsync(11, 25);
 		Assert.Equal(9, (int)definition!["range"]!["start"]!["line"]!);
 		Assert.Equal(14, (int)definition["range"]!["start"]!["character"]!);
@@ -757,7 +808,7 @@ public sealed partial class LanguageServerTests : IAsyncDisposable
 		var definition = await DefinitionAsync(7, 42);
 		Assert.Equal(7, (int)definition!["range"]!["start"]!["line"]!);
 		Assert.Equal(15, (int)definition["range"]!["start"]!["character"]!);
-		Assert.Equal(Code("Value"), await HoverAsync(9, 18));
+		Assert.Equal(Code("Value: copy"), await HoverAsync(9, 18));
 		Assert.Equal(0, await ShutDownAsync());
 	}
 	
@@ -885,7 +936,7 @@ public sealed partial class LanguageServerTests : IAsyncDisposable
 		                                                     }
 		                                                     """));
 		
-		Assert.Equal(Code("?: op(own self) -> i32"), await HoverAsync(12, 6));
+		Assert.Equal(Code("?: op(own self) -> T\nT = i32"), await HoverAsync(12, 6));
 		var declaration = await DefinitionAsync(12, 6);
 		Assert.Equal(6, (int)declaration!["range"]!["start"]!["line"]!);
 		Assert.Equal(1, (int)declaration["range"]!["start"]!["character"]!);
@@ -1399,7 +1450,7 @@ public sealed partial class LanguageServerTests : IAsyncDisposable
 		                       
 		                       """));
 		
-		Assert.Equal(Code("+: op(a: Vec[i64], b: Vec[i64]) -> i64"), await HoverAsync(15, 11));
+		Assert.Equal(Code("+: op(a: Vec[T], b: Vec[T]) -> T\nT = i64"), await HoverAsync(15, 11));
 		Assert.Equal(Code("const count: i32 = 3"), await HoverAsync(14, 22));
 		Assert.Equal(Code("char"), await HoverAsync(13, 17));
 		Assert.Equal(["15:11"], await UsagesAsync(5, 1, false));
@@ -3874,7 +3925,7 @@ public sealed partial class LanguageServerTests : IAsyncDisposable
 		
 		var described = (await AskAsync("celvi/describe", 5, 1))!;
 		Assert.Equal("Shape.circle(radius: f64) = 4", (string)described["text"]!);
-		Assert.Equal(["0:5 enum", "6:6 enumMember", "13:6 property"],
+		Assert.Equal(["0:5 enum", "6:6 enumMember", "13:6 property", "21:3 keyword"],
 			((JsonArray)described["tokens"]!).Select(static value => (int)value!).Chunk(4)
 			.Select(token => $"{token[0]}:{token[1]} {types[token[2]]}"));
 		

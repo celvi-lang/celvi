@@ -30,6 +30,8 @@ public sealed class FileNode(SourceLocation sourceLocation) : IDeclarationNode
 	public IReadOnlySet<IStatementNode> BrokenStatements { get; init; } = ImmutableHashSet<IStatementNode>.Empty;
 	public IReadOnlySet<IDeclarationNode> BrokenDeclarations { get; init; } = ImmutableHashSet<IDeclarationNode>.Empty;
 	
+	public IReadOnlySet<IDeclarationNode> MissingBodies { get; init; } = ImmutableHashSet<IDeclarationNode>.Empty;
+	
 	public IReadOnlySet<IDeclarationNode> DeclarationsWithSyntaxErrors { get; init; } =
 		ImmutableHashSet<IDeclarationNode>.Empty;
 	

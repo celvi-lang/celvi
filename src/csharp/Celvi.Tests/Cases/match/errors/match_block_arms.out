@@ -1,7 +1,7 @@
-Error at match_block_arms.ce:15:3
-14 │ fighter =>
-15 │ {
-     ^ Expected an expression
+Error at match_block_arms.ce:14:11
+13 │ {
+14 │     fighter =>
+                 ╘╛ Expected an expression
 
 Error at match_block_arms.ce:24:11
 23 │ {

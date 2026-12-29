@@ -9,11 +9,12 @@ public readonly record struct DiagnosticTarget(Action<Diagnostic>? Listener, Lis
 public sealed class DiagnosticList : IEnumerable<Diagnostic>
 {
 	public int Count { get; private set; }
-	public int ErrorCount { get; private set; }
+	public int ErrorCount => target.List is { } list ? list.Count(IsError) : errorCount;
 	
 	private readonly SortedList<LineColumnKey, List<Diagnostic>> _diagnostics = [];
 	private readonly List<(LineColumnKey Key, Diagnostic Diagnostic)> _added = [];
 	private DiagnosticTarget target;
+	private int errorCount;
 	
 	public IDiagnosticGate? Gate { get; set; }
 	
@@ -57,8 +58,8 @@ public sealed class DiagnosticList : IEnumerable<Diagnostic>
 		_added.Add((key, diagnostic));
 		Count++;
 		
-		if (diagnostic.Severity == DiagnosticSeverity.Error)
-			ErrorCount++;
+		if (IsError(diagnostic))
+			errorCount++;
 	}
 	
 	public void Error(SourceLocation location, string message) =>
@@ -72,7 +73,9 @@ public sealed class DiagnosticList : IEnumerable<Diagnostic>
 		(target.List ?? _added.Select(static added => added.Diagnostic)).Skip(mark);
 	
 	public IEnumerable<Diagnostic> ErrorsSince(int mark) =>
-		AddedSince(mark).Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+		AddedSince(mark).Where(IsError);
+	
+	private static bool IsError(Diagnostic diagnostic) => diagnostic.Severity == DiagnosticSeverity.Error;
 	
 	public void Rollback(int mark)
 	{
@@ -91,8 +94,8 @@ public sealed class DiagnosticList : IEnumerable<Diagnostic>
 				_diagnostics.Remove(key);
 			
 			Count--;
-			if (diagnostic.Severity == DiagnosticSeverity.Error)
-				ErrorCount--;
+			if (IsError(diagnostic))
+				errorCount--;
 		}
 		
 		_added.RemoveRange(mark, _added.Count - mark);

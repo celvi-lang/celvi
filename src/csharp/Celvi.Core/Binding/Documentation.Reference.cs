@@ -1,5 +1,4 @@
 ﻿using System.Collections.Immutable;
-using System.Text;
 using System.Text.RegularExpressions;
 using Celvi.Core.Symbols;
 using Celvi.Core.Syntax.Nodes;
@@ -78,7 +77,7 @@ public sealed partial class Documentation
 		var index = new ReferencePage(module);
 		var comment = Read(entry);
 		var (signature, signatureTokens) = SemanticModel.FindDeclaration(entry.Symbol) is { } name
-			? CopyHeader(name, FindVisibility(entry.Symbol), classify: classify)
+			? CopyHeader(name, SourceExcerpt.FindVisibility(entry.Symbol), classify: classify)
 			: ("", "");
 		
 		if (entry.Owner == entry.Symbol)
@@ -275,64 +274,15 @@ public sealed partial class Documentation
 		                                                           parameter.EnumTag is not null))
 		.Select(static parameter => CopyHeader(parameter.SourceLocation).Text));
 	
-	private static Token? FindVisibility(Symbol symbol) => symbol switch
-	{
-		RecordSymbol type => type.Node.Visibility,
-		EnumSymbol type => type.Node.Visibility,
-		TraitSymbol trait => trait.Node.Visibility,
-		FunctionSymbol { Syntax: FunctionNode function } => function.Visibility,
-		FunctionSymbol { Syntax: ConstructorNode constructor } => constructor.Visibility,
-		FunctionSymbol { Syntax: ExternalFunctionNode function } => function.Visibility,
-		GlobalSymbol global => global.Syntax.Visibility,
-		FieldSymbol { Node: { } field } => field.Visibility,
-		PropertySymbol { Node: { } property } => property.Visibility,
-		_ => null
-	};
-	
 	private static (string Text, string Tokens) CopyHeader(SourceLocation name, Token? visibility = null,
 		bool isName = false, Func<SourceLocation, string?>? classify = null)
 	{
-		var source = name.Source;
-		var scanner = new Scanner(source);
-		var lineStart = name.Range.Start;
-		while (lineStart > 0 && source[lineStart - 1] != '\n')
-			lineStart--;
+		var (text, tokens) = SourceExcerpt.Copy(SourceExcerpt.FindHeader(name, isName), visibility);
+		var classes = tokens
+			.Select(token => (token.Start, token.Source.Range.Length, Class: classify?.Invoke(token.Source)))
+			.Where(static token => token.Class is not null)
+			.Select(static token => $"{token.Start}:{token.Length}:{token.Class}");
 		
-		var indentation = source.GetText(new(lineStart, name.Range.Start)).ToString();
-		indentation = indentation[..^indentation.TrimStart().Length];
-		var text = new StringBuilder();
-		var tokens = new List<string>();
-		var depth = 0;
-		var skipsSpace = false;
-		for (var position = name.Range.Start;;)
-		{
-			var (token, next) = scanner.ScanToken(position);
-			var opens = token.Type is TokenType.OpOpenParen or TokenType.OpOpenBracket;
-			var closes = token.Type is TokenType.OpCloseParen or TokenType.OpCloseBracket;
-			if (token.Type == TokenType.EndOfFile || depth == 0 && (closes || EndsHeader(token.Type, isName)))
-				return (text.ToString().TrimEnd(), string.Join(',', tokens));
-			
-			depth += opens ? 1 : closes ? -1 : 0;
-			var written = token.SourceLocation.GetText().ToString();
-			var isSkipped = skipsSpace && token.Type == TokenType.Whitespace;
-			skipsSpace = token.SourceLocation == visibility?.SourceLocation;
-			if (token.Type == TokenType.Newline)
-				text.Append('\n');
-			else if (!isSkipped && !skipsSpace)
-			{
-				if (classify?.Invoke(token.SourceLocation) is { } kind)
-					tokens.Add($"{text.Length}:{written.Length}:{kind}");
-				
-				text.Append(text.Length > 0 && text[^1] == '\n' && written.StartsWith(indentation)
-					? written[indentation.Length..]
-					: written);
-			}
-			
-			position = next;
-		}
+		return (text, string.Join(',', classes));
 	}
-	
-	private static bool EndsHeader(TokenType type, bool isName) =>
-		type is TokenType.Newline or TokenType.LineComment or TokenType.OpOpenBrace or TokenType.OpFatArrow or
-			TokenType.OpEqual or TokenType.OpComma || isName && type == TokenType.OpColon;
 }

@@ -1,13 +1,13 @@
-Error at statement_recovery.ce:6:2
+Error at statement_recovery.ce:5:13
+4 │ {
+5 │     val a = (1 +
+                   ^ Expected an expression
+
+Error at statement_recovery.ce:6:14
 5 │ val a = (1 +
 6 │ val b = [1, 2
-    ╘═╛ Expected an expression
-
-Error at statement_recovery.ce:7:2
-6 │ val b = [1, 2
-7 │ val c = 3 +* 4
-    ╘═╛ Expected ',' or ']'
-      | To match the '[' on line 6
+                ^ Expected ',' or ']'
+                | To match the '[' on line 6
 
 Error at statement_recovery.ce:7:13
 6 │ val b = [1, 2

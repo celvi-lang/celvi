@@ -29,6 +29,7 @@ public sealed class ErrorContainment : IDiagnosticGate
 	private readonly HashSet<IStatementNode> _affectedStatements = new(ReferenceEqualityComparer.Instance);
 	private readonly Dictionary<IStatementNode, IStatementNode> _holders = new(ReferenceEqualityComparer.Instance);
 	private readonly HashSet<IDeclarationNode> _brokenDeclarations = new(ReferenceEqualityComparer.Instance);
+	private readonly HashSet<IDeclarationNode> _missingBodies = new(ReferenceEqualityComparer.Instance);
 	private readonly HashSet<IDeclarationNode> _syntaxErrors = new(ReferenceEqualityComparer.Instance);
 	private readonly HashSet<IDeclarationNode> _signatureErrors = new(ReferenceEqualityComparer.Instance);
 	private readonly HashSet<IDeclarationNode> _resolutionErrors = new(ReferenceEqualityComparer.Instance);
@@ -48,6 +49,7 @@ public sealed class ErrorContainment : IDiagnosticGate
 		{
 			_brokenStatements.UnionWith(file.BrokenStatements);
 			_brokenDeclarations.UnionWith(file.BrokenDeclarations);
+			_missingBodies.UnionWith(file.MissingBodies);
 			_syntaxErrors.UnionWith(file.DeclarationsWithSyntaxErrors);
 			AddAccessors(file.Declarations);
 		}
@@ -117,6 +119,9 @@ public sealed class ErrorContainment : IDiagnosticGate
 	public void Exit() => _frames.RemoveAt(_frames.Count - 1);
 	
 	public bool HasBrokenSyntax(IDeclarationNode declaration) => _brokenDeclarations.Contains(Canonical(declaration));
+	
+	public bool IsUnfinished(IDeclarationNode declaration) =>
+		HasBrokenSyntax(declaration) || _missingBodies.Contains(declaration);
 	
 	public bool Admit(Diagnostic diagnostic)
 	{

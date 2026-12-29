@@ -19,7 +19,7 @@ public sealed partial class FileParser
 		if (!IsOnSameLine(index) || !Match(ref index, out var firstPart, TokenType.Identifier))
 		{
 			var isOnSameLine = IsOnSameLine(index);
-			ReportExpected(isOnSameLine ? index : index - 1, "a module name");
+			ReportExpected(index, "a module name");
 			if (isOnSameLine)
 				ResyncTopLevel(ref index);
 			
@@ -38,7 +38,7 @@ public sealed partial class FileParser
 			}
 			
 			var isOnSameLine = IsOnSameLine(index);
-			ReportExpected(isOnSameLine ? index : index - 1, "a name after '.'");
+			ReportExpected(index, "a name after '.'");
 			if (isOnSameLine)
 				ResyncTopLevel(ref index);
 			
@@ -52,7 +52,7 @@ public sealed partial class FileParser
 	{
 		if (!IsOnSameLine(index) || !Match(ref index, out var firstPart, TokenType.Identifier))
 		{
-			ReportExpected(IsOnSameLine(index) ? index : index - 1, "a module name");
+			ReportExpected(index, "a module name");
 			return null;
 		}
 		
@@ -62,7 +62,7 @@ public sealed partial class FileParser
 		{
 			if (!IsOnSameLine(index))
 			{
-				ReportExpected(index - 1, "a name, '[' or '*' after '.'");
+				ReportExpected(index, "a name, '[' or '*' after '.'");
 				return null;
 			}
 			

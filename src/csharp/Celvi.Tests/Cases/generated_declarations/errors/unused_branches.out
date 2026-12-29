@@ -3,11 +3,11 @@ Error at unused_branches.ce:14:6
 14 │     y: Missing
             ╘═════╛ Type 'Missing' not found in this scope
 
-Error at unused_branches.ce:21:1
-20 │     second: fun -> i32 => (1 + 2
-21 │ }
-     ^ Expected ')'
-     | To match the '(' on line 20
+Error at unused_branches.ce:20:29
+19 │ first: fun -> i32 => missing()
+20 │ second: fun -> i32 => (1 + 2
+                                ^ Expected ')'
+                                | To match the '(' on line 20
 
 Error at unused_branches.ce:23:23
 22 │ else

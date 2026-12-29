@@ -1,0 +1,73 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+Pick: enum
+{
+	none
+	some(value: i32)
+}
+
+add: fun(a: i32, b: i32) -> i32 => a + b
+
+calls: fun(count: i32) -> i32
+{
+	add(count,
+	printf("next\n")
+	if count > 1
+	{
+		printf(
+		ret add(1, 2)
+	}
+	
+	val total = add(
+	val other = count
+	ret other
+}
+
+conditions: fun(pick: Pick, count: i32) -> i32
+{
+	if pick is some(val value
+	{
+		printf("%d\n", value)
+	}
+	
+	if count >
+	{
+		printf("%d\n", count)
+	}
+	
+	while add(count, )
+	{
+		printf("%d\n", count)
+	}
+	
+	ret count
+}
+
+arms: fun(pick: Pick) -> i32
+{
+	match pick
+	{
+		none =>
+		some(val value) => printf("%d\n", value)
+	}
+	
+	ret match pick
+	{
+		none =>
+		some(val value) => value
+	}
+}
+
+strays: fun(count: i32) -> i32
+{
+	add(count, 1)
+	)
+	ret count
+}
+
+main: fun -> i32 => 0

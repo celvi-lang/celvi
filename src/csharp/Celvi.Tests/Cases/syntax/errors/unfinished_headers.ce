@@ -1,0 +1,47 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+Shows: trait
+{
+	show: fun(self
+}
+
+Point: rec impl Shows
+{
+	x: i32
+	y:
+	
+	show: fun(self) -> i32 => self.x
+	scale: fun(mut self, by: i32
+	[]: op(self, i: usize
+}
+
+Pick: enum
+{
+	none
+	some(value: i32
+}
+
+add: fun(a: i32
+
+half: fun(x: f64) ->
+
+twice: fun(x: i32)
+
+main: fun -> i32
+{
+	var point = Point(1, 2)
+	val a: i32 = add(1, 2)
+	val b: i32 = half(2.0)
+	val c: i32 = twice(1)
+	val p = Pick.some(1, 2)
+	val q = Pick.other
+	point.scale(1, 2)
+	val e: i32 = point[0]
+	val text: i32 = "text"
+	ret a + b + c + point.show()
+}

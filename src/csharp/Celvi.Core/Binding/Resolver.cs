@@ -235,6 +235,19 @@ public sealed partial class Resolver : IStatementNodeVisitor<IResolvedStatementN
 	private ResolvedInvalidExpressionNode Error(IExpressionNode node, DiagnosticText text, TypeSymbol? type,
 		SourceLocation sourceLocation) => Error(node, text.At(sourceLocation), type);
 	
+	private bool IsUnfinished(Symbol symbol)
+	{
+		IDeclarationNode? declaration = symbol switch
+		{
+			FunctionSymbol function => function.Syntax,
+			RecordSymbol record => record.Node,
+			EnumSymbol enumType => enumType.Node,
+			_ => null
+		};
+		
+		return declaration is not null && Containment?.IsUnfinished(declaration) == true;
+	}
+	
 	private static bool IsInvalid(TypeSymbol type) => type is InvalidType;
 	private static bool AnyInvalid(params TypeSymbol[] types) => types.Any(IsInvalid);
 	private static bool IsInvalid(IResolvedExpressionNode expression) => expression.Type is InvalidType;

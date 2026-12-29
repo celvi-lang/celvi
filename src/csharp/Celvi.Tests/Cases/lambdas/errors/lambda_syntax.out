@@ -1,7 +1,7 @@
-Error at lambda_syntax.ce:6:1
+Error at lambda_syntax.ce:5:20
+4 │ {
 5 │     val a = fun(x: i32)
-6 │ }
-    ^ Expected '=>' or '{'
+                          ^ Expected '=>' or '{'
 
 Error at lambda_syntax.ce:10:21
  9 │ {

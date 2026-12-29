@@ -1,8 +1,7 @@
-Error at record_pattern_syntax.ce:23:22
+Error at record_pattern_syntax.ce:23:25
 22 │ val h = Holder(1)
 23 │ if h is Holder(count: c: i32)
-                         ^ Expected ',' or ')'
-                         | To match the '(' on line 23
+                            ^ Expected ',' or ')'
 
 Error at record_pattern_syntax.ce:31:8
 30 │ {

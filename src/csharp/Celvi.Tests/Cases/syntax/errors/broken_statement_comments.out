@@ -1,8 +1,8 @@
-Error at broken_statement_comments.ce:7:2
-6 │ // note
-7 │ val b: bool = 5
-    ╘═╛ Expected ')'
-      | To match the '(' on line 5
+Error at broken_statement_comments.ce:5:11
+4 │ {
+5 │     val p = (1
+                 ^ Expected ')'
+                 | To match the '(' on line 5
 
 Error at broken_statement_comments.ce:7:16
 6 │ // note

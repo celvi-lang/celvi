@@ -574,29 +574,53 @@ async function newFile(item, project) {
 		return;
 
 	const file = vscode.Uri.file(path.join(folder, `${name}.ce`));
-	const module = await moduleOf(folder, project);
-	await vscode.workspace.fs.writeFile(file, Buffer.from(module ? `mod ${module}\n\n` : "", "utf8"));
+	await vscode.workspace.fs.writeFile(file, Buffer.from(`mod ${await moduleOf(folder, project)}\n\n`, "utf8"));
 	await vscode.window.showTextDocument(file);
 }
 
 async function moduleOf(folder, project) {
-	for (const candidate of [folder, path.dirname(project)]) {
-		let entries;
-		try {
-			entries = await vscode.workspace.fs.readDirectory(vscode.Uri.file(candidate));
-		} catch {
+	const root = path.dirname(project);
+	const module = await findRootModule(root) ?? [path.basename(project, ".celp")];
+	return [...module, ...foldersBetween(root, folder)].join(".");
+}
+
+async function findRootModule(root) {
+	const pending = [root];
+	while (pending.length > 0) {
+		const directory = pending.shift();
+		const entries = (await readEntries(directory)).sort(([left], [right]) => left < right ? -1 : 1);
+		if (directory !== root && entries.some(([name]) => name.endsWith(".celp")))
 			continue;
+
+		const folders = foldersBetween(root, directory);
+		for (const [name] of entries.filter(([name]) => name.endsWith(".ce"))) {
+			const module = await readModule(path.join(directory, name));
+			const rootLength = module.length - folders.length;
+			if (rootLength > 0 && module.slice(rootLength).join(".") === folders.join("."))
+				return module.slice(0, rootLength);
 		}
 
-		for (const [name] of entries.filter(([name]) => name.endsWith(".ce")).sort()) {
-			const text = Buffer.from(await vscode.workspace.fs.readFile(vscode.Uri.file(path.join(candidate, name)))).toString("utf8");
-			const line = text.split(/\r?\n/).map(line => line.trim()).find(line => line.startsWith("mod "));
-			if (line)
-				return line.slice(4).trim();
-		}
+		pending.push(...entries.filter(([, type]) => type === vscode.FileType.Directory).map(([name]) => path.join(directory, name)));
 	}
 
-	return path.basename(project, ".celp");
+	return undefined;
+}
+
+async function readEntries(directory) {
+	try {
+		return await vscode.workspace.fs.readDirectory(vscode.Uri.file(directory));
+	} catch {
+		return [];
+	}
+}
+
+async function readModule(file) {
+	const text = Buffer.from(await vscode.workspace.fs.readFile(vscode.Uri.file(file))).toString("utf8");
+	return text.match(/^\uFEFF?[ \t]*mod[ \t]+([\p{L}\p{N}_.]+)/mu)?.[1].split(".") ?? [];
+}
+
+function foldersBetween(root, folder) {
+	return path.relative(root, folder).split(path.sep).filter(name => name.length > 0);
 }
 
 function supportsRequest(client, method) {

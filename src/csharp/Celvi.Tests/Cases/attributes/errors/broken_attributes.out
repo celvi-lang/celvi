@@ -27,11 +27,11 @@ Error at broken_attributes.ce:32:18
                       ^ Expected ',' or ')'
                       | To match the '(' on line 32
 
-Error at broken_attributes.ce:37:1
+Error at broken_attributes.ce:36:5
+35 │ 
 36 │ #Tag(
-37 │ Opened: rec
-     ╘════╛ Expected ')'
-          | To match the '(' on line 36
+         ^ Expected ')'
+         | To match the '(' on line 36
 
 Error at broken_attributes.ce:43:2
 42 │ #Tag(1)

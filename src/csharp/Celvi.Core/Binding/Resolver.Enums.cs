@@ -49,7 +49,7 @@ public sealed partial class Resolver
 				Record(name, enumCase);
 			
 			if (enumCase is not null && !AnyInvalid(values))
-				Diagnostics.Add(ReportPayloadCount(node.SourceLocation, enumType, enumCase));
+				ReportPayloadCount(node.SourceLocation, enumType, enumCase);
 			
 			return new ResolvedInvalidExpressionNode(node, enumType);
 		}
@@ -70,7 +70,10 @@ public sealed partial class Resolver
 		
 		var payloadTypes = _typePool.GetPayloadTypes(definition, enumCase);
 		if (args.Length != payloadTypes.Length || call is not null && payloadTypes.IsEmpty)
-			return Error(node, ReportPayloadCount(node.SourceLocation, definition, enumCase));
+		{
+			ReportPayloadCount(node.SourceLocation, definition, enumCase);
+			return new ResolvedInvalidExpressionNode(node, CurrentTargetType);
+		}
 		
 		var inputs = args.Select((arg, i) => CreateInferenceInput(payloadTypes[i], ParameterMode.Value, arg));
 		var result = _inference.Infer(definition.TypeParameters, inputs.OfType<InferenceInput>(), definition,
@@ -95,15 +98,19 @@ public sealed partial class Resolver
 		if (FindNamedCase(enumType, name.Text) is { } enumCase)
 			return enumCase;
 		
-		Diagnostics.Add(DiagnosticReporter.ReportUndefinedCase(name.SourceLocation, enumType.Name, name.Text,
-			_typePool.GetCases(enumType).Select(static c => c.Name)));
+		var cases = _typePool.GetCases(enumType);
+		if (cases.Count > 0 && !IsUnfinished(enumType))
+			Diagnostics.Add(DiagnosticReporter.ReportUndefinedCase(name.SourceLocation, enumType.Name, name.Text,
+				cases.Select(static c => c.Name)));
 		
 		return null;
 	}
 	
-	private static Diagnostic ReportPayloadCount(SourceLocation location, EnumSymbol enumType,
-		EnumCaseSymbol enumCase)
+	private void ReportPayloadCount(SourceLocation location, EnumSymbol enumType, EnumCaseSymbol enumCase)
 	{
+		if (IsUnfinished(enumType))
+			return;
+		
 		var name = $"'{enumType.Name}.{enumCase.Name}'";
 		var fields = string.Join(", ", enumCase.Fields.Select(static f => f.Name));
 		var message = enumCase.Fields.Length switch
@@ -113,7 +120,7 @@ public sealed partial class Resolver
 			var count => $"{name} holds {count} values: {fields}"
 		};
 		
-		return new Diagnostic(DiagnosticSeverity.Error, location, message);
+		Diagnostics.Error(location, message);
 	}
 	
 	private EnumSymbol? FindGenericCaseEnum(IExpressionNode node) =>

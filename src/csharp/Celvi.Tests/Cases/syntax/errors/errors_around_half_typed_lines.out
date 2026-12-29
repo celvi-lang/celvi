@@ -3,10 +3,10 @@ Error at errors_around_half_typed_lines.ce:16:14
 16 │     val n = 1 / 0
                      ^ Division by zero
 
-Error at errors_around_half_typed_lines.ce:18:2
+Error at errors_around_half_typed_lines.ce:17:11
+16 │ val n = 1 / 0
 17 │ val half =
-18 │ val text = Text(1)
-     ╘═╛ Expected an expression
+              ^ Expected an expression
 
 Error at errors_around_half_typed_lines.ce:20:6
 19 │ consume(text)
@@ -35,11 +35,11 @@ Error at errors_around_half_typed_lines.ce:34:14
 34 │     val n = 1 / 0
                      ^ Division by zero
 
-Error at errors_around_half_typed_lines.ce:36:2
+Error at errors_around_half_typed_lines.ce:35:9
+34 │ val n = 1 / 0
 35 │ consume(
-36 │ val text = Text(1)
-     ╘═╛ Expected ')'
-       | To match the '(' on line 35
+            ^ Expected ')'
+            | To match the '(' on line 35
 
 Error at errors_around_half_typed_lines.ce:38:10
 37 │ consume(text)

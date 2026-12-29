@@ -19,9 +19,9 @@ Error at name_of_syntax.ce:20:13
 20 │     ret nameOf("main")
                     ╘════╛ Expected a name
 
-Error at name_of_syntax.ce:26:1
+Error at name_of_syntax.ce:25:6
+24 │ {
 25 │     ret nameOf
-26 │ }
-     ^ Expected '('
+             ╘════╛ Expected '('
 
 [compilation failed]

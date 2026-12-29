@@ -28,10 +28,10 @@ Error at template.ce:5:5
 5 │ ext("{name}")
         ╘══════╛ Expected a library name
 
-Error at unclosed.ce:4:1
+Error at unclosed.ce:3:5
+2 │ 
 3 │ ext("kernel32"
-4 │ {
-    ^ Expected ')'
-    | To match the '(' on line 3
+        ╘════════╛ Expected ')'
+                 | To match the '(' on line 3
 
 [compilation failed]

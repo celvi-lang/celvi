@@ -28,11 +28,11 @@ Error at declaration_recovery.ce:20:5
 20 │     a: ,
             ^ Expected a type
 
-Error at declaration_recovery.ce:27:1
+Error at declaration_recovery.ce:26:26
+25 │ 
 26 │ sixth: fun -> i32 => call(
-27 │ seventh: fun -> i32
-     ╘═════╛ Expected ')'
-           | To match the '(' on line 26
+                              ^ Expected ')'
+                              | To match the '(' on line 26
 
 Error at declaration_recovery.ce:29:13
 28 │ {

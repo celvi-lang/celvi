@@ -39,7 +39,7 @@ public sealed partial class Resolver
 			}
 			
 			if (i + 1 < block.StatementNodes.Length &&
-			    statement is ResolvedIfStatementNode { Else: null } exiting && Exits(exiting.Then) &&
+			    statement is ResolvedIfStatementNode { Else: null } exiting && MayExit(exiting.Then) &&
 			    (FindHeldTests(exiting.Condition, false).Any(Narrows) ||
 			     FindLengthFacts(exiting.Condition, false).Any() ||
 			     FindKnownTests(exiting.Condition, false)
@@ -67,6 +67,15 @@ public sealed partial class Resolver
 		}
 		
 		return statements;
+	}
+	
+	private bool MayExit(IResolvedStatementNode statement)
+	{
+		var last = statement is ResolvedBlockStatementNode { Statements: [.., var inner] } ? inner : statement;
+		if (last is ResolvedExpressionStatementNode { Expression: var expression } && IsInvalid(expression))
+			return true;
+		
+		return Exits(last) || Containment?.HasSyntaxErrors(last.Syntax) == true;
 	}
 	
 	private static bool Exits(IResolvedStatementNode statement) => statement switch

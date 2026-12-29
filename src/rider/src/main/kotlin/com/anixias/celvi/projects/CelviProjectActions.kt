@@ -23,7 +23,6 @@ import com.intellij.openapi.ui.DialogWrapper
 import com.intellij.openapi.ui.InputValidator
 import com.intellij.openapi.ui.Messages
 import com.intellij.openapi.ui.ValidationInfo
-import com.intellij.openapi.vfs.LocalFileSystem
 import com.intellij.openapi.vfs.VfsUtil
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.ui.components.JBTextField
@@ -194,7 +193,8 @@ class CelviNewFileAction : CelviProjectAction() {
 			override fun canClose(inputString: String) = checkInput(inputString)
 		})?.trim()?.removeSuffix(".ce") ?: return
 
-		val text = moduleOf(folder)?.let { "mod $it\n\n" } ?: ""
+		val celp = CelviProjects.find(folder) ?: return
+		val text = "mod ${CelviModules.moduleFor(celp.toFile(), folder.toNioPath().toFile())}\n\n"
 		val file = WriteCommandAction.writeCommandAction(project).withName("New Celvi File").compute<VirtualFile, Exception> {
 			folder.createChildData(this, "$name.ce").also { VfsUtil.saveText(it, text) }
 		}
@@ -212,24 +212,6 @@ class CelviNewFileAction : CelviProjectAction() {
 
 		val folder = if (file.isDirectory) file else file.parent ?: return null
 		return folder.takeIf { CelviProjects.find(it) != null }
-	}
-
-	private fun moduleOf(folder: VirtualFile): String? {
-		val project = CelviProjects.find(folder) ?: return null
-		val projectFolder = project.parent?.let { LocalFileSystem.getInstance().findFileByNioFile(it) }
-		for (candidate in listOfNotNull(folder, projectFolder)) {
-			val module = candidate.children.filter { it.extension == "ce" }.sortedBy { it.name }
-				.firstNotNullOfOrNull { file -> VfsUtil.loadText(file).lineSequence()
-					.map { it.trim() }
-					.firstOrNull { it.startsWith("mod ") }
-					?.removePrefix("mod ")
-					?.trim() }
-
-			if (module != null)
-				return module
-		}
-
-		return CelviProjects.name(project)
 	}
 }
 

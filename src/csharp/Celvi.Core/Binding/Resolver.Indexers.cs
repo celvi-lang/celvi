@@ -138,7 +138,9 @@ public sealed partial class Resolver
 		var info = GetFunctionInfo(indexer, type);
 		var parameterTypes = info.Signature.ParameterTypes;
 		if (node.Arguments.Length != parameterTypes.Length - 1)
-			return RejectIndexing(node, target, Error(node, DescribeIndexCount(type, parameterTypes.Length - 1)));
+			return RejectIndexing(node, target, IsUnfinished(indexer.Function)
+				? new(node, CurrentTargetType)
+				: Error(node, DescribeIndexCount(type, parameterTypes.Length - 1)));
 		
 		if (!GetOpenTypeParameters(info).IsEmpty)
 		{

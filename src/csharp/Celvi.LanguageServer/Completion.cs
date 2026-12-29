@@ -257,7 +257,7 @@ public static partial class Completion
 		{
 			["label"] = label,
 			["kind"] = (int)KindOf(candidate.Symbol),
-			["detail"] = SemanticModel.Describe(candidate),
+			["detail"] = SymbolDescriber.Describe(candidate),
 			["documentation"] = ToMarkdown(Summarize(probe, candidate)),
 			["sortText"] = $"{items.Count:D6}",
 			["insertText"] = label + closer
@@ -336,7 +336,7 @@ public static partial class Completion
 		var activeSignature = -1;
 		foreach (var function in functions)
 		{
-			var (label, ranges) = SemanticModel.DescribeSignature(function, true);
+			var (label, ranges) = SymbolDescriber.DescribeSignature(function, true);
 			if (activeSignature < 0 && ranges.Length > activeParameter)
 				activeSignature = signatures.Count;
 			
@@ -345,7 +345,7 @@ public static partial class Completion
 			{
 				["label"] = label,
 				["parameters"] = new JsonArray([
-					..ranges.Zip(SemanticModel.GetCallParameters(function), (range, index) => new JsonObject
+					..ranges.Zip(SymbolDescriber.GetCallParameters(function), (range, index) => new JsonObject
 					{
 						["label"] = new JsonArray(range.Start, range.End),
 						["documentation"] = ToMarkdown(DescribeParameter(function, index, comment))
@@ -391,8 +391,8 @@ public static partial class Completion
 		{
 			["label"] = name,
 			["kind"] = (int)KindOf(candidate.Symbol),
-			["detail"] = SemanticModel.Describe(candidate),
-			["labelDetails"] = new JsonObject { ["detail"] = SemanticModel.DescribeTail(candidate) },
+			["detail"] = SymbolDescriber.Describe(candidate),
+			["labelDetails"] = new JsonObject { ["detail"] = SymbolDescriber.DescribeTail(candidate) },
 			["documentation"] = ToMarkdown(Summarize(probe, candidate)),
 			["sortText"] = $"{RankOf(probe, candidate)}{name}",
 			["insertText"] = name,
@@ -407,8 +407,8 @@ public static partial class Completion
 		bool insertsCall)
 	{
 		var functions = overloads.Select(static overload => overload.Function!.Value).ToList();
-		var detail = SemanticModel.Describe(overloads[0]);
-		var labelDetails = new JsonObject { ["detail"] = SemanticModel.DescribeTail(overloads[0]) };
+		var detail = SymbolDescriber.Describe(overloads[0]);
+		var labelDetails = new JsonObject { ["detail"] = SymbolDescriber.DescribeTail(overloads[0]) };
 		if (overloads.Count > 1)
 		{
 			var others = overloads.Count == 2 ? "+1 overload" : $"+{overloads.Count - 1} overloads";
@@ -419,7 +419,7 @@ public static partial class Completion
 		var documentation = Summarize(probe, overloads[0]);
 		if (overloads.Count > 1)
 			documentation =
-				$"```celvi\n{string.Join('\n', overloads.Select(SemanticModel.Describe))}\n```\n\n{documentation}"
+				$"```celvi\n{string.Join('\n', overloads.Select(SymbolDescriber.Describe))}\n```\n\n{documentation}"
 					.TrimEnd();
 		
 		var item = new JsonObject
@@ -441,7 +441,7 @@ public static partial class Completion
 			return item;
 		}
 		
-		var counts = functions.Select(static function => SemanticModel.GetCallParameters(function).Count())
+		var counts = functions.Select(static function => SymbolDescriber.GetCallParameters(function).Count())
 			.ToOrderedSet();
 		
 		item["insertText"] = counts switch

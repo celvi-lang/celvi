@@ -51,7 +51,7 @@ public sealed partial class FileParser
 			if (!allowsMissingBodies)
 			{
 				if (headerErrors == 0)
-					ReportExpected(IsOnSameLine(index) ? index : index - 1, "'=>' or '{'");
+					ReportExpected(index, "'=>' or '{'");
 				
 				if (!EndsDeclaration(index))
 					return null;
@@ -192,7 +192,7 @@ public sealed partial class FileParser
 	{
 		if (!IsOnSameLine(index))
 		{
-			ReportMissing(index, "a type");
+			ReportExpected(index, "a type");
 			return MissingType(index);
 		}
 		
@@ -281,7 +281,7 @@ public sealed partial class FileParser
 			if (IsReservedWord(index))
 				Report(Tokens[index], DescribeReservedWord(Tokens[index]));
 			else
-				ReportExpected(index, "a name");
+				ReportExpectedHere(index, "a name");
 			
 			return null;
 		}
@@ -366,7 +366,7 @@ public sealed partial class FileParser
 			{
 				if (!IsOnSameLine(index))
 				{
-					ReportExpected(index - 1, "',' or ')'", openParen);
+					ReportExpected(index, "',' or ')'", openParen);
 					return parameters;
 				}
 				
@@ -391,8 +391,7 @@ public sealed partial class FileParser
 			{
 				var ends = EndsParameterLine(index);
 				if (!ends || Diagnostics.ErrorCount == errors)
-					ReportExpected(ends || StartsMemberDeclaration(index) ? index - 1 : index,
-						parameters.Count > 0 ? "',' or ')'" : "')'", openParen);
+					ReportExpected(index, parameters.Count > 0 ? "',' or ')'" : "')'", openParen);
 				
 				if (!ends && !EndsParameters(index))
 					return null;
@@ -450,7 +449,7 @@ public sealed partial class FileParser
 		isVariadic = false;
 		_spliceGroups.Clear();
 		var result = new List<ParameterNode>();
-		if (allowVariadic && Peek(index, TokenType.OpDotDotDot) && !Peek(index + 1, TokenType.Identifier))
+		if (allowVariadic && EndsWithEllipsis(index))
 		{
 			Report(Tokens[index], "Expected a parameter before '...'");
 			return null;
@@ -471,7 +470,7 @@ public sealed partial class FileParser
 		
 		while (MatchSeparator(ref index, TokenType.OpCloseParen))
 		{
-			if (allowVariadic && !Peek(index + 1, TokenType.Identifier) && Match(ref index, TokenType.OpDotDotDot))
+			if (allowVariadic && EndsWithEllipsis(index) && Match(ref index, TokenType.OpDotDotDot))
 			{
 				isVariadic = true;
 				break;
@@ -524,6 +523,9 @@ public sealed partial class FileParser
 		result.AddRange(parameters);
 	}
 	
+	private bool EndsWithEllipsis(int index) => Peek(index, TokenType.OpDotDotDot) &&
+	                                            !(IsOnSameLine(index + 1) && Peek(index + 1, TokenType.Identifier));
+	
 	private bool EndsParameterLine(int index) =>
 		!IsOnSameLine(index) && (AtEnd(index) || Tokens[index].Type is TokenType.OpOpenBrace or
 			TokenType.OpCloseBrace or TokenType.OpFatArrow or TokenType.OpArrow || StartsMemberDeclaration(index));
@@ -544,9 +546,7 @@ public sealed partial class FileParser
 		
 		if (!Match(ref index, out var identifier, TokenType.Identifier))
 		{
-			if (!IsOnSameLine(index))
-				ReportMissing(index, "a parameter name");
-			else if (IsReservedWord(index))
+			if (IsOnSameLine(index) && IsReservedWord(index))
 				Report(Tokens[index], DescribeReservedWord(Tokens[index]));
 			else
 				ReportExpected(index, "a parameter name");
@@ -556,7 +556,7 @@ public sealed partial class FileParser
 		
 		if (!Match(ref index, TokenType.OpColon))
 		{
-			ReportMissing(index, "':' and a type");
+			ReportExpected(index, "':' and a type");
 			return new(identifier, MissingType(index), null) { Ellipsis = ellipsis };
 		}
 		
@@ -609,7 +609,7 @@ public sealed partial class FileParser
 	{
 		if (!IsOnSameLine(index))
 		{
-			ReportMissing(index, "a type");
+			ReportExpected(index, "a type");
 			return MissingType(index);
 		}
 		

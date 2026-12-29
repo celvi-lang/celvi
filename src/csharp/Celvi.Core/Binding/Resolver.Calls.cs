@@ -322,6 +322,9 @@ public sealed partial class Resolver
 		ICallable[] shaped, IResolvedExpressionNode[] args, TypeArgumentList? typeArguments, ICallable[] hidden,
 		SourceLocation location)
 	{
+		if (candidates.Any(IsUnknown))
+			return new ResolvedInvalidExpressionNode(node, CurrentTargetType);
+		
 		var failures = new List<Diagnostic>();
 		var specialized = shaped
 			.Select(candidate => Specialize(candidate, name, args, typeArguments, location, failures))
@@ -345,9 +348,6 @@ public sealed partial class Resolver
 				                   hidden.OfType<FunctionCallable>()
 					                   .Max(static h => ModuleIndex.GetVisibility(h.Info.Symbol)),
 				                   false));
-		
-		if (candidates.Any(static candidate => candidate.ParameterTypes.Any(static type => type is InvalidType)))
-			return new ResolvedInvalidExpressionNode(node, CurrentTargetType);
 		
 		if (candidates is [var only])
 			return ReportSingleMismatch(node, name, only, specialized is [var single] ? single : null, args, location)

@@ -414,7 +414,7 @@ public sealed class ExpressionParser(ImmutableArray<Token> tokens, List<Token>? 
 			return false;
 		
 		if (AtEnd(index) || IsNextNewline(index))
-			throw Expected(index - 1, expected);
+			throw Expected(index, expected);
 		
 		return true;
 	}
@@ -480,6 +480,9 @@ public sealed class ExpressionParser(ImmutableArray<Token> tokens, List<Token>? 
 		
 		if (value is null)
 		{
+			if (CanRecover && Peek(start, TokenType.Identifier))
+				return ParseNamedPattern(ref index);
+			
 			valueEnd = start;
 			value = ParseBitwiseOr(ref valueEnd);
 		}
@@ -573,10 +576,10 @@ public sealed class ExpressionParser(ImmutableArray<Token> tokens, List<Token>? 
 		Token closeParen;
 		while (!Match(ref index, out closeParen, TokenType.OpCloseParen))
 		{
-			if (CanRecover && StartsLine(index) && (AtEnd(index) || Peek(index, TokenType.OpCloseBrace) ||
-			                                        StartsArm(index)))
+			if (CanRecover && StartsLine(index) &&
+			    (elements.Count > 0 ? !Peek(index, TokenType.OpComma) : StartsAfterPattern(index)))
 			{
-				Recover(Expected(index - 1, "')'", openParen).Diagnostic);
+				Recover(Expected(index, elements.Count > 0 ? "',' or ')'" : "')'", openParen).Diagnostic);
 				closeParen = Tokens[index - 1];
 				break;
 			}
@@ -599,6 +602,9 @@ public sealed class ExpressionParser(ImmutableArray<Token> tokens, List<Token>? 
 		range = range.Join(closeParen.SourceLocation.Range);
 		return PatternNode.CreateCase(typePath, caseName, elements, true, new(source, range));
 	}
+	
+	private bool StartsAfterPattern(int index) =>
+		AtEnd(index) || Tokens[index].Type is TokenType.OpOpenBrace or TokenType.OpCloseBrace || StartsArm(index);
 	
 	private PatternNode ParseElement(ref int index)
 	{
@@ -625,8 +631,16 @@ public sealed class ExpressionParser(ImmutableArray<Token> tokens, List<Token>? 
 	private PatternNode ParseBinding(ref int index)
 	{
 		Token? mode = Match(ref index, out var modeToken, _bindingModes) ? modeToken : null;
+		if (mode is not null && CanRecover && (StartsLine(index) || EndsElement(index)))
+		{
+			Recover(Expected(index, "a name or '_'").Diagnostic);
+			var (source, range) = Tokens[index - 1].SourceLocation;
+			var missing = new SourceLocation(source, new TextRange(range.End, range.End));
+			return PatternNode.CreateBinding(mode, new Token(TokenType.Identifier, missing, "_"));
+		}
+		
 		if (mode is not null && IsNextNewline(index))
-			throw Expected(index - 1, "a name or '_'");
+			throw Expected(index, "a name or '_'");
 		
 		if (!Match(ref index, out var name, TokenType.Identifier))
 			throw Expected(index, mode is null ? "',' or ')'" : "a name or '_'");
@@ -634,12 +648,18 @@ public sealed class ExpressionParser(ImmutableArray<Token> tokens, List<Token>? 
 		return PatternNode.CreateBinding(mode, name);
 	}
 	
+	public bool StartsNextArm(int index) => StartsLine(index) && StartsArm(index);
+	
 	private bool StartsArm(int index) =>
 		TryParse(index, (ref i) => ParseArmHead(ref i).Patterns, out var end) is not null &&
 		Peek(end, TokenType.OpFatArrow);
 	
 	public (List<PatternNode> Patterns, IExpressionNode? Guard, SourceLocation Location) ParseArmHead(ref int index)
 	{
+		if (StartsLine(index) && !StartsPattern(index))
+			throw new ParseException(new Diagnostic(DiagnosticSeverity.Error, Tokens[index].SourceLocation,
+				Tokens[index].Error ?? "Expected an expression"));
+		
 		var patterns = new List<PatternNode> { ParsePattern(ref index) };
 		while (!IsNextNewline(index) && MatchSeparator(ref index, TokenType.OpFatArrow, TokenType.KeywordIf))
 			patterns.Add(ParsePattern(ref index));
@@ -649,6 +669,12 @@ public sealed class ExpressionParser(ImmutableArray<Token> tokens, List<Token>? 
 		var guard = !IsNextNewline(index) && Match(ref index, TokenType.KeywordIf) ? ParseExpression(ref index) : null;
 		return (patterns, guard, new(source, range));
 	}
+	
+	public bool IsStray(int index) => !AtEnd(index) && !CanStartExpression(index) && !StartsFraction(index);
+	
+	private bool StartsPattern(int index) =>
+		!IsStray(index) || _relationalPatternOps.Contains(Tokens[index].Type) ||
+		Tokens[index].Type is TokenType.OpHash or TokenType.KeywordConst or TokenType.KeywordDyn;
 	
 	private IExpressionNode ParseComparison(ref int index)
 	{
@@ -758,7 +784,7 @@ public sealed class ExpressionParser(ImmutableArray<Token> tokens, List<Token>? 
 			return ParseUnary(ref index);
 		
 		if (!CanRecover)
-			throw Expected(index - 1, "an expression");
+			throw Expected(index, "an expression");
 		
 		return MissingOperand(index);
 	}
@@ -770,7 +796,7 @@ public sealed class ExpressionParser(ImmutableArray<Token> tokens, List<Token>? 
 			? MissingOperand(index)
 			: parse(ref index);
 	
-	public static bool EndsIncomplete(IExpressionNode expression) => expression switch
+	private static bool EndsIncomplete(IExpressionNode expression) => expression switch
 	{
 		MissingExpressionNode => true,
 		BinaryOpExpressionNode binary => EndsIncomplete(binary.Right),
@@ -788,7 +814,7 @@ public sealed class ExpressionParser(ImmutableArray<Token> tokens, List<Token>? 
 	
 	private MissingExpressionNode MissingOperand(int index)
 	{
-		Recover(Expected(StartsLine(index) || AtEnd(index) ? index - 1 : index, "an expression").Diagnostic);
+		Recover(Expected(index, "an expression").Diagnostic);
 		var (source, range) = Tokens[index - 1].SourceLocation;
 		return new(new(source, new TextRange(range.End, range.End)));
 	}
@@ -824,12 +850,16 @@ public sealed class ExpressionParser(ImmutableArray<Token> tokens, List<Token>? 
 		});
 	}
 	
+	private bool StartsFraction(int index) => Peek(index, TokenType.OpDot) && !AtEnd(index + 1) &&
+	                                          Tokens[index + 1].Type is TokenType.IntegerLiteral or
+		                                          TokenType.FloatLiteral &&
+	                                          Tokens[index].SourceLocation.Range.End ==
+	                                          Tokens[index + 1].SourceLocation.Range.Start;
+	
 	private IExpressionNode ParsePrimary(ref int index)
 	{
 		IExpressionNode node;
-		if (Peek(index, TokenType.OpDot) && !AtEnd(index + 1) &&
-		    Tokens[index + 1].Type is TokenType.IntegerLiteral or TokenType.FloatLiteral &&
-		    Tokens[index].SourceLocation.Range.End == Tokens[index + 1].SourceLocation.Range.Start)
+		if (StartsFraction(index))
 		{
 			var (source, range) = Tokens[index].SourceLocation;
 			throw new ParseException(new Diagnostic(DiagnosticSeverity.Error,
@@ -996,7 +1026,7 @@ public sealed class ExpressionParser(ImmutableArray<Token> tokens, List<Token>? 
 			if (!CanRecover || !AtEnd(index) && Tokens[index].Line == Tokens[index - 1].Line)
 				throw Expected(index, "'{'");
 			
-			Recover(Expected(index - 1, "'{'").Diagnostic);
+			Recover(Expected(index, "'{'").Diagnostic);
 			var (start, end) = keyword.SourceLocation;
 			return new MatchExpressionNode(keyword, value, [], new(start, end.Join(value.SourceLocation.Range)));
 		}
@@ -1095,10 +1125,11 @@ public sealed class ExpressionParser(ImmutableArray<Token> tokens, List<Token>? 
 		}
 		
 		var (patterns, guard, location) = ParseArmHead(ref index);
-		if (Match(ref index, TokenType.OpFatArrow))
+		var hasArrow = Match(ref index, TokenType.OpFatArrow);
+		if (hasArrow && !StartsNextArm(index))
 			return new MatchExpressionArmNode(patterns, guard, location, ParseExpression(ref index));
 		
-		var error = Expected(index, "'=>'");
+		var error = Expected(index, hasArrow ? "an expression" : "'=>'");
 		if (!StartsLine(index) && !Peek(index, TokenType.OpCloseBrace))
 			throw error;
 		
@@ -1340,7 +1371,7 @@ public sealed class ExpressionParser(ImmutableArray<Token> tokens, List<Token>? 
 					
 					if (CanRecover && (IsNextNewline(index) || EndsOperand(index)))
 					{
-						Recover(Expected(IsNextNewline(index) ? index - 1 : index, "a name after '.'").Diagnostic);
+						Recover(Expected(index, "a name after '.'").Diagnostic);
 						var (dotSource, dotRange) = dot.SourceLocation;
 						var missing = new Token(TokenType.Identifier,
 							new SourceLocation(dotSource, new TextRange(dotRange.End, dotRange.End)), "");
@@ -1354,7 +1385,7 @@ public sealed class ExpressionParser(ImmutableArray<Token> tokens, List<Token>? 
 					throw IsReservedWord(index) && !IsNextNewline(index)
 						? new ParseException(new Diagnostic(DiagnosticSeverity.Error, Tokens[index].SourceLocation,
 							DescribeReservedWord(Tokens[index])))
-						: Expected(IsNextNewline(index) ? index - 1 : index, "a name after '.'");
+						: Expected(index, "a name after '.'");
 				}
 				
 				target = new AccessExpressionNode(target, dot, member, Span(Extent(target), member.SourceLocation));
@@ -1509,18 +1540,6 @@ public sealed class ExpressionParser(ImmutableArray<Token> tokens, List<Token>? 
 		
 		Recover(error.Diagnostic);
 		return Tokens[index - 1];
-	}
-	
-	private ParseException Expected(int index, string expected, Token? opener = null)
-	{
-		var token = Tokens[Math.Min(index, Tokens.Length - 1)];
-		if (token.Error is { } error)
-			return new(new Diagnostic(DiagnosticSeverity.Error, token.SourceLocation, error));
-		
-		return new(new Diagnostic(DiagnosticSeverity.Error, token.SourceLocation, $"Expected {expected}")
-		{
-			Hints = opener is { } o ? [$"To match the '{o.Text}' on line {o.Line}"] : []
-		});
 	}
 	
 	private LiteralExpressionNode ParseLiteral(ref int index)

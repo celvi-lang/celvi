@@ -196,14 +196,11 @@ public sealed partial class FileParser
 		return true;
 	}
 	
-	private void ReportExpected(int index, string expected, Token? opener = null)
-	{
-		var token = Tokens[Math.Min(index, Tokens.Length - 1)];
-		Diagnostics.Add(new(DiagnosticSeverity.Error, token.SourceLocation, token.Error ?? $"Expected {expected}")
-		{
-			Hints = token.Error is null && opener is { } o ? [$"To match the '{o.Text}' on line {o.Line}"] : []
-		});
-	}
+	private void ReportExpected(int index, string expected, Token? opener = null) =>
+		Diagnostics.Add(DescribeExpected(index, expected, opener));
+	
+	private void ReportExpectedHere(int index, string expected) =>
+		Report(Tokens[index], Tokens[index].Error ?? $"Expected {expected}");
 	
 	public override FileNode? Parse(ref int index)
 	{
@@ -426,6 +423,7 @@ public sealed partial class FileParser
 			WrittenDeclarations = declarations.ToImmutableArray(),
 			BrokenStatements = _brokenStatements,
 			BrokenDeclarations = _brokenDeclarations,
+			MissingBodies = _missingBodies,
 			DeclarationsWithSyntaxErrors = _declarationsWithErrors,
 			DroppedNames = [.._droppedNames],
 			IncompleteHeaders = [.._incompleteHeaders],
