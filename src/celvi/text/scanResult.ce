@@ -1,0 +1,9 @@
+﻿mod celvi.text
+
+use std.containers.List
+
+ScanResult: own rec
+{
+	tokens: List[Token]
+	docs: List[Token]
+}

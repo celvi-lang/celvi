@@ -1,13 +1,15 @@
 ﻿mod celvi.text
 
+use std.Maybe
 use std.containers.List
 
-scanTokens: fun(src: str) -> List[Token]
+scanTokens: fun(src: str) -> ScanResult
 {
 	// Create a list of a quarter of the string length to guess at final capacity
 	var tokens = List[Token]()
 	tokens.reserve(src.byteLength >> 2)
 	
+	var docs = List[Token]()
 	var scanned = List[Token]()
 	
 	var pos = 0
@@ -25,6 +27,7 @@ scanTokens: fun(src: str) -> List[Token]
 			{
 				whitespace => cont
 				newline => startsLine = true
+				documentation => docs.add(Token(token.type, token.range, startsLine))
 				else =>
 				{
 					tokens.add(Token(token.type, token.range, startsLine))
@@ -36,7 +39,7 @@ scanTokens: fun(src: str) -> List[Token]
 	}
 	
 	tokens.add(Token(endOfFile, TextRange(end, end)))
-	ret tokens
+	ret ScanResult(tokens, docs)
 }
 
 scanToken: pvt fun(src: str, pos: usize, result: ptr[List[Token]])
@@ -61,6 +64,9 @@ scanSingleToken: pvt fun(src: str, pos: usize) -> Token
 	
 	if isLetter(c)
 		ret scanIdentifier(src, pos)
+	
+	if tryScanComment(src, pos) is some(val comment)
+		ret comment
 	
 	ret scanOperator(src, pos)
 }
@@ -146,7 +152,7 @@ scanNumber: pvt fun(src: str, pos: usize, result: ptr[List[Token]])
 	val range = TextRange(pos, end)
 	result.add(Token(type, range))
 	
-	scanNumberSuffix(src, end, result)
+	scanSuffix(src, end, result)
 }
 
 scanDecimal: pvt fun(src: str, pos: usize, type: ptr[TokenType]) -> usize
@@ -193,7 +199,7 @@ scanDigits: pvt fun(src: str, pos: usize, radix: u8) -> usize
 	ret i
 }
 
-scanNumberSuffix: pvt fun(src: str, pos: usize, result: ptr[List[Token]])
+scanSuffix: pvt fun(src: str, pos: usize, result: ptr[List[Token]])
 {
 	var i = pos
 	if i >= src.byteLength || !isLetter(src[i])
@@ -240,4 +246,74 @@ scanOperator: pvt fun(src: str, pos: usize) -> Token
 	}
 	
 	ret Token(invalid, TextRange(pos, pos + 1))
+}
+
+tryScanComment: pvt fun(src: str, pos: usize) -> Maybe[Token]
+{
+	if pos + 1 >= src.byteLength || src[pos] != '/'u8
+		ret none
+	
+	if src[pos + 1] == '*'u8
+		ret scanBlockComment(src, pos)
+	
+	if src[pos + 1] == '/'u8
+		ret scanLineComment(src, pos)
+	
+	ret none
+}
+
+scanBlockComment: pvt fun(src: str, pos: usize) -> Token
+{
+	// Assumes caller already saw /* opening
+	// Scan until /* or */, accounting for nesting
+	var containsNewline = false
+	var depth = 1
+	var i = pos + 2
+	while i < src.byteLength && depth > 0
+	{
+		val c = src[i]
+		if isNewline(c)
+			containsNewline = true
+		else if i + 1 < src.byteLength
+		{
+			// Nested block comment
+			if c == '/'u8 && src[i + 1] == '*'u8
+			{
+				depth += 1
+				i += 2
+				cont
+			}
+			
+			if c == '*'u8 && src[i + 1] == '/'u8
+			{
+				depth -= 1
+				i += 2
+				cont
+			}
+		}
+		
+		i += 1
+	}
+	
+	// TODO if depth > 0 report unclosed error
+	ret Token(match containsNewline { true => newline, else => whitespace }, TextRange(pos, i))
+}
+
+scanLineComment: pvt fun(src: str, pos: usize) -> Token
+{
+	// Assumes caller already saw // opening
+	// First, count the number of slashes. 2 or 4+ = line comment, 3 = doc comment
+	var i = pos + 2
+	var slashCount = 2
+	
+	while i < src.byteLength && slashCount < 4 && src[i] == '/'u8
+	{
+		slashCount += 1
+		i += 1
+	}
+	
+	while i < src.byteLength && !isNewline(src[i])
+		i += 1
+	
+	ret Token(match slashCount { 3 => documentation, else => whitespace }, TextRange(pos, i))
 }

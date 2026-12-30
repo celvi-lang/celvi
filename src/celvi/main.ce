@@ -5,9 +5,11 @@ use std.View
 use std.fs.readText
 use std.io.[print, printLine]
 
+/// The main function.
 main: fun(args: View[str]) -> i32
 {
 	// args[0] is the executable's path itself
+	/* A /* B /* C */ D */ E */
 	if args.length < 2
 	{
 		printLine("No file given")
@@ -15,14 +17,26 @@ main: fun(args: View[str]) -> i32
 	}
 	
 	val path = args[1]
-	if readText(path) is !ok(val text)
+	if readText(path) is /* A /* B /* C
+	 */ D */ E */!ok(val text)
 	{
 		printLine("Failed to read '{path}'")
 		ret 1
 	}
 	
-	val tokens = scanTokens(text)
-	for token in tokens
+	val scanResult = scanTokens(text)
+	for token in scanResult.tokens
+	{
+		if token.startsLine
+			print("> ")
+		else
+			print("  ")
+		
+		val t = text.slice(token.range.start, token.range.end)
+		printLine("{token.range.start:>4}..{token.range.end:<4} {token.type:<15} {t}")
+	}
+	
+	for token in scanResult.docs
 	{
 		if token.startsLine
 			print("> ")

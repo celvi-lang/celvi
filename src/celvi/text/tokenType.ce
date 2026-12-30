@@ -1,6 +1,6 @@
 ﻿mod celvi.text
 
-use std.Option
+use std.Maybe
 
 TokenType: enum
 {
@@ -8,6 +8,7 @@ TokenType: enum
 	endOfFile
 	whitespace
 	newline
+	documentation
 	identifier
 	integer
 	float
@@ -326,7 +327,7 @@ findKeyword: const fun(text: str) -> TokenType
 	ret identifier
 }
 
-findOperator: const fun(text: str) -> Option[TokenType]
+findOperator: const fun(text: str) -> Maybe[TokenType]
 {
 	// TODO Faster lookup, ideally cached at compile time via table
 	for case in typeOf(TokenType).cases
