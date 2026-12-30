@@ -7,6 +7,8 @@ class CelviScanner {
 		const val SUFFIX = 2
 		const val FORMAT = 3
 		const val HOLE = 100
+		const val CHAR_CONTENT = 1000
+		const val NESTED_STRING_CONTENT = 2000
 		
 		private val keywords = buildMap {
 			for (word in listOf("fun", "rec", "enum", "union", "trait", "impl", "mod", "use", "ext", "op", "prop", "get", "set"))
@@ -120,7 +122,12 @@ class CelviScanner {
 			}
 		}
 		
-		tokenType = if (state == STRING_CONTENT && !isNewline(buffer[tokenStart])) scanStringContent() else scanCode()
+		tokenType = when {
+			isNewline(buffer[tokenStart]) -> scanCode()
+			state >= CHAR_CONTENT -> scanQuotedContent()
+			state == STRING_CONTENT -> scanStringContent()
+			else -> scanCode()
+		}
 	}
 	
 	private val inHole get() = state >= HOLE
@@ -138,18 +145,16 @@ class CelviScanner {
 			return scanIdentifier()
 		
 		if (c == '"') {
-			if (inHole) {
-				tokenEnd = skipPlainQuoted(tokenStart, '"')
-				return CelviToken.STRING
-			}
+			if (!inHole)
+				return scanStringStart()
 			
-			return scanStringStart()
+			tokenEnd = tokenStart + 1
+			return scanQuotedRun(NESTED_STRING_CONTENT, state)
 		}
 		
 		if (c == '\'') {
-			tokenEnd = skipPlainQuoted(tokenStart, '\'')
-			markSuffix(tokenEnd)
-			return finish(CelviToken.CHAR)
+			tokenEnd = tokenStart + 1
+			return scanQuotedRun(CHAR_CONTENT, state)
 		}
 		
 		if (c == '/' && tokenStart + 1 < bufferEnd && buffer[tokenStart + 1] == '/') {
@@ -349,7 +354,7 @@ class CelviScanner {
 	private fun scanEscape(): CelviToken {
 		val kind = if (tokenStart + 1 < bufferEnd) buffer[tokenStart + 1] else null
 		val (length, isValid) = when (kind) {
-			null -> 1 to false
+			null, '\n', '\r' -> 1 to false
 			'\\', '\'', '"', '0', 'a', 'b', 'f', 'n', 'r', 't', 'v', '{', '}' -> 2 to true
 			'o' -> 5 to hasDigits(tokenStart + 2, 3) { it in '0'..'7' }
 			'x' -> 4 to hasDigits(tokenStart + 2, 2) { isHexDigit(it) }
@@ -358,26 +363,40 @@ class CelviScanner {
 			else -> 2 to false
 		}
 		
-		tokenEnd = if (isValid) tokenStart + length else minOf(tokenStart + 2, bufferEnd)
+		tokenEnd = tokenStart + if (isValid) length else minOf(length, 2)
 		return if (isValid) CelviToken.STRING_ESCAPE else CelviToken.INVALID_STRING_ESCAPE
 	}
 	
 	private fun hasDigits(position: Int, count: Int, isDigit: (Char) -> Boolean) =
 		position + count <= bufferEnd && (0 until count).all { isDigit(buffer[position + it]) }
 	
-	private fun skipPlainQuoted(start: Int, quote: Char): Int {
-		var end = start + 1
-		var escaped = false
-		while (end < bufferEnd && !isNewline(buffer[end])) {
-			val c = buffer[end]
-			end++
-			if (c == quote && !escaped)
-				return end
+	private fun scanQuotedContent(): CelviToken {
+		if (buffer[tokenStart] == '\\')
+			return scanEscape()
+		
+		tokenEnd = tokenStart
+		val content = if (state >= NESTED_STRING_CONTENT) NESTED_STRING_CONTENT else CHAR_CONTENT
+		return scanQuotedRun(content, state - content)
+	}
+	
+	private fun scanQuotedRun(content: Int, outerState: Int): CelviToken {
+		val (quote, type) = if (content == CHAR_CONTENT) '\'' to CelviToken.CHAR else '"' to CelviToken.STRING
+		state = outerState
+		while (tokenEnd < bufferEnd && !isNewline(buffer[tokenEnd])) {
+			val c = buffer[tokenEnd]
+			if (c == '\\') {
+				state = content + outerState
+				return type
+			}
 			
-			escaped = c == '\\' && !escaped
+			tokenEnd++
+			if (c == quote) {
+				markSuffix(tokenEnd)
+				break
+			}
 		}
 		
-		return end
+		return finish(type)
 	}
 	
 	private fun scanHoleSymbol(c: Char): CelviToken? {

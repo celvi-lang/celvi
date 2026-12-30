@@ -95,4 +95,29 @@ class CelviScannerTest {
 			describe("\"a {x + 1:4} b\\n\\q\"")
 		)
 	}
+	
+	@Test
+	fun splitsEscapesInCharacters() {
+		assertEquals(listOf("':CHAR", "\\':STRING_ESCAPE", "':CHAR"), describe("'\\''"))
+		assertEquals(listOf("':CHAR", "\\n:STRING_ESCAPE", "':CHAR", "u8:LITERAL_SUFFIX"), describe("'\\n'u8"))
+		assertEquals(listOf("':CHAR", "\\q:INVALID_STRING_ESCAPE", "':CHAR"), describe("'\\q'"))
+		assertEquals(listOf("'a':CHAR", "+:OPERATOR", "'b:CHAR"), describe("'a' + 'b"))
+	}
+	
+	@Test
+	fun splitsEscapesInsideInterpolations() {
+		assertEquals(
+			listOf(
+				"\":STRING", "{:INTERPOLATION_START", "f:IDENTIFIER", "(:LEFT_PAREN", "':CHAR", "\\':STRING_ESCAPE", "':CHAR",
+				",:COMMA", "\"a:STRING", "\\n:STRING_ESCAPE", "\":STRING", "):RIGHT_PAREN", "}:INTERPOLATION_END", "\":STRING"
+			),
+			describe("\"{f('\\'', \"a\\n\")}\"")
+		)
+	}
+	
+	@Test
+	fun endsLiteralsAtLineEnds() {
+		for (quote in listOf("\"", "'"))
+			assertEquals(listOf("\\:INVALID_STRING_ESCAPE", "val:MODIFIER_KEYWORD"), describe("$quote\\\nval").drop(1))
+	}
 }
