@@ -724,6 +724,64 @@ public sealed partial class LanguageServerTests : IAsyncDisposable
 		Assert.Equal(0, await ShutDownAsync());
 	}
 	
+	[Theory]
+	[InlineData("find(1)", "TokenType", "= second", "second enumMember")]
+	[InlineData("second", "TokenType", "", "second enumMember")]
+	[InlineData("TokenType.second", "TokenType", "", "second enumMember")]
+	[InlineData("[find(1), find(0)]", "array[TokenType, 2]", "= [second, first]", "first enumMember")]
+	[InlineData("make(1)", "Token", "= Token(TokenType.second, 1)", "Token struct", "TokenType enum",
+		"second enumMember")]
+	[InlineData("wrap(1)", "Wrapped", "= full(TokenType.second)", "full enumMember", "TokenType enum",
+		"second enumMember")]
+	public async Task ColorsComputedValues(string value, string type, string expected, params string[] names)
+	{
+		var legend = (await InitializeAsync())["semanticTokensProvider"]!["legend"]!;
+		var types = ((JsonArray)legend["tokenTypes"]!).Select(static type => (string)type!).ToArray();
+		await OpenSourceAsync($$"""
+		                        mod test
+		                        
+		                        shown: const {{type}} = {{value}}
+		                        
+		                        TokenType: enum
+		                        {
+		                        	first
+		                        	second
+		                        }
+		                        
+		                        Wrapped: enum
+		                        {
+		                        	empty
+		                        	full(type: TokenType)
+		                        }
+		                        
+		                        Token: rec
+		                        {
+		                        	type: TokenType
+		                        	start: i32
+		                        }
+		                        
+		                        find: const fun(n: i32) -> TokenType => match n { 0 => first, else => second }
+		                        make: const fun(n: i32) -> Token => Token(find(n), n)
+		                        wrap: const fun(n: i32) -> Wrapped => full(find(n))
+		                        
+		                        main: fun -> i32 => 0
+		                        """);
+		
+		var described = (await AskAsync("celvi/describe", 2, 1))!;
+		var text = (string)described["text"]!;
+		var header = $"shown: const {type} = {value}";
+		Assert.Equal(expected.Length == 0 ? header : $"{header}\n{expected}", text);
+		var colored = ((JsonArray)described["tokens"]!).Select(static value => (int)value!).Chunk(4)
+			.Where(token => expected.Length == 0 || token[0] > header.Length)
+			.Select(token => $"{text.Substring(token[0], token[1])} {types[token[2]]}")
+			.ToList();
+		
+		foreach (var name in names)
+			Assert.Contains(name, colored);
+		
+		Assert.Equal(0, await ShutDownAsync());
+	}
+	
 	[Fact]
 	public async Task LinksConstraintTypeParameters()
 	{

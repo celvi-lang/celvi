@@ -18,6 +18,12 @@ public sealed class DescriptionWriter
 		return this;
 	}
 	
+	public DescriptionWriter Write(Description description)
+	{
+		_parts.AddRange(description.Parts);
+		return this;
+	}
+	
 	public DescriptionWriter WriteSource(SourceLocation location)
 	{
 		_parts.Add(new SourcePart(location));

@@ -137,8 +137,8 @@ public sealed class SymbolDescriber
 			return;
 		
 		if (_foldFunction?.Invoke(function) is { } value and not InvalidConstant &&
-		    ConstantText.Describe(value) is { } shown)
-			writer.Write($"\n= {shown}");
+		    ConstantText.Describe(value, true) is { } shown)
+			writer.Write("\n= ").Write(shown);
 	}
 	
 	public Description DescribeCase(TypeSymbol type, EnumCaseSymbol enumCase)
@@ -251,10 +251,18 @@ public sealed class SymbolDescriber
 		if (initializer is not null)
 			writer.Write(" = ").WriteSource(initializer.SourceLocation);
 		
-		return value is not null && ConstantText.Describe(value) is { } shown &&
-		       (initializer is null || JoinLines(initializer.SourceLocation) != shown)
-			? writer.Write($"\n= {shown}")
-			: writer;
+		if (value is null || ConstantText.Describe(value, true) is not { } shown)
+			return writer;
+		
+		return initializer is not null && IsWrittenAs(initializer, value, shown)
+			? writer
+			: writer.Write("\n= ").Write(shown);
+	}
+	
+	private static bool IsWrittenAs(IExpressionNode initializer, Constant value, Description shown)
+	{
+		var written = JoinLines(initializer.SourceLocation);
+		return written == shown.Text || written == ConstantText.Describe(value);
 	}
 	
 	private static string JoinLines(SourceLocation location) => SourceExcerpt.Copy(location, joinsLines: true).Text;

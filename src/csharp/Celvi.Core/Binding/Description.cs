@@ -13,20 +13,20 @@ public readonly record struct DescribedName(TextRange Range, Symbol Symbol);
 
 public sealed class Description(IEnumerable<IDescriptionPart> parts)
 {
-	private readonly ImmutableArray<IDescriptionPart> _parts = parts.ToImmutableArray();
+	public ImmutableArray<IDescriptionPart> Parts { get; } = parts.ToImmutableArray();
 	
 	public string Text => Write(static _ => null).Text;
 	
 	public static Description Join(IEnumerable<Description> descriptions) => new(
 		descriptions.SelectMany(static (description, i) => i == 0
-			? description._parts
-			: description._parts.Prepend(new WrittenPart("\n", null))));
+			? description.Parts
+			: description.Parts.Prepend(new WrittenPart("\n", null))));
 	
 	public (string Text, ImmutableArray<DescribedName> Names) Write(Func<SourceLocation, Symbol?> findSymbol)
 	{
 		var text = new StringBuilder();
 		var names = ImmutableArray.CreateBuilder<DescribedName>();
-		foreach (var part in _parts)
+		foreach (var part in Parts)
 		{
 			switch (part)
 			{
