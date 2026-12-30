@@ -72,11 +72,6 @@ Hint at top_level_declaration_forms.ce:40:2
 40 │ a: fun -> i32 => 1
      ^ 'a' is never used
 
-Hint at top_level_declaration_forms.ce:43:1
-42 │ 
-43 │ f: fun -> i32 => 1)
-     ^ 'f' is never used
-
 Error at top_level_declaration_forms.ce:43:19
 42 │ 
 43 │ f: fun -> i32 => 1)

@@ -74,6 +74,7 @@ public sealed partial class Resolver
 		{
 			ConstantValue = constant,
 			IsConstant = node.IsConstant,
+			IsUncertain = Containment?.Current.IsSilenced == true,
 			IsDeferred = !node.IsMutable && initializer is null,
 			StartsZeroed = node.IsMutable && initializer is null && HasLocalDefault(type)
 		};
@@ -93,9 +94,10 @@ public sealed partial class Resolver
 	public IResolvedStatementNode Visit(BrokenStatementNode node)
 	{
 		if (node.Name is { } name)
-			DeclareLocal(new(name, NativeSymbols.Invalid, node.IsMutable));
+			DeclareLocal(new(name, NativeSymbols.Invalid, node.IsMutable) { IsUncertain = true });
 		
-		return new ResolvedBlockStatementNode([], node);
+		return new ResolvedBlockStatementNode(
+			node.Parts.Select(part => new ResolvedExpressionStatementNode(VisitLoose(part), node)), node);
 	}
 	
 	private void DeclareLocal(LocalVariableSymbol symbol)

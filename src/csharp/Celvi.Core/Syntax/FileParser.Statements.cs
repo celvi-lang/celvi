@@ -70,12 +70,12 @@ public sealed partial class FileParser
 					var attempt = ParseStatementWithCut(from, errorsBefore, attributedBefore, out var found);
 					lastCut = found;
 					return attempt;
-				}, static () => { }, out var deleted);
+				}, static () => { }, out var deleted, isDeclaration: false);
 				
 				cut = lastCut is { } found && deleted >= 0 && found >= deleted ? found + 1 : lastCut;
 			}
 			
-			if (statement is null)
+			if (statement is null || index == start)
 			{
 				var resynced = false;
 				if (cut is not null)
@@ -162,22 +162,16 @@ public sealed partial class FileParser
 		               Tokens[start + 1].Type == TokenType.Identifier;
 		
 		var broken = new BrokenStatementNode(extent, declares ? Tokens[start + 1] : null,
-			Tokens[start].Type == TokenType.KeywordVar);
+			Tokens[start].Type == TokenType.KeywordVar)
+		{
+			Parts = ReadParts(declares ? start + 2 : start, end + 1)
+		};
 		
 		if (statements is [.., var previous] && start > 0 &&
 		    (IsOnSameLine(start) || ExpressionParser.ContinuesExpression(Tokens[start].Type)))
 		{
-			statements.RemoveAt(statements.Count - 1);
-			var (source, range) = previous.SourceLocation;
-			extent = new(source, range.Join(extent.Range));
-			broken = previous switch
-			{
-				VarStatementNode declaration => new(extent, declaration.Identifier, declaration.IsMutable),
-				BrokenStatementNode earlier => new(extent, earlier.Name, earlier.IsMutable),
-				_ => new(extent, null, false)
-			};
-			
-			_brokenStatements.Remove(previous);
+			statements[^1] = previous is VarStatementNode variable ? BreakValue(variable) : previous;
+			_brokenStatements.Add(statements[^1]);
 		}
 		
 		_brokenStatements.Add(broken);
@@ -192,6 +186,20 @@ public sealed partial class FileParser
 			? new(Span(whenToken, Tokens[index - 1]), [..statements])
 			: null;
 	}
+	
+	private static VarStatementNode BreakValue(VarStatementNode variable)
+	{
+		ImmutableArray<IExpressionNode> parts = variable.ExpressionNode is { } value ? [value] : [];
+		return new(variable.SourceLocation, variable.Identifier, variable.Type,
+			new BrokenExpressionNode(null, parts, variable.SourceLocation), variable.IsMutable)
+		{
+			Keyword = variable.Keyword,
+			IsConstant = variable.IsConstant
+		};
+	}
+	
+	private ImmutableArray<IExpressionNode> ReadParts(int start, int end) =>
+		ExpressionParser.ReadParts([..Tokens.AsSpan(start, Math.Max(end - start, 0)), CreateEnd(Math.Max(start, end))]);
 	
 	private IStatementNode? ParseStatement(ref int index)
 	{
@@ -233,9 +241,13 @@ public sealed partial class FileParser
 			return null;
 		}
 		
-		if (StartsLine(index) && new ExpressionParser(Tokens).IsStray(index))
+		if (new ExpressionParser(Tokens).IsStray(index))
 		{
-			ReportExpectedHere(index, "an expression");
+			if (IsOnSameLine(index))
+				ReportUnexpected(Tokens[index]);
+			else
+				ReportExpectedHere(index, "an expression");
+			
 			return null;
 		}
 		
@@ -300,6 +312,7 @@ public sealed partial class FileParser
 	{
 		Token? bindingMode = Match(ref index, out var at, TokenType.OpAt) ? at : null;
 		
+		SkipJunkBefore(ref index, TokenType.Identifier);
 		if (!Match(ref index, out var binding, TokenType.Identifier))
 		{
 			ReportExpected(index, "a name");
@@ -324,6 +337,7 @@ public sealed partial class FileParser
 			position = new(positionName);
 		}
 		
+		SkipJunkBefore(ref index, TokenType.KeywordIn);
 		if (!Match(ref index, out var inKeyword, TokenType.KeywordIn))
 		{
 			ReportExpected(index, "'in'");
@@ -338,8 +352,11 @@ public sealed partial class FileParser
 			return IncompleteFor(ref index, keyword, label, binding, position, bindingMode, inKeyword);
 		}
 		
-		var source = ParseBeforeBody(ref index);
+		var source = ParseHeaderValue(ref index);
 		Token? rangeOperator = IsOnSameLine(index) && Match(ref index, out var op, _rangeOperators) ? op : null;
+		if (rangeOperator is null)
+			source = SkipBeforeBody(ref index, source);
+		
 		if (rangeOperator is not null && !HasRangeEnd(index))
 		{
 			ReportExpected(index, "an expression");
@@ -356,12 +373,15 @@ public sealed partial class FileParser
 				: null;
 		}
 		
-		var end = rangeOperator is null ? null : ParseBeforeBody(ref index);
+		var end = rangeOperator is null ? null : ParseHeaderValue(ref index);
 		if (end is not null && Match(ref index, out var extraRange, _rangeOperators))
 		{
 			Report(extraRange, "Cannot chain ranges");
 			return null;
 		}
+		
+		if (end is not null)
+			end = SkipBeforeBody(ref index, end);
 		
 		return ParseBody(ref index) is { } body
 			? new(SpanLoop(keyword, label, body.SourceLocation), binding, source, rangeOperator, end, body, label)
@@ -415,6 +435,12 @@ public sealed partial class FileParser
 	
 	private IExpressionNode ParseBeforeBody(ref int index)
 	{
+		var value = ParseHeaderValue(ref index);
+		return SkipBeforeBody(ref index, value);
+	}
+	
+	private IExpressionNode ParseHeaderValue(ref int index)
+	{
 		var start = index;
 		try
 		{
@@ -427,6 +453,21 @@ public sealed partial class FileParser
 			SkipToLineEnd(ref index);
 			return Missing(index);
 		}
+	}
+	
+	private IExpressionNode SkipBeforeBody(ref int index, IExpressionNode value)
+	{
+		if (StartsBody(index) || !new ExpressionParser(Tokens).IsStray(index))
+			return value;
+		
+		ReportUnexpected(Tokens[index]);
+		var start = index;
+		while (!StartsBody(index) && !TokenSets.StatementKeywords.Contains(Tokens[index].Type))
+			index++;
+		
+		var (source, range) = value.SourceLocation;
+		return new BrokenExpressionNode(value, ReadParts(start, index),
+			new(source, range.Join(Tokens[index - 1].SourceLocation.Range)));
 	}
 	
 	private bool EndsAtBody(int start, Diagnostic error)
@@ -673,7 +714,10 @@ public sealed partial class FileParser
 		if (!Match(ref index, TokenType.OpFatArrow))
 		{
 			ReportExpected(index, "'=>'");
-			return new(patterns, guard, location, SkipArmBody(ref index));
+			if (FindArrow(index) is not { } arrow)
+				return new(patterns, guard, location, SkipArmBody(ref index));
+			
+			index = arrow + 1;
 		}
 		
 		if (CreateExpressionParser().StartsNextArm(index))
@@ -705,7 +749,7 @@ public sealed partial class FileParser
 	private BrokenStatementNode SkipArmBody(ref int index)
 	{
 		var missing = CreateMissingBody(index);
-		index = FindNextArm(index - 1);
+		index = FindArmEnd(index);
 		return missing;
 	}
 	
@@ -721,7 +765,7 @@ public sealed partial class FileParser
 	{
 		// keyword already consumed when this function is called
 		
-		SkipStray(ref index, TokenType.Identifier);
+		SkipJunkBefore(ref index, TokenType.Identifier);
 		if (!IsOnSameLine(index))
 		{
 			ReportExpected(index, $"a name after '{keyword.Text}'");
@@ -760,7 +804,7 @@ public sealed partial class FileParser
 			    Match(ref index, out var visibility, _memberContextualKeywords, _visibilityKeywords))
 				Report(visibility, $"Cannot use '{visibility.Text}' on local variables");
 			
-			type = ParseType(ref index);
+			type = ParseValueType(ref index);
 		}
 		
 		if (!MatchOnLine(ref index, TokenType.OpEqual))

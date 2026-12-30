@@ -469,6 +469,7 @@ public sealed partial class FileParser
 		var parameters = ParseParameters(ref index, allowVariadic, allowReceiver, out var isVariadic, out var receiver);
 		ReportEmptyParentheses(start, index);
 		
+		SkipJunkBefore(ref index, TokenType.OpArrow);
 		var returnType = Match(ref index, TokenType.OpArrow) ? ParseRecoveredType(ref index) : null;
 		return (receiver, parameters, returnType, isVariadic);
 	}

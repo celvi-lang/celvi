@@ -155,9 +155,64 @@ public abstract class BaseParser<T>(ImmutableArray<Token> tokens, List<Token>? c
 		return new(DiagnosticSeverity.Error, location, token.Error ?? $"Expected {expected}")
 		{
 			Hints = token.Error is null && opener is { } o ? [$"To match the '{o.Text}' on line {o.Line}"] : [],
-			IsAtLineEnd = isAtLineEnd
+			IsAtLineEnd = isAtLineEnd,
+			IsMisplaced = true
 		};
 	}
+	
+	protected int FindArmEnd(int start)
+	{
+		var end = FindListEnd(start, TokenType.OpCloseBrace);
+		return Peek(end, TokenType.OpComma) ? end : FindNextArm(start - 1);
+	}
+	
+	protected int? FindArrow(int start)
+	{
+		for (var i = start; !AtEnd(i) && !StartsLine(i); i++)
+		{
+			if (Tokens[i].Type is TokenType.OpOpenBrace or TokenType.OpCloseBrace or TokenType.OpComma)
+				return null;
+			
+			if (Peek(i, TokenType.OpFatArrow))
+				return i;
+		}
+		
+		return null;
+	}
+	
+	protected int FindListEnd(int start, TokenType close)
+	{
+		var depth = 0;
+		int? stop = null;
+		var i = start;
+		for (; !AtEnd(i) && !StartsLine(i); i++)
+		{
+			var type = Tokens[i].Type;
+			if (type is TokenType.OpOpenBrace or TokenType.OpCloseBrace)
+				break;
+			
+			if (depth == 0 && (type == TokenType.OpComma || type == close))
+				return i;
+			
+			if (EndsJunk(type) || depth == 0 && GetNesting(i) < 0)
+				stop ??= i;
+			
+			depth = Math.Max(depth + GetNesting(i), 0);
+		}
+		
+		return stop ?? i;
+	}
+	
+	protected static bool EndsJunk(TokenType type) =>
+		type is TokenType.OpOpenBrace or TokenType.OpCloseBrace or TokenType.OpFatArrow ||
+		TokenSets.StatementKeywords.Contains(type);
+	
+	protected int GetNesting(int index) => Tokens[index].Type switch
+	{
+		TokenType.OpOpenParen or TokenType.OpOpenBracket => 1,
+		TokenType.OpCloseParen or TokenType.OpCloseBracket => -1,
+		_ => 0
+	};
 	
 	protected static SourceLocation FindEnd(Token token)
 	{

@@ -267,4 +267,21 @@ public sealed partial class Resolver : IStatementNodeVisitor<IResolvedStatementN
 	
 	public IResolvedExpressionNode Visit(MissingExpressionNode node) =>
 		new ResolvedInvalidExpressionNode(node, CurrentTargetType);
+	
+	private IResolvedExpressionNode VisitLoose(IExpressionNode part) =>
+		CurrentResolutionContext.TryResolveExpressionAsType(part) is null
+			? VisitNode(part, null)
+			: new ResolvedInvalidExpressionNode(part);
+	
+	public IResolvedExpressionNode Visit(BrokenExpressionNode node)
+	{
+		var value = node.Value is null ? null : VisitNode(node.Value, CurrentTargetType);
+		IEnumerable<IResolvedExpressionNode> parts = node.Parts.Select(VisitLoose);
+		var type = value?.Type is null or UntypedType ? CurrentTargetType : value.Type;
+		return new ResolvedInvalidExpressionNode(node, type)
+		{
+			Parts = value is null ? [..parts] : [value, ..parts],
+			Bindings = value is null ? [] : [..GetTrueBindings(value)]
+		};
+	}
 }

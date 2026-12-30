@@ -12,7 +12,7 @@ public sealed partial class FileParser
 		var declarationStart = index;
 		var openBracket = Tokens[index];
 		var typeParameters = ParseTypeParameters(ref index, true, out var isPartial);
-		if (isPartial)
+		if (isPartial || typeParameters.Count == 0)
 		{
 			KeepIncompleteHeader(openBracket, typeParameters);
 			if (!Peek(index, TokenType.OpOpenBracket))
@@ -282,7 +282,7 @@ public sealed partial class FileParser
 			return true;
 		}
 		
-		Report(Tokens[index], "Expected a declaration");
+		ReportExpectedHere(index, "a declaration");
 		if (!AtEnd(index))
 			index++;
 		
@@ -529,7 +529,7 @@ public sealed partial class FileParser
 		var start = index;
 		if (!Match(ref index, out var openBrace, TokenType.OpOpenBrace))
 		{
-			if (ParseExternalDeclaration(ref index, origin, block) is { } single)
+			if (ParseRepairedExternal(ref index, origin, block) is { } single)
 				return [single];
 			
 			DropName(start);
@@ -539,6 +539,14 @@ public sealed partial class FileParser
 		var nodes = new List<IDeclarationNode>();
 		return ParseExternalBody(ref index, openBrace, origin, block, nodes) ? nodes : null;
 	}
+	
+	private IDeclarationNode? ParseRepairedExternal(ref int index, Token? origin, Token? block) =>
+		ParseWithStrayRecovery(ref index, start =>
+		{
+			var end = start;
+			var declaration = ParseExternalDeclaration(ref end, origin, block);
+			return (declaration, end);
+		}, static () => { }, out _, separates: SeparatesMembers);
 	
 	private bool ParseExternalBody(ref int index, Token openBrace, Token? origin, Token? block,
 		List<IDeclarationNode> nodes)
@@ -578,7 +586,7 @@ public sealed partial class FileParser
 			
 			var start = index;
 			var errorCount = Diagnostics.ErrorCount;
-			if (ParseExternalDeclaration(ref index, origin, block) is not { } ext)
+			if (ParseRepairedExternal(ref index, origin, block) is not { } ext)
 			{
 				if (Diagnostics.ErrorCount == errorCount)
 					Report(Tokens[start], "Invalid external declaration");

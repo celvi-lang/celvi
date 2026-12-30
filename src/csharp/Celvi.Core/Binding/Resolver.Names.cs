@@ -44,6 +44,9 @@ public sealed partial class Resolver
 		else
 			MarkUsed(symbol);
 		
+		if (symbol is LocalVariableSymbol { IsUncertain: true })
+			Containment?.SilenceStatement();
+		
 		switch (symbol)
 		{
 			case LocalVariableSymbol { IsAlias: true, Type: PointerType } binding:

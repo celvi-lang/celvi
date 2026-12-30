@@ -324,10 +324,16 @@ public sealed partial class FileParser
 					return null;
 				}
 				
-				source = ParseExpression(ref index);
+				var items = ParseExpression(ref index);
+				source = SkipBeforeBody(ref index, items);
 			}
 			else
+			{
+				var errors = Diagnostics.ErrorCount;
 				condition = ParseExpression(ref index);
+				if (Diagnostics.ErrorCount > errors)
+					return null;
+			}
 		}
 		catch (ParseException e)
 		{
@@ -428,7 +434,20 @@ public sealed partial class FileParser
 	{
 		var attributes = new List<AttributeNode>();
 		while (Match(ref index, out var hash, TokenType.OpHash))
-			attributes.Add(new(hash, ParseExpression(ref index)));
+		{
+			if (!IsOnSameLine(index))
+			{
+				ReportExpected(index, "an attribute");
+				continue;
+			}
+			
+			var start = index;
+			var errors = Diagnostics.ErrorCount;
+			var value = ParseExpression(ref index);
+			attributes.Add(new(hash, value) { HasSyntaxErrors = Diagnostics.ErrorCount > errors });
+			if (index == start)
+				SkipToLineEnd(ref index);
+		}
 		
 		return attributes;
 	}

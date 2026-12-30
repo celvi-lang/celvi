@@ -4136,6 +4136,10 @@ public sealed partial class LanguageServerTests : IAsyncDisposable
 		
 		await SetTextAsync(source.Replace("TARGET", "Color.red").Replace("ARGUMENT", "r"));
 		Assert.Contains("red", ItemsOf(await AskAsync("textDocument/completion", 13, 12)).Keys);
+		
+		await SetTextAsync(source.Replace("TARGET", "red").Replace("ARGUMENT", "match true { true =>  }"));
+		var arm = ItemsOf(await AskAsync("textDocument/completion", 13, 31));
+		Assert.StartsWith("0", (string)arm["red"]["sortText"]!);
 		Assert.Equal(0, await ShutDownAsync());
 	}
 	

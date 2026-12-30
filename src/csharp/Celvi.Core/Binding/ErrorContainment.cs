@@ -110,6 +110,16 @@ public sealed class ErrorContainment : IDiagnosticGate
 			_holders[statement] = holder;
 	}
 	
+	public void SilenceStatement()
+	{
+		var index = _frames.FindLastIndex(static frame => frame.Statement is not null);
+		if (index < 0)
+			return;
+		
+		_brokenStatements.Add(_frames[index].Statement!);
+		_frames[index] = _frames[index] with { IsSilenced = true };
+	}
+	
 	public IStatementNode? EnterLambda()
 	{
 		var outer = holder;

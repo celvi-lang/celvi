@@ -159,7 +159,7 @@ public sealed partial class SignatureCollector
 		
 		if (constant is null or InvalidConstant)
 		{
-			if (Diagnostics.ErrorCount == errors)
+			if (Diagnostics.ErrorCount == errors && !attribute.HasSyntaxErrors)
 				Diagnostics.Add(new(DiagnosticSeverity.Error, attribute.Value.SourceLocation,
 					"Attributes must be constants"));
 			

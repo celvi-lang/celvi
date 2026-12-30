@@ -87,7 +87,7 @@ public sealed partial class Builder
 					HasEntryLocations = !entry.IsExact
 				});
 			
-			diagnostics.AddRange(parser.Diagnostics);
+			diagnostics.AddRange(parser.Diagnostics.WithoutRepeats());
 		}
 		
 		return imports;
@@ -143,7 +143,7 @@ public sealed partial class Builder
 		};
 		
 		var ast = parser.Parse();
-		diagnostics.AddRange(parser.Diagnostics);
+		diagnostics.AddRange(parser.Diagnostics.WithoutRepeats());
 		return new(stamp, ast, diagnostics);
 	}
 	

@@ -170,7 +170,13 @@ public sealed partial class FileParser
 			RejectReservedName(parameter.Identifier);
 	}
 	
-	private void ReportUnexpected(Token token) => Report(token, token.Error ?? "Unexpected token");
+	private void ReportUnexpected(Token token) => ReportMisplaced(token, "Unexpected token");
+	
+	private void ReportMisplaced(Token token, string message) =>
+		Diagnostics.Add(new(DiagnosticSeverity.Error, token.SourceLocation, token.Error ?? message)
+		{
+			IsMisplaced = true
+		});
 	
 	private void AddParseError(ParseException exception)
 	{
@@ -200,7 +206,7 @@ public sealed partial class FileParser
 		Diagnostics.Add(DescribeExpected(index, expected, opener));
 	
 	private void ReportExpectedHere(int index, string expected) =>
-		Report(Tokens[index], Tokens[index].Error ?? $"Expected {expected}");
+		ReportMisplaced(Tokens[index], $"Expected {expected}");
 	
 	public override FileNode? Parse(ref int index)
 	{

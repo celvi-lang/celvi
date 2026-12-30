@@ -698,6 +698,7 @@ public sealed class LocalVariableSymbol(Token identifier, TypeSymbol type, bool 
 	public bool StartsZeroed { get; init; }
 	public bool IsFilledInPlace { get; init; }
 	public bool IsDeferred { get; init; }
+	public bool IsUncertain { get; init; }
 	public bool IsConstant { get; init; }
 	public VariableSymbol? Captured { get; init; }
 	public Constant? ConstantValue { get; init; }

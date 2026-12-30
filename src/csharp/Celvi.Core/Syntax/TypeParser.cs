@@ -113,8 +113,17 @@ public sealed class TypeParser(ImmutableArray<Token> tokens, List<Token>? contex
 			if (Match(ref index, out closeBracket, TokenType.OpCloseBracket))
 				break;
 			
-			if (!EndsTypeLine(index))
-				throw Expected(index, "']'", openBracket);
+			if (EndsTypeLine(index))
+				continue;
+			
+			SkipToClose(ref index, openBracket);
+			if (Match(ref index, TokenType.OpComma))
+				continue;
+			
+			if (!Match(ref index, out closeBracket, TokenType.OpCloseBracket))
+				closeBracket = Tokens[index - 1];
+			
+			break;
 		}
 		
 		if (args.Count == 0)
@@ -140,6 +149,16 @@ public sealed class TypeParser(ImmutableArray<Token> tokens, List<Token>? contex
 		}
 	}
 	
+	private void SkipToClose(ref int index, Token openBracket)
+	{
+		var error = Expected(index, "']'", openBracket);
+		if (ReportRecovered is not { } report)
+			throw error;
+		
+		report(error.Diagnostic);
+		index = FindListEnd(index, TokenType.OpCloseBracket);
+	}
+	
 	private IGenericArgumentNode? ParseRecoveredArgument(ref int index)
 	{
 		var start = index;
@@ -147,35 +166,12 @@ public sealed class TypeParser(ImmutableArray<Token> tokens, List<Token>? contex
 		{
 			return ParseGenericArgument(ref index);
 		}
-		catch (ParseException e) when (ReportRecovered is not null && FindArgumentEnd(start) is { } end)
+		catch (ParseException e) when (ReportRecovered is not null && !e.IsNesting)
 		{
 			ReportRecovered(e.Diagnostic);
-			index = end;
+			index = Math.Max(index, FindListEnd(start, TokenType.OpCloseBracket));
 			return null;
 		}
-	}
-	
-	private int? FindArgumentEnd(int start)
-	{
-		var depth = 0;
-		for (var i = start; !AtEnd(i) && (i == start || !StartsLine(i)); i++)
-		{
-			switch (Tokens[i].Type)
-			{
-				case TokenType.OpComma or TokenType.OpCloseBracket when depth == 0:
-					return i;
-				
-				case TokenType.OpOpenParen or TokenType.OpOpenBracket:
-					depth++;
-					break;
-				
-				case TokenType.OpCloseParen or TokenType.OpCloseBracket:
-					depth--;
-					break;
-			}
-		}
-		
-		return null;
 	}
 	
 	private DynTypeNode ParseDynType(ref int index, Token keyword)
@@ -236,7 +232,7 @@ public sealed class TypeParser(ImmutableArray<Token> tokens, List<Token>? contex
 			return null;
 		}
 		
-		MatchOpenBracket(ref index);
+		var openBracket = MatchOpenBracket(ref index);
 		var parameterTypes = new List<ITypeNode>();
 		var ellipses = new List<Token?>();
 		Token? variadic = null;
@@ -261,8 +257,11 @@ public sealed class TypeParser(ImmutableArray<Token> tokens, List<Token>? contex
 		}
 		
 		var returnType = Match(ref index, TokenType.OpArrow) ? ParseType(ref index) : null;
+		if (!Peek(index, TokenType.OpCloseBracket))
+			SkipToClose(ref index, openBracket);
+		
 		if (!Match(ref index, out var closeBracket, TokenType.OpCloseBracket))
-			throw Expected(index, "']'");
+			closeBracket = Tokens[index - 1];
 		
 		var (source, range) = first.SourceLocation;
 		range = range.Join(closeBracket.SourceLocation.Range);
@@ -309,5 +308,5 @@ public sealed class TypeParser(ImmutableArray<Token> tokens, List<Token>? contex
 	}
 	
 	private IExpressionNode ParseExpression(ref int index) =>
-		new ExpressionParser(Tokens, ContextualKeywords).Parse(ref index);
+		new ExpressionParser(Tokens, ContextualKeywords) { ReportRecovered = ReportRecovered }.Parse(ref index);
 }

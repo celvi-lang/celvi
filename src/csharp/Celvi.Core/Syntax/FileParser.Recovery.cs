@@ -2,6 +2,7 @@
 using System.Collections.Immutable;
 using Celvi.Core.Syntax.Nodes;
 using Celvi.Core.Text;
+using Celvi.Diagnostics;
 
 namespace Celvi.Core.Syntax;
 
@@ -329,6 +330,25 @@ public sealed partial class FileParser
 		return true;
 	}
 	
+	private void SkipJunkBefore(ref int index, TokenType expected)
+	{
+		for (var i = index; !AtEnd(i) && IsOnSameLine(i); i++)
+		{
+			if (Peek(i, expected))
+			{
+				if (i > index)
+					ReportUnexpected(Tokens[index]);
+				
+				index = i;
+				return;
+			}
+			
+			if (Tokens[i].Type is TokenType.OpEqual or TokenType.OpFatArrow or TokenType.OpColon or
+			    TokenType.OpOpenBrace or TokenType.OpCloseBrace)
+				return;
+		}
+	}
+	
 	private void SkipStrayBeforeWord(ref int index)
 	{
 		if (!IsOnSameLine(index) || !IsOnSameLine(index + 1) || !IsStray(Tokens[index]) ||
@@ -342,7 +362,7 @@ public sealed partial class FileParser
 	private delegate (T Result, int End) ParseFrom<T>(int start);
 	
 	private T ParseWithStrayRecovery<T>(ref int index, ParseFrom<T> parse, Action undo, out int deleted,
-		Action? markBroken = null, Func<int, bool>? separates = null)
+		Action? markBroken = null, Func<int, bool>? separates = null, bool isDeclaration = true)
 	{
 		deleted = -1;
 		var start = index;
@@ -351,13 +371,12 @@ public sealed partial class FileParser
 		var (result, end) = parse(start);
 		var first = Diagnostics.ErrorsSince(state.Diagnostics).FirstOrDefault();
 		var trails = first is null && EndsMidLine(end, line) && separates?.Invoke(end) != true;
-		if (!trails && (first is null || first.Line != line) || HasLexicalErrors(start, end))
-		{
-			index = end;
-			return result;
-		}
+		var invalid = FindInvalidToken(start);
+		var isRepairable = invalid is null
+			? trails || first is { IsMisplaced: true, IsAtLineEnd: false } && first.Line == line
+			: isDeclaration;
 		
-		if (first?.IsAtLineEnd == true)
+		if (!isRepairable)
 		{
 			index = end;
 			return result;
@@ -376,15 +395,26 @@ public sealed partial class FileParser
 			Diagnostics.AddRange(trailing);
 		}
 		
-		var original = Diagnostics.CountErrorsSince(state.Diagnostics);
-		var reported = Diagnostics.ErrorsSince(state.Diagnostics).Where(error => error.Line == line).ToList();
+		var original = Diagnostics.ErrorsSince(state.Diagnostics).ToList();
+		var reported = original.Where(error => error.Line == line).ToList();
 		var at = first is null ? end : FindTokenAt(first.SourceLocation.Range.Start, start);
-		int[] candidates = first is null ? [at - 1, at] : [at - 1, at, at + 1, ..FindUnclosedOpeners(start, at)];
+		var isDropped = result is null or false || _droppedNames.Count > state.DroppedNames;
+		int[] candidates = (invalid, first) switch
+		{
+			({ } broken, _) => [broken],
+			(_, null) => [at - 1, at],
+			_ => [at - 1, at, at + 1, ..FindUnclosedOpeners(start, at)]
+		};
+		
 		foreach (var i in candidates)
 		{
-			if (i <= start || AtEnd(i + 1) || !IsOnSameLine(i) || !IsOnSameLine(i + 1) || !IsDeletable(Tokens[i]))
+			if (i <= start || AtEnd(i) || !IsOnSameLine(i))
 				continue;
 			
+			if (!IsDeletable(Tokens[i]) && !(i == (invalid ?? at) && IsDeletableWord(Tokens[i], first, isDeclaration)))
+				continue;
+			
+			var token = Tokens[i];
 			RestoreState(state, end);
 			undo();
 			var tokens = Delete(i);
@@ -400,15 +430,24 @@ public sealed partial class FileParser
 			if (end >= i)
 				end++;
 			
-			var errors = Diagnostics.ErrorsSince(state.Diagnostics).ToList();
-			if (errors.Any(error => error.Line == line) || errors.Count + reported.Count > original ||
-			    end <= start || EndsMidLine(end, line))
+			if (result is null || end <= start || EndsMidLine(end, line) || !HelpsLine(state, original, line))
 				continue;
 			
-			if (reported.Count == 0)
-				ReportUnexpected(Tokens[i]);
-			else
+			var remaining = Diagnostics.ErrorsSince(state.Diagnostics).Where(error => error.Line == line).ToList();
+			var next = remaining.FirstOrDefault();
+			if (next is not null && !GetsFurther(next, token, Math.Max(at, i)))
+				continue;
+			
+			if (next is not null && !isDropped && remaining.Count >= reported.Count)
+				continue;
+			
+			Array.Clear(_lexicalReported, start, Math.Min(end + 1, _lexicalReported.Length) - start);
+			if (next is not null)
+				Diagnostics.Add(first ?? new(DiagnosticSeverity.Error, token.SourceLocation, "Unexpected token"));
+			else if (reported.Count > 0)
 				Diagnostics.AddRange(reported);
+			else if (token.Error is null)
+				ReportUnexpected(token);
 			
 			markBroken?.Invoke();
 			deleted = i;
@@ -421,6 +460,29 @@ public sealed partial class FileParser
 		(result, end) = parse(start);
 		index = end;
 		return result;
+	}
+	
+	private bool HelpsLine(ParseState state, List<Diagnostic> original, int line)
+	{
+		var added = Diagnostics.AddedSince(state.Diagnostics).ToList();
+		if (added.Any(hint => hint.Severity != DiagnosticSeverity.Error && hint.Line == line))
+			return false;
+		
+		return added.Count(error => error.Severity == DiagnosticSeverity.Error && error.Line != line) <=
+		       original.Count(error => error.Line != line);
+	}
+	
+	private bool GetsFurther(Diagnostic next, Token deleted, int error) =>
+		!AtEnd(error + 1) && deleted.Type != TokenType.Identifier &&
+		next.SourceLocation.Range.Start > Tokens[error + 1].SourceLocation.Range.Start;
+	
+	private int? FindInvalidToken(int start)
+	{
+		for (var i = start; !AtEnd(i) && (i == start || IsOnSameLine(i)); i++)
+			if (Tokens[i].Error is not null)
+				return i;
+		
+		return null;
 	}
 	
 	private bool EndsMidLine(int end, int line) =>
@@ -450,6 +512,17 @@ public sealed partial class FileParser
 		}
 		
 		return i;
+	}
+	
+	private static bool IsDeletableWord(Token token, Diagnostic? error, bool isDeclaration)
+	{
+		if (token.Error is not null)
+			return true;
+		
+		if (error is not { IsMisplaced: true } || token.Type is TokenType.OpOpenBrace or TokenType.OpCloseBrace)
+			return false;
+		
+		return isDeclaration || TokenTypeInfo.GetKeyword(token.Text) == token.Type && !token.Type.IsContextual;
 	}
 	
 	private static bool IsDeletable(Token token) =>

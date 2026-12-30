@@ -67,6 +67,12 @@ public sealed class DiagnosticList : IEnumerable<Diagnostic>
 	
 	public int Mark => target.List?.Count ?? _added.Count;
 	
+	public IEnumerable<Diagnostic> WithoutRepeats()
+	{
+		var misplaced = new HashSet<SourceLocation>();
+		return this.Where(diagnostic => !diagnostic.IsMisplaced || misplaced.Add(diagnostic.SourceLocation));
+	}
+	
 	public int CountErrorsSince(int mark) => ErrorsSince(mark).Count();
 	
 	public IEnumerable<Diagnostic> AddedSince(int mark) =>

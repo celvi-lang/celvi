@@ -17,12 +17,29 @@ public sealed partial class Resolver
 			return;
 		
 		if (Probe.Covers(name))
+		{
+			var results = Probe.ResultTypes.ToOrderedSet();
 			Probe.Capture(CompletionPlace.Name,
-				GetTargetCaseCandidates(caseTypes ?? (expectedType is null ? [] : [expectedType]))
-					.Concat(GetNameCandidates()), expectedType, CurrentResolutionContext.File.Syntax,
-				GetImportableCandidates());
+				GetTargetCaseCandidates(caseTypes ?? (expectedType is null ? results : [expectedType]))
+					.Concat(GetNameCandidates()), expectedType ?? (results is [var only] ? only : null),
+				CurrentResolutionContext.File.Syntax, GetImportableCandidates());
+		}
 		
 		Probe.CaptureCall(name, GetNameCandidates());
+	}
+	
+	private void ProbeResults(IExpressionNode node, IReadOnlyList<TypeSymbol> types)
+	{
+		if (Probe is null || node is not MatchExpressionNode match)
+			return;
+		
+		foreach (var arm in match.Arms)
+		{
+			if (arm.Value is VarExpressionNode name)
+				Probe.ExpectResult(name.Identifier, types);
+			else if (arm.Value is not null)
+				ProbeResults(arm.Value, types);
+		}
 	}
 	
 	private static IEnumerable<CompletionCandidate> GetTargetCaseCandidates(IEnumerable<TypeSymbol> types) => types

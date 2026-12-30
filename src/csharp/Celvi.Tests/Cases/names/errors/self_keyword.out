@@ -11,6 +11,6 @@ Error at self_keyword.ce:7:6
 Error at self_keyword.ce:13:6
 12 │ {
 13 │     self: loop
-             ^ Expected an expression
+             ^ Unexpected token
 
 [compilation failed]

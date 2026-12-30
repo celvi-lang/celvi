@@ -20,6 +20,7 @@ public sealed record Diagnostic
 	public string? Lint { get; init; }
 	public SourceLocation? UnnecessaryLocation { get; init; }
 	public bool IsAtLineEnd { get; init; }
+	public bool IsMisplaced { get; init; }
 	public string? MissingName { get; init; }
 	public int Line { get; }
 	public int Column { get; }

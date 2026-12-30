@@ -1,0 +1,11 @@
+Error at broken_block_parameters.ce:8:2
+7 │ 
+8 │ [.]: impl Shows
+     ^ Expected a type parameter name
+
+Error at broken_block_parameters.ce:13:2
+12 │ 
+13 │ []: impl Shows
+      ^ Expected a type parameter name
+
+[compilation failed]

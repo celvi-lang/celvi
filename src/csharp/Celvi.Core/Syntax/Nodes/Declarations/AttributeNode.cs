@@ -6,5 +6,6 @@ public sealed class AttributeNode(Token hash, IExpressionNode value) : ISyntaxNo
 {
 	public Token Hash { get; } = hash;
 	public IExpressionNode Value { get; } = value;
+	public bool HasSyntaxErrors { get; init; }
 	public SourceLocation SourceLocation { get; } = hash.SourceLocation;
 }

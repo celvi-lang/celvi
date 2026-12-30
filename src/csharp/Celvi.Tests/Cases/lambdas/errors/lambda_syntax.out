@@ -9,6 +9,11 @@ Error at lambda_syntax.ce:10:21
                             ^ Expected ',' or ')'
                             | To match the '(' on line 10
 
+Error at lambda_syntax.ce:10:24
+ 9 │ {
+10 │     val b = fun(x: i32 = x
+                               ^ Expected '=>' or '{'
+
 Error at lambda_syntax.ce:15:14
 14 │ {
 15 │     val c = fun(own) => 1

@@ -1,0 +1,18 @@
+mod test
+
+Shows: trait
+{
+	show: fun(self) -> i32
+}
+
+[.]: impl Shows
+{
+	show: fun(self) -> i32 => 1
+}
+
+[]: impl Shows
+{
+	show: fun(self) -> i32 => 1
+}
+
+main: fun -> i32 => 0

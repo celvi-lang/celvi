@@ -1,6 +1,6 @@
 mod test
 
-use std.Option
+use std.Maybe
 use std.io.printLine
 use std.path.[Component, Path]
 use std.text.[String, StringBuffer]
@@ -20,7 +20,7 @@ describe: fun(part: Component) -> String
 	ret String(text)
 }
 
-show: fun(what: str, path: Option[Path])
+show: fun(what: str, path: Maybe[Path])
 {
 	if path is some(val found)
 		printLine("  {what} '{found}'")

@@ -208,6 +208,8 @@ public sealed partial class Resolver
 		if (node is VarExpressionNode name)
 			ProbeName(name.Identifier, expectation.Type ?? (types.ToOrderedSet() is [var only] ? only : null),
 				types);
+		else
+			ProbeResults(node, types);
 		
 		return VisitCaseName(node, types) ?? ReportMisspelledCase(node, types) ?? VisitExpected(node, expectation);
 	}

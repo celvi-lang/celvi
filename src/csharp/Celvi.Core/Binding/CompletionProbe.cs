@@ -52,11 +52,18 @@ public sealed class CompletionProbe(string path, int offset)
 	public CompletionSite? Site { get; private set; }
 	public CompletionCall? Call { get; private set; }
 	public ImmutableArray<TokenType> Labels { get; private set; } = [];
+	public IReadOnlyList<TypeSymbol> ResultTypes { get; private set; } = [];
 	public Documentation? Documentation { get; set; }
 	
 	private (SourceLocation Callee, TextRange Arguments, int Argument)? enclosingCall;
 	
 	internal bool Covers(Token token) => Place is null && IsAt(token.SourceLocation);
+	
+	internal void ExpectResult(Token name, IReadOnlyList<TypeSymbol> types)
+	{
+		if (Covers(name))
+			ResultTypes = types;
+	}
 	
 	private bool IsAt(SourceLocation location) =>
 		IsIn(location) && location.Range.Start <= Offset && Offset <= location.Range.End;

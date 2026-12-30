@@ -10,10 +10,15 @@ Error at broken_attributes.ce:12:7
           ^ Expected ',' or ')'
           | To match the '(' on line 11
 
-Error at broken_attributes.ce:21:11
+Error at broken_attributes.ce:13:3
+12 │ first: i32
+13 │ #: i32
+      ^ Expected an expression
+
+Error at broken_attributes.ce:20:2
+19 │ 
 20 │ #
-21 │ plain: fun
-               ^ Expected '['
+      ^ Expected an attribute
 
 Error at broken_attributes.ce:27:9
 26 │ {
@@ -32,11 +37,6 @@ Error at broken_attributes.ce:36:6
 36 │ #Tag(
           ^ Expected ')'
           | To match the '(' on line 36
-
-Error at broken_attributes.ce:43:2
-42 │ #Tag(1)
-43 │ #Tag(1 +)
-      ╘══════╛ Attributes must be constants
 
 Error at broken_attributes.ce:43:9
 42 │ #Tag(1)
