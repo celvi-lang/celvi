@@ -1,6 +1,6 @@
 ﻿mod std.process
 
-use std.[Option, Result, Span, View]
+use std.[Maybe, Result, Span, View]
 use std.fmt.TextWrite
 use std.fs.NativeFile
 use std.io.[IoError, Read, Write]
@@ -10,9 +10,9 @@ notOpen: pvt const str = "the pipe is not open"
 /// This program's end of a connection to a started program. Closes on drop.
 Pipe: pub own rec impl Read + TextWrite + Write
 {
-	native: pvt Option[NativeFile]
+	native: pvt Maybe[NativeFile]
 	
-	new: mod op(native: Option[NativeFile])
+	new: mod op(native: Maybe[NativeFile])
 	{
 		self.native = native
 	}

@@ -1,6 +1,6 @@
 ﻿mod std.fmt
 
-use std.[Option, Result]
+use std.[Maybe, Result]
 use std.io.IoError
 
 longestFraction: pvt const usize = 1074
@@ -212,7 +212,7 @@ writeDecimal: pvt fun(out: ptr[Formatter], decimal: ptr[Decimal], isNegative: bo
 	val kind = out.spec.kind
 	val isExponentAsked = kind == "e" || kind == "E"
 	
-	var digits: Option[usize] = none
+	var digits: Maybe[usize] = none
 	if hasDecimalForm(@out.spec)
 		digits = out.spec.digits
 	

@@ -1,6 +1,6 @@
 ﻿mod std.fmt
 
-use std.[Option, View]
+use std.[Maybe, View]
 use std.text.Utf8
 
 /// The position of a value within @[Spec.width].
@@ -39,8 +39,8 @@ Spec: pub rec
 	kind: pvt set str
 	/// The number written after @[kind].
 	///
-	/// With `d`, `x`, `X`, `b`, or `o`, the fewest digits to write an integer with, padded with zeros. With `f`, `e`, or `E`, how many digits follow the point, rounding halves to even. @[Option.none] by default, which writes as many digits as the value needs.
-	digits: pvt set Option[usize]
+	/// With `d`, `x`, `X`, `b`, or `o`, the fewest digits to write an integer with, padded with zeros. With `f`, `e`, or `E`, how many digits follow the point, rounding halves to even. @[Maybe.none] by default, which writes as many digits as the value needs.
+	digits: pvt set Maybe[usize]
 	
 	/// Creates a spec by reading @[text].
 	new: op(text: str)
@@ -52,7 +52,7 @@ Spec: pub rec
 			self = spec
 	}
 	
-	standardSpec: pvt fun(text: str) -> Option[Spec]
+	standardSpec: pvt fun(text: str) -> Maybe[Spec]
 	{
 		val bytes: View[u8] = text
 		var spec: Spec
@@ -127,7 +127,7 @@ findPlacement: pvt fun(bytes: View[u8]) -> Placement
 	ret Placement(' ', left, 0)
 }
 
-findNumber: pvt fun(bytes: View[u8], start: usize) -> Option[FoundNumber]
+findNumber: pvt fun(bytes: View[u8], start: usize) -> Maybe[FoundNumber]
 {
 	var value: usize = 0
 	var end = start
@@ -159,7 +159,7 @@ findKindEnd: pvt fun(bytes: View[u8], start: usize) -> usize
 hasByteAt: pvt fun(bytes: View[u8], position: usize, byte: u8) -> bool =>
 	position < bytes.length && bytes[position] == byte
 
-alignmentOf: pvt fun(byte: u8) -> Option[Align] => match byte
+alignmentOf: pvt fun(byte: u8) -> Maybe[Align] => match byte
 {
 	'<'u8 => some(left)
 	'>'u8 => some(right)

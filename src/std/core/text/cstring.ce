@@ -1,6 +1,6 @@
 ﻿mod std.text
 
-use std.[Hash, HashBuilder, Option, Result, Span, View]
+use std.[Hash, HashBuilder, Maybe, Result, Span, View]
 use std.cmp.Eq
 use std.mem.[Alloc, Layout]
 
@@ -105,7 +105,7 @@ CString[E: Encoding[T: copy + Eq + default] = Utf8]: pub own rec
 			end[i] = T()
 	}
 	
-	findZero: pvt fun(units: View[T]) -> Option[usize]
+	findZero: pvt fun(units: View[T]) -> Maybe[usize]
 	{
 		var position: usize = 0
 		while position < units.length

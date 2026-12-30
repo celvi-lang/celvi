@@ -1,6 +1,6 @@
 ﻿mod std.fs
 
-use std.[Option, Result, ValueCursor]
+use std.[Maybe, Result, ValueCursor]
 use std.containers.List
 use std.io.IoError
 use std.mem.Alloc
@@ -110,7 +110,7 @@ Walk[F: fun[imm[WalkEntry] -> bool]]: pub own rec impl ValueCursor[Result[WalkEn
 		ret false
 	}
 	
-	step: pvt fun(mut self) -> Option[Result[WalkEntry, WalkError]]
+	step: pvt fun(mut self) -> Maybe[Result[WalkEntry, WalkError]]
 	{
 		val folder = @self.folders[self.folders.count - 1]
 		val next = folder.listing.next()
@@ -130,7 +130,7 @@ Walk[F: fun[imm[WalkEntry] -> bool]]: pub own rec impl ValueCursor[Result[WalkEn
 		ret some(ok(entry))
 	}
 	
-	enter: pvt fun(mut self, directory: WalkEntry) -> Option[Result[WalkEntry, WalkError]]
+	enter: pvt fun(mut self, directory: WalkEntry) -> Maybe[Result[WalkEntry, WalkError]]
 	{
 		val parent = @self.folders[self.folders.count - 1]
 		val opened = parent.listing.openChild()
@@ -149,7 +149,7 @@ Walk[F: fun[imm[WalkEntry] -> bool]]: pub own rec impl ValueCursor[Result[WalkEn
 		ret some(ok(directory))
 	}
 	
-	finish: pvt fun(mut self) -> Option[Result[WalkEntry, WalkError]]
+	finish: pvt fun(mut self) -> Maybe[Result[WalkEntry, WalkError]]
 	{
 		val directory = self.leave()
 		if self.order is parentsFirst || self.folders.isEmpty

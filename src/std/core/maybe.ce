@@ -2,7 +2,7 @@
 
 /// A value that may be absent.
 /// @T The type of the value.
-Option[T]: pub enum
+Maybe[T]: pub enum
 {
 	/// The value is absent.
 	none
@@ -39,7 +39,7 @@ Option[T]: pub enum
 	/// Converts the value with @[selector].
 	/// @U The type of the converted value.
 	/// @ret The converted value, or @[none] if the option is @[none].
-	map[U, F: fun[T -> U]]: fun(own self, selector: F) -> Option[U] => match self
+	map[U, F: fun[T -> U]]: fun(own self, selector: F) -> Maybe[U] => match self
 	{
 		some(val value) => some(selector(value))
 		none => none
@@ -53,5 +53,5 @@ Option[T]: pub enum
 	}
 	
 	/// Converts @[value] to an option that holds it.
-	as: op(value: T) -> Option[T] => some(value)
+	as: op(value: T) -> Maybe[T] => some(value)
 }

@@ -1,6 +1,6 @@
 ﻿mod std.path
 
-use std.[Option, ValueCursor, View]
+use std.[Maybe, ValueCursor, View]
 
 /// A component of a path, as given by @[Path.components].
 Component: pub enum
@@ -22,7 +22,7 @@ Components: pub rec impl ValueCursor[Component]
 {
 	path: pvt Path
 	position: pvt usize
-	previous: pvt Option[Component]
+	previous: pvt Maybe[Component]
 	
 	new: mod op(path: Path)
 	{
@@ -40,7 +40,7 @@ Components: pub rec impl ValueCursor[Component]
 		ret true
 	}
 	
-	next: mod fun(mut self) -> Option[FoundComponent]
+	next: mod fun(mut self) -> Maybe[FoundComponent]
 	{
 		val found = self.find()?
 		self.position = found.end
@@ -48,7 +48,7 @@ Components: pub rec impl ValueCursor[Component]
 		ret found
 	}
 	
-	find: pvt fun(self) -> Option[FoundComponent]
+	find: pvt fun(self) -> Maybe[FoundComponent]
 	{
 		val bytes = self.path.bytes
 		val head = prefixOf(bytes)
@@ -76,7 +76,7 @@ FoundComponent: mod rec
 	end: usize
 }
 
-findName: pvt fun(head: Prefix, bytes: View[u8], position: usize) -> Option[FoundComponent]
+findName: pvt fun(head: Prefix, bytes: View[u8], position: usize) -> Maybe[FoundComponent]
 {
 	var start = position
 	while start < bytes.length && isSeparatorIn(bytes[start], head.isVerbatim)

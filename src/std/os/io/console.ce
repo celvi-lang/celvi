@@ -1,6 +1,6 @@
 ﻿mod std.io
 
-use std.[Option, Result, Span, View]
+use std.[Maybe, Result, Span, View]
 use std.containers.List
 use std.fmt.[Display, TextWrite, format]
 use std.mem.Alloc
@@ -32,10 +32,10 @@ Stdin: pub rec impl Read
 	new: mod op = default
 	
 	/// @use [std.io.readLine()]
-	readLine: fun(self) -> Result[Option[String], IoError] => self.readLine(Alloc())
+	readLine: fun(self) -> Result[Maybe[String], IoError] => self.readLine(Alloc())
 	
 	/// @use [std.io.readLine(Alloc)]
-	readLine: fun(self, alloc: Alloc) -> Result[Option[String], IoError]
+	readLine: fun(self, alloc: Alloc) -> Result[Maybe[String], IoError]
 	{
 		var line = List[u8]()
 		var hasData = false
@@ -197,12 +197,12 @@ print: pub fun(text: fstr[Display]) -> Result[IoError] => stdout.print(text)
 printLine: pub fun(text: fstr[Display]) -> Result[IoError] => stdout.printLine(text)
 
 /// Reads the next line from the standard input, without the `\n` or `\r\n` that ends it.
-/// @ret The line, or @[Option.none] at the end of the input.
-readLine: pub fun -> Result[Option[String], IoError] => stdin.readLine()
+/// @ret The line, or @[Maybe.none] at the end of the input.
+readLine: pub fun -> Result[Maybe[String], IoError] => stdin.readLine()
 
 /// @use [readLine()]
 /// @alloc Where the memory for the result comes from.
-readLine: pub fun(alloc: Alloc) -> Result[Option[String], IoError] =>
+readLine: pub fun(alloc: Alloc) -> Result[Maybe[String], IoError] =>
 	stdin.readLine(alloc)
 
 printTo: pvt fun(stream: Stream, text: fstr[Display], isLine: bool) -> Result[IoError]

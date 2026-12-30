@@ -1,6 +1,6 @@
 ﻿mod std.text
 
-use std.[Option, Span, View]
+use std.[Maybe, Span, View]
 use std.cmp.Eq
 
 /// What @[transcode] does at a malformed sequence.
@@ -86,8 +86,8 @@ untilZero[T: Eq + default]: pub fun(start: ptr[T]) -> View[T]
 }
 
 /// Finds the first malformed sequence in @[src], decoded as @[E].
-/// @ret The index of its first code unit, or @[Option.none] if @[src] is valid.
-findMalformed[E: Encoding[T]]: pub fun(src: View[T]) -> Option[usize]
+/// @ret The index of its first code unit, or @[Maybe.none] if @[src] is valid.
+findMalformed[E: Encoding[T]]: pub fun(src: View[T]) -> Maybe[usize]
 {
 	var read: usize = 0
 	while read < src.length

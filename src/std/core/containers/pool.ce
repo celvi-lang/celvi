@@ -1,6 +1,6 @@
 ﻿mod std.containers
 
-use std.[ElementCursor, Hash, HashBuilder, Option]
+use std.[ElementCursor, Hash, HashBuilder, Maybe]
 use std.cmp.Eq
 use std.mem.Alloc
 
@@ -95,8 +95,8 @@ Pool[T]: pub own rec
 	}
 	
 	/// Finds the value for @[handle] to read it.
-	/// @ret The value, or @[Option.none] if it was removed.
-	get: fun(self, handle: Handle[T]) -> Option[imm[T]]
+	/// @ret The value, or @[Maybe.none] if it was removed.
+	get: fun(self, handle: Handle[T]) -> Maybe[imm[T]]
 	{
 		if usize(handle.index) >= self.slots.count
 			ret none
@@ -109,8 +109,8 @@ Pool[T]: pub own rec
 	}
 	
 	/// Finds the value for @[handle] to change it.
-	/// @ret The value, or @[Option.none] if it was removed.
-	edit: fun(mut self, handle: Handle[T]) -> Option[ptr[T]]
+	/// @ret The value, or @[Maybe.none] if it was removed.
+	edit: fun(mut self, handle: Handle[T]) -> Maybe[ptr[T]]
 	{
 		if usize(handle.index) >= self.slots.count
 			ret none
@@ -126,8 +126,8 @@ Pool[T]: pub own rec
 	contains: fun(self, handle: Handle[T]) -> bool => self.get(handle).hasValue
 	
 	/// Removes the value for @[handle].
-	/// @ret The removed value, or @[Option.none] if it was already removed.
-	remove: fun(mut self, handle: Handle[T]) -> Option[T]
+	/// @ret The removed value, or @[Maybe.none] if it was already removed.
+	remove: fun(mut self, handle: Handle[T]) -> Maybe[T]
 	{
 		if !self.contains(handle)
 			ret none

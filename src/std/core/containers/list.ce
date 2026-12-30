@@ -1,6 +1,6 @@
 ﻿mod std.containers
 
-use std.[ElementCursor, ElementEditor, Option, Span, ValueCursor, View]
+use std.[ElementCursor, ElementEditor, Maybe, Span, ValueCursor, View]
 use std.cmp.Eq
 use std.mem.[Alloc, Layout, swap]
 
@@ -234,8 +234,8 @@ List[T: Eq[Q]]: impl
 	contains: fun(self, value: imm[Q]) -> bool => self.findMatch(value) < self.count
 	
 	/// Removes the first element equal to @[value] and moves every later element down by one.
-	/// @ret The removed element, or @[Option.none] if no element is equal.
-	remove: fun(mut self, value: imm[Q]) -> Option[T]
+	/// @ret The removed element, or @[Maybe.none] if no element is equal.
+	remove: fun(mut self, value: imm[Q]) -> Maybe[T]
 	{
 		val index = self.findMatch(value)
 		if index == self.count
@@ -259,7 +259,7 @@ List[T: Eq[Q: copy]]: impl
 	/// @use [contains(self, imm[Q])]
 	contains: fun(self, value: Q) -> bool => self.contains(@value)
 	/// @use [remove(mut self, imm[Q])]
-	remove: fun(mut self, value: Q) -> Option[T] => self.remove(@value)
+	remove: fun(mut self, value: Q) -> Maybe[T] => self.remove(@value)
 }
 
 /// Reads the elements of a @[List] in a @[$for] loop.

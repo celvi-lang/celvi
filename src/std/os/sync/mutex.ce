@@ -1,6 +1,6 @@
 ﻿mod std.sync
 
-use std.Option
+use std.Maybe
 
 LockWord: mod rec
 {
@@ -40,8 +40,8 @@ Mutex: pub own rec
 	}
 
 	/// Locks the mutex if no thread holds it, without waiting.
-	/// @ret The lock, or @[Option.none] if the mutex is locked.
-	tryLock: fun(mut self) -> Option[Locked]
+	/// @ret The lock, or @[Maybe.none] if the mutex is locked.
+	tryLock: fun(mut self) -> Maybe[Locked]
 	{
 		if !self.word.tryAcquire()
 			ret none
@@ -71,8 +71,8 @@ Mutex[T]: pub own rec
 	}
 
 	/// Locks the mutex if no thread holds it, without waiting.
-	/// @ret The lock, or @[Option.none] if the mutex is locked.
-	tryLock: fun(mut self) -> Option[Locked[T]]
+	/// @ret The lock, or @[Maybe.none] if the mutex is locked.
+	tryLock: fun(mut self) -> Maybe[Locked[T]]
 	{
 		if !self.word.tryAcquire()
 			ret none
