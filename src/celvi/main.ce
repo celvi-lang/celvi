@@ -1,0 +1,35 @@
+mod celvi
+
+use celvi.text.scanTokens
+use std.View
+use std.fs.readText
+use std.io.[print, printLine]
+
+main: fun(args: View[str]) -> i32
+{
+	// args[0] is the executable's path itself
+	if args.length < 2
+	{
+		printLine("No file given")
+		ret 1
+	}
+	
+	val path = args[1]
+	if readText(path) is !ok(val text)
+	{
+		printLine("Failed to read '{path}'")
+		ret 1
+	}
+	
+	val tokens = scanTokens(text)
+	for token in tokens
+	{
+		if token.startsLine
+			print("> ")
+		
+		val t = text.slice(token.range.start, token.range.end)
+		printLine("{token.range.start}..{token.range.end} {token.type} {t}")
+	}
+	
+	ret 0
+}

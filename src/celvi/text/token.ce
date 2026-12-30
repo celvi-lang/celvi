@@ -1,0 +1,15 @@
+﻿mod celvi.text
+
+Token: rec
+{
+	type: pvt set TokenType
+	startsLine: pvt set bool
+	range: pvt set TextRange
+	
+	new: op(type: TokenType, range: TextRange, startsLine: bool = false)
+	{
+		self.type = type
+		self.startsLine = startsLine
+		self.range = range
+	}
+}

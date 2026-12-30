@@ -1,0 +1,349 @@
+﻿mod celvi.text
+
+use std.Option
+
+TokenType: enum
+{
+	invalid
+	endOfFile
+	whitespace
+	newline
+	identifier
+	integer
+	float
+	character
+	suffix
+	stringStart
+	stringText
+	formatSpec
+	stringEnd
+	
+	// Keywords
+	#Keyword("true")
+	keywordTrue
+	
+	#Keyword("false")
+	keywordFalse
+	
+	#Keyword("null")
+	keywordNull
+	
+	#Keyword("undef")
+	keywordUndef
+	
+	#Keyword("sizeOf")
+	keywordSizeOf
+	
+	#Keyword("alignOf")
+	keywordAlignOf
+	
+	#Keyword("nameOf")
+	keywordNameOf
+	
+	#Keyword("typeOf")
+	keywordTypeOf
+	
+	#Keyword("modOf")
+	keywordModOf
+	
+	#Keyword("ret")
+	keywordRet
+	
+	#Keyword("var")
+	keywordVar
+	
+	#Keyword("val")
+	keywordVal
+	
+	#Keyword("const")
+	keywordConst
+	
+	#Keyword("if")
+	keywordIf
+	
+	#Keyword("else")
+	keywordElse
+	
+	#Keyword("for")
+	keywordFor
+	
+	#Keyword("in")
+	keywordIn
+	
+	#Keyword("loop")
+	keywordLoop
+	
+	#Keyword("while")
+	keywordWhile
+	
+	#Keyword("do")
+	keywordDo
+	
+	#Keyword("break")
+	keywordBreak
+	
+	#Keyword("cont")
+	keywordCont
+	
+	#Keyword("match")
+	keywordMatch
+	
+	#Keyword("is")
+	keywordIs
+	
+	#Keyword("mut")
+	keywordMut
+	
+	#Keyword("own")
+	keywordOwn
+	
+	#Keyword("self")
+	keywordSelf
+	
+	#Keyword("fun")
+	keywordFun
+	
+	#Keyword("dyn")
+	keywordDyn
+	
+	#Keyword("atomic")
+	keywordAtomic
+	
+	#Keyword("when")
+	keywordWhen
+	
+	#Keyword("new")
+	keywordNew
+	
+	#Keyword("default")
+	keywordDefault
+	
+	#Keyword("drop")
+	keywordDrop
+	
+	#Keyword("defer")
+	keywordDefer
+	
+	#Keyword("panic")
+	keywordPanic
+	
+	#Keyword("use")
+	keywordUse
+	
+	// Operators
+	#Operator("<<<=")
+	opLessLessLessEqual
+	
+	#Operator(">>>=")
+	opGreaterGreaterGreaterEqual
+	
+	#Operator("<<<")
+	opLessLessLess
+	
+	#Operator(">>>")
+	opGreaterGreaterGreater
+	
+	#Operator("<<=")
+	opLessLessEqual
+	
+	#Operator(">>=")
+	opGreaterGreaterEqual
+	
+	#Operator("+%=")
+	opPlusPercentEqual
+	
+	#Operator("-%=")
+	opMinusPercentEqual
+	
+	#Operator("*%=")
+	opStarPercentEqual
+	
+	#Operator("...")
+	opDotDotDot
+	
+	#Operator("..=")
+	opDotDotEqual
+	
+	#Operator("..")
+	opDotDot
+	
+	#Operator("->")
+	opArrow
+	
+	#Operator("=>")
+	opFatArrow
+	
+	#Operator("+=")
+	opPlusEqual
+	
+	#Operator("-=")
+	opMinusEqual
+	
+	#Operator("*=")
+	opStarEqual
+	
+	#Operator("/=")
+	opSlashEqual
+	
+	#Operator("%=")
+	opPercentEqual
+	
+	#Operator("+%")
+	opPlusPercent
+	
+	#Operator("-%")
+	opMinusPercent
+	
+	#Operator("*%")
+	opStarPercent
+	
+	#Operator("==")
+	opEqualEqual
+	
+	#Operator("!=")
+	opBangEqual
+	
+	#Operator(">=")
+	opGreaterEqual
+	
+	#Operator("<=")
+	opLessEqual
+	
+	#Operator("&=")
+	opAmpersandEqual
+	
+	#Operator("|=")
+	opBarEqual
+	
+	#Operator("^=")
+	opHatEqual
+	
+	#Operator("<<")
+	opLessLess
+	
+	#Operator(">>")
+	opGreaterGreater
+	
+	#Operator("&&")
+	opAmpersandAmpersand
+	
+	#Operator("||")
+	opBarBar
+	
+	#Operator(":")
+	opColon
+	
+	#Operator("(")
+	opOpenParen
+	
+	#Operator(")")
+	opCloseParen
+	
+	#Operator("[")
+	opOpenBracket
+	
+	#Operator("]")
+	opCloseBracket
+	
+	#Operator("\{")
+	opOpenBrace
+	
+	#Operator("\}")
+	opCloseBrace
+	
+	#Operator("+")
+	opPlus
+	
+	#Operator("-")
+	opMinus
+	
+	#Operator("*")
+	opStar
+	
+	#Operator("/")
+	opSlash
+	
+	#Operator("%")
+	opPercent
+	
+	#Operator(".")
+	opDot
+	
+	#Operator(",")
+	opComma
+	
+	#Operator("=")
+	opEqual
+	
+	#Operator("!")
+	opBang
+	
+	#Operator("~")
+	opTilde
+	
+	#Operator("?")
+	opQuestion
+	
+	#Operator("&")
+	opAmpersand
+	
+	#Operator("|")
+	opBar
+	
+	#Operator("^")
+	opHat
+	
+	#Operator(">")
+	opGreater
+	
+	#Operator("<")
+	opLess
+	
+	#Operator("@")
+	opAt
+	
+	#Operator("#")
+	opHash
+}
+
+Keyword: rec
+{
+	text: req str
+}
+
+Operator: rec
+{
+	text: req str
+}
+
+findKeyword: const fun(text: str) -> TokenType
+{
+	// TODO Faster lookup, ideally cached at compile time via table
+	for case in typeOf(TokenType).cases
+		if case is #Keyword keyword && text == keyword.text
+			ret case.value
+	
+	ret identifier
+}
+
+findOperator: const fun(text: str) -> Option[TokenType]
+{
+	// TODO Faster lookup, ideally cached at compile time via table
+	for case in typeOf(TokenType).cases
+		if case is #Operator op && text == op.text
+			ret some(case.value)
+	
+	ret none
+}
+
+longestOperatorLength: const usize = getLongestOperatorLength()
+
+getLongestOperatorLength: pvt const fun -> usize
+{
+	var longest: usize = 0
+	for case in typeOf(TokenType).cases
+		if case is #Operator op && op.text.byteLength > longest
+			longest = op.text.byteLength
+	
+	ret longest
+}

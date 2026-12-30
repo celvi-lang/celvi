@@ -1,0 +1,128 @@
+﻿mod celvi.text
+
+use std.containers.List
+
+scanTokens: fun(src: str) -> List[Token]
+{
+	// Create a list of a quarter of the string length to guess at final capacity
+	var tokens = List[Token]()
+	tokens.reserve(src.byteLength >> 2)
+	
+	var pos = 0
+	var end = 0
+	var startsLine = true
+	while pos < src.byteLength
+	{
+		var token = scanToken(src, pos)
+		pos = token.range.end
+		
+		match token.type
+		{
+			whitespace => cont
+			newline => startsLine = true
+			else =>
+			{
+				token = Token(token.type, token.range, startsLine)
+				tokens.add(token)
+				startsLine = false
+				end = pos
+			}
+		}
+	}
+	
+	tokens.add(Token(endOfFile, TextRange(end, end)))
+	ret tokens
+}
+
+scanToken: pvt fun(src: str, pos: usize) -> Token
+{
+	val c = src[pos]
+	
+	if isWhitespace(c)
+		ret scanWhitespace(src, pos)
+	
+	if isNewline(c)
+		ret scanNewline(src, pos)
+	
+	if isLetter(c)
+		ret scanIdentifier(src, pos)
+	
+	ret scanOperator(src, pos)
+}
+
+isLetter: pvt fun(c: u8) -> bool => match c
+{
+	'a'u8..='z'u8, 'A'u8..='Z'u8, '_'u8 => true
+	else => c >= 128
+}
+
+isDigit: pvt fun(c: u8) -> bool => match c
+{
+	'0'u8..='9'u8 => true
+	else => false
+}
+
+isWhitespace: pvt fun(c: u8) -> bool => match c
+{
+	' 'u8, '\t'u8 => true
+	else => false
+}
+
+isNewline: pvt fun(c: u8) -> bool => match c
+{
+	'\n'u8, '\r'u8 => true
+	else => false
+}
+
+isLetterOrDigit: pvt fun(c: u8) -> bool => match c
+{
+	'a'u8..='z'u8, 'A'u8..='Z'u8, '_'u8, '0'u8..='9'u8 => true
+	else => c >= 128
+}
+
+scanWhitespace: pvt fun(src: str, pos: usize) -> Token
+{
+	var i = pos
+	while i < src.byteLength && isWhitespace(src[i])
+		i += 1
+	
+	ret Token(whitespace, TextRange(pos, i))
+}
+
+scanNewline: pvt fun(src: str, pos: usize) -> Token
+{
+	var i = pos
+	while i < src.byteLength && isNewline(src[i])
+		i += 1
+	
+	ret Token(newline, TextRange(pos, i))
+}
+
+scanIdentifier: pvt fun(src: str, pos: usize) -> Token
+{
+	var i = pos
+	while i < src.byteLength && isLetterOrDigit(src[i])
+		i += 1
+	
+	val range = TextRange(pos, i)
+	val type = findKeyword(src.slice(range.start, range.end))
+	ret Token(type, range)
+}
+
+scanOperator: pvt fun(src: str, pos: usize) -> Token
+{
+	var i = 0
+	while (pos + i) < src.byteLength && i < longestOperatorLength && !isWhitespace(src[pos + i])
+		i += 1
+	
+	while i > 0
+	{
+		val range = TextRange(pos, pos + i)
+		if findOperator(src.slice(range.start, range.end)) is some(val op)
+			ret Token(op, range)
+		
+		i -= 1
+	}
+	
+	ret Token(invalid, TextRange(pos, pos + 1))
+}

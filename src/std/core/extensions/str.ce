@@ -24,9 +24,9 @@ str: pub impl
 	chars: fun(self) -> CharCursor[Utf8] => CharCursor[Utf8](self)
 }
 
-str: impl Eq
+str: impl const Eq
 {
-	==: op(left: str, right: str) -> bool
+	==: const op(left: str, right: str) -> bool
 	{
 		if left.byteLength != right.byteLength
 			ret false
@@ -40,5 +40,5 @@ str: impl Eq
 		ret true
 	}
 	
-	!=: op(left: str, right: str) -> bool => !(left == right)
+	!=: const op(left: str, right: str) -> bool => !(left == right)
 }

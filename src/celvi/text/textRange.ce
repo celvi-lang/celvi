@@ -1,0 +1,15 @@
+﻿mod celvi.text
+
+TextRange: rec
+{
+	start: pvt set usize
+	end: pvt set usize
+	
+	length: get(self) -> usize => self.end - self.start
+	
+	new: const op(start: usize, end: usize)
+	{
+		self.start = start
+		self.end = end
+	}
+}
