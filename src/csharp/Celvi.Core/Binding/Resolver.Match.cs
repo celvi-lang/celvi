@@ -54,6 +54,7 @@ public sealed partial class Resolver
 		var values = new IResolvedExpressionNode?[node.Arms.Length];
 		var summaries = new List<MatchArmSummary>(node.Arms.Length);
 		var bare = new List<(int Index, IExpressionNode Value, IEnumerable<LocalVariableSymbol?> Bindings)>();
+		var missingType = node.Arms.Any(static arm => arm.Value is not null) ? NativeSymbols.Never : null;
 		for (var i = 0; i < node.Arms.Length; i++)
 		{
 			var arm = node.Arms[i];
@@ -64,7 +65,7 @@ public sealed partial class Resolver
 			patterns.Add(armPatterns);
 			guards.Add(guard);
 			if (arm.Value is not { } armValue)
-				values[i] = new ResolvedInvalidExpressionNode(node);
+				values[i] = new ResolvedInvalidExpressionNode(node, missingType);
 			else if (target is null && IsBareArm(arm))
 				bare.Add((i, armValue, scope));
 			else

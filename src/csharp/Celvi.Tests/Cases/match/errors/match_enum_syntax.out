@@ -9,10 +9,10 @@ Error at match_enum_syntax.ce:11:12
                ^ Expected ')'
                | To match the '(' on line 11
 
-Error at match_enum_syntax.ce:14:15
+Error at match_enum_syntax.ce:14:20
 13 │ 
 14 │ Untyped: enum match
-                   ╘═══╛ Expected a type
+                        ^ Expected a type
 
 Error at match_enum_syntax.ce:19:18
 18 │ 

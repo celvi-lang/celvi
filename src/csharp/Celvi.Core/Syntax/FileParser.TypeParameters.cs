@@ -82,7 +82,7 @@ public sealed partial class FileParser
 		if (Match(ref index, TokenType.OpEqual))
 		{
 			if (EndsListItem(index, TokenType.OpCloseBracket))
-				ReportExpected(index - 1, isValue ? "an expression" : "a type");
+				ReportExpected(index, isValue ? "an expression" : "a type");
 			else if (isValue)
 				defaultValue = ParseDefaultValue(ref index);
 			else

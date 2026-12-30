@@ -8,9 +8,9 @@ Error at for_syntax.ce:12:8
 12 │     for x 0..3
                ^ Expected 'in'
 
-Error at for_syntax.ce:23:2
+Error at for_syntax.ce:23:3
 22 │     i += 1
 23 │ }
-     ^ Expected 'while'
+      ^ Expected 'while'
 
 [compilation failed]

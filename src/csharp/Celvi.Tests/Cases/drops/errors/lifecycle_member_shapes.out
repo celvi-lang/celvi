@@ -8,10 +8,10 @@ Error at lifecycle_member_shapes.ce:21:7
 21 │ new: fun(v: i32)
           ╘═╛ Expected 'op'
 
-Error at lifecycle_member_shapes.ce:29:16
+Error at lifecycle_member_shapes.ce:29:17
 28 │ x: i32
 29 │ new: op(v: i32)
-                   ^ Expected '=>' or '{'
+                    ^ Expected '=>' or '{'
 
 Error at lifecycle_member_shapes.ce:35:11
 34 │ x: i32

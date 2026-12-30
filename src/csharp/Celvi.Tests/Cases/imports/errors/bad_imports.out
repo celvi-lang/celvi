@@ -1,18 +1,18 @@
-Error at bad_imports.ce:3:1
+Error at bad_imports.ce:3:4
 2 │ 
 3 │ use
-    ╘═╛ Expected a module name
+       ^ Expected a module name
 
-Error at bad_imports.ce:4:13
+Error at bad_imports.ce:4:14
 3 │ use
 4 │ use geometry.
-                ^ Expected a name, '[' or '*' after '.'
+                 ^ Expected a name, '[' or '*' after '.'
 
-Error at bad_imports.ce:5:15
+Error at bad_imports.ce:5:19
 4 │ use geometry.
 5 │ use geometry.[area
-                  ╘══╛ Expected ',' or ']'
-                     | To match the '[' on line 5
+                      ^ Expected ',' or ']'
+                      | To match the '[' on line 5
 
 Error at bad_imports.ce:6:19
 5 │ use geometry.[area

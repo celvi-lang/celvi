@@ -1,0 +1,32 @@
+mod test
+
+Box[T]: rec
+{
+	value: T
+}
+
+words: Box[i32]
+
+lines: Box[i32, ]
+
+marks: const Box[i32, ]
+
+total: i32 = 1
+
+shown: pub Box[i32] = Box(1)
+
+plain: Bo
+
+Half: re
+{
+	x: i32
+}
+
+add: fun(box: Box[i32,], half: Half) -> i32 => box.value
+
+main: fun -> i32
+{
+	val wrong: cstr = words
+	val half = Half(1)
+	ret add(lines, half) + marks.value + total + shown.value + plain
+}

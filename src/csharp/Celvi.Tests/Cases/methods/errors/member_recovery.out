@@ -13,17 +13,17 @@ Error at member_recovery.ce:12:6
 12 │     ret missingFirst
              ╘══════════╛ Symbol 'missingFirst' not found in this scope
 
-Error at member_recovery.ce:18:8
+Error at member_recovery.ce:18:13
 17 │ area: fun(self) -> i32
 18 │ when (debug
-           ╘═══╛ Expected ')'
-               | To match the '(' on line 18
+                ^ Expected ')'
+                | To match the '(' on line 18
 
-Error at member_recovery.ce:26:8
+Error at member_recovery.ce:26:13
 25 │ {
 26 │     when (debug
-               ╘═══╛ Expected ')'
-                   | To match the '(' on line 26
+                    ^ Expected ')'
+                    | To match the '(' on line 26
 
 Error at member_recovery.ce:30:6
 29 │ }

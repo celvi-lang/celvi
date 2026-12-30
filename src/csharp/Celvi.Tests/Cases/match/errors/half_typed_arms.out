@@ -1,0 +1,56 @@
+Error at half_typed_arms.ce:20:8
+19 │ {
+20 │     none =
+              ^ Expected '=>'
+
+Error at half_typed_arms.ce:25:10
+24 │ {
+25 │     none => 
+                ^ Expected a statement
+
+Error at half_typed_arms.ce:30:17
+29 │ {
+30 │     ok(val value) =
+                       ^ Expected '=>'
+
+Error at half_typed_arms.ce:38:8
+37 │ {
+38 │     none =
+              ^ Expected '=>'
+
+Error at half_typed_arms.ce:40:8
+39 │ some => ret 2
+40 │ many -
+          ^ Expected '=>'
+
+Error at half_typed_arms.ce:46:10
+45 │ {
+46 │     none =>
+                ^ Expected a statement
+
+Error at half_typed_arms.ce:55:7
+54 │ {
+55 │     none =
+              ^ Expected '=>'
+
+Error at half_typed_arms.ce:57:9
+56 │ some => 1
+57 │ many =>
+            ^ Expected an expression
+
+Error at half_typed_arms.ce:62:9
+61 │ {
+62 │     none =>
+                ^ Expected an expression
+
+Error at half_typed_arms.ce:63:7
+62 │ none =>
+63 │ else =
+          ^ Expected '=>'
+
+Error at half_typed_arms.ce:71:10
+70 │ none => 1
+71 │ else =>
+            ^ Expected an expression
+
+[compilation failed]

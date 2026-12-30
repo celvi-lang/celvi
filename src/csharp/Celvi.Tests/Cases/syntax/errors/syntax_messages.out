@@ -18,11 +18,11 @@ Error at syntax_messages.ce:20:12
 20 │     var big = 1e
                    ╘╛ Expected exponent digits
 
-Error at syntax_messages.ce:25:19
+Error at syntax_messages.ce:25:20
 24 │ {
 25 │     var values = [1, 2
-                          ^ Expected ',' or ']'
-                          | To match the '[' on line 25
+                           ^ Expected ',' or ']'
+                           | To match the '[' on line 25
 
 Error at syntax_messages.ce:30:13
 29 │ {

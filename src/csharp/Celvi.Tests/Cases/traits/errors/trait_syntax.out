@@ -8,10 +8,10 @@ Error at trait_syntax.ce:17:13
 17 │ test.Point: rec
                  ╘═╛ Expected 'impl'
 
-Error at trait_syntax.ce:19:12
+Error at trait_syntax.ce:19:16
 18 │ 
 19 │ Other: rec impl
-                ╘══╛ Expected a trait
+                    ^ Expected a trait
 
 Hint at trait_syntax.ce:25:1
 24 │ 

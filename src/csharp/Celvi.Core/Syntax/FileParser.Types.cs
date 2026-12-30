@@ -656,7 +656,7 @@ public sealed partial class FileParser
 			else if (StartsCaseValue(index))
 				values.AddRange(ParseCaseValues(ref index, matchedType is not null));
 			else
-				ReportExpected(index - 1, "an expression");
+				ReportExpected(index, "an expression");
 		}
 		
 		return new(name, payload, values, elseKeyword);

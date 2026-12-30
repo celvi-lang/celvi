@@ -1,12 +1,12 @@
-Error at required_trait_syntax.ce:8:14
+Error at required_trait_syntax.ce:8:17
 7 │ 
 8 │ Empty: trait req
-                 ╘═╛ Expected a constraint
+                    ^ Expected a constraint
 
-Error at required_trait_syntax.ce:12:24
+Error at required_trait_syntax.ce:12:25
 11 │ 
 12 │ Trailing: trait req Eq +
-                            ^ Expected a constraint
+                             ^ Expected a constraint
 
 Hint at required_trait_syntax.ce:18:1
 17 │ 

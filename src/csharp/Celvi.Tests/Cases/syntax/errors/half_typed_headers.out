@@ -8,10 +8,10 @@ Error at half_typed_headers.ce:6:31
 6 │ puts: fun(text: cstr) -> i32 =
                                  ^ Unexpected token
 
-Error at half_typed_headers.ce:7:2
+Error at half_typed_headers.ce:7:5
 6 │ puts: fun(text: cstr) -> i32 =
 7 │ abs
-    ╘═╛ Expected ':'
+       ^ Expected ':'
 
 Error at half_typed_headers.ce:12:18
 11 │ {
@@ -58,15 +58,15 @@ Error at half_typed_headers.ce:26:36
 26 │ add: fun(mut self, n: i32) -> i32 =
                                        ^ Expected '=>' or '{'
 
-Error at half_typed_headers.ce:27:2
+Error at half_typed_headers.ce:27:7
 26 │ add: fun(mut self, n: i32) -> i32 =
 27 │ scale
-     ╘═══╛ Expected ':' after 'scale'
+          ^ Expected ':' after 'scale'
 
-Error at half_typed_headers.ce:30:7
+Error at half_typed_headers.ce:30:10
 29 │ 
 30 │ Pair: own
-           ╘═╛ Expected 'rec' or 'enum' after 'own'
+              ^ Expected 'rec' or 'enum' after 'own'
 
 Error at half_typed_headers.ce:32:30
 31 │ 
@@ -83,10 +83,10 @@ Error at half_typed_headers.ce:36:21
 36 │ isSpace: fun(c: u8, .
                          ^ Expected a parameter name
 
-Error at half_typed_headers.ce:38:17
+Error at half_typed_headers.ce:38:18
 37 │ 
 38 │ largest[T: copy +
-                     ^ Expected a constraint
+                      ^ Expected a constraint
 
 Error at half_typed_headers.ce:50:11
 49 │ 

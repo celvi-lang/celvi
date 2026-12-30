@@ -1,7 +1,7 @@
-Error at member_access_names.ce:7:11
+Error at member_access_names.ce:7:12
 6 │ {
 7 │     val a = p.
-                 ^ Expected a name after '.'
+                  ^ Expected a name after '.'
 
 Error at member_access_names.ce:13:12
 12 │ {

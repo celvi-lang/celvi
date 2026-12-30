@@ -1,0 +1,51 @@
+Error at missing_global_keywords.ce:8:8
+7 │ 
+8 │ words: Box[i32]
+           ╘═╛ Expected 'const', 'val' or 'var'
+
+Error at missing_global_keywords.ce:10:8
+ 9 │ 
+10 │ lines: Box[i32, ]
+            ╘═╛ Expected 'const', 'val' or 'var'
+
+Error at missing_global_keywords.ce:10:15
+ 9 │ 
+10 │ lines: Box[i32, ]
+                   ^ Cannot end lists with ','
+
+Error at missing_global_keywords.ce:12:21
+11 │ 
+12 │ marks: const Box[i32, ]
+                         ^ Cannot end lists with ','
+
+Error at missing_global_keywords.ce:14:8
+13 │ 
+14 │ total: i32 = 1
+            ╘═╛ Expected 'const', 'val' or 'var'
+
+Error at missing_global_keywords.ce:16:12
+15 │ 
+16 │ shown: pub Box[i32] = Box(1)
+                ╘═╛ Expected 'const', 'val' or 'var'
+
+Error at missing_global_keywords.ce:18:8
+17 │ 
+18 │ plain: Bo
+            ╘╛ Expected a declaration
+
+Error at missing_global_keywords.ce:20:7
+19 │ 
+20 │ Half: re
+           ╘╛ Expected a declaration
+
+Error at missing_global_keywords.ce:25:22
+24 │ 
+25 │ add: fun(box: Box[i32,], half: Half) -> i32 => box.value
+                          ^ Cannot end lists with ','
+
+Error at missing_global_keywords.ce:29:20
+28 │ {
+29 │     val wrong: cstr = words
+                           ╘═══╛ Cannot convert type 'Box[i32]' to 'cstr'
+
+[compilation failed]

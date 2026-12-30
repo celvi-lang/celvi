@@ -232,15 +232,21 @@ public sealed partial class FileParser
 		}
 		
 		// Global
-		if (Match(ref index, out var bindingKeyword, _bindingKeywords))
+		Token? bindingKeyword = Match(ref index, out var binding, _bindingKeywords) ? binding : null;
+		if (bindingKeyword is not null || typeParameters.Count == 0 && StartsGlobalType(index))
 		{
 			var global = ParseDeclaration(ref index, identifier, "global",
 				(ref i) => ParseGlobal(ref i, identifier, modifiers, bindingKeyword, isExternal, externalName));
 			
 			if (global is null)
+			{
+				_droppedNames.Add(identifier);
 				SkipDeclaration(ref index, declarationStart, insideBlock);
+			}
 			else
+			{
 				declarations.Add(global);
+			}
 			
 			return true;
 		}

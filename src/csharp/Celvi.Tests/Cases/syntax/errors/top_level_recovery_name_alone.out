@@ -1,7 +1,7 @@
-Error at top_level_recovery_name_alone.ce:3:1
+Error at top_level_recovery_name_alone.ce:3:7
 2 │ 
 3 │ helper
-    ╘════╛ Expected ':' after 'helper'
+          ^ Expected ':' after 'helper'
 
 Error at top_level_recovery_name_alone.ce:7:6
 6 │ {

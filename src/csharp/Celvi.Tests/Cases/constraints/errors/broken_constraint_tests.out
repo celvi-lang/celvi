@@ -3,11 +3,11 @@ Error at broken_constraint_tests.ce:5:16
 5 │     if T: fun[i32 > i32]
                       ^ Expected ']'
 
-Error at broken_constraint_tests.ce:8:15
+Error at broken_constraint_tests.ce:8:16
 7 │ 
 8 │ if T: Box[Q[ ]
-                 ^ Expected ']'
-                 | To match the '[' on line 8
+                  ^ Expected ']'
+                  | To match the '[' on line 8
 
 Error at broken_constraint_tests.ce:11:17
 10 │ 

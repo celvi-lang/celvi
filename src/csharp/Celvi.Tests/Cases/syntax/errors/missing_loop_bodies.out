@@ -1,17 +1,17 @@
-Error at missing_loop_bodies.ce:11:14
+Error at missing_loop_bodies.ce:11:20
 10 │ {
 11 │     while token.isLast
-                     ╘════╛ Expected a statement
+                           ^ Expected a statement
 
-Error at missing_loop_bodies.ce:16:18
+Error at missing_loop_bodies.ce:16:23
 15 │ {
 16 │     if token.type < limit
-                         ╘═══╛ Expected a statement
+                              ^ Expected a statement
 
-Error at missing_loop_bodies.ce:21:20
+Error at missing_loop_bodies.ce:21:24
 20 │ {
 21 │     for i in 0..token.type
-                           ╘══╛ Expected a statement
+                               ^ Expected a statement
 
 Error at missing_loop_bodies.ce:28:12
 27 │ 

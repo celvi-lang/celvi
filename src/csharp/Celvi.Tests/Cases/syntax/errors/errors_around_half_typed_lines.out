@@ -3,10 +3,10 @@ Error at errors_around_half_typed_lines.ce:16:14
 16 │     val n = 1 / 0
                      ^ Division by zero
 
-Error at errors_around_half_typed_lines.ce:17:11
+Error at errors_around_half_typed_lines.ce:17:12
 16 │ val n = 1 / 0
 17 │ val half =
-              ^ Expected an expression
+               ^ Expected an expression
 
 Error at errors_around_half_typed_lines.ce:20:6
 19 │ consume(text)
@@ -14,10 +14,10 @@ Error at errors_around_half_typed_lines.ce:20:6
          ╘═════╛ Cannot use moved values
                | Moved on line 19
 
-Error at errors_around_half_typed_lines.ce:25:6
+Error at errors_around_half_typed_lines.ce:25:7
 24 │ {
 25 │     text.
-             ^ Expected a name after '.'
+              ^ Expected a name after '.'
 
 Error at errors_around_half_typed_lines.ce:26:14
 25 │ text.
@@ -35,11 +35,11 @@ Error at errors_around_half_typed_lines.ce:34:14
 34 │     val n = 1 / 0
                      ^ Division by zero
 
-Error at errors_around_half_typed_lines.ce:35:9
+Error at errors_around_half_typed_lines.ce:35:10
 34 │ val n = 1 / 0
 35 │ consume(
-            ^ Expected ')'
-            | To match the '(' on line 35
+             ^ Expected ')'
+             | To match the '(' on line 35
 
 Error at errors_around_half_typed_lines.ce:38:10
 37 │ consume(text)
@@ -47,10 +47,10 @@ Error at errors_around_half_typed_lines.ce:38:10
              ╘══╛ Cannot use moved values
                 | Moved on line 37
 
-Error at errors_around_half_typed_lines.ce:43:2
+Error at errors_around_half_typed_lines.ce:43:4
 42 │ {
 43 │     if
-         ╘╛ Expected a condition
+           ^ Expected a condition
 
 Error at errors_around_half_typed_lines.ce:45:15
 44 │ {
@@ -67,10 +67,10 @@ Error at errors_around_half_typed_lines.ce:53:14
 53 │     val n = 1 / 0
                      ^ Division by zero
 
-Error at errors_around_half_typed_lines.ce:54:12
+Error at errors_around_half_typed_lines.ce:54:13
 53 │ val n = 1 / 0
 54 │ val sum = -
-               ^ Expected an expression
+                ^ Expected an expression
 
 Hint at errors_around_half_typed_lines.ce:58:1
 57 │ 

@@ -8,10 +8,10 @@ Error at broken_negated_tests.ce:14:10
 14 │ if n is !!= 5
              ^ Cannot use '!' before '!='
 
-Error at broken_negated_tests.ce:17:10
+Error at broken_negated_tests.ce:17:11
 16 │ 
 17 │ if n is !
-             ^ Expected a pattern
+              ^ Expected a pattern
 
 Error at broken_negated_tests.ce:25:3
 24 │ {
@@ -23,20 +23,20 @@ Error at broken_negated_tests.ce:29:54
 29 │ inside: fun(shape: Shape) -> bool => shape is circle(!3)
                                                           ╘╛ Operator '!' cannot be applied to 'integer literal'
 
-Error at broken_negated_tests.ce:33:8
+Error at broken_negated_tests.ce:33:9
 32 │ {
 33 │     if T: !
-               ^ Expected a constraint
+                ^ Expected a constraint
 
 Error at broken_negated_tests.ce:36:9
 35 │ 
 36 │ if T: !!copy
             ^ Expected a constraint
 
-Error at broken_negated_tests.ce:39:15
+Error at broken_negated_tests.ce:39:16
 38 │ 
 39 │ if T: copy + !
-                  ^ Expected a constraint
+                   ^ Expected a constraint
 
 Error at broken_negated_tests.ce:45:13
 44 │ 

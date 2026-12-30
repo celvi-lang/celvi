@@ -355,9 +355,8 @@ public sealed class ExpressionParser(ImmutableArray<Token> tokens, List<Token>? 
 			if (node is VarExpressionNode)
 				return node;
 			
-			var (source, range) = Tokens[index].SourceLocation;
-			throw new ParseException(new Diagnostic(DiagnosticSeverity.Error,
-				new(source, new TextRange(range.End, range.End)), "Expected a constraint"));
+			throw new ParseException(new Diagnostic(DiagnosticSeverity.Error, FindEnd(Tokens[index]),
+				"Expected a constraint"));
 		}
 		
 		return ParseConstraintTest(ref index, node, ParseConstraintList);
@@ -650,9 +649,10 @@ public sealed class ExpressionParser(ImmutableArray<Token> tokens, List<Token>? 
 	
 	public bool StartsNextArm(int index) => StartsLine(index) && StartsArm(index);
 	
-	private bool StartsArm(int index) =>
-		TryParse(index, (ref i) => ParseArmHead(ref i).Patterns, out var end) is not null &&
-		Peek(end, TokenType.OpFatArrow);
+	private bool StartsArm(int index) => Peek(index, TokenType.KeywordElse)
+		? Peek(index + 1, TokenType.OpFatArrow)
+		: TryParse(index, (ref i) => ParseArmHead(ref i).Patterns, out var end) is not null &&
+		  Peek(end, TokenType.OpFatArrow);
 	
 	public (List<PatternNode> Patterns, IExpressionNode? Guard, SourceLocation Location) ParseArmHead(ref int index)
 	{
@@ -1116,25 +1116,35 @@ public sealed class ExpressionParser(ImmutableArray<Token> tokens, List<Token>? 
 	
 	private MatchExpressionArmNode ParseMatchArm(ref int index)
 	{
+		List<PatternNode> patterns = [];
+		IExpressionNode? guard = null;
+		SourceLocation location;
 		if (Match(ref index, out var elseToken, TokenType.KeywordElse))
+			location = elseToken.SourceLocation;
+		else
+			(patterns, guard, location) = ParseArmHead(ref index);
+		
+		return new MatchExpressionArmNode(patterns, guard, location, ParseArmValue(ref index));
+	}
+	
+	private IExpressionNode? ParseArmValue(ref int index)
+	{
+		var hasArrow = Match(ref index, TokenType.OpFatArrow);
+		var start = index;
+		try
 		{
-			if (!Match(ref index, TokenType.OpFatArrow))
-				throw Expected(index, "'=>'");
+			if (hasArrow && !Peek(index, TokenType.OpCloseBrace) && !StartsNextArm(index))
+				return ParseExpression(ref index);
 			
-			return new MatchExpressionArmNode([], null, elseToken.SourceLocation, ParseExpression(ref index));
+			Recover(Expected(index, hasArrow ? "an expression" : "'=>'").Diagnostic);
+		}
+		catch (ParseException e) when (CanRecover && !e.IsNesting)
+		{
+			Recover(e.Diagnostic);
 		}
 		
-		var (patterns, guard, location) = ParseArmHead(ref index);
-		var hasArrow = Match(ref index, TokenType.OpFatArrow);
-		if (hasArrow && !StartsNextArm(index))
-			return new MatchExpressionArmNode(patterns, guard, location, ParseExpression(ref index));
-		
-		var error = Expected(index, hasArrow ? "an expression" : "'=>'");
-		if (!StartsLine(index) && !Peek(index, TokenType.OpCloseBrace))
-			throw error;
-		
-		Recover(error.Diagnostic);
-		return new MatchExpressionArmNode(patterns, guard, location, null);
+		index = FindNextArm(start - 1);
+		return null;
 	}
 	
 	private PanicExpressionNode ParsePanic(ref int index, Token keyword, IExpressionNode? qualifier) =>

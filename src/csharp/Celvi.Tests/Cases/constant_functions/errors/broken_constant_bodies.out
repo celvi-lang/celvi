@@ -23,10 +23,10 @@ Error at broken_constant_bodies.ce:16:2
 16 │ "text"
      ╘════╛ Cannot use values as statements
 
-Error at broken_constant_bodies.ce:28:25
+Error at broken_constant_bodies.ce:28:27
 27 │ {
 28 │     for method in typeOf(T)..
-                                ╘╛ Expected an expression
+                                  ^ Expected an expression
 
 Hint at broken_constant_bodies.ce:31:1
 30 │ 

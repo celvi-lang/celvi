@@ -19,6 +19,14 @@ public sealed class TypeParser(ImmutableArray<Token> tokens, List<Token>? contex
 	
 	public override ITypeNode Parse(ref int index) => ParseType(ref index);
 	
+	protected override void ReportSeparatorError(Diagnostic diagnostic)
+	{
+		if (ReportRecovered is not { } report)
+			throw new ParseException(diagnostic);
+		
+		report(diagnostic);
+	}
+	
 	private DescribedTypeNode ParseDescribedType(ref int index, Token typeOf)
 	{
 		if (!Match(ref index, TokenType.OpOpenParen))

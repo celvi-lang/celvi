@@ -3,20 +3,20 @@ Error at range_line_breaks.ce:7:3
 7 │     ..=2
         ╘═╛ Cannot start a line with '..='
 
-Error at range_line_breaks.ce:10:12
+Error at range_line_breaks.ce:10:14
  9 │ 
 10 │ for i in 0..
-               ╘╛ Expected an expression
+                 ^ Expected an expression
 
-Error at range_line_breaks.ce:12:12
+Error at range_line_breaks.ce:12:14
 11 │ val x = 3
 12 │ for i in 0..
-               ╘╛ Expected an expression
+                 ^ Expected an expression
 
-Error at range_line_breaks.ce:16:12
+Error at range_line_breaks.ce:16:14
 15 │ }
 16 │ for i in 0..
-               ╘╛ Expected an expression
+                 ^ Expected an expression
 
 Error at range_line_breaks.ce:19:15
 18 │ 
@@ -28,9 +28,9 @@ Error at range_line_breaks.ce:19:22
 19 │ val rows = [[low], [high]]
                          ╘══╛ Symbol 'high' not found in this scope
 
-Error at range_line_breaks.ce:25:12
+Error at range_line_breaks.ce:25:14
 24 │ {
 25 │     for i in 0..
-                   ╘╛ Expected an expression
+                     ^ Expected an expression
 
 [compilation failed]

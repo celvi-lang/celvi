@@ -28,15 +28,15 @@ Error at record_member_syntax.ce:43:9
 43 │     x: i32 = 5
                 ^ Cannot give fields initial values
 
-Error at record_member_syntax.ce:48:3
+Error at record_member_syntax.ce:48:4
 47 │ {
 48 │     x:
-          ^ Expected a type
+           ^ Expected a type
 
-Error at record_member_syntax.ce:54:5
+Error at record_member_syntax.ce:54:9
 53 │ {
 54 │     v: prop
-            ╘══╛ Expected a type
+                ^ Expected a type
 
 Error at record_member_syntax.ce:62:2
 61 │ {

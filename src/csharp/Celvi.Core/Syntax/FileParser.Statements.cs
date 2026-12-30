@@ -643,31 +643,24 @@ public sealed partial class FileParser
 			}
 			
 			var armStart = index;
-			MatchArmNode? arm;
 			try
 			{
-				arm = ParseMatchArm(ref index);
+				arms.Add(ParseMatchArm(ref index));
 			}
 			catch (ParseException e) when (!e.IsNesting)
 			{
 				AddParseError(e);
-				arm = null;
-			}
-			
-			if (arm is null)
-			{
 				index = FindNextArm(armStart);
 				continue;
 			}
 			
-			arms.Add(arm);
 			SeparateArms(ref index);
 		}
 		
 		return closeBrace;
 	}
 	
-	private MatchArmNode? ParseMatchArm(ref int index)
+	private MatchArmNode ParseMatchArm(ref int index)
 	{
 		List<PatternNode> patterns = [];
 		IExpressionNode? guard = null;
@@ -680,9 +673,7 @@ public sealed partial class FileParser
 		if (!Match(ref index, TokenType.OpFatArrow))
 		{
 			ReportExpected(index, "'=>'");
-			return IsOnSameLine(index) && !Peek(index, TokenType.OpCloseBrace)
-				? null
-				: new(patterns, guard, location, CreateMissingBody(index));
+			return new(patterns, guard, location, SkipArmBody(ref index));
 		}
 		
 		if (CreateExpressionParser().StartsNextArm(index))
@@ -691,7 +682,31 @@ public sealed partial class FileParser
 			return new(patterns, guard, location, CreateMissingBody(index));
 		}
 		
-		return ParseStatement(ref index) is { } body ? new(patterns, guard, location, body) : null;
+		return new(patterns, guard, location, ParseArmBody(ref index));
+	}
+	
+	private IStatementNode ParseArmBody(ref int index)
+	{
+		var start = index;
+		try
+		{
+			if (ParseStatement(ref index) is { } body)
+				return body;
+		}
+		catch (ParseException e) when (!e.IsNesting)
+		{
+			AddParseError(e);
+		}
+		
+		index = start;
+		return SkipArmBody(ref index);
+	}
+	
+	private BrokenStatementNode SkipArmBody(ref int index)
+	{
+		var missing = CreateMissingBody(index);
+		index = FindNextArm(index - 1);
+		return missing;
 	}
 	
 	private BrokenStatementNode CreateMissingBody(int index)
@@ -709,7 +724,7 @@ public sealed partial class FileParser
 		SkipStray(ref index, TokenType.Identifier);
 		if (!IsOnSameLine(index))
 		{
-			Report(keyword, $"Expected a name after '{keyword.Text}'");
+			ReportExpected(index, $"a name after '{keyword.Text}'");
 			return null;
 		}
 		
@@ -729,11 +744,11 @@ public sealed partial class FileParser
 			SkipStray(ref index, TokenType.OpEqual);
 		
 		ITypeNode? type = null;
-		if (Match(ref index, out var colon, TokenType.OpColon))
+		if (Match(ref index, TokenType.OpColon))
 		{
 			if (!IsOnSameLine(index))
 			{
-				Report(colon, "Expected a type after ':'");
+				ReportExpected(index, "a type after ':'");
 				return new(new(source, range), identifier, null, null, isMutable)
 				{
 					IsConstant = isConstant,

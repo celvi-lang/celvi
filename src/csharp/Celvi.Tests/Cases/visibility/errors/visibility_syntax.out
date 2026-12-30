@@ -3,11 +3,11 @@ Error at visibility_syntax.ce:5:10
 5 │     broken: 5
                 ^ Expected a declaration
 
-Error at visibility_syntax.ce:10:17
+Error at visibility_syntax.ce:10:18
  9 │ {
 10 │     unfinished: fun(
-                        ^ Expected ')'
-                        | To match the '(' on line 10
+                         ^ Expected ')'
+                         | To match the '(' on line 10
 
 Error at visibility_syntax.ce:13:8
 12 │ 

@@ -1540,6 +1540,19 @@ public sealed partial class LanguageServerTests : IAsyncDisposable
 		"5:18:1 variable readonly static")]
 	[InlineData("Kind: enum\n{\n\tlow\n}\n\nrun: fun(k: Kind) -> bool => k is Kind.low", "7:34:4 enum",
 		"7:39:3 enumMember")]
+	[InlineData("Box[T]: rec\n{\n\tv: T\n}\n\nwords: const Box[i32,]", "7:0:5 variable declaration readonly static",
+		"7:13:3 struct")]
+	[InlineData("Box[T]: rec\n{\n\tv: T\n}\n\nwords: const Box[i32, ]", "7:13:3 struct")]
+	[InlineData("Box[T]: rec\n{\n\tv: T\n}\n\nwords: Box[i32]\n\nrun: fun => words", "7:7:3 struct",
+		"9:12:5 variable readonly static")]
+	[InlineData("Box[T]: rec\n{\n\tv: T\n}\n\nwords: Box[i32, ]\n\nrun: fun => words", "7:7:3 struct",
+		"9:12:5 variable readonly static")]
+	[InlineData("Kind: enum\n{\n\tlow\n}\n\nrun: fun(k: Kind)\n{\n\tmatch k\n\t{\n\t\tlow =\n\t}\n}",
+		"11:2:3 enumMember")]
+	[InlineData("Kind: enum\n{\n\tlow\n}\n\nrun: fun(k: Kind)\n{\n\tmatch k\n\t{\n\t\tlow => \n\t}\n}",
+		"11:2:3 enumMember")]
+	[InlineData("Kind: enum\n{\n\tlow\n}\n\nrun: fun(k: Kind) -> i32 => match k\n{\n\tlow =\n}", "9:1:3 enumMember")]
+	[InlineData("Kind: enum\n{\n\tlow\n}\n\nrun: fun(k: Kind) -> i32 => match k\n{\n\tlow => \n}", "9:1:3 enumMember")]
 	[InlineData("A: rec\n{\n\tx: i32\n}\n\nrun: fun(a: A) -> str => nameOf(a.x)", "7:32:1 parameter",
 		"7:34:1 property")]
 	[InlineData("A: trait\n{\n\tx: prop i32\n\t{\n\t\tget(self)\n\t\tset(mut self, value)\n\t}\n}",

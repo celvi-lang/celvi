@@ -1,12 +1,12 @@
-Error at trailing_dot_recovery.ce:16:11
+Error at trailing_dot_recovery.ce:16:12
 15 │ {
 16 │     var b = B.
-                  ^ Expected a name after '.'
+                   ^ Expected a name after '.'
 
-Error at trailing_dot_recovery.ce:18:11
+Error at trailing_dot_recovery.ce:18:12
 17 │ val p = Point(1)
 18 │ val x = p.
-              ^ Expected a name after '.'
+               ^ Expected a name after '.'
 
 Error at trailing_dot_recovery.ce:19:16
 18 │ val x = p.

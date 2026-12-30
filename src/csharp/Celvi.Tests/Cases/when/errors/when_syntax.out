@@ -4,20 +4,20 @@ Error at when_syntax.ce:2:10
              ╘════╛ Flag 'windws' not found
                   | Did you mean 'windows'?
 
-Error at when_syntax.ce:4:12
+Error at when_syntax.ce:4:16
 3 │ 
 4 │ first: fun when
-               ╘══╛ Expected a flag
+                   ^ Expected a flag
 
-Error at when_syntax.ce:8:24
+Error at when_syntax.ce:8:26
 7 │ 
 8 │ second: fun when debug &&
-                           ╘╛ Expected a flag
+                             ^ Expected a flag
 
-Error at when_syntax.ce:12:6
+Error at when_syntax.ce:12:13
 11 │ 
 12 │ when windows
-          ╘═════╛ Expected '{'
+                 ^ Expected '{'
 
 Error at when_syntax.ce:15:6
 14 │ 
@@ -34,10 +34,10 @@ Error at when_syntax.ce:23:6
 23 │     val when = 1
              ╘══╛ 'when' is a keyword
 
-Error at when_syntax.ce:28:8
+Error at when_syntax.ce:28:13
 27 │ {
 28 │     when (debug
-               ╘═══╛ Expected ')'
-                   | To match the '(' on line 28
+                    ^ Expected ')'
+                    | To match the '(' on line 28
 
 [compilation failed]

@@ -1,13 +1,13 @@
-Error at unfinished_negated_patterns.ce:11:23
+Error at unfinished_negated_patterns.ce:11:28
 10 │ {
 11 │     if pick is !some(val value
-                              ╘═══╛ Expected ',' or ')'
-                                  | To match the '(' on line 11
+                                   ^ Expected ',' or ')'
+                                   | To match the '(' on line 11
 
-Error at unfinished_negated_patterns.ce:23:7
+Error at unfinished_negated_patterns.ce:23:8
 22 │ {
 23 │     pick.
-             ^ Expected a name after '.'
+              ^ Expected a name after '.'
 
 Error at unfinished_negated_patterns.ce:33:3
 32 │ {

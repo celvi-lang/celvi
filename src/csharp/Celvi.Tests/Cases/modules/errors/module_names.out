@@ -1,8 +1,8 @@
 Error: The program has no 'main' function
 
-Error at bare.ce:1:1
+Error at bare.ce:1:4
 1 │ mod
-    ╘═╛ Expected a module name
+       ^ Expected a module name
 
 Error at keyword.ce:1:5
 1 │ mod fun
@@ -12,9 +12,9 @@ Error at number.ce:1:5
 1 │ mod 5
         ^ Expected a module name
 
-Error at trailing.ce:1:1
+Error at trailing.ce:1:4
 1 │ mod
-    ╘═╛ Expected a module name
+       ^ Expected a module name
 
 Error at twice.ce:1:5
 1 │ mod test.twice

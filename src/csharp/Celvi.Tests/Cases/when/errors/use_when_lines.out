@@ -1,7 +1,7 @@
-Error at bare.ce:2:5
+Error at bare.ce:2:9
 1 │ mod test
 2 │ use when
-        ╘══╛ Expected a flag
+            ^ Expected a flag
 
 Hint at bare.ce:4:1
 3 │ 
@@ -18,10 +18,10 @@ Error at main.ce:2:16
 2 │ use when debug release
                    ╘═════╛ Expected '&&' or '||'
 
-Error at parens.ce:2:13
+Error at parens.ce:2:14
 1 │ mod test
 2 │ use when ((((
-                ^ Expected a flag
+                 ^ Expected a flag
 
 Hint at parens.ce:4:1
 3 │ 

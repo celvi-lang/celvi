@@ -1,47 +1,47 @@
-Error at unfinished_headers.ce:10:12
+Error at unfinished_headers.ce:10:16
  9 │ {
 10 │     show: fun(self
-                   ╘══╛ Expected ',' or ')'
-                      | To match the '(' on line 10
+                       ^ Expected ',' or ')'
+                       | To match the '(' on line 10
 
-Error at unfinished_headers.ce:16:3
+Error at unfinished_headers.ce:16:4
 15 │ x: i32
 16 │ y:
-      ^ Expected a type
+       ^ Expected a type
 
-Error at unfinished_headers.ce:19:27
+Error at unfinished_headers.ce:19:30
 18 │ show: fun(self) -> i32 => self.x
 19 │ scale: fun(mut self, by: i32
-                              ╘═╛ Expected ',' or ')'
-                                | To match the '(' on line 19
+                                 ^ Expected ',' or ')'
+                                 | To match the '(' on line 19
 
-Error at unfinished_headers.ce:20:18
+Error at unfinished_headers.ce:20:23
 19 │ scale: fun(mut self, by: i32
 20 │ []: op(self, i: usize
-                     ╘═══╛ Expected ',' or ')'
-                         | To match the '(' on line 20
+                          ^ Expected ',' or ')'
+                          | To match the '(' on line 20
 
-Error at unfinished_headers.ce:26:14
+Error at unfinished_headers.ce:26:17
 25 │ none
 26 │ some(value: i32
-                 ╘═╛ Expected ',' or ')'
-                   | To match the '(' on line 26
+                    ^ Expected ',' or ')'
+                    | To match the '(' on line 26
 
-Error at unfinished_headers.ce:29:13
+Error at unfinished_headers.ce:29:16
 28 │ 
 29 │ add: fun(a: i32
-                 ╘═╛ Expected ',' or ')'
-                   | To match the '(' on line 29
+                    ^ Expected ',' or ')'
+                    | To match the '(' on line 29
 
-Error at unfinished_headers.ce:31:19
+Error at unfinished_headers.ce:31:21
 30 │ 
 31 │ half: fun(x: f64) ->
-                       ╘╛ Expected a type
+                         ^ Expected a type
 
-Error at unfinished_headers.ce:33:18
+Error at unfinished_headers.ce:33:19
 32 │ 
 33 │ twice: fun(x: i32)
-                      ^ Expected '=>' or '{'
+                       ^ Expected '=>' or '{'
 
 Error at unfinished_headers.ce:45:18
 44 │ val e: i32 = point[0]

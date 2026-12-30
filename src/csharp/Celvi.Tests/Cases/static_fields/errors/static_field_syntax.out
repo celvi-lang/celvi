@@ -1,7 +1,7 @@
-Error at static_field_syntax.ce:5:13
+Error at static_field_syntax.ce:5:16
 4 │ {
 5 │     value: val i32
-                   ╘═╛ Expected '=' and an initial value
+                      ^ Expected '=' and an initial value
 
 Error at static_field_syntax.ce:10:9
  9 │ {

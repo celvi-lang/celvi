@@ -1,0 +1,77 @@
+mod test
+
+Kind: enum
+{
+	none
+	some
+	many
+}
+
+Maybe: enum
+{
+	empty
+	ok(value: i32)
+}
+
+last: fun(kind: Kind, maybe: Maybe)
+{
+	match kind
+	{
+		none =
+	}
+	
+	match kind
+	{
+		none => 
+	}
+	
+	match maybe
+	{
+		ok(val value) =
+	}
+}
+
+middle: fun(kind: Kind) -> i32
+{
+	match kind
+	{
+		none =
+		some => ret 2
+		many -
+		else => ret 1
+	}
+	
+	match kind
+	{
+		none =>
+		else => ret kind.missing
+	}
+	
+	ret 0
+}
+
+values: fun(kind: Kind) -> i32 => match kind
+{
+	none =
+	some => 1
+	many =>
+}
+
+elses: fun(kind: Kind) -> i32 => match kind
+{
+	none =>
+	else =
+}
+
+inferred: fun(kind: Kind) -> i32
+{
+	val value = match kind
+	{
+		none => 1
+		else =>
+	}
+	
+	ret value
+}
+
+main: fun -> i32 => middle(Kind.none) + values(Kind.some) + inferred(Kind.many)

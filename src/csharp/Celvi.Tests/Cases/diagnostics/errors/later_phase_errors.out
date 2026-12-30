@@ -1,8 +1,8 @@
-Error at broken.ce:5:24
+Error at broken.ce:5:25
 4 │ {
 5 │     val result = (value / 2
-                              ^ Expected ')'
-                              | To match the '(' on line 5
+                               ^ Expected ')'
+                               | To match the '(' on line 5
 
 Error at broken.ce:9:34
 8 │ 

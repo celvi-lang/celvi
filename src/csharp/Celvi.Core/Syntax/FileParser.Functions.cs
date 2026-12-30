@@ -164,9 +164,18 @@ public sealed partial class FileParser
 		return body;
 	}
 	
-	private GlobalNode? ParseGlobal(ref int index, Token identifier, DeclarationModifiers modifiers, Token keyword,
-		bool isExternal = false, Token? externalName = null)
+	private bool StartsGlobalType(int index) => StartsType(index) && IsOnSameLine(index + 1) &&
+	                                            Tokens[index + 1].Type is TokenType.OpOpenBracket or TokenType.OpDot
+		                                            or TokenType.OpEqual;
+	
+	private GlobalNode? ParseGlobal(ref int index, Token identifier, DeclarationModifiers modifiers,
+		Token? writtenKeyword, bool isExternal = false, Token? externalName = null)
 	{
+		var errors = Diagnostics.ErrorCount;
+		if (writtenKeyword is null)
+			ReportExpected(index, "'const', 'val' or 'var'");
+		
+		var keyword = writtenKeyword ?? CreateMissingKeyword(index);
 		var type = ParseValueType(ref index);
 		IExpressionNode? initializer = null;
 		if (MatchOnLine(ref index, TokenType.OpEqual))
@@ -174,12 +183,20 @@ public sealed partial class FileParser
 			if (StartsValue(index))
 				initializer = ParseInitializer(ref index);
 			else
-				ReportExpected(index - 1, "an expression");
+				ReportExpected(index, "an expression");
 		}
-		else if (!allowsMissingBodies || keyword.Type != TokenType.KeywordConst)
+		else if (Diagnostics.ErrorCount == errors &&
+		         (!allowsMissingBodies || keyword.Type != TokenType.KeywordConst))
 		{
-			Report(type.SourceLocation, "Expected '=' and an initial value");
-			if (!EndsDeclaration(index))
+			ReportExpected(index, "'=' and an initial value");
+		}
+		
+		if (initializer is null && Diagnostics.ErrorCount > errors)
+		{
+			while (!EndsDeclaration(index) && !Peek(index, TokenType.OpOpenBrace))
+				index++;
+			
+			if (!EndsDeclaration(index) || writtenKeyword is null && Peek(index, TokenType.OpOpenBrace))
 				return null;
 		}
 		
@@ -191,6 +208,12 @@ public sealed partial class FileParser
 			IsExternal = isExternal,
 			ExternalName = externalName
 		};
+	}
+	
+	private Token CreateMissingKeyword(int index)
+	{
+		var (source, range) = Tokens[index].SourceLocation;
+		return new(TokenType.KeywordVal, source, new(range.Start, range.Start), "val");
 	}
 	
 	private IExpressionNode? ParseInitializer(ref int index)
@@ -569,7 +592,7 @@ public sealed partial class FileParser
 		
 		if (EndsListItem(index, TokenType.OpCloseParen))
 		{
-			ReportExpected(index - 1, "an expression");
+			ReportExpected(index, "an expression");
 			return new(identifier, type, null) { Ellipsis = ellipsis };
 		}
 		

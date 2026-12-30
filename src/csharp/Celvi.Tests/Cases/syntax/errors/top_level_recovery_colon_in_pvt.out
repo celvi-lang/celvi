@@ -3,9 +3,9 @@ Error at top_level_recovery_colon_in_pvt.ce:5:9
 5 │     helper fun -> i32 = 1
                ╘═╛ Expected ':' after 'helper'
 
-Error at top_level_recovery_colon_in_pvt.ce:8:23
+Error at top_level_recovery_colon_in_pvt.ce:8:24
 7 │ 
 8 │ second: fun -> i32 => (
-                          ^ Expected an expression
+                           ^ Expected an expression
 
 [compilation failed]

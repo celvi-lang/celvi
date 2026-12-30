@@ -8,11 +8,11 @@ Error at enum_syntax.ce:11:9
 11 │     hit(i32)
                 ^ Expected ':' and a type
 
-Error at enum_syntax.ce:16:15
+Error at enum_syntax.ce:16:18
 15 │ {
 16 │     mend(amount: i32
-                      ╘═╛ Expected ',' or ')'
-                        | To match the '(' on line 16
+                         ^ Expected ',' or ')'
+                         | To match the '(' on line 16
 
 Error at enum_syntax.ce:26:2
 25 │ {
@@ -24,10 +24,10 @@ Error at enum_syntax.ce:33:11
 33 │     fighter ret 1
                  ╘═╛ Expected '=>'
 
-Error at enum_syntax.ce:41:13
+Error at enum_syntax.ce:41:20
 40 │ {
 41 │     match Role.fighter
-                    ╘═════╛ Expected '{'
+                           ^ Expected '{'
 
 Error at enum_syntax.ce:42:11
 41 │ match Role.fighter

@@ -1,8 +1,8 @@
-Error at match_unclosed.ce:11:8
+Error at match_unclosed.ce:11:9
 10 │ a => 1
 11 │ b => 2
-          ^ Expected '}'
-          | To match the '{' on line 9
+           ^ Expected '}'
+           | To match the '{' on line 9
 
 Error at match_unclosed.ce:15:18
 14 │ 
