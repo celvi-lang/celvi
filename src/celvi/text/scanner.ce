@@ -42,14 +42,11 @@ scanTokens: fun(src: str) -> ScanResult
 	ret ScanResult(tokens, docs)
 }
 
-scanToken: pvt fun(src: str, pos: usize, result: ptr[List[Token]])
+scanToken: pvt fun(src: str, pos: usize, result: ptr[List[Token]]) => match src[pos]
 {
-	val c = src[pos]
-	
-	if isDigit(c)
-		scanNumber(src, pos, result)
-	else
-		result.add(scanSingleToken(src, pos))
+	'0'u8..='9'u8 => scanNumber(src, pos, result)
+	'\''u8 => scanCharacter(src, pos, result)
+	else => result.add(scanSingleToken(src, pos))
 }
 
 scanSingleToken: pvt fun(src: str, pos: usize) -> Token
@@ -138,6 +135,38 @@ scanIdentifier: pvt fun(src: str, pos: usize) -> Token
 	ret Token(type, range)
 }
 
+scanCharacter: pvt fun(src: str, pos: usize, result: ptr[List[Token]])
+{
+	// Assumes caller already saw '
+	var i = pos + 1
+	while i < src.byteLength && !isNewline(src[i])
+	{
+		match src[i]
+		{
+			'\''u8 =>
+			{
+				i += 1
+				break
+			}
+			'\\'u8 => i = skipEscape(src, i)
+			else => i += 1
+		}
+	}
+	
+	val range = TextRange(pos, i)
+	result.add(Token(character, range))
+	scanSuffix(src, i, result)
+}
+
+skipEscape: pvt fun(src: str, pos: usize) -> usize
+{
+	val next = pos + 1
+	if next >= src.byteLength || isNewline(src[next])
+		ret next
+	
+	ret next + 1
+}
+
 scanNumber: pvt fun(src: str, pos: usize, result: ptr[List[Token]])
 {
 	var radix = 10
@@ -151,7 +180,6 @@ scanNumber: pvt fun(src: str, pos: usize, result: ptr[List[Token]])
 	
 	val range = TextRange(pos, end)
 	result.add(Token(type, range))
-	
 	scanSuffix(src, end, result)
 }
 
