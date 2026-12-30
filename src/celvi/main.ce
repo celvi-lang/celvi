@@ -26,9 +26,11 @@ main: fun(args: View[str]) -> i32
 	{
 		if token.startsLine
 			print("> ")
+		else
+			print("  ")
 		
 		val t = text.slice(token.range.start, token.range.end)
-		printLine("{token.range.start}..{token.range.end} {token.type} {t}")
+		printLine("{token.range.start:>4}..{token.range.end:<4} {token.type:<15} {t}")
 	}
 	
 	ret 0

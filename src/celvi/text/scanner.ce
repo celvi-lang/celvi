@@ -8,24 +8,29 @@ scanTokens: fun(src: str) -> List[Token]
 	var tokens = List[Token]()
 	tokens.reserve(src.byteLength >> 2)
 	
+	var scanned = List[Token]()
+	
 	var pos = 0
 	var end = 0
 	var startsLine = true
 	while pos < src.byteLength
 	{
-		var token = scanToken(src, pos)
-		pos = token.range.end
-		
-		match token.type
+		scanned.truncate(0)
+		scanToken(src, pos, @scanned)
+		for token in scanned
 		{
-			whitespace => cont
-			newline => startsLine = true
-			else =>
+			pos = token.range.end
+			
+			match token.type
 			{
-				token = Token(token.type, token.range, startsLine)
-				tokens.add(token)
-				startsLine = false
-				end = pos
+				whitespace => cont
+				newline => startsLine = true
+				else =>
+				{
+					tokens.add(Token(token.type, token.range, startsLine))
+					startsLine = false
+					end = pos
+				}
 			}
 		}
 	}
@@ -34,7 +39,17 @@ scanTokens: fun(src: str) -> List[Token]
 	ret tokens
 }
 
-scanToken: pvt fun(src: str, pos: usize) -> Token
+scanToken: pvt fun(src: str, pos: usize, result: ptr[List[Token]])
+{
+	val c = src[pos]
+	
+	if isDigit(c)
+		scanNumber(src, pos, result)
+	else
+		result.add(scanSingleToken(src, pos))
+}
+
+scanSingleToken: pvt fun(src: str, pos: usize) -> Token
 {
 	val c = src[pos]
 	
@@ -80,6 +95,14 @@ isLetterOrDigit: pvt fun(c: u8) -> bool => match c
 	else => c >= 128
 }
 
+isRadixDigit: pvt fun(c: u8, radix: u8) -> bool => match radix
+{
+	16 => c is '0'u8..='9'u8 || c is 'a'u8..='f'u8 || c is 'A'u8..='F'u8
+	10 => c is '0'u8..='9'u8
+	8 => c is '0'u8..='7'u8
+	else => c is '0'u8..='1'u8
+}
+
 scanWhitespace: pvt fun(src: str, pos: usize) -> Token
 {
 	var i = pos
@@ -107,6 +130,98 @@ scanIdentifier: pvt fun(src: str, pos: usize) -> Token
 	val range = TextRange(pos, i)
 	val type = findKeyword(src.slice(range.start, range.end))
 	ret Token(type, range)
+}
+
+scanNumber: pvt fun(src: str, pos: usize, result: ptr[List[Token]])
+{
+	var radix = 10
+	val digitPos = scanRadixPrefix(src, pos, @radix)
+	
+	var type = TokenType.integer
+	var end = scanDigits(src, digitPos, radix)
+	
+	if radix == 10
+		end = scanDecimal(src, end, @type)
+	
+	val range = TextRange(pos, end)
+	result.add(Token(type, range))
+	
+	scanNumberSuffix(src, end, result)
+}
+
+scanDecimal: pvt fun(src: str, pos: usize, type: ptr[TokenType]) -> usize
+{
+	val fractionEnd = scanFraction(src, pos)
+	val end = scanExponent(src, fractionEnd)
+	
+	if end > pos
+		*type = float
+	
+	ret end
+}
+
+scanFraction: pvt fun(src: str, pos: usize) -> usize
+{
+	if pos + 1 >= src.byteLength || src[pos] != '.'u8 || !isDigit(src[pos + 1])
+		ret pos
+	
+	ret scanDigits(src, pos + 1, 10)
+}
+
+scanRadixPrefix: pvt fun(src: str, pos: usize, radix: ptr[u8]) -> usize
+{
+	if pos + 1 >= src.byteLength || src[pos] != '0'u8
+		ret pos
+	
+	match src[pos + 1]
+	{
+		'x'u8, 'X'u8 => *radix = 16
+		'o'u8, 'O'u8 => *radix = 8
+		'b'u8, 'B'u8 => *radix = 2
+		else => ret pos
+	}
+	
+	ret pos + 2
+}
+
+scanDigits: pvt fun(src: str, pos: usize, radix: u8) -> usize
+{
+	var i = pos
+	while i < src.byteLength && (isRadixDigit(src[i], radix) || src[i] == '_'u8)
+		i += 1
+	
+	ret i
+}
+
+scanNumberSuffix: pvt fun(src: str, pos: usize, result: ptr[List[Token]])
+{
+	var i = pos
+	if i >= src.byteLength || !isLetter(src[i])
+		ret
+	
+	i += 1
+	while i < src.byteLength && isLetterOrDigit(src[i])
+		i += 1
+	
+	val range = TextRange(pos, i)
+	result.add(Token(suffix, range))
+}
+
+scanExponent: pvt fun(src: str, pos: usize) -> usize
+{
+	if pos + 1 >= src.byteLength
+		ret pos
+	
+	var c = src[pos]
+	if c != 'e'u8 && c != 'E'u8
+		ret pos
+	
+	var i = pos + 1
+	c = src[i]
+	if c == '+'u8 || c == '-'u8
+		i += 1
+	
+	ret scanDigits(src, i, 10)
 }
 
 scanOperator: pvt fun(src: str, pos: usize) -> Token
