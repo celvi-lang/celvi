@@ -371,7 +371,7 @@ strike: fun(target: Point) -> i32 => area(target.x, target.y)
 1. **Use the narrowest level that works.** `pub` only for a library's API. Helpers used in one file are `pvt`. Everything else keeps the default, and `mod` is only for what a module's files share and the rest of the project shouldn't touch.
 2. **Fields are open unless the type keeps an invariant on them.** Use `pvt set` when outside code should read a field but not write it, and `pvt` when outside code shouldn't see it. Don't write a property that only returns a private field.
 3. **Write the visibility on each declaration.** Use a block (`pvt { … }`) only when about four or more neighboring declarations share it.
-4. **Most visible first, least visible last:** `pub`, no mark, `pvt set`, `mod`, `pvt`. The next section applies this inside each group, except to private functions.
+4. **Most visible first, least visible last:** `pub`, no mark, `pvt set`, `mod`, `pvt`. The next section applies this inside each group.
 
 ## Ordering
 
@@ -402,7 +402,7 @@ Group by kind first, then put the most visible first within each group, then bre
 
 A trait's members go in the group of their kind.
 
-**A `pvt` function comes right after the function that uses it,** in a file and in a type, whatever its group. Each feature then reads from top to bottom. When several functions use it, it comes after all of them.
+Functions with the same visibility go in any order that reads well.
 
 ```celvi
 Buffer: pub own rec
@@ -437,8 +437,6 @@ Buffer: pub own rec
 
 	valueAt: fun(self, index: i32) -> i32 => self.data[self.wrap(index)]
 
-	wrap: pvt fun(self, index: i32) -> i32 => index % self.capacity
-
 	fill: fun(mut self, value: i32)
 	{
 		for i in 0..self.capacity
@@ -446,6 +444,8 @@ Buffer: pub own rec
 
 		self.length = self.capacity
 	}
+
+	wrap: pvt fun(self, index: i32) -> i32 => index % self.capacity
 
 	==: op(a: Buffer, b: Buffer) -> bool => a.length == b.length
 }
