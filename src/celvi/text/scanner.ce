@@ -45,6 +45,7 @@ scanTokens: fun(src: str) -> ScanResult
 scanToken: pvt fun(src: str, pos: usize, result: ptr[List[Token]]) => match src[pos]
 {
 	'0'u8..='9'u8 => scanNumber(src, pos, result)
+	'"'u8 => scanString(src, pos, result)
 	'\''u8 => scanCharacter(src, pos, result)
 	else => result.add(scanSingleToken(src, pos))
 }
@@ -133,6 +134,39 @@ scanIdentifier: pvt fun(src: str, pos: usize) -> Token
 	val range = TextRange(pos, i)
 	val type = findKeyword(src.slice(range.start, range.end))
 	ret Token(type, range)
+}
+
+scanString: pvt fun(src: str, pos: usize, result: ptr[List[Token]])
+{
+	// Assumes caller already saw "
+	val start = pos + 1
+	val end = findTextEnd(src, start)
+	
+	result.add(Token(stringStart, TextRange(pos, start)))
+	if end > start
+		result.add(Token(stringText, TextRange(start, end)))
+	
+	if end >= src.byteLength || src[end] != '"'u8
+		ret
+	
+	result.add(Token(stringEnd, TextRange(end, end + 1)))
+	scanSuffix(src, end + 1, result)
+}
+
+findTextEnd: pvt fun(src: str, pos: usize) -> usize
+{
+	var i = pos
+	while i < src.byteLength && !isNewline(src[i])
+	{
+		match src[i]
+		{
+			'"'u8 => break
+			'\\'u8 => i = skipEscape(src, i)
+			else => i += 1
+		}
+	}
+	
+	ret i
 }
 
 scanCharacter: pvt fun(src: str, pos: usize, result: ptr[List[Token]])
