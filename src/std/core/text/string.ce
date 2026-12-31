@@ -117,6 +117,16 @@ String[Utf8]: impl
 {
 	/// Converts to a @[str]. Only valid until the string is dropped.
 	as: op(self) -> str => str(self.data, self.length)
+	
+	/// Accesses the byte at @[index].
+	/// @panic If no byte is at @[index].
+	[]: op(self, index: usize) -> imm[u8]
+	{
+		if index >= self.length
+			panic "index out of bounds"
+		
+		ret @self.data[index]
+	}
 }
 
 String[Utf8]: impl Eq[str]

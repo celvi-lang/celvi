@@ -1,0 +1,67 @@
+﻿mod celvi.text
+
+use std.containers.List
+use std.text.String
+
+Source: own rec
+{
+	text: String
+	lineStarts: pvt List[usize]
+	
+	new: op(text: String)
+	{
+		self.lineStarts = cacheLineStarts(text)
+		self.text = text
+	}
+	
+	getPosition: fun(self, offset: usize) -> LinePosition
+	{
+		var low = 0
+		var high = self.lineStarts.count
+		while high - low > 1
+		{
+			val middle = (low + high) / 2
+			if self.lineStarts[middle] <= offset
+				low = middle
+			else
+				high = middle
+		}
+		
+		val column = self.countCharacters(self.lineStarts[low], offset) + 1
+		ret LinePosition(low + 1, column)
+	}
+	
+	cacheLineStarts: pvt fun(src: str) -> List[usize]
+	{
+		var result = List[usize]()
+		
+		var i = 0
+		while i < src.byteLength
+		{
+			match src[i]
+			{
+				'\n'u8 => { result.add(i) }
+				'\r'u8 if i + 1 < src.byteLength && src[i + 1] == '\n'u8 =>
+				{
+					result.add(i)
+					i += 1
+				}
+				'\r'u8 => { result.add(i) }
+			}
+			
+			i += 1
+		}
+		
+		ret result
+	}
+	
+	countCharacters: pvt fun(self, start: usize, end: usize) -> usize
+	{
+		var count = 0
+		for i in start..end
+			if self.text[i] is !128..192 // Skip UTF-8 surrogates
+				count += 1
+		
+		ret count
+	}
+}

@@ -1,0 +1,7 @@
+﻿mod celvi.text
+
+LinePosition: rec
+{
+	line: usize
+	column: usize
+}
