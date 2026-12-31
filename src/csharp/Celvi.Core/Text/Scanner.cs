@@ -491,6 +491,7 @@ public class Scanner
 	{
 		var tokens = new List<Token>();
 		var braces = 0;
+		var parentheses = 0;
 		var brackets = 0;
 		while (true)
 		{
@@ -508,7 +509,7 @@ public class Scanner
 					return (new InterpolationHole(open, [..tokens], token.SourceLocation, "", SourceLocation.None),
 						position, true);
 				
-				case TokenType.OpColon when braces == 0 && brackets == 0:
+				case TokenType.OpColon when braces == 0 && parentheses == 0 && brackets == 0:
 					return ScanSpec(open, [..tokens], token.SourceLocation, position);
 				
 				case TokenType.OpOpenBrace:
@@ -519,11 +520,19 @@ public class Scanner
 					braces--;
 					break;
 				
-				case TokenType.OpOpenParen or TokenType.OpOpenBracket:
+				case TokenType.OpOpenParen:
+					parentheses++;
+					break;
+				
+				case TokenType.OpCloseParen when parentheses > 0:
+					parentheses--;
+					break;
+				
+				case TokenType.OpOpenBracket:
 					brackets++;
 					break;
 				
-				case TokenType.OpCloseParen or TokenType.OpCloseBracket when brackets > 0:
+				case TokenType.OpCloseBracket when brackets > 0:
 					brackets--;
 					break;
 			}

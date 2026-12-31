@@ -15,4 +15,6 @@ operand: fun(n: i32) => printf("{n + }\n")
 
 escaped: fun => printf("\{%d}\n", 5)
 
+mismatched: fun(n: i32) => printf("{(n] : \q}\n")
+
 main: fun -> i32 => 0

@@ -24,4 +24,10 @@ Hint at string_hole_errors.ce:16:1
 16 │ escaped: fun => printf("\{%d}\n", 5)
      ╘═════╛ 'escaped' is never used
 
+Error at string_hole_errors.ce:18:39
+17 │ 
+18 │ mismatched: fun(n: i32) => printf("{(n] : \q}\n")
+                                           ^ Expected ')'
+                                           | To match the '(' on line 18
+
 [compilation failed]
