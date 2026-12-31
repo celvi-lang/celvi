@@ -58,6 +58,13 @@ class CelviScanner {
 		)
 		
 		private const val LONGEST_OPERATOR = 4
+		private const val NO_QUOTE = -1
+		
+		private val valueEnds = setOf(
+			CelviToken.IDENTIFIER, CelviToken.BUILTIN_TYPE, CelviToken.VALUE_KEYWORD, CelviToken.INTEGER,
+			CelviToken.FLOAT, CelviToken.LITERAL_SUFFIX, CelviToken.STRING, CelviToken.CHAR, CelviToken.RIGHT_PAREN,
+			CelviToken.RIGHT_BRACKET, CelviToken.RIGHT_BRACE
+		)
 		
 		fun isKeyword(text: String) = text in reservedWords
 		
@@ -69,6 +76,7 @@ class CelviScanner {
 	private var buffer: CharSequence = ""
 	private var bufferEnd = 0
 	private var state = NORMAL
+	private var closingQuote = NO_QUOTE
 	
 	var tokenStart = 0
 		private set
@@ -80,11 +88,30 @@ class CelviScanner {
 		private set
 	
 	fun start(buffer: CharSequence, start: Int, end: Int, initialState: Int) {
+		val startsInHole = initialState == FORMAT || initialState >= HOLE
+		startAt(buffer, start, end, initialState, if (startsInHole) findClosingQuote(buffer, start, end) else NO_QUOTE)
+	}
+	
+	private fun startAt(buffer: CharSequence, start: Int, end: Int, initialState: Int, quote: Int) {
 		this.buffer = buffer
 		bufferEnd = end
 		state = initialState
+		closingQuote = quote
 		tokenEnd = start
 		advance()
+	}
+	
+	private fun findClosingQuote(buffer: CharSequence, position: Int, end: Int): Int {
+		var lineStart = position
+		while (lineStart > 0 && !isNewline(buffer[lineStart - 1]))
+			lineStart--
+		
+		val scanner = CelviScanner()
+		scanner.start(buffer, lineStart, end, NORMAL)
+		while (scanner.tokenType != null && scanner.tokenStart < position)
+			scanner.advance()
+		
+		return scanner.closingQuote
 	}
 	
 	fun advance() {
@@ -99,7 +126,8 @@ class CelviScanner {
 			state = HOLE
 			tokenEnd = tokenStart
 			var escaped = false
-			while (tokenEnd < bufferEnd && !isNewline(buffer[tokenEnd]) && (buffer[tokenEnd] != '}' || escaped)) {
+			val limit = if (closingQuote >= tokenStart) closingQuote else bufferEnd
+			while (tokenEnd < limit && !isNewline(buffer[tokenEnd]) && (buffer[tokenEnd] != '}' || escaped)) {
 				escaped = buffer[tokenEnd] == '\\' && !escaped
 				tokenEnd++
 			}
@@ -124,6 +152,7 @@ class CelviScanner {
 		
 		tokenType = when {
 			isNewline(buffer[tokenStart]) -> scanCode()
+			tokenStart == closingQuote -> scanStringRun()
 			state >= CHAR_CONTENT -> scanQuotedContent()
 			state == STRING_CONTENT -> scanStringContent()
 			else -> scanCode()
@@ -316,11 +345,84 @@ class CelviScanner {
 		if (c == '{') {
 			tokenEnd = tokenStart + 1
 			state = HOLE
+			closingQuote = findHoleQuote(tokenEnd)
 			return CelviToken.INTERPOLATION_START
 		}
 		
 		tokenEnd = tokenStart
 		return scanStringRun()
+	}
+	
+	private fun findHoleQuote(start: Int): Int {
+		val scanner = CelviScanner()
+		scanner.startAt(buffer, start, bufferEnd, HOLE, NO_QUOTE)
+		var candidate = NO_QUOTE
+		var depth = 0
+		var previous: CelviToken? = null
+		while (scanner.tokenStart < bufferEnd && !isNewline(buffer[scanner.tokenStart])) {
+			val position = scanner.tokenStart
+			val type = scanner.tokenType
+			if (type == CelviToken.INTERPOLATION_END)
+				return NO_QUOTE
+			
+			if (type == CelviToken.FORMAT_SEPARATOR) {
+				val quote = findSpecQuote(scanner.tokenEnd)
+				return if (quote == NO_QUOTE || candidate == NO_QUOTE) quote else candidate
+			}
+			
+			if (type == CelviToken.STRING) {
+				val canClose = depth == 0 || previous in valueEnds
+				if (candidate == NO_QUOTE && canClose)
+					candidate = position
+				
+				if (!scanner.skipNestedString())
+					return if (candidate == NO_QUOTE) position else candidate
+			} else {
+				depth = maxOf(depth + nestingOf(type), 0)
+				scanner.advance()
+			}
+			
+			if (type != CelviToken.WHITESPACE && type != CelviToken.BLOCK_COMMENT)
+				previous = type
+		}
+		
+		return NO_QUOTE
+	}
+	
+	private fun nestingOf(type: CelviToken?) = when (type) {
+		CelviToken.LEFT_PAREN, CelviToken.LEFT_BRACKET, CelviToken.LEFT_BRACE -> 1
+		CelviToken.RIGHT_PAREN, CelviToken.RIGHT_BRACKET, CelviToken.RIGHT_BRACE -> -1
+		else -> 0
+	}
+	
+	private fun skipNestedString(): Boolean {
+		val contentStart = tokenStart + 1
+		var isClosed: Boolean
+		do {
+			isClosed = tokenType == CelviToken.STRING && tokenEnd > contentStart && buffer[tokenEnd - 1] == '"'
+			advance()
+		} while (tokenType != null && tokenState >= NESTED_STRING_CONTENT)
+		
+		return isClosed
+	}
+	
+	private fun findSpecQuote(start: Int): Int {
+		var quote = NO_QUOTE
+		var escaped = false
+		var position = start
+		while (position < bufferEnd && !isNewline(buffer[position])) {
+			val c = buffer[position]
+			when {
+				escaped -> escaped = false
+				c == '\\' -> escaped = true
+				c == '}' -> return NO_QUOTE
+				c == '"' && quote == NO_QUOTE -> quote = position
+			}
+			
+			position++
+		}
+		
+		return quote
 	}
 	
 	private fun scanStringRun(): CelviToken {

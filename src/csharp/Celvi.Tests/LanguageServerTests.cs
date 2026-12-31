@@ -4041,6 +4041,20 @@ public sealed partial class LanguageServerTests : IAsyncDisposable
 		Assert.Equal(0, await ShutDownAsync());
 	}
 	
+	[Theory]
+	[InlineData("take(\"{point.|\", 1)")]
+	[InlineData("take(\"{point.|}\", 1)")]
+	[InlineData("take(\"a {(point.|\", 1)")]
+	public async Task CompletesInsideHoles(string line)
+	{
+		await InitializeAsync();
+		var source = $"mod test\n\nPoint: rec\n{{\n\tx: i32\n}}\n\ntake: fun(text: str, n: i32) => {{}}\n\n" +
+		             $"show: fun(point: Point)\n{{\n\t{line}\n}}\n";
+		
+		Assert.Equal(["x"], (await CompleteInAsync(source)).Keys);
+		Assert.Equal(0, await ShutDownAsync());
+	}
+	
 	[Fact]
 	public async Task CompletesTypesOfModules()
 	{

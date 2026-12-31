@@ -1,5 +1,4 @@
 ﻿using System.Buffers;
-using System.Collections.Immutable;
 using System.Globalization;
 using System.Numerics;
 using System.Text;
@@ -8,6 +7,23 @@ namespace Celvi.Core.Text;
 
 public class Scanner
 {
+	private static readonly HashSet<TokenType> _valueEnds =
+	[
+		TokenType.Identifier,
+		TokenType.KeywordSelf,
+		TokenType.KeywordTrue,
+		TokenType.KeywordFalse,
+		TokenType.KeywordNull,
+		TokenType.IntegerLiteral,
+		TokenType.FloatLiteral,
+		TokenType.CharLiteral,
+		TokenType.StringLiteral,
+		TokenType.InterpolatedStringLiteral,
+		TokenType.OpCloseParen,
+		TokenType.OpCloseBracket,
+		TokenType.OpCloseBrace
+	];
+	
 	public ISource Source { get; }
 	
 	public Scanner(ISource source)
@@ -449,22 +465,10 @@ public class Scanner
 			{
 				isValid &= AddSegment(segments, segmentStart, end);
 				var open = new Token(TokenType.OpOpenBrace, Source, new TextRange(end, end + 1));
-				var (hole, next, isValidSpec) = ScanHole(open, end + 1, line);
-				if (hole is null)
-				{
-					var unclosed = new Token(TokenType.Invalid, Source, new TextRange(end, end + 1))
-					{
-						Error = "Expected '}' to close this '{'"
-					};
-					
-					return new ScanResult(unclosed, next);
-				}
-				
-				end = next;
-				
+				(var hole, end, var isValidSpec) = ScanHole(open, end + 1, line);
 				isValid &= isValidSpec;
-				holes.Add(hole.Value);
-				segmentStart = next;
+				holes.Add(hole);
+				segmentStart = end;
 				continue;
 			}
 			
@@ -472,12 +476,18 @@ public class Scanner
 			end++;
 		}
 		
+		if (holes is [.., { IsClosed: false }])
+		{
+			isValid &= AddSegment(segments, segmentStart, end);
+			return CreateStringToken(new TextRange(position, end), segments, holes, isValid);
+		}
+		
 		var invalidToken = new Token(TokenType.Invalid, Source, new TextRange(position, end))
 		{
 			Error = "Unterminated string literal"
 		};
 		
-		return new ScanResult(invalidToken, end);
+		return new ScanResult(invalidToken, end) { IsUnterminated = true };
 	}
 	
 	private bool AddSegment(List<string> segments, int start, int end)
@@ -487,17 +497,29 @@ public class Scanner
 		return isValid;
 	}
 	
-	private (InterpolationHole? Hole, int End, bool IsValid) ScanHole(Token open, int position, int line)
+	private (InterpolationHole Hole, int End, bool IsValid) ScanHole(Token open, int position, int line)
 	{
 		var tokens = new List<Token>();
+		int? closingQuote = null;
 		var braces = 0;
 		var parentheses = 0;
 		var brackets = 0;
 		while (true)
 		{
-			var (token, next) = ScanToken(position);
+			var result = ScanToken(position);
+			var (token, next) = result;
 			if (next <= position || token.Type is TokenType.EndOfFile or TokenType.Newline || token.Line != line)
-				return (null, position, true);
+				return CreateUnclosedHole(open, tokens, position);
+			
+			if (result.IsUnterminated)
+			{
+				var end = token.Interpolation is null ? position : Source.FindLineEnd(next);
+				return CreateUnclosedHole(open, [..tokens, token], closingQuote ?? end);
+			}
+			
+			var canClose = braces + parentheses + brackets == 0 || EndsValue(tokens);
+			if (Source[position] == '"' && canClose)
+				closingQuote ??= position;
 			
 			position = next;
 			if (token.Type.IsFiltered)
@@ -510,7 +532,7 @@ public class Scanner
 						position, true);
 				
 				case TokenType.OpColon when braces == 0 && parentheses == 0 && brackets == 0:
-					return ScanSpec(open, [..tokens], token.SourceLocation, position);
+					return ScanSpec(open, tokens, token.SourceLocation, position, closingQuote);
 				
 				case TokenType.OpOpenBrace:
 					braces++;
@@ -541,11 +563,27 @@ public class Scanner
 		}
 	}
 	
-	private (InterpolationHole? Hole, int End, bool IsValid) ScanSpec(Token open, ImmutableArray<Token> tokens,
-		SourceLocation colon, int position)
+	private static bool EndsValue(List<Token> tokens) =>
+		tokens is [.., var last] && _valueEnds.Contains(last.Type);
+	
+	private (InterpolationHole Hole, int End, bool IsValid) CreateUnclosedHole(Token open, List<Token> tokens, int end)
+	{
+		var scanned = tokens.Where(t => t.SourceLocation.Range.End <= end);
+		var close = new SourceLocation(Source, new TextRange(end, end));
+		var hole = new InterpolationHole(open, [..scanned], close, string.Empty, SourceLocation.None)
+		{
+			IsClosed = false
+		};
+		
+		return (hole, end, true);
+	}
+	
+	private (InterpolationHole Hole, int End, bool IsValid) ScanSpec(Token open, List<Token> tokens,
+		SourceLocation colon, int position, int? closingQuote)
 	{
 		var start = position;
 		var escaped = false;
+		int? specQuote = null;
 		while (position < Source.Length && Source[position] is not ('\n' or '\r'))
 		{
 			var character = Source[position];
@@ -553,20 +591,25 @@ public class Scanner
 			{
 				var range = new TextRange(start, position);
 				var (spec, isValid) = UnescapeString(Source.GetText(range), true);
-				return (new InterpolationHole(open, tokens, colon, spec, new SourceLocation(Source, range)),
+				return (new InterpolationHole(open, [..tokens], colon, spec, new SourceLocation(Source, range)),
 					position + 1, isValid);
 			}
+			
+			if (character == '"' && !escaped)
+				specQuote ??= position;
 			
 			escaped = character == '\\' && !escaped;
 			position++;
 		}
 		
-		return (null, position, true);
+		var end = specQuote is null ? position : closingQuote ?? specQuote.Value;
+		return CreateUnclosedHole(open, tokens, end);
 	}
 	
 	private ScanResult CreateStringToken(TextRange range, List<string> segments, List<InterpolationHole> holes,
 		bool isValid)
 	{
+		var isUnclosed = holes is [.., { IsClosed: false }];
 		if (!isValid)
 		{
 			var invalidToken = new Token(TokenType.Invalid, Source, range)
@@ -574,10 +617,10 @@ public class Scanner
 				Error = "Invalid escape sequence in string literal"
 			};
 			
-			return new ScanResult(invalidToken, range.End);
+			return new ScanResult(invalidToken, range.End) { IsUnterminated = isUnclosed };
 		}
 		
-		var suffixEnd = ScanSuffix(range.End);
+		var suffixEnd = isUnclosed ? range.End : ScanSuffix(range.End);
 		if (holes.Count == 0)
 			return CreateSuffixedToken(TokenType.StringLiteral, range.Start, range.End, suffixEnd, segments[0]);
 		
@@ -596,7 +639,7 @@ public class Scanner
 			Interpolation = new([..segments], [..holes])
 		};
 		
-		return new ScanResult(interpolatedToken, range.End);
+		return new ScanResult(interpolatedToken, range.End) { IsUnterminated = isUnclosed };
 	}
 	
 	/// <summary>

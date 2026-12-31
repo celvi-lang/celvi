@@ -596,6 +596,9 @@ public sealed partial class FileParser
 	
 	private IDeclarationNode? ParseEnumMember(ref int index, Token? block)
 	{
+		if (RejectBrokenName(ref index))
+			return null;
+		
 		RecordComputedName(index);
 		var identifier = Tokens[index];
 		index = SkipName(index);
@@ -627,6 +630,9 @@ public sealed partial class FileParser
 	
 	private EnumCaseNode? ParseEnumCase(ref int index, ITypeNode? matchedType)
 	{
+		if (RejectBrokenName(ref index))
+			return null;
+		
 		RecordComputedName(index);
 		if (Tokens[index].IsDiscard ||
 		    !Match(ref index, out var name, TokenType.Identifier) && !MatchCaseName(ref index, out name))

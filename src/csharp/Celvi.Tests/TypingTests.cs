@@ -77,6 +77,13 @@ public sealed partial class TypingTests : IDisposable
 	[InlineData("ret && token.isLast", "token", "isLast")]
 	[InlineData("val test = fun(x: i32] => x + 1", "test", "x")]
 	[InlineData("for i ] in 0..count", "i", "count")]
+	[InlineData("val next = find(\"U+{u32(src[pos])\", count)", "next", "find", "u32", "src", "pos", "count")]
+	[InlineData("val next = find(\"{u32(src[pos\", count)", "next", "find", "u32", "src", "pos", "count")]
+	[InlineData("val next = find(\"{\", count)", "next", "find", "count")]
+	[InlineData("val next = find(\"{pos + \", count)", "next", "find", "pos", "count")]
+	[InlineData("val next = find(\"{pos + }\", count)", "next", "find", "pos", "count")]
+	[InlineData("val next = find(\"{pos:>10\", count)", "next", "find", "pos", "count")]
+	[InlineData("val next = find(\"{token.\", count)", "next", "find", "token", "count")]
 	[InlineData("match token.kind { none = 1, some => 2 }", "token", "kind", "none", "some")]
 	public async Task KeepsNamesOnBrokenLines(string line, params string[] expected)
 	{

@@ -130,7 +130,7 @@
 			"name": "meta.interpolation.celvi",
 			"begin": "\\{",
 			"beginCaptures": { "0": { "name": "punctuation.section.interpolation.begin.celvi" } },
-			"end": "\\}|(?=$)",
+			"end": "\\}|(?=$)|(?<=[\\w)\\]])(?=\")|(?=\"[^\"]*$)",
 			"endCaptures": { "0": { "name": "punctuation.section.interpolation.end.celvi" } },
 			"contentName": "source.celvi.embedded",
 			"patterns": [

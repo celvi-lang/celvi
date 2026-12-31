@@ -1,0 +1,34 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+}
+
+log: fun(text: str, other: str, n: i32) => printf("%d\n", n)
+
+afterValue: fun(src: str, pos: usize) => log("U+{u32(src[pos])", "b", 1)
+
+inBrackets: fun(src: str, pos: usize) => log("U+{u32(src[pos", "b", 1)
+
+atStart: fun(n: i32) => log("{", "{n}", n)
+
+beforeColon: fun(n: i32) => log("{", "n: ", n)
+
+afterOperator: fun(n: i32) => log("{n + ", "b", n)
+
+afterParen: fun(n: i32) => log("{i64(", "b", n)
+
+nestedString: fun(n: i32) => log("{afterValue("a", 0)", "b", n)
+
+inSpec: fun(n: i32) => log("{n:>10", "b", n)
+
+secondHole: fun(n: i32) => log("{n} {n", "b", n)
+
+inNested: fun(n: i32) => log("{inBrackets("a {n", 0)", "b", n)
+
+empty: fun(n: i32) => log("{}", "b", n)
+
+twoValues: fun(n: i32) => log("{n n}", "b", n)
+
+main: fun -> i32 => 0

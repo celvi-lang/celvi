@@ -53,8 +53,8 @@ public sealed partial class FileParser
 		{
 			switch (Tokens[index].Type)
 			{
-				case TokenType.OpOpenBracket when index > start && braceCount == 0 && groupCount == 0 &&
-				                                  !IsOnSameLine(index):
+				case TokenType.OpOpenBracket or TokenType.KeywordFor when index > start && braceCount == 0 &&
+				                                                          groupCount == 0 && !IsOnSameLine(index):
 					loop = false;
 					break;
 				

@@ -46,7 +46,7 @@ public sealed partial class Resolver
 		
 		return values.Count == node.Values.Length
 			? new ResolvedFStrExpressionNode(type, texts, values, null, syntax)
-			: new ResolvedInvalidExpressionNode(syntax, type);
+			: new ResolvedInvalidExpressionNode(syntax, type) { Parts = node.Values };
 	}
 	
 	private bool CanFillHole(TypeSymbol type, TypeSymbol target) =>

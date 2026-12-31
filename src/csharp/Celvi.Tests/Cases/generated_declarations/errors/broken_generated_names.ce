@@ -25,4 +25,29 @@ for field in typeOf(Foo).fields
 	}
 }
 
+Kind: enum
+{
+	for field in typeOf(Foo).fields
+		"{field.name"
+	
+	for field in typeOf(Foo).fields
+	{
+		"{field.}First"
+		"{field.name}Second"
+		"{field.}test": fun(self) -> i32 => 1
+	}
+}
+
+for field in typeOf(Foo).fields
+{
+	"{field.nameBroken" Local: rec
+	{
+		value: i32
+	}
+	
+	"{field.name}Whole": fun(local: Local) -> i32 => 1
+}
+
+test: fun(kind: Kind) -> bool => kind == Kind.xSecond
+
 main: fun -> i32 => Missing()

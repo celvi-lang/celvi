@@ -53,7 +53,7 @@ public sealed partial class Resolver
 		
 		return isValid
 			? JoinParts(node, segments, texts, parts)
-			: new ResolvedInvalidExpressionNode(syntax);
+			: new ResolvedInvalidExpressionNode(syntax) { Parts = node.Values };
 	}
 	
 	private IResolvedExpressionNode JoinParts(ResolvedInterpolatedStringExpressionNode node, List<string> segments,
@@ -69,7 +69,7 @@ public sealed partial class Resolver
 		
 		return JoinStrings(syntax, texts) is { } text
 			? new ResolvedLiteralExpressionNode(NativeSymbols.UntypedString, text, syntax) { Parts = node.Values }
-			: new ResolvedInvalidExpressionNode(syntax);
+			: new ResolvedInvalidExpressionNode(syntax) { Parts = node.Values };
 	}
 	
 	private IResolvedExpressionNode? FindTextPart(IResolvedExpressionNode value) => value switch
@@ -129,7 +129,7 @@ public sealed partial class Resolver
 		var leftText = FoldString(left);
 		var rightText = FoldString(right);
 		if (leftText is null || rightText is null || JoinStrings(node, [leftText, rightText]) is not { } text)
-			return new ResolvedInvalidExpressionNode(node, CurrentTargetType);
+			return new ResolvedInvalidExpressionNode(node, CurrentTargetType) { Parts = [left, right] };
 		
 		return new ResolvedLiteralExpressionNode(NativeSymbols.UntypedString, text, node)
 		{

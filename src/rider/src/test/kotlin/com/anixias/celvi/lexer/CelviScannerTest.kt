@@ -116,6 +116,31 @@ class CelviScannerTest {
 	}
 	
 	@Test
+	fun closesStringsWithUnclosedHoles() {
+		val cases = listOf(
+			"\"U+{u32(src[pos])" to "\", b, \"c\")",
+			"\"{u32(src[pos" to "\", \"b\")",
+			"\"{" to "\", \"b: \")",
+			"\"{n + " to "\", \"b\")",
+			"\"{f(" to "\", 1)",
+			"\"{f(\"a\\n\")" to "\", \"b\")",
+			"\"{n:>10" to "\", \"b\")"
+		)
+		
+		for ((opening, rest) in cases) {
+			val text = opening + rest
+			val tokens = lex(text)
+			assertEquals(
+				listOf(CelviToken.STRING, CelviToken.COMMA), tokens.filter { it.start >= opening.length }.take(2).map { it.type },
+				text
+			)
+			
+			for ((index, token) in tokens.withIndex())
+				assertEquals(tokens.drop(index), lex(text, token.start, token.state), "$text: restart at ${token.start}")
+		}
+	}
+	
+	@Test
 	fun endsLiteralsAtLineEnds() {
 		for (quote in listOf("\"", "'"))
 			assertEquals(listOf("\\:INVALID_STRING_ESCAPE", "val:MODIFIER_KEYWORD"), describe("$quote\\\nval").drop(1))

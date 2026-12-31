@@ -1,0 +1,62 @@
+Error at unclosed_holes.ce:10:49
+ 9 │ 
+10 │ afterValue: fun(src: str, pos: usize) => log("U+{u32(src[pos])", "b", 1)
+                                                     ^ Expected '}' to close this '{'
+
+Error at unclosed_holes.ce:12:49
+11 │ 
+12 │ inBrackets: fun(src: str, pos: usize) => log("U+{u32(src[pos", "b", 1)
+                                                     ^ Expected '}' to close this '{'
+
+Error at unclosed_holes.ce:14:30
+13 │ 
+14 │ atStart: fun(n: i32) => log("{", "{n}", n)
+                                  ^ Expected '}' to close this '{'
+
+Error at unclosed_holes.ce:16:34
+15 │ 
+16 │ beforeColon: fun(n: i32) => log("{", "n: ", n)
+                                      ^ Expected '}' to close this '{'
+
+Error at unclosed_holes.ce:18:36
+17 │ 
+18 │ afterOperator: fun(n: i32) => log("{n + ", "b", n)
+                                        ^ Expected '}' to close this '{'
+
+Error at unclosed_holes.ce:20:33
+19 │ 
+20 │ afterParen: fun(n: i32) => log("{i64(", "b", n)
+                                     ^ Expected '}' to close this '{'
+
+Error at unclosed_holes.ce:22:35
+21 │ 
+22 │ nestedString: fun(n: i32) => log("{afterValue("a", 0)", "b", n)
+                                       ^ Expected '}' to close this '{'
+
+Error at unclosed_holes.ce:24:29
+23 │ 
+24 │ inSpec: fun(n: i32) => log("{n:>10", "b", n)
+                                 ^ Expected '}' to close this '{'
+
+Error at unclosed_holes.ce:26:37
+25 │ 
+26 │ secondHole: fun(n: i32) => log("{n} {n", "b", n)
+                                         ^ Expected '}' to close this '{'
+
+Error at unclosed_holes.ce:28:31
+27 │ 
+28 │ inNested: fun(n: i32) => log("{inBrackets("a {n", 0)", "b", n)
+                                   ^ Expected '}' to close this '{'
+
+Error at unclosed_holes.ce:30:29
+29 │ 
+30 │ empty: fun(n: i32) => log("{}", "b", n)
+                                 ^ Expected an expression
+
+Error at unclosed_holes.ce:32:35
+31 │ 
+32 │ twoValues: fun(n: i32) => log("{n n}", "b", n)
+                                       ^ Expected '}'
+                                       | To match the '{' on line 32
+
+[compilation failed]

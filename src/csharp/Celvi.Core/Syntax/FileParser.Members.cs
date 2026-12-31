@@ -69,22 +69,25 @@ public sealed partial class FileParser
 			templateLocals!.Add(index);
 	}
 	
-	private bool CheckComputedNames(List<int> names)
+	private bool RejectBrokenName(ref int index)
 	{
-		var errorCount = Diagnostics.ErrorCount;
-		foreach (var index in names)
-		{
-			try
-			{
-				ExpressionParser.ParseName(Tokens[index]);
-			}
-			catch (ParseException e)
-			{
-				AddParseError(e);
-			}
-		}
+		if (!IsComputedName(index))
+			return false;
 		
-		return Diagnostics.ErrorCount == errorCount;
+		try
+		{
+			ExpressionParser.ParseName(Tokens[index]);
+			return false;
+		}
+		catch (ParseException e)
+		{
+			AddParseError(e);
+			if (HasLocalName(index))
+				DropName(index + 1);
+			
+			index = SkipName(index);
+			return true;
+		}
 	}
 	
 	private bool MatchComputedName(ref int index, out Token name)
@@ -418,10 +421,7 @@ public sealed partial class FileParser
 		templateLocals = locals;
 		try
 		{
-			if (!parseBody(ref index, members, cases, traits))
-				return null;
-			
-			return CheckComputedNames(names) ? (members, cases, traits, names, locals) : null;
+			return parseBody(ref index, members, cases, traits) ? (members, cases, traits, names, locals) : null;
 		}
 		finally
 		{
@@ -485,6 +485,9 @@ public sealed partial class FileParser
 			Report(useToken, "Cannot nest 'use' declarations");
 			return null;
 		}
+		
+		if (RejectBrokenName(ref index))
+			return null;
 		
 		if (!Match(ref index, out var identifier, TokenType.Identifier) &&
 		    !MatchComputedName(ref index, out identifier))

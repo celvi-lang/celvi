@@ -11,4 +11,7 @@ public readonly record struct InterpolationHole
 	SourceLocation Close,
 	string Spec,
 	SourceLocation SpecLocation
-);
+)
+{
+	public bool IsClosed { get; init; } = true;
+}

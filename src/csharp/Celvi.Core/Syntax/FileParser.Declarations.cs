@@ -67,6 +67,12 @@ public sealed partial class FileParser
 		bool insideBlock)
 	{
 		var declarationStart = index;
+		if (RejectBrokenName(ref index))
+		{
+			ResyncTopLevel(ref index, insideBlock);
+			return true;
+		}
+		
 		Token identifier;
 		if (StartsContextualName(index))
 			identifier = Tokens[index++];

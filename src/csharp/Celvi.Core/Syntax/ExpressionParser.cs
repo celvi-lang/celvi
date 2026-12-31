@@ -844,6 +844,7 @@ public sealed class ExpressionParser(ImmutableArray<Token> tokens, List<Token>? 
 		UnaryOpExpressionNode unary => EndsIncomplete(unary.Operand),
 		ChainedExpressionNode chained => EndsIncomplete(chained.Operands[^1]),
 		AccessExpressionNode access => access.Member.Text.Length == 0,
+		InterpolatedStringExpressionNode text => text.Values is [.., BrokenExpressionNode],
 		_ => false
 	};
 	
@@ -1422,16 +1423,38 @@ public sealed class ExpressionParser(ImmutableArray<Token> tokens, List<Token>? 
 	private InterpolatedStringExpressionNode ParseInterpolatedString(Token token)
 	{
 		var interpolation = token.Interpolation!;
-		var values = interpolation.Holes.Select(h =>
-			new ExpressionParser([..h.Tokens, new Token(TokenType.EndOfFile, h.Close)], ContextualKeywords)
-				.ParseHole(h.Open));
-		
+		var values = interpolation.Holes.Select(ParseHole);
 		return new InterpolatedStringExpressionNode(interpolation.Segments, values,
 			interpolation.Holes.Select(static h => h.Spec), interpolation.Holes.Select(static h => h.SpecLocation),
 			token.SourceLocation);
 	}
 	
-	private IExpressionNode ParseHole(Token open)
+	private IExpressionNode ParseHole(InterpolationHole hole)
+	{
+		ImmutableArray<Token> tokens = [..hole.Tokens, new Token(TokenType.EndOfFile, hole.Close)];
+		if (!hole.IsClosed)
+		{
+			Recover(new(DiagnosticSeverity.Error, hole.Open.SourceLocation, "Expected '}' to close this '{'"));
+			return new BrokenExpressionNode(null, ReadParts(tokens), hole.Open.SourceLocation);
+		}
+		
+		var parser = new ExpressionParser(tokens, ContextualKeywords)
+		{
+			ReportRecovered = CanRecover ? ReportRecovered : null
+		};
+		
+		try
+		{
+			return parser.ParseHoleValue(hole.Open);
+		}
+		catch (ParseException e) when (CanRecover && !e.IsNesting)
+		{
+			Recover(e.Diagnostic);
+			return new BrokenExpressionNode(null, ReadParts(tokens), hole.Open.SourceLocation);
+		}
+	}
+	
+	private IExpressionNode ParseHoleValue(Token open)
 	{
 		var index = 0;
 		if (AtEnd(index))
@@ -1650,7 +1673,7 @@ public sealed class ExpressionParser(ImmutableArray<Token> tokens, List<Token>? 
 	private CallExpressionNode RecoverUnclosed(int index, string expected, IExpressionNode target,
 		List<IExpressionNode> arguments, Token openParen)
 	{
-		if (arguments is not [.., BrokenExpressionNode or MissingExpressionNode])
+		if (arguments is not [.., var last] || !EndsIncomplete(last))
 			Recover(Expected(index, expected, openParen).Diagnostic);
 		
 		var (source, range) = Extent(target);

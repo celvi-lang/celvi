@@ -13,9 +13,39 @@ Error at broken_generated_names.ce:18:3
 18 │     "{field.name Report": fun -> i32 => 1
           ^ Expected '}' to close this '{'
 
-Error at broken_generated_names.ce:28:21
-27 │ 
-28 │ main: fun -> i32 => Missing()
+Error at broken_generated_names.ce:22:10
+21 │ {
+22 │     "{field.}Report": rec
+                 ^ Expected a name after '.'
+
+Error at broken_generated_names.ce:31:4
+30 │ for field in typeOf(Foo).fields
+31 │     "{field.name"
+          ^ Expected '}' to close this '{'
+
+Error at broken_generated_names.ce:35:11
+34 │ {
+35 │     "{field.}First"
+                 ^ Expected a name after '.'
+
+Error at broken_generated_names.ce:37:11
+36 │ "{field.name}Second"
+37 │ "{field.}test": fun(self) -> i32 => 1
+             ^ Expected a name after '.'
+
+Error at broken_generated_names.ce:43:3
+42 │ {
+43 │     "{field.nameBroken" Local: rec
+          ^ Expected '}' to close this '{'
+
+Hint at broken_generated_names.ce:51:1
+50 │ 
+51 │ test: fun(kind: Kind) -> bool => kind == Kind.xSecond
+     ╘══╛ 'test' is never used
+
+Error at broken_generated_names.ce:53:21
+52 │ 
+53 │ main: fun -> i32 => Missing()
                          ╘═══════╛ Symbol 'Missing' not found in this scope
 
 [compilation failed]
