@@ -292,7 +292,9 @@ class CelviTypedHandler : TypedHandlerDelegate() {
 		
 		when (charTyped) {
 			'.' -> AutoPopupController.getInstance(project).scheduleAutoPopup(editor)
-			'@', '[', '$' -> if (isInDocumentation(editor, editor.caretModel.offset))
+			'@', '$' -> if (isInDocumentation(editor, editor.caretModel.offset))
+				AutoPopupController.getInstance(project).scheduleAutoPopup(editor)
+			'[' -> if (followsName(editor, file) || isInDocumentation(editor, editor.caretModel.offset))
 				AutoPopupController.getInstance(project).scheduleAutoPopup(editor)
 			' ' -> if (expectsOperand(editor, file, editor.caretModel.offset))
 				AutoPopupController.getInstance(project).scheduleAutoPopup(editor)
@@ -304,6 +306,14 @@ class CelviTypedHandler : TypedHandlerDelegate() {
 		}
 		
 		return Result.CONTINUE
+	}
+	
+	private fun followsName(editor: Editor, file: PsiFile): Boolean {
+		val offset = editor.caretModel.offset
+		val element = file.findElementAt(offset - 1) ?: return false
+		val type = CelviTokenTypes.tokenOf(element.node.elementType)
+		return element.textRange.endOffset == offset &&
+			(type == CelviToken.IDENTIFIER || type == CelviToken.BUILTIN_TYPE)
 	}
 	
 	private fun opensInterpolation(editor: Editor, file: PsiFile): Boolean {

@@ -78,7 +78,8 @@ public static partial class Completion
 	
 	public static bool Answers(string? trigger, string text, int offset, string? closer) => trigger switch
 	{
-		"@" or "[" or "$" => false,
+		"@" or "$" => false,
+		"[" => offset > 1 && IsNameCharacter(text[offset - 2]),
 		"{" => closer is not null,
 		" " => ExpectsOperand(text, offset),
 		"!" => ExpectsOperand(text, offset - 1),

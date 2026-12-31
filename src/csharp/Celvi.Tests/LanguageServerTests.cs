@@ -4021,6 +4021,82 @@ public sealed partial class LanguageServerTests : IAsyncDisposable
 		Assert.Equal(0, await ShutDownAsync());
 	}
 	
+	[Theory]
+	[InlineData("var boxes = Box[|")]
+	[InlineData("var boxes = Box[|]()")]
+	[InlineData("var boxes = Box[Po|]()")]
+	[InlineData("var boxes = Box[Box[|]]()")]
+	[InlineData("var boxes: Box[|]")]
+	[InlineData("val pair = Pair[i32, |]")]
+	[InlineData("val pointer = ptr[|]")]
+	[InlineData("val count = take[|](1)")]
+	[InlineData("val size = sizeOf(Box[|])")]
+	public async Task CompletesTypeArguments(string line)
+	{
+		await InitializeAsync();
+		var items = await CompleteInAsync(TypeArgumentSource.Replace("CURSOR", line));
+		Assert.Contains("Point", items.Keys);
+		Assert.Contains("i32", items.Keys);
+		Assert.DoesNotContain("count", items.Keys);
+		Assert.Equal(0, await ShutDownAsync());
+	}
+	
+	[Fact]
+	public async Task CompletesTypesOfModules()
+	{
+		await File.WriteAllTextAsync(Path.Combine(_directory, "util.ce"),
+			"mod util\n\nShape: pub rec\n{\n\tsize: i32\n}\n\nclamp: pub fun -> i32 => 0\n", Token);
+		
+		await InitializeAsync();
+		foreach (var line in (string[])["var shape: util.|", "var shapes: Box[util.|]", "var shapes = Box[util.|]()"])
+		{
+			var text = TypeArgumentSource.Replace("mod test\n", "mod test\n\nuse util\n").Replace("CURSOR", line);
+			Assert.Equal(["Shape"], ItemsOf(await CompleteAfterAsync(".", text)).Keys);
+		}
+		
+		Assert.Equal(0, await ShutDownAsync());
+	}
+	
+	[Fact]
+	public async Task OpensBracketsOnlyAfterNames()
+	{
+		await InitializeAsync();
+		Assert.Empty(ItemsOf(await CompleteAfterAsync("[", TypeArgumentSource.Replace("CURSOR", "val all = [|]"))));
+		Assert.Contains("Point", ItemsOf(await CompleteAfterAsync("[",
+			TypeArgumentSource.Replace("CURSOR", "var boxes = Box[|]"))).Keys);
+		
+		Assert.Contains("numbers", ItemsOf(await CompleteAfterAsync("[",
+			TypeArgumentSource.Replace("CURSOR", "val numbers = [1, 2]\n\tval first = numbers[|]"))).Keys);
+		
+		Assert.Equal(0, await ShutDownAsync());
+	}
+	
+	private const string TypeArgumentSource = """
+	                                          mod test
+	                                          
+	                                          Point: rec
+	                                          {
+	                                          	x: i32
+	                                          }
+	                                          
+	                                          Box[T]: rec
+	                                          {
+	                                          	size: i32
+	                                          }
+	                                          
+	                                          Pair[A, B]: rec
+	                                          {
+	                                          	size: i32
+	                                          }
+	                                          
+	                                          take[T]: fun(count: i32) -> i32 => count
+	                                          
+	                                          main: fun
+	                                          {
+	                                          	CURSOR
+	                                          }
+	                                          """;
+	
 	[Fact]
 	public async Task CompletesTraitsAfterImplAndReq()
 	{

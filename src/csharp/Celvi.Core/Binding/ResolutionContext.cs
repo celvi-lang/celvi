@@ -1087,7 +1087,9 @@ public readonly record struct ResolutionContext
 	
 	public TypeSymbol ResolveType(ITypeNode node)
 	{
-		if (NameOf(node) is { } probed)
+		if (node is QualifiedTypeNode { Parts: [.. var path, var member] })
+			ProbeModuleTypes(FindQualifiedQuietly(path), member);
+		else if (NameOf(node) is { } probed)
 			ProbeType(probed);
 		
 		var type = ResolveTypeNode(node);
@@ -1228,15 +1230,34 @@ public readonly record struct ResolutionContext
 	private void ProbeType(Token name)
 	{
 		if (Probe?.Covers(name) == true)
-			Probe.Capture(CompletionPlace.Type, GetAllSymbols().ToOrderedSet()
-					.Where(static symbol => symbol is TypeSymbol and not TypeParameterSymbol { IsValue: true }
-						or TraitSymbol
-						or ModulePathSymbol)
-					.Select(static symbol => new CompletionCandidate(symbol)), null, File.Syntax,
+			Probe.Capture(CompletionPlace.Type, FindTypeCandidates(GetAllSymbols().ToOrderedSet()), null, File.Syntax,
 				GetImportableSymbols()
 					.Where(static entry => entry.Symbol is NamedTypeSymbol or TraitSymbol)
 					.Select(static entry => new CompletionCandidate(entry.Symbol, Import: entry.Import)));
 	}
+	
+	private void ProbeTypeArgument(IExpressionNode argument)
+	{
+		if (Probe is null)
+			return;
+		
+		if (argument is VarExpressionNode { Identifier: var name })
+			ProbeType(name);
+		else if (argument is AccessExpressionNode access)
+			ProbeModuleTypes(ResolveModule(access.Target), access.Member);
+	}
+	
+	private void ProbeModuleTypes(Symbol? qualifier, Token member)
+	{
+		if (Probe?.Covers(member) == true && qualifier is ModulePathSymbol module)
+			Probe.Capture(CompletionPlace.Member, FindTypeCandidates(GetModuleMembers(module)), null);
+	}
+	
+	private static IEnumerable<CompletionCandidate> FindTypeCandidates(IEnumerable<Symbol> symbols) => symbols
+		.Where(static symbol => symbol is TypeSymbol and not TypeParameterSymbol { IsValue: true }
+			or TraitSymbol
+			or ModulePathSymbol)
+		.Select(static symbol => new CompletionCandidate(symbol));
 	
 	private void ProbeTrait(Token name)
 	{
@@ -1500,6 +1521,7 @@ public readonly record struct ResolutionContext
 	
 	public TypeSymbol ResolveGenericArgumentExpression(IExpressionNode expression, TypeParameterSymbol? parameter)
 	{
+		ProbeTypeArgument(expression);
 		if (expression is AccessExpressionNode { Target: VarExpressionNode target } projected &&
 		    Resolve(target.Identifier) is TypeParameterSymbol { IsValue: false, IsTrait: false } owner &&
 		    TypePool.GetBounds(owner)
@@ -1912,7 +1934,15 @@ public readonly record struct ResolutionContext
 		return symbol;
 	}
 	
-	private TypeSymbol? ResolveTypeArgument(IGenericArgumentNode node) => node switch
+	private TypeSymbol? ResolveTypeArgument(IGenericArgumentNode node)
+	{
+		if (node is ExpressionArgumentNode { Expression: var expression })
+			ProbeTypeArgument(expression);
+		
+		return FindTypeArgument(node);
+	}
+	
+	private TypeSymbol? FindTypeArgument(IGenericArgumentNode node) => node switch
 	{
 		TypeArgumentNode t => ResolveType(t.Type),
 		IdentifierArgumentNode i => Resolve(i.Identifier) switch
