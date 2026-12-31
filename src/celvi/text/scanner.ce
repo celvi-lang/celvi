@@ -166,7 +166,9 @@ scanString: pvt fun(src: str, pos: usize, result: ptr[List[Token]])
 scanHole: pvt fun(src: str, pos: usize, result: ptr[List[Token]]) -> usize
 {
 	// Assumes caller already saw {
-	var depth = 0
+	var braceDepth = 0
+	var parenDepth = 0
+	var bracketDepth = 0
 	var i = pos
 	while i < src.byteLength && !isNewline(src[i])
 	{
@@ -176,12 +178,25 @@ scanHole: pvt fun(src: str, pos: usize, result: ptr[List[Token]]) -> usize
 		
 		match token.type
 		{
-			opOpenBrace => depth += 1
-			opCloseBrace => depth -= 1
+			opOpenBrace => braceDepth += 1
+			opCloseBrace => braceDepth -= 1
+			opOpenBracket => bracketDepth += 1
+			opCloseBracket if bracketDepth > 0 => bracketDepth -= 1
+			opOpenParen => parenDepth += 1
+			opCloseParen if parenDepth > 0 => parenDepth -= 1
+			opColon if braceDepth == 1 && bracketDepth == 0 && parenDepth == 0 =>
+			{
+				val start = i
+				val end = findSpecEnd(src, start)
+				if end > start
+					result.add(Token(formatSpec, TextRange(start, end)))
+				
+				i = end
+			}
 			else => {}
 		}
 		
-		if depth == 0
+		if braceDepth == 0
 			break
 	}
 	
@@ -196,6 +211,22 @@ findTextEnd: pvt fun(src: str, pos: usize) -> usize
 		match src[i]
 		{
 			'"'u8, '{'u8 => break
+			'\\'u8 => i = skipEscape(src, i)
+			else => i += 1
+		}
+	}
+	
+	ret i
+}
+
+findSpecEnd: pvt fun(src: str, pos: usize) -> usize
+{
+	var i = pos
+	while i < src.byteLength && !isNewline(src[i])
+	{
+		match src[i]
+		{
+			'}'u8 => break
 			'\\'u8 => i = skipEscape(src, i)
 			else => i += 1
 		}
