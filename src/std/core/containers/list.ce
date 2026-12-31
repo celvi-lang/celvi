@@ -98,6 +98,20 @@ List[T]: pub own rec
 		self.count += 1
 	}
 	
+	/// Moves every element of @[other] to the end of the list. Leaves @[other] empty.
+	moveAll: fun(mut self, other: ptr[List[T]])
+	{
+		if other == @self
+			ret
+		
+		self.reserve(other.count)
+		for i in 0..other.count
+			own self.data[self.count + i] = own other.data[i]
+		
+		self.count += other.count
+		other.count = 0
+	}
+	
 	/// Inserts an element at @[index] and moves every later element up by one.
 	/// @index Where the element goes, from 0 to @[count].
 	/// @panic If @[index] is greater than @[count].
