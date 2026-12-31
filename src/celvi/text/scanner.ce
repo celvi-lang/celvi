@@ -139,18 +139,53 @@ scanIdentifier: pvt fun(src: str, pos: usize) -> Token
 scanString: pvt fun(src: str, pos: usize, result: ptr[List[Token]])
 {
 	// Assumes caller already saw "
-	val start = pos + 1
-	val end = findTextEnd(src, start)
-	
+	var start = pos + 1
 	result.add(Token(stringStart, TextRange(pos, start)))
-	if end > start
-		result.add(Token(stringText, TextRange(start, end)))
 	
-	if end >= src.byteLength || src[end] != '"'u8
-		ret
+	while start < src.byteLength
+	{
+		val end = findTextEnd(src, start)
+		
+		if end > start
+			result.add(Token(stringText, TextRange(start, end)))
+		
+		if end >= src.byteLength || isNewline(src[end])
+			ret
+		
+		if src[end] == '"'u8
+		{
+			result.add(Token(stringEnd, TextRange(end, end + 1)))
+			scanSuffix(src, end + 1, result)
+			ret
+		}
+		
+		start = scanHole(src, end, result)
+	}
+}
+
+scanHole: pvt fun(src: str, pos: usize, result: ptr[List[Token]]) -> usize
+{
+	// Assumes caller already saw {
+	var depth = 0
+	var i = pos
+	while i < src.byteLength && !isNewline(src[i])
+	{
+		scanToken(src, i, result)
+		val token = result[result.count - 1]
+		i = token.range.end
+		
+		match token.type
+		{
+			opOpenBrace => depth += 1
+			opCloseBrace => depth -= 1
+			else => {}
+		}
+		
+		if depth == 0
+			break
+	}
 	
-	result.add(Token(stringEnd, TextRange(end, end + 1)))
-	scanSuffix(src, end + 1, result)
+	ret i
 }
 
 findTextEnd: pvt fun(src: str, pos: usize) -> usize
@@ -160,7 +195,7 @@ findTextEnd: pvt fun(src: str, pos: usize) -> usize
 	{
 		match src[i]
 		{
-			'"'u8 => break
+			'"'u8, '{'u8 => break
 			'\\'u8 => i = skipEscape(src, i)
 			else => i += 1
 		}
