@@ -2,6 +2,7 @@
 
 use std.Maybe
 use std.containers.List
+use std.fmt.[Display, format]
 
 scanTokens: fun(src: str) -> ScanResult
 {
@@ -9,17 +10,16 @@ scanTokens: fun(src: str) -> ScanResult
 	var tokens = List[Token]()
 	tokens.reserve(src.byteLength >> 2)
 	
-	var docs = List[Token]()
-	var scanned = List[Token]()
-	
+	var result = ScanResult(tokens, List[Token](), List[ScanError]())
+	var scanned = ScanResult.makeEmpty()
 	var pos = 0
 	var end = 0
 	var startsLine = true
 	while pos < src.byteLength
 	{
-		scanned.truncate(0)
+		scanned.tokens.truncate(0)
 		scanToken(src, pos, @scanned)
-		for token in scanned
+		for token in scanned.tokens
 		{
 			pos = token.range.end
 			
@@ -27,30 +27,32 @@ scanTokens: fun(src: str) -> ScanResult
 			{
 				whitespace => cont
 				newline => startsLine = true
-				documentation => docs.add(Token(token.type, token.range, startsLine))
+				documentation => result.docs.add(Token(token.type, token.range, startsLine))
 				else =>
 				{
-					tokens.add(Token(token.type, token.range, startsLine))
+					result.tokens.add(Token(token.type, token.range, startsLine))
 					startsLine = false
 					end = pos
 				}
 			}
 		}
+		
+		result.errors.moveAll(@scanned.errors)
 	}
 	
-	tokens.add(Token(endOfFile, TextRange(end, end)))
-	ret ScanResult(tokens, docs)
+	result.tokens.add(Token(endOfFile, TextRange(end, end)))
+	ret result
 }
 
-scanToken: pvt fun(src: str, pos: usize, result: ptr[List[Token]]) => match src[pos]
+scanToken: pvt fun(src: str, pos: usize, result: ptr[ScanResult]) => match src[pos]
 {
 	'0'u8..='9'u8 => scanNumber(src, pos, result)
 	'"'u8 => scanString(src, pos, result)
 	'\''u8 => scanCharacter(src, pos, result)
-	else => result.add(scanSingleToken(src, pos))
+	else => result.tokens.add(scanSingleToken(src, pos, result))
 }
 
-scanSingleToken: pvt fun(src: str, pos: usize) -> Token
+scanSingleToken: pvt fun(src: str, pos: usize, result: ptr[ScanResult]) -> Token
 {
 	val c = src[pos]
 	
@@ -63,10 +65,10 @@ scanSingleToken: pvt fun(src: str, pos: usize) -> Token
 	if isLetter(c)
 		ret scanIdentifier(src, pos)
 	
-	if tryScanComment(src, pos) is some(val comment)
+	if tryScanComment(src, pos, result) is some(val comment)
 		ret comment
 	
-	ret scanOperator(src, pos)
+	ret scanOperator(src, pos, result)
 }
 
 isLetter: pvt fun(c: u8) -> bool => match c
@@ -136,25 +138,25 @@ scanIdentifier: pvt fun(src: str, pos: usize) -> Token
 	ret Token(type, range)
 }
 
-scanString: pvt fun(src: str, pos: usize, result: ptr[List[Token]])
+scanString: pvt fun(src: str, pos: usize, result: ptr[ScanResult])
 {
 	// Assumes caller already saw "
 	var start = pos + 1
-	result.add(Token(stringStart, TextRange(pos, start)))
+	result.tokens.add(Token(stringStart, TextRange(pos, start)))
 	
 	while start < src.byteLength
 	{
 		val end = findTextEnd(src, start)
 		
 		if end > start
-			result.add(Token(stringText, TextRange(start, end)))
+			result.tokens.add(Token(stringText, TextRange(start, end)))
 		
 		if end >= src.byteLength || isNewline(src[end])
 			ret
 		
 		if src[end] == '"'u8
 		{
-			result.add(Token(stringEnd, TextRange(end, end + 1)))
+			result.tokens.add(Token(stringEnd, TextRange(end, end + 1)))
 			scanSuffix(src, end + 1, result)
 			ret
 		}
@@ -163,7 +165,7 @@ scanString: pvt fun(src: str, pos: usize, result: ptr[List[Token]])
 	}
 }
 
-scanHole: pvt fun(src: str, pos: usize, result: ptr[List[Token]]) -> usize
+scanHole: pvt fun(src: str, pos: usize, result: ptr[ScanResult]) -> usize
 {
 	// Assumes caller already saw {
 	var braceDepth = 0
@@ -173,7 +175,7 @@ scanHole: pvt fun(src: str, pos: usize, result: ptr[List[Token]]) -> usize
 	while i < src.byteLength && !isNewline(src[i])
 	{
 		scanToken(src, i, result)
-		val token = result[result.count - 1]
+		val token = result.tokens[result.tokens.count - 1]
 		i = token.range.end
 		
 		match token.type
@@ -189,7 +191,7 @@ scanHole: pvt fun(src: str, pos: usize, result: ptr[List[Token]]) -> usize
 				val start = i
 				val end = findSpecEnd(src, start)
 				if end > start
-					result.add(Token(formatSpec, TextRange(start, end)))
+					result.tokens.add(Token(formatSpec, TextRange(start, end)))
 				
 				i = end
 			}
@@ -235,7 +237,7 @@ findSpecEnd: pvt fun(src: str, pos: usize) -> usize
 	ret i
 }
 
-scanCharacter: pvt fun(src: str, pos: usize, result: ptr[List[Token]])
+scanCharacter: pvt fun(src: str, pos: usize, result: ptr[ScanResult])
 {
 	// Assumes caller already saw '
 	var i = pos + 1
@@ -254,7 +256,7 @@ scanCharacter: pvt fun(src: str, pos: usize, result: ptr[List[Token]])
 	}
 	
 	val range = TextRange(pos, i)
-	result.add(Token(character, range))
+	result.tokens.add(Token(character, range))
 	scanSuffix(src, i, result)
 }
 
@@ -267,7 +269,7 @@ skipEscape: pvt fun(src: str, pos: usize) -> usize
 	ret next + 1
 }
 
-scanNumber: pvt fun(src: str, pos: usize, result: ptr[List[Token]])
+scanNumber: pvt fun(src: str, pos: usize, result: ptr[ScanResult])
 {
 	var radix = 10
 	val digitPos = scanRadixPrefix(src, pos, @radix)
@@ -279,7 +281,7 @@ scanNumber: pvt fun(src: str, pos: usize, result: ptr[List[Token]])
 		end = scanDecimal(src, end, @type)
 	
 	val range = TextRange(pos, end)
-	result.add(Token(type, range))
+	result.tokens.add(Token(type, range))
 	scanSuffix(src, end, result)
 }
 
@@ -327,7 +329,7 @@ scanDigits: pvt fun(src: str, pos: usize, radix: u8) -> usize
 	ret i
 }
 
-scanSuffix: pvt fun(src: str, pos: usize, result: ptr[List[Token]])
+scanSuffix: pvt fun(src: str, pos: usize, result: ptr[ScanResult])
 {
 	var i = pos
 	if i >= src.byteLength || !isLetter(src[i])
@@ -338,7 +340,7 @@ scanSuffix: pvt fun(src: str, pos: usize, result: ptr[List[Token]])
 		i += 1
 	
 	val range = TextRange(pos, i)
-	result.add(Token(suffix, range))
+	result.tokens.add(Token(suffix, range))
 }
 
 scanExponent: pvt fun(src: str, pos: usize) -> usize
@@ -358,7 +360,7 @@ scanExponent: pvt fun(src: str, pos: usize) -> usize
 	ret scanDigits(src, i, 10)
 }
 
-scanOperator: pvt fun(src: str, pos: usize) -> Token
+scanOperator: pvt fun(src: str, pos: usize, result: ptr[ScanResult]) -> Token
 {
 	var i = 0
 	while (pos + i) < src.byteLength && i < longestOperatorLength && !isWhitespace(src[pos + i])
@@ -373,16 +375,21 @@ scanOperator: pvt fun(src: str, pos: usize) -> Token
 		i -= 1
 	}
 	
-	ret Token(invalid, TextRange(pos, pos + 1))
+	val range = TextRange(pos, pos + 1)
+	ret match src[pos]
+	{
+		< 32, 127 => reportError(range, "Unexpected character U+{u32(src[pos]):X4}", result) 
+		else => reportError(range, "Unexpected character '{src.slice(range.start, range.end)}'", result)
+	}
 }
 
-tryScanComment: pvt fun(src: str, pos: usize) -> Maybe[Token]
+tryScanComment: pvt fun(src: str, pos: usize, result: ptr[ScanResult]) -> Maybe[Token]
 {
 	if pos + 1 >= src.byteLength || src[pos] != '/'u8
 		ret none
 	
 	if src[pos + 1] == '*'u8
-		ret scanBlockComment(src, pos)
+		ret scanBlockComment(src, pos, result)
 	
 	if src[pos + 1] == '/'u8
 		ret scanLineComment(src, pos)
@@ -390,7 +397,7 @@ tryScanComment: pvt fun(src: str, pos: usize) -> Maybe[Token]
 	ret none
 }
 
-scanBlockComment: pvt fun(src: str, pos: usize) -> Token
+scanBlockComment: pvt fun(src: str, pos: usize, result: ptr[ScanResult]) -> Token
 {
 	// Assumes caller already saw /* opening
 	// Scan until /* or */, accounting for nesting
@@ -423,7 +430,9 @@ scanBlockComment: pvt fun(src: str, pos: usize) -> Token
 		i += 1
 	}
 	
-	// TODO if depth > 0 report unclosed error
+	if depth > 0
+		result.tokens.add(reportError(TextRange(pos, pos + 2), "Unterminated block comment", result))
+	
 	ret Token(match containsNewline { true => newline, else => whitespace }, TextRange(pos, i))
 }
 
@@ -444,4 +453,10 @@ scanLineComment: pvt fun(src: str, pos: usize) -> Token
 		i += 1
 	
 	ret Token(match slashCount { 3 => documentation, else => whitespace }, TextRange(pos, i))
+}
+
+reportError: pvt fun(range: TextRange, message: fstr[Display], result: ptr[ScanResult]) -> Token
+{
+	result.errors.add(ScanError(range, format(message)))
+	ret Token(invalid, range)
 }

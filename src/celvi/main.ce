@@ -1,7 +1,8 @@
 mod celvi
 
-use celvi.text.scanTokens
+use celvi.text.[ScanError, scanTokens, Source]
 use std.View
+use std.containers.List
 use std.fs.readText
 use std.io.[print, printLine]
 
@@ -22,7 +23,8 @@ main: fun(args: View[str]) -> i32
 		ret 1
 	}
 	
-	val scanResult = scanTokens(text)
+	val src = Source(text)
+	val scanResult = scanTokens(src.text)
 	for token in scanResult.tokens
 	{
 		if token.startsLine
@@ -30,7 +32,7 @@ main: fun(args: View[str]) -> i32
 		else
 			print("  ")
 		
-		val t = text.slice(token.range.start, token.range.end)
+		val t = src.text.slice(token.range.start, token.range.end)
 		printLine("{token.range.start:>4}..{token.range.end:<4} {token.type:<15} {t}")
 	}
 	
@@ -41,9 +43,19 @@ main: fun(args: View[str]) -> i32
 		else
 			print("  ")
 		
-		val t = text.slice(token.range.start, token.range.end)
+		val t = src.text.slice(token.range.start, token.range.end)
 		printLine("{token.range.start:>4}..{token.range.end:<4} {token.type:<15} {t}")
 	}
 	
+	reportScanErrors(@src, @scanResult.errors)
 	ret 0
+}
+
+reportScanErrors: pvt fun(src: imm[Source], errors: imm[List[ScanError]])
+{
+	for @error in errors
+	{
+		val pos = src.getPosition(error.range.start)
+		printLine("{pos.line}:{pos.column} error {error.message}")
+	}
 }

@@ -1,9 +1,19 @@
 ﻿mod celvi.text
 
 use std.containers.List
+use std.text.String
 
 ScanResult: own rec
 {
 	tokens: List[Token]
 	docs: List[Token]
+	errors: List[ScanError]
+	
+	makeEmpty: fun -> ScanResult => ScanResult(List[Token](), List[Token](), List[ScanError]())
+}
+
+ScanError: own rec
+{
+	range: TextRange
+	message: String
 }

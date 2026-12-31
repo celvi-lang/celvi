@@ -34,22 +34,16 @@ Source: own rec
 	cacheLineStarts: pvt fun(src: str) -> List[usize]
 	{
 		var result = List[usize]()
+		result.add(0)
 		
-		var i = 0
-		while i < src.byteLength
+		for i in 0..src.byteLength
 		{
 			match src[i]
 			{
-				'\n'u8 => { result.add(i) }
-				'\r'u8 if i + 1 < src.byteLength && src[i + 1] == '\n'u8 =>
-				{
-					result.add(i)
-					i += 1
-				}
-				'\r'u8 => { result.add(i) }
+				'\n'u8 => result.add(i + 1)
+				'\r'u8 if i + 1 >= src.byteLength || src[i + 1] != '\n'u8 => result.add(i + 1)
+				else => {}
 			}
-			
-			i += 1
 		}
 		
 		ret result
@@ -59,7 +53,7 @@ Source: own rec
 	{
 		var count = 0
 		for i in start..end
-			if self.text[i] is !128..192 // Skip UTF-8 surrogates
+			if self.text[i] is !128..192 // Skip UTF-8 continuation bytes
 				count += 1
 		
 		ret count
