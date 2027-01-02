@@ -133,10 +133,16 @@ scanIdentifier: pvt fun(src: str, pos: usize) -> Token
 scanString: pvt fun(src: str, pos: usize, result: ptr[ScanResult])
 {
 	// Assumes caller already saw "
+	
+	// Snapshot state in case we need to revert on invalid string
+	val prevTokenCount = result.tokens.count
+	val prevErrorCount = result.errors.count
+	
 	var start = pos + 1
+	var hasHoles = false
 	result.tokens.add(Token(stringStart, TextRange(pos, start)))
 	
-	while start < src.byteLength
+	loop
 	{
 		val end = findTextEnd(src, start)
 		
@@ -144,15 +150,47 @@ scanString: pvt fun(src: str, pos: usize, result: ptr[ScanResult])
 			result.tokens.add(Token(stringText, TextRange(start, end)))
 		
 		if end >= src.byteLength || isNewline(src[end])
+		{
+			// Revert
+			result.tokens.truncate(prevTokenCount)
+			result.errors.truncate(prevErrorCount)
+			
+			result.tokens.add(reportError(TextRange(pos, end), "Unterminated string literal", result))
 			ret
+		}
 		
 		if src[end] == '"'u8
 		{
+			// Check each text and format for valid escape sequences
+			for i in prevTokenCount..result.tokens.count
+			{
+				val token = result.tokens[i]
+				match token.type
+				{
+					stringText, formatSpec =>
+					{
+						if !checkEscapes(src, token.range.start, token.range.end)
+						{
+							// Revert
+							result.tokens.truncate(prevTokenCount)
+							result.errors.truncate(prevErrorCount)
+							
+							const msg = "Invalid escape sequence in string literal"
+							result.tokens.add(reportError(TextRange(pos, end + 1), msg, result))
+							scanSuffix(src, end + 1, result)
+							ret
+						}
+					}
+				}
+			}
+			
 			result.tokens.add(Token(stringEnd, TextRange(end, end + 1)))
 			scanSuffix(src, end + 1, result)
 			ret
 		}
 		
+		// It wasn't '"' so it must have been '{' (see scanHole)
+		hasHoles = true
 		start = scanHole(src, end, result)
 	}
 }
@@ -347,6 +385,26 @@ checkEscape: pvt fun(src: str, pos: usize, allowBraces: bool) -> usize
 	ret 0
 }
 
+checkEscapes: pvt fun(src: str, start: usize, end: usize) -> bool
+{
+	var i = start
+	while i < end
+	{
+		i += 1
+		
+		if src[i - 1] != '\\'u8
+			cont
+		
+		val escapeLength = checkEscape(src, i, true)
+		if escapeLength == 0
+			ret false
+		
+		i += escapeLength
+	}
+	
+	ret true
+}
+
 scanNumber: pvt fun(src: str, pos: usize, result: ptr[ScanResult])
 {
 	val radix = findRadix(src, pos)
@@ -466,18 +524,20 @@ scanDigits: pvt fun(src: str, pos: usize, radix: u8) -> usize
 	ret i
 }
 
-scanSuffix: pvt fun(src: str, pos: usize, result: ptr[ScanResult])
+scanSuffix: pvt fun(src: str, pos: usize, result: ptr[ScanResult]) -> Maybe[Token]
 {
 	var i = pos
 	if i >= src.byteLength || !isLetter(src[i])
-		ret
+		ret none
 	
 	i += 1
 	while i < src.byteLength && isLetterOrDigit(src[i])
 		i += 1
 	
 	val range = TextRange(pos, i)
-	result.tokens.add(Token(suffix, range))
+	val token = Token(suffix, range)
+	result.tokens.add(token)
+	ret token
 }
 
 scanExponent: pvt fun(src: str, pos: usize) -> usize
