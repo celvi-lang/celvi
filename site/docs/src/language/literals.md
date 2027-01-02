@@ -54,7 +54,7 @@ A wrong digit or a missing one is an error, and so are letters after a literal t
 
 ## Floats
 
-A float has a `.` with digits on both sides, an exponent, or both. An exponent is `e` or `E`, then an optional sign and digits.
+A float has a `.` with digits on both sides, an exponent, or both. An exponent is `e` or `E`, then an optional sign and digits. A letter or `_` after the `.` starts a name instead, so `5.e2` is the member `e2` of `5`.
 
 ## Suffixes
 

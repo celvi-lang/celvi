@@ -8,14 +8,14 @@ Error at float_literal_dots.ce:16:10
 16 │     val b = .5
                  ╘╛ Expected a digit before '.'
 
-Error at float_literal_dots.ce:22:10
+Error at float_literal_dots.ce:22:12
 21 │ {
 22 │     val c = 1.e5
-                 ╘══╛ Expected a digit after '.'
+                   ╘╛ Type 'i32' has no member 'e5'
 
-Error at float_literal_dots.ce:28:10
+Error at float_literal_dots.ce:28:12
 27 │ {
 28 │     val d = 2.E-3
-                 ╘═══╛ Expected a digit after '.'
+                   ^ Type 'i32' has no member 'E'
 
 [compilation failed]

@@ -180,8 +180,10 @@ public class Scanner
 			end = ScanDigits(end + 1);
 			tokenType = TokenType.FloatLiteral;
 		}
-		else if (end < Source.Length && Source[end] == '.' && FindMissingFraction(end + 1) is { } fractionEnd)
-			return ScanInvalidNumber(position, fractionEnd, "Expected a digit after '.'");
+		else if (HasMissingFraction(end))
+		{
+			return ScanInvalidNumber(position, end + 1, "Expected a digit after '.'");
+		}
 		
 		if (end < Source.Length && Source[end] is 'e' or 'E')
 		{
@@ -206,22 +208,16 @@ public class Scanner
 		return CreateSuffixedToken(tokenType, position, end, ScanSuffix(end));
 	}
 	
-	private int? FindMissingFraction(int position)
+	private bool HasMissingFraction(int position)
 	{
-		if (position >= Source.Length)
-			return position;
+		if (position >= Source.Length || Source[position] != '.')
+			return false;
 		
-		var next = Source[position];
-		if (next is 'e' or 'E')
-		{
-			var exponent = position + 1;
-			if (exponent < Source.Length && Source[exponent] is '+' or '-')
-				exponent++;
-			
-			return exponent < Source.Length && char.IsAsciiDigit(Source[exponent]) ? ScanDigits(exponent) : null;
-		}
+		if (position + 1 >= Source.Length)
+			return true;
 		
-		return next == '.' || char.IsLetter(next) || next == '_' ? null : position;
+		var next = Source[position + 1];
+		return next is not ('.' or '_') && !char.IsLetter(next);
 	}
 	
 	private ScanResult ScanInvalidNumber(int position, int end, string error) =>

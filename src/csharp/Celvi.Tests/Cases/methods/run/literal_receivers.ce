@@ -26,8 +26,14 @@ i32: impl Show
 	show: fun(self) -> i32 => self * 2
 }
 
+i32: impl
+{
+	e2: fun(self) -> i32 => self * 100
+}
+
 main: fun -> i32
 {
 	printf("%d %d %d %d\n", "abcd".show(), 21.show(), i32("abc" == "xyz"), i32("ab" == "xyz"))
+	printf("%d %d %g\n", 5.e2(), 5.e2() + 2, 5e2)
 	ret 0
 }
