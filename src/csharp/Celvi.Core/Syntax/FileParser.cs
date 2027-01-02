@@ -173,7 +173,7 @@ public sealed partial class FileParser
 	private void ReportUnexpected(Token token) => ReportMisplaced(token, "Unexpected token");
 	
 	private void ReportMisplaced(Token token, string message) =>
-		Diagnostics.Add(new(DiagnosticSeverity.Error, token.SourceLocation, token.Error ?? message)
+		Diagnostics.Add(new(DiagnosticSeverity.Error, token.ErrorLocation, token.Error ?? message)
 		{
 			IsMisplaced = true
 		});
@@ -240,8 +240,8 @@ public sealed partial class FileParser
 			_lexicalReported[i] = true;
 			var token = Tokens[i];
 			if (token.Error is { } error &&
-			    !Diagnostics.Any(d => d.SourceLocation == token.SourceLocation && d.Message == error))
-				Diagnostics.Add(new(DiagnosticSeverity.Error, token.SourceLocation, error));
+			    !Diagnostics.Any(d => d.SourceLocation == token.ErrorLocation && d.Message == error))
+				Diagnostics.Add(new(DiagnosticSeverity.Error, token.ErrorLocation, error));
 			
 			foreach (var location in FindHiddenCharacters(i))
 				Diagnostics.Add(new(DiagnosticSeverity.Error, location,

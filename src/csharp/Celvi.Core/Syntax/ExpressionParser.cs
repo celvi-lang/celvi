@@ -1426,7 +1426,10 @@ public sealed class ExpressionParser(ImmutableArray<Token> tokens, List<Token>? 
 		var values = interpolation.Holes.Select(ParseHole);
 		return new InterpolatedStringExpressionNode(interpolation.Segments, values,
 			interpolation.Holes.Select(static h => h.Spec), interpolation.Holes.Select(static h => h.SpecLocation),
-			token.SourceLocation);
+			token.SourceLocation)
+		{
+			Suffix = token.SuffixLocation
+		};
 	}
 	
 	private IExpressionNode ParseHole(InterpolationHole hole)

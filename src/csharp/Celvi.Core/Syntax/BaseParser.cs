@@ -151,7 +151,7 @@ public abstract class BaseParser<T>(ImmutableArray<Token> tokens, List<Token>? c
 		var at = Math.Min(index, Tokens.Length - 1);
 		var isAtLineEnd = at > 0 && Tokens[at].Error is null && (AtEnd(at) || StartsLine(at));
 		var token = Tokens[isAtLineEnd ? at - 1 : at];
-		var location = isAtLineEnd && token.Error is null ? FindEnd(token) : token.SourceLocation;
+		var location = isAtLineEnd && token.Error is null ? FindEnd(token) : token.ErrorLocation;
 		return new(DiagnosticSeverity.Error, location, token.Error ?? $"Expected {expected}")
 		{
 			Hints = token.Error is null && opener is { } o ? [$"To match the '{o.Text}' on line {o.Line}"] : [],

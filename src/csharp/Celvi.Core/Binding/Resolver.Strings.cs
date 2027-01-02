@@ -13,8 +13,15 @@ public sealed partial class Resolver
 	private readonly Dictionary<ResolvedInterpolatedStringExpressionNode, Answer<IResolvedExpressionNode>>
 		_foldedStrings = [];
 	
-	public IResolvedExpressionNode Visit(InterpolatedStringExpressionNode node) =>
-		new ResolvedInterpolatedStringExpressionNode(node.Values.Select(value => VisitNode(value, null)), node);
+	public IResolvedExpressionNode Visit(InterpolatedStringExpressionNode node)
+	{
+		var values = node.Values.Select(value => VisitNode(value, null));
+		if (node.Suffix is not { } suffix)
+			return new ResolvedInterpolatedStringExpressionNode(values, node);
+		
+		Diagnostics.Error(suffix, $"Cannot use '{suffix.GetText()}' on interpolated strings");
+		return new ResolvedInvalidExpressionNode(node) { Parts = [..values] };
+	}
 	
 	private IResolvedExpressionNode FoldInterpolation(ResolvedInterpolatedStringExpressionNode node) =>
 		AskOnce(_foldedStrings, node, () => FoldHoles(node));

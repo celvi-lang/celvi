@@ -1,0 +1,76 @@
+Error at interpolated_suffix.ce:3:20
+2 │ 
+3 │ label: val str = "{missing}"u8
+                       ╘═════╛ Symbol 'missing' not found in this scope
+
+Error at interpolated_suffix.ce:3:29
+2 │ 
+3 │ label: val str = "{missing}"u8
+                                ╘╛ Cannot use 'u8' on interpolated strings
+
+Error at interpolated_suffix.ce:7:27
+6 │ 
+7 │ repeat: fun(text: str = "{missing}"u8) -> str => text
+                              ╘═════╛ Symbol 'missing' not found in this scope
+
+Error at interpolated_suffix.ce:7:36
+6 │ 
+7 │ repeat: fun(text: str = "{missing}"u8) -> str => text
+                                       ╘╛ Cannot use 'u8' on interpolated strings
+
+Error at interpolated_suffix.ce:12:18
+11 │ val x = 1
+12 │ val unknown = "{missing}"u8
+                     ╘═════╛ Symbol 'missing' not found in this scope
+
+Error at interpolated_suffix.ce:12:27
+11 │ val x = 1
+12 │ val unknown = "{missing}"u8
+                              ╘╛ Cannot use 'u8' on interpolated strings
+
+Error at interpolated_suffix.ce:13:20
+12 │ val unknown = "{missing}"u8
+13 │ val known = "a{x}"u8
+                       ╘╛ Cannot use 'u8' on interpolated strings
+
+Error at interpolated_suffix.ce:14:26
+13 │ val known = "a{x}"u8
+14 │ val number: i32 = "a{x}"u8
+                             ╘╛ Cannot use 'u8' on interpolated strings
+
+Error at interpolated_suffix.ce:15:19
+14 │ val number: i32 = "a{x}"u8
+15 │ val nested = "{"{missing}"u8}"
+                      ╘═════╛ Symbol 'missing' not found in this scope
+
+Error at interpolated_suffix.ce:15:28
+14 │ val number: i32 = "a{x}"u8
+15 │ val nested = "{"{missing}"u8}"
+                               ╘╛ Cannot use 'u8' on interpolated strings
+
+Error at interpolated_suffix.ce:16:25
+15 │ val nested = "{"{missing}"u8}"
+16 │ val calls = count("{x}"u8, "two")
+                            ╘╛ Cannot use 'u8' on interpolated strings
+
+Error at interpolated_suffix.ce:17:13
+16 │ val calls = count("{x}"u8, "two")
+17 │ val both = "{missing} \q"u8
+                ╘════════════╛ Invalid escape sequence in string literal
+
+Error at interpolated_suffix.ce:18:18
+17 │ val both = "{missing} \q"u8
+18 │ val unclosed = "{x"u8
+                     ^ Expected '}' to close this '{'
+
+Error at interpolated_suffix.ce:20:13
+19 │ 
+20 │ if count("{missing}"u8, 2) == 2
+                ╘═════╛ Symbol 'missing' not found in this scope
+
+Error at interpolated_suffix.ce:20:22
+19 │ 
+20 │ if count("{missing}"u8, 2) == 2
+                         ╘╛ Cannot use 'u8' on interpolated strings
+
+[compilation failed]

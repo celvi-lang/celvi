@@ -1,0 +1,24 @@
+mod test
+
+label: val str = "{missing}"u8
+
+count: fun(text: str, times: i32) -> i32 => times
+
+repeat: fun(text: str = "{missing}"u8) -> str => text
+
+main: fun -> i32
+{
+	val x = 1
+	val unknown = "{missing}"u8
+	val known = "a{x}"u8
+	val number: i32 = "a{x}"u8
+	val nested = "{"{missing}"u8}"
+	val calls = count("{x}"u8, "two")
+	val both = "{missing} \q"u8
+	val unclosed = "{x"u8
+	
+	if count("{missing}"u8, 2) == 2
+		ret known
+	
+	ret 0
+}

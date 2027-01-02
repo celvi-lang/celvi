@@ -13,6 +13,31 @@ public readonly record struct Token
 	public InterpolatedString? Interpolation { get; init; }
 	public string? Suffix { get; init; }
 	public bool IsDiscard => Type == TokenType.Identifier && Text == "_";
+	
+	public SourceLocation? SuffixLocation
+	{
+		get
+		{
+			if (Suffix is null)
+				return null;
+			
+			var (source, range) = SourceLocation;
+			return new SourceLocation(source, range with { Start = range.End - Suffix.Length });
+		}
+	}
+	
+	public SourceLocation ErrorLocation
+	{
+		get
+		{
+			if (Error is null || SuffixLocation is not { } suffix)
+				return SourceLocation;
+			
+			var (source, range) = SourceLocation;
+			return new SourceLocation(source, range with { End = suffix.Range.Start });
+		}
+	}
+	
 	public ReadOnlySpan<char> AsSpan() => Text.AsSpan();
 	
 	public Token(TokenType type, ISource source, TextRange textRange, string? text = null)

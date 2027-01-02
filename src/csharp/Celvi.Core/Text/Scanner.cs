@@ -278,6 +278,12 @@ public class Scanner
 		return new ScanResult(token, end);
 	}
 	
+	private ScanResult CreateBrokenLiteral(TextRange range, int end, string error)
+	{
+		var (token, _) = CreateSuffixedToken(TokenType.Invalid, range.Start, range.End, end);
+		return new ScanResult(token with { Error = error }, end);
+	}
+	
 	private static bool IsRadixDigit(char digit, int radix) => radix switch
 	{
 		16 => char.IsAsciiHexDigit(digit),
@@ -606,36 +612,19 @@ public class Scanner
 		bool isValid)
 	{
 		var isUnclosed = holes is [.., { IsClosed: false }];
+		var suffixEnd = ScanSuffix(range.End);
 		if (!isValid)
 		{
-			var invalidToken = new Token(TokenType.Invalid, Source, range)
-			{
-				Error = "Invalid escape sequence in string literal"
-			};
-			
-			return new ScanResult(invalidToken, range.End) { IsUnterminated = isUnclosed };
+			var broken = CreateBrokenLiteral(range, suffixEnd, "Invalid escape sequence in string literal");
+			return broken with { IsUnterminated = isUnclosed };
 		}
 		
-		var suffixEnd = isUnclosed ? range.End : ScanSuffix(range.End);
 		if (holes.Count == 0)
 			return CreateSuffixedToken(TokenType.StringLiteral, range.Start, range.End, suffixEnd, segments[0]);
 		
-		if (suffixEnd > range.End)
-		{
-			var invalidToken = new Token(TokenType.Invalid, Source, range with { End = suffixEnd })
-			{
-				Error = $"Cannot use '{Source.GetText(new TextRange(range.End, suffixEnd))}' on interpolated strings"
-			};
-			
-			return new ScanResult(invalidToken, suffixEnd);
-		}
-		
-		var interpolatedToken = new Token(TokenType.InterpolatedStringLiteral, Source, range)
-		{
-			Interpolation = new([..segments], [..holes])
-		};
-		
-		return new ScanResult(interpolatedToken, range.End) { IsUnterminated = isUnclosed };
+		var (token, _) = CreateSuffixedToken(TokenType.InterpolatedStringLiteral, range.Start, range.End, suffixEnd);
+		var interpolatedToken = token with { Interpolation = new([..segments], [..holes]) };
+		return new ScanResult(interpolatedToken, suffixEnd) { IsUnterminated = isUnclosed };
 	}
 	
 	/// <summary>
@@ -830,8 +819,7 @@ public class Scanner
 	}
 	
 	private ScanResult InvalidCharLiteral(int start, int end) =>
-		new(new Token(TokenType.Invalid, Source, new TextRange(start, end)) { Error = "Invalid character literal" },
-			end);
+		CreateBrokenLiteral(new TextRange(start, end), ScanSuffix(end), "Invalid character literal");
 	
 	private static bool IsSingleRune(string text) =>
 		Rune.DecodeFromUtf16(text, out _, out var length) == OperationStatus.Done && length == text.Length;

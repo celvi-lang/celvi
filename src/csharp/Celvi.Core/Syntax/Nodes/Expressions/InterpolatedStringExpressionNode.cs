@@ -17,5 +17,6 @@ public sealed class InterpolatedStringExpressionNode
 	public ImmutableArray<string> Specs { get; } = specs.ToImmutableArray();
 	public ImmutableArray<SourceLocation> SpecLocations { get; } = specLocations.ToImmutableArray();
 	public SourceLocation SourceLocation { get; } = sourceLocation;
+	public SourceLocation? Suffix { get; init; }
 	public bool IsContained => true;
 }
