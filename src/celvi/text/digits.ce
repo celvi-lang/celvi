@@ -1,0 +1,26 @@
+﻿mod celvi.text
+
+isRadixDigit: mod fun(c: u8, radix: u8) -> bool => match radix
+{
+	16 => c is '0'u8..='9'u8 || c is 'a'u8..='f'u8 || c is 'A'u8..='F'u8
+	10 => c is '0'u8..='9'u8
+	8 => c is '0'u8..='7'u8
+	else => c is '0'u8..='1'u8
+}
+
+parseNumber: mod fun(src: str, start: usize, end: usize, radix: u8) -> u32
+{
+	var result = 0u32
+	for i in start..end
+		result = result * radix + getDigitValue(src[i])
+	
+	ret result
+}
+
+getDigitValue: pvt fun(digit: u8) -> u8 => match digit
+{
+	'0'u8..='9'u8 => digit - '0'u8
+	'a'u8..='f'u8 => digit - 'a'u8 + 10
+	'A'u8..='F'u8 => digit - 'A'u8 + 10
+	else => panic
+}
