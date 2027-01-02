@@ -158,8 +158,10 @@ public sealed partial class Resolver
 		if (!CouldBecome(node, type))
 			return;
 		
+		var isTextAsTemplate = node.Type is UntypedStringType && type is FStrType;
 		foreach (var tracked in activeSurvey.GetTracked(node))
-			RecordUse(tracked.Local, Wrap(type, tracked.Lengths), LocalUseKind.Read);
+			if (!tracked.IsWhole || !isTextAsTemplate)
+				RecordUse(tracked.Local, Wrap(type, tracked.Lengths), LocalUseKind.Read);
 	}
 	
 	private void RecordCast(IResolvedExpressionNode node, TypeSymbol target)

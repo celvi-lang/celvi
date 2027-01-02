@@ -1,0 +1,59 @@
+mod test
+
+ext
+{
+	printf: fun(format: cstr, ...) -> i32
+	strlen: fun(text: cstr) -> usize
+}
+
+Show: trait
+{
+	show: fun(self) -> i32
+}
+
+i32: impl Show
+{
+	show: fun(self) -> i32 => self
+}
+
+measure: fun(text: fstr[Show]) -> usize => text.piece(0).byteLength
+
+measureAt: fun(text: imm[fstr[Show]]) -> usize => measure(*text)
+
+measureFirst: fun(texts: array[fstr[Show], 2]) -> usize => measure(texts[0])
+
+count: fun(text: str) -> usize => text.byteLength
+
+title: fun -> fstr[Show]
+{
+	const text = "title"
+	ret text
+}
+
+main: fun -> i32
+{
+	const message = "constant"
+	printf("%s %zu %zu\n", nameOf(message), sizeOf(message), measure(message))
+
+	val value = "value"
+	printf("%zu %zu\n", sizeOf(value), measure(value))
+
+	val both = "both"
+	printf("%zu %zu\n", measure(both), count(both))
+
+	val native = "native"
+	printf("%zu %zu\n", sizeOf(native), strlen(native))
+
+	var changed = "first"
+	changed = "changed"
+	printf("%zu\n", measure(changed))
+
+	val pointed = "pointed"
+	printf("%zu\n", measureAt(@pointed))
+
+	val several = ["several", "texts"]
+	printf("%zu\n", measureFirst(several))
+
+	printf("%zu\n", measure(title()))
+	ret 0
+}

@@ -69,6 +69,6 @@ public sealed partial class Resolver
 	
 	private ResolvedFStrExpressionNode CreateTextTemplate(IResolvedExpressionNode text, FStrType type) =>
 		_evaluator.Evaluate(text) is StringConstant constant
-			? new ResolvedFStrExpressionNode(type, [constant.Text], [], null, text.Syntax)
+			? new ResolvedFStrExpressionNode(type, [constant.Text], [], null, text.Syntax) { Parts = [text] }
 			: new ResolvedFStrExpressionNode(type, [], [], text, text.Syntax);
 }

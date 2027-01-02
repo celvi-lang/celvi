@@ -49,7 +49,7 @@ A `var` that nothing changes gets a hint from the `NeverChanged` lint, and a var
 
 With a type, the value must convert to it. Without one, the variable takes the type of its value.
 
-A literal on its own, such as `10` or `0.5`, leaves the type open. The variable then takes the type it is read as later in the function, such as a parameter's, or the type that all values assigned to it convert to. A type the literal cannot become does not count, so after `var n = 0`, `n = Id(4)` leaves `n` an `i32` and converts the `Id`.
+A literal on its own, such as `10` or `0.5`, leaves the type open. The variable then takes the type it is read as later in the function, such as a parameter's, or the type that all values assigned to it convert to. A type the literal cannot become does not count, so after `var n = 0`, `n = Id(4)` leaves `n` an `i32` and converts the `Id`. A string literal becomes a `str` or a `cstr`, never an [`fstr`](fstr.md).
 
 ```celvi
 ~ mod example

@@ -297,7 +297,10 @@ public sealed partial class Resolver
 				new ResolvedLiteralExpressionNode(target, null, literal.Syntax),
 			UntypedStringType when target is StringType t => MaterializeString(literal, t),
 			UntypedStringType when target is FStrType t =>
-				new ResolvedFStrExpressionNode(t, [(string)literal.Value!], [], null, literal.Syntax),
+				new ResolvedFStrExpressionNode(t, [(string)literal.Value!], [], null, literal.Syntax)
+				{
+					Parts = literal.Parts
+				},
 			_ => literal
 		};
 	}

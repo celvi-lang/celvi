@@ -1035,6 +1035,42 @@ public sealed partial class LanguageServerTests : IAsyncDisposable
 	}
 	
 	[Fact]
+	public async Task FindsConstantsInTemplates()
+	{
+		const string source = """
+		                      mod test
+		                      
+		                      Show: trait
+		                      {
+		                      	show: fun(self)
+		                      }
+		                      
+		                      title: const str = "title"
+		                      
+		                      log: fun(text: fstr[Show])
+		                      {
+		                      }
+		                      
+		                      main: fun
+		                      {
+		                      	const message: str = "message"
+		                      	log(message)
+		                      	log(title)
+		                      	log(title + message)
+		                      }
+		                      """;
+		
+		var tokens = await ClassifyAsync(source, SourceUri);
+		Assert.Contains("16:5:7 variable readonly static", tokens);
+		Assert.Contains("17:5:5 variable readonly static", tokens);
+		Assert.Contains("18:5:5 variable readonly static", tokens);
+		Assert.Contains("18:13:7 variable readonly static", tokens);
+		Assert.Equal(["16:5", "18:13"], await UsagesAsync(15, 7, false));
+		Assert.Equal(["17:5", "18:5"], await UsagesAsync(7, 0, false));
+		Assert.Equal(0, await ShutDownAsync());
+	}
+	
+	[Fact]
 	public async Task FindsUsages()
 	{
 		await File.WriteAllTextAsync(SourcePath, NavigationSource, Token);
