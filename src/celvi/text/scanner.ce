@@ -27,7 +27,7 @@ scanTokens: fun(src: str) -> ScanResult
 			{
 				whitespace => cont
 				newline => startsLine = true
-				documentation => result.docs.add(Token(token.type, token.range, startsLine))
+				documentation => result.docs.add(Token(token.type, token.range, startsLine)) // Always ends in newline
 				else =>
 				{
 					result.tokens.add(Token(token.type, token.range, startsLine))
