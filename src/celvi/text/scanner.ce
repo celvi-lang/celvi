@@ -271,53 +271,112 @@ skipEscape: pvt fun(src: str, pos: usize) -> usize
 
 scanNumber: pvt fun(src: str, pos: usize, result: ptr[ScanResult])
 {
-	var radix = 10
-	val digitPos = scanRadixPrefix(src, pos, @radix)
+	val radix = findRadix(src, pos)
+	if radix != 10
+	{
+		scanPrefixedNumber(src, pos, radix, result)
+		ret
+	}
 	
 	var type = TokenType.integer
-	var end = scanDigits(src, digitPos, radix)
+	val end = scanDigits(src, pos, radix)
 	
-	if radix == 10
-		end = scanDecimal(src, end, @type)
+	val fractionEnd = scanFraction(src, end)
+	if fractionEnd > end
+	{
+		type = float
+		if src[fractionEnd - 1] == '.'u8
+		{
+			val range = TextRange(pos, fractionEnd)
+			result.tokens.add(reportError(range, "Expected a digit after '.'", result))
+			ret
+		}
+	}
 	
-	val range = TextRange(pos, end)
+	val exponentEnd = scanExponent(src, fractionEnd)
+	if exponentEnd > fractionEnd
+	{
+		type = float
+		val lastByte = src[exponentEnd - 1]
+		if !isDigit(lastByte) && lastByte != '_'u8
+		{
+			val range = TextRange(pos, exponentEnd)
+			result.tokens.add(reportError(range, "Expected exponent digits", result))
+			ret
+		}
+	}
+	
+	val range = TextRange(pos, exponentEnd)
 	result.tokens.add(Token(type, range))
+	scanSuffix(src, range.end, result)
+}
+
+scanPrefixedNumber: pvt fun(src: str, pos: usize, radix: u8, result: ptr[ScanResult])
+{
+	// A prefix is always 2 bytes long: 0x, 0b, 0o
+	val start = pos + 2
+	val end = scanDigits(src, start, radix)
+	
+	var fullEnd = end
+	while fullEnd < src.byteLength && isLetterOrDigit(src[fullEnd])
+		fullEnd += 1
+	
+	val fullRange = TextRange(pos, fullEnd)
+	val name = match radix { 16 => "hex", 8 => "octal", 2 => "binary", else => panic }
+	
+	if end < src.byteLength && isDigit(src[end])
+	{
+		val digit = src.slice(end, end + 1)
+		result.tokens.add(reportError(fullRange, "Invalid digit '{digit}' in {name} literal", result))
+		ret
+	}
+	
+	if !hasDigit(src, start, end)
+	{
+		result.tokens.add(reportError(fullRange, "Expected {name} digits", result))
+		ret
+	}
+	
+	result.tokens.add(Token(TokenType.integer, TextRange(pos, end)))
 	scanSuffix(src, end, result)
 }
 
-scanDecimal: pvt fun(src: str, pos: usize, type: ptr[TokenType]) -> usize
+hasDigit: pvt fun(src: str, start: usize, end: usize) -> bool
 {
-	val fractionEnd = scanFraction(src, pos)
-	val end = scanExponent(src, fractionEnd)
+	for i in start..end
+		if src[i] != '_'u8
+			ret true
 	
-	if end > pos
-		*type = float
-	
-	ret end
+	ret false
 }
 
 scanFraction: pvt fun(src: str, pos: usize) -> usize
 {
-	if pos + 1 >= src.byteLength || src[pos] != '.'u8 || !isDigit(src[pos + 1])
+	if pos >= src.byteLength || src[pos] != '.'u8
+		ret pos
+	
+	if pos + 1 >= src.byteLength
+		ret pos + 1
+	
+	// If '.' followed by letter or '.', backtrack and exit
+	if isLetter(src[pos + 1]) || src[pos + 1] == '.'u8
 		ret pos
 	
 	ret scanDigits(src, pos + 1, 10)
 }
 
-scanRadixPrefix: pvt fun(src: str, pos: usize, radix: ptr[u8]) -> usize
+findRadix: pvt fun(src: str, pos: usize) -> u8
 {
 	if pos + 1 >= src.byteLength || src[pos] != '0'u8
-		ret pos
+		ret 10
 	
-	match src[pos + 1]
+	ret match src[pos + 1]
 	{
-		'x'u8, 'X'u8 => *radix = 16
-		'o'u8, 'O'u8 => *radix = 8
-		'b'u8, 'B'u8 => *radix = 2
-		else => ret pos
+		'x'u8, 'X'u8 => 16
+		'o'u8, 'O'u8 => 8
+		'b'u8, 'B'u8 => 2
+		else => ret 10
 	}
-	
-	ret pos + 2
 }
 
 scanDigits: pvt fun(src: str, pos: usize, radix: u8) -> usize
@@ -345,7 +404,7 @@ scanSuffix: pvt fun(src: str, pos: usize, result: ptr[ScanResult])
 
 scanExponent: pvt fun(src: str, pos: usize) -> usize
 {
-	if pos + 1 >= src.byteLength
+	if pos >= src.byteLength
 		ret pos
 	
 	var c = src[pos]
@@ -353,9 +412,15 @@ scanExponent: pvt fun(src: str, pos: usize) -> usize
 		ret pos
 	
 	var i = pos + 1
+	if i >= src.byteLength
+		ret i
+	
 	c = src[i]
 	if c == '+'u8 || c == '-'u8
 		i += 1
+	
+	if i >= src.byteLength || !isDigit(src[i])
+		ret i
 	
 	ret scanDigits(src, i, 10)
 }
